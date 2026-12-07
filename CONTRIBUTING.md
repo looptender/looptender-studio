@@ -9,9 +9,12 @@ go build ./...
 go test ./...
 gofmt -l .
 go vet ./...
+go run ./tools/commentcheck .
 ```
 
-Go 1.24 or newer. The Go module has no third-party dependencies; keep it that way unless a pull request explains why one earns its place.
+Go 1.24 or newer. The Go module has no third-party dependencies; keep it that way unless a pull request explains why one earns its place. Browser tests and the development server are described in [docs/development.md](docs/development.md).
+
+Code has no comments, including doc comments, file headers and TODOs, in any language. Explain in `docs/` or the pull request instead. Go directives (`//go:embed`, `//go:build`, `//go:generate`) and a shebang are the only exceptions; `tools/commentcheck` enforces this.
 
 ## Workflow
 
