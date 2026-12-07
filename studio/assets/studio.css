@@ -1662,3 +1662,8 @@ dialog h2 {
     bottom: 66px;
   }
 }
+
+body[data-mode="remote"] .ask,
+body[data-mode="remote"] .nav-ask {
+  display: none;
+}

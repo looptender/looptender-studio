@@ -350,6 +350,12 @@ async function confirmChange() {
 }
 
 function openReview(button) {
+  if (document.body.dataset.mode === "remote") {
+    const key = encodeURIComponent(button.dataset.key || "");
+    const target = `../loops/${key}#${button.dataset.action}`;
+    location.assign(new URL(target, document.baseURI));
+    return;
+  }
   review.key = button.dataset.key;
   review.action = button.dataset.action;
   review.loop = button.dataset.loop || "";
@@ -357,8 +363,25 @@ function openReview(button) {
   prepare();
 }
 
+async function detectMode() {
+  try {
+    const response = await fetch(api, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) return;
+    const info = await response.json();
+    if (info.changes !== "remote") return;
+    document.body.dataset.mode = "remote";
+    for (const chip of document.querySelectorAll("[data-mode-chip]")) {
+      chip.hidden = false;
+    }
+  } catch {}
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   applyTheme(storedTheme());
+  detectMode();
   review.dialog = document.getElementById("review");
   for (const button of document.querySelectorAll("[data-theme-toggle]")) {
     button.addEventListener("click", cycleTheme);

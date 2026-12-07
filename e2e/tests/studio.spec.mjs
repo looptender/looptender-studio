@@ -308,3 +308,18 @@ test("accounts name every provider, with no reading where there is none", async 
   await expect(page.locator("table.accounts")).not.toContainText("Cursor");
   await shoot(page, testInfo, "accounts-providers");
 });
+
+test("a remote session shows Remote, hides Ask and sends actions to the passkey review", async ({ page, request }) => {
+  await page.route("**/s/dev/api/v2/", (route) =>
+    route.fulfill({ json: { schemaVersion: 1, changes: "remote", person: false, presence: false } }),
+  );
+  await page.route("**/s/dev/loops/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Loop</title><h1>Loop review</h1>" }),
+  );
+  await open(page, request);
+  await expect(page.locator("[data-mode-chip]:visible")).toHaveText("Remote");
+  await expect(page.locator(".nav-ask")).toBeHidden();
+  await page.locator('li.need[data-key="k-site"] button[data-action="resume"]').click();
+  await expect(page).toHaveURL(/\/s\/dev\/loops\/k-site#resume$/);
+  await expect(page.locator("#review")).toHaveCount(0);
+});

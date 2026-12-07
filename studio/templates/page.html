@@ -13,7 +13,7 @@
 <a class="skip" href="#board">Skip to content</a>
 <header class="phone-top">
 <a class="brand" href="./">{{template "icon" "logo"}}<span>looptender</span></a>
-<div class="phone-tools"><span class="read" data-read>read {{.Board.ReadAge}} ago</span><button type="button" class="btn quiet" data-theme-toggle aria-label="Theme: System">System</button></div>
+<div class="phone-tools"><span class="chip mode-chip" data-mode-chip hidden>Remote</span><span class="read" data-read>read {{.Board.ReadAge}} ago</span><button type="button" class="btn quiet" data-theme-toggle aria-label="Theme: System">System</button></div>
 </header>
 <nav class="side" aria-label="Studio">
 <a class="brand" href="./">{{template "icon" "logo"}}<span>looptender <span class="brand-sub">studio</span></span></a>
@@ -24,6 +24,7 @@
 <li><a href="#ask" class="nav-ask">{{template "icon" "ask"}}<span class="nav-label">Ask</span></a></li>
 </ul>
 <div class="side-foot">
+<span class="chip mode-chip" data-mode-chip hidden>Remote</span>
 {{if .Board.Build}}<span class="build">{{.Board.Build}}</span>{{end}}
 <span class="read" data-read>read {{.Board.ReadAge}} ago</span>
 <span class="live" data-live-state data-state="off" role="status">offline</span>
