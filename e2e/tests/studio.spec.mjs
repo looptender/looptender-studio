@@ -293,6 +293,7 @@ test(`lanes show their titles and fold finished or failed ones behind a count in
   await page.locator('a.loop-link[href="?loop=k-paused"]').click();
   const detail = page.locator(".loop-detail");
   await expect(detail.locator(".lane-fold summary")).toHaveText("Finished or failed 3");
+  await expect(detail.locator(":scope > .ld-lanes")).toHaveCount(0);
   await detail.locator(".lane-fold summary").click();
   await expect(detail.locator(".lane-reason").first()).toContainText("before this loop was held");
   await noViolations(page);

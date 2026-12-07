@@ -67,10 +67,10 @@
 <p class="ld-route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</p>
 {{if or .Items .Folded}}
 <h3>Lanes</h3>
-<ul class="ld-lanes">
+{{if or .Items .Omitted}}<ul class="ld-lanes">
 {{range .Items}}{{template "detail-lane" .}}{{end}}
 {{if .Omitted}}<li class="muted">+{{.Omitted}} more</li>{{end}}
-</ul>
+</ul>{{end}}
 {{if .Folded}}<details class="lane-fold"><summary>Finished or failed {{len .Folded}}</summary><ul class="ld-lanes">{{range .Folded}}{{template "detail-lane" .}}{{end}}</ul></details>{{end}}
 {{end}}
 {{if .Actions}}
