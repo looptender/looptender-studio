@@ -39,6 +39,7 @@ jobs:
       - name: script syntax
         run: |
           node --check studio/assets/studio.js
+          node --check cmd/studio-dev/reload.js
           node --check e2e/playwright.config.mjs
           node --check e2e/tests/studio.spec.mjs
       - name: go test

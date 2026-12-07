@@ -13,11 +13,8 @@ import (
 	"time"
 )
 
-//go:embed templates/*.html
-var templateFS embed.FS
-
-//go:embed assets
-var assetFS embed.FS
+//go:embed templates/*.html assets
+var embedded embed.FS
 
 const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
@@ -31,11 +28,24 @@ func WithRefresh(every time.Duration) Option {
 	return func(h *handler) { h.refresh = every }
 }
 
+func WithLiveFiles(files fs.FS) Option {
+	return func(h *handler) {
+		h.files = files
+		h.live = true
+	}
+}
+
+func parseTemplates(files fs.FS) (*template.Template, error) {
+	return template.New("").Funcs(template.FuncMap{"dict": dict}).ParseFS(files, "templates/*.html")
+}
+
 type handler struct {
 	backend   Backend
 	now       func() time.Time
 	refresh   time.Duration
 	keepAlive time.Duration
+	files     fs.FS
+	live      bool
 	tmpl      *template.Template
 	assets    http.Handler
 }
@@ -46,12 +56,15 @@ func New(b Backend, opts ...Option) http.Handler {
 		now:       time.Now,
 		refresh:   15 * time.Second,
 		keepAlive: 25 * time.Second,
-		tmpl:      template.Must(template.New("").Funcs(template.FuncMap{"dict": dict}).ParseFS(templateFS, "templates/*.html")),
+		files:     embedded,
 	}
 	for _, o := range opts {
 		o(h)
 	}
-	sub, err := fs.Sub(assetFS, "assets")
+	if !h.live {
+		h.tmpl = template.Must(parseTemplates(h.files))
+	}
+	sub, err := fs.Sub(h.files, "assets")
 	if err != nil {
 		panic(err)
 	}
@@ -134,8 +147,16 @@ func (h *handler) boardFor(snap Snapshot, err error) Board {
 }
 
 func (h *handler) render(name string, b Board) ([]byte, error) {
+	tmpl := h.tmpl
+	if h.live {
+		parsed, err := parseTemplates(h.files)
+		if err != nil {
+			return nil, err
+		}
+		tmpl = parsed
+	}
 	var buf bytes.Buffer
-	if err := h.tmpl.ExecuteTemplate(&buf, name, b); err != nil {
+	if err := tmpl.ExecuteTemplate(&buf, name, b); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -154,7 +175,11 @@ func (h *handler) board(w http.ResponseWriter, r *http.Request) {
 func (h *handler) write(w http.ResponseWriter, name string, b Board) {
 	out, err := h.render(name, b)
 	if err != nil {
-		http.Error(w, "Studio could not draw the page.", http.StatusInternalServerError)
+		message := "Studio could not draw the page."
+		if h.live {
+			message += "\n" + err.Error()
+		}
+		http.Error(w, message, http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
