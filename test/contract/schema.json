@@ -221,7 +221,7 @@
         },
         "title": {
           "type": "string",
-          "description": "The lane conversation's recorded title; only on a read with identifiers shown, so absent from Studio's snapshot today."
+          "description": "The lane conversation's recorded title; included on local loopback reads with identifiers enabled and omitted on redacted snapshots."
         },
         "reason": {
           "type": "string",
@@ -654,6 +654,21 @@
         }
       }
     },
+    "memoryStoreOption": {
+      "type": "object",
+      "required": [
+        "slug",
+        "name"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/$defs/memoryRecordId"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
     "memoryStore": {
       "type": "object",
       "required": [
@@ -662,6 +677,9 @@
         "reach"
       ],
       "properties": {
+        "slug": {
+          "$ref": "#/$defs/memoryRecordId"
+        },
         "name": {
           "type": "string"
         },
@@ -718,6 +736,12 @@
         },
         "store": {
           "$ref": "#/$defs/memoryStore"
+        },
+        "stores": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/memoryStoreOption"
+          }
         },
         "file": {
           "type": "string",
