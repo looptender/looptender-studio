@@ -29,7 +29,7 @@
 {{template "cell" (dict "C" .Checked "L" "Checked")}}
 </tr>
 {{range .Items}}{{template "lane-row" .}}{{end}}
-{{if .Folded}}<tr class="lane folded"><th scope="row" colspan="6" class="name"><details class="lane-fold"><summary><span class="branch" aria-hidden="true"></span>Finished or failed {{len .Folded}}</summary><ul class="fold-list">{{range .Folded}}<li><span class="fold-name">{{.Name}}</span><span class="state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span>{{template "note" .State.Note}}</span></li>{{end}}</ul></details></th></tr>{{end}}
+{{if .Folded}}<tr class="lane folded"><th scope="row" colspan="6" class="name"><details class="lane-fold"><summary><span class="branch" aria-hidden="true"></span>Finished or failed {{len .Folded}}</summary><ul class="fold-list">{{range .Folded}}<li><span class="fold-name">{{if .Href}}<a class="lane-link" href="{{.Href}}" data-nav>{{.Name}}</a>{{else}}{{.Name}}{{end}}{{with .Context}} <span class="lane-context">{{.}}</span>{{end}}</span><span class="state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span>{{template "note" .State.Note}}</span></li>{{end}}</ul></details></th></tr>{{end}}
 {{if .Omitted}}<tr class="lane"><th scope="row" class="name"><span class="branch" aria-hidden="true"></span>+{{.Omitted}} more</th><td colspan="5"></td></tr>{{end}}
 {{end}}
 </tbody>
@@ -38,7 +38,7 @@
 {{end}}
 
 {{define "lane-row"}}<tr class="lane">
-<th scope="row" class="name"><span class="branch" aria-hidden="true"></span>{{.Name}}</th>
+<th scope="row" class="name"><span class="branch" aria-hidden="true"></span>{{if .Href}}<a class="lane-link" href="{{.Href}}" data-nav>{{.Name}}</a>{{else}}{{.Name}}{{end}}{{with .Context}} <span class="lane-context">{{.}}</span>{{end}}</th>
 <td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span>{{template "note" .State.Note}}</td>
 <td></td><td></td>
 {{template "cell" (dict "C" .Burn "L" "Burn")}}
@@ -82,4 +82,4 @@
 </div>
 {{end}}
 
-{{define "detail-lane"}}<li><span>{{.Name}}</span><span class="state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></span>{{with .Reason}}<span class="lane-reason">{{.}}</span>{{end}}</li>{{end}}
+{{define "detail-lane"}}<li><span>{{if .WorkHref}}<a class="lane-link" href="{{.WorkHref}}" data-nav>{{.Name}}</a>{{else}}{{.Name}}{{end}}</span><span class="state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></span>{{with .Reason}}<span class="lane-reason">{{.}}</span>{{end}}</li>{{end}}

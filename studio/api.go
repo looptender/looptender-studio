@@ -182,19 +182,34 @@ type MemoryBackend interface {
 	MemoryRecord(ctx context.Context, id string) (json.RawMessage, error)
 }
 
+type MemoryProjectBackend interface {
+	MemoryIndexFor(ctx context.Context, project string) (json.RawMessage, error)
+	MemoryRecallFor(ctx context.Context, project, query string) (json.RawMessage, error)
+	MemoryDueFor(ctx context.Context, project string) (json.RawMessage, error)
+	MemoryDecisionsFor(ctx context.Context, project string) (json.RawMessage, error)
+	MemoryRecordFor(ctx context.Context, project, id string) (json.RawMessage, error)
+}
+
+type MemoryStoreOption struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
 type MemoryStore struct {
+	Slug    string `json:"slug,omitempty"`
 	Name    string `json:"name"`
 	Records int    `json:"records"`
 	Reach   string `json:"reach"`
 }
 
 type MemoryIndex struct {
-	SchemaVersion int          `json:"schemaVersion"`
-	ReadAt        time.Time    `json:"readAt"`
-	Store         MemoryStore  `json:"store"`
-	File          string       `json:"file"`
-	Entries       []IndexEntry `json:"entries"`
-	Omitted       int          `json:"omitted"`
+	SchemaVersion int                 `json:"schemaVersion"`
+	ReadAt        time.Time           `json:"readAt"`
+	Store         MemoryStore         `json:"store"`
+	Stores        []MemoryStoreOption `json:"stores,omitempty"`
+	File          string              `json:"file"`
+	Entries       []IndexEntry        `json:"entries"`
+	Omitted       int                 `json:"omitted"`
 }
 
 type IndexEntry struct {
