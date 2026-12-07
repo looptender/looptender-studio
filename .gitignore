@@ -1,0 +1,17 @@
+# Build output
+/bin/
+/dist/
+*.test
+*.out
+
+# Browser tests (dev only)
+node_modules/
+/e2e/test-results/
+/e2e/playwright-report/
+/e2e/blob-report/
+
+# Local files
+.DS_Store
+.env
+.env.*
+*.local
