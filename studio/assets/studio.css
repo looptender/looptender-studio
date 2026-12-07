@@ -1707,6 +1707,17 @@ dialog h2 {
   }
 }
 
+body[data-mode="remote"] .ask,
+body[data-mode="remote"] .nav-ask,
+body[data-mode="remote"] .accounts-routing,
+body[data-mode="remote"] .drag-handle,
+body[data-mode="remote"] .reserve-slider,
+body[data-mode="remote"] .reserve-save,
+body[data-mode="remote"] .order-btn,
+body[data-mode="remote"] .ld-route-pin button {
+  display: none;
+}
+
 .ask-settings-open {
   min-height: 32px;
 }

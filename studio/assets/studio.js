@@ -6,6 +6,7 @@ const themeNames = { system: "System", light: "Light", dark: "Dark" };
 const api = new URL("../api/v2/", document.baseURI);
 const finished = new Set(["done", "succeeded"]);
 const navigable = new Set(["overview", "work"]);
+const remoteLoopActions = new Set(["pause", "stop", "resume"]);
 
 function applyTheme(theme) {
   const root = document.documentElement;
@@ -105,6 +106,7 @@ function swapBoard(html) {
       focusKey = `a[data-nav][href="${CSS.escape(active.getAttribute("href"))}"]`;
     }
   }
+  clearDragState();
   board.innerHTML = html;
   for (const id of open) {
     const details = document.getElementById(id);
@@ -389,6 +391,14 @@ async function confirmChange() {
 }
 
 function openReview(button) {
+  if (document.body.dataset.mode === "remote") {
+    const action = button.dataset.action || "";
+    if (!remoteLoopActions.has(action)) return;
+    const key = encodeURIComponent(button.dataset.key || "");
+    const target = `../loops/${key}#${encodeURIComponent(action)}`;
+    location.assign(new URL(target, document.baseURI));
+    return;
+  }
   review.scope = "loop";
   review.key = button.dataset.key;
   review.action = button.dataset.action;
@@ -399,7 +409,24 @@ function openReview(button) {
   prepare();
 }
 
+async function detectMode() {
+  try {
+    const response = await fetch(api, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) return;
+    const info = await response.json();
+    if (info.changes !== "remote") return;
+    document.body.dataset.mode = "remote";
+    for (const chip of document.querySelectorAll("[data-mode-chip]")) {
+      chip.hidden = false;
+    }
+  } catch {}
+}
+
 function openAccountReview(action, payload, title) {
+  if (document.body.dataset.mode === "remote") return;
   review.scope = "accounts";
   review.key = "";
   review.action = action;
@@ -449,6 +476,7 @@ function clearDragState() {
 
 document.addEventListener("DOMContentLoaded", () => {
   applyTheme(storedTheme());
+  detectMode();
   review.dialog = document.getElementById("review");
   for (const button of document.querySelectorAll("[data-theme-toggle]")) {
     button.addEventListener("click", cycleTheme);
@@ -521,7 +549,11 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   board.addEventListener("dragstart", (event) => {
     const row = event.target.closest("table.accounts tbody tr[data-account-id]");
-    if (!row || event.target.closest("input, button")) {
+    if (
+      document.body.dataset.mode === "remote" ||
+      !row ||
+      event.target.closest("input, button")
+    ) {
       event.preventDefault();
       return;
     }
