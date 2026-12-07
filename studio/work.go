@@ -82,7 +82,6 @@ type WorkLaneRow struct {
 	Name     string
 	Href     string
 	State    Cell
-	Route    string
 	Report   Cell
 	Last     Cell
 	Selected bool
@@ -398,7 +397,6 @@ func laneRow(loop string, l WorkLane, q workQuery, now time.Time) WorkLaneRow {
 		Name:     l.Name,
 		Href:     workHref(q.filter, loop, l.ID, false),
 		State:    Cell{Value: workLanePhrase(l), Class: workLaneClass(l)},
-		Route:    l.Route,
 		Report:   reportCell(l),
 		Last:     laneLast(l, now),
 		Selected: q.loop == loop && q.lane == l.ID,
@@ -442,7 +440,6 @@ func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery
 		started = age(now, *ln.StartedAt) + " ago"
 	}
 	d.Facts = []Cell{
-		{Label: "Route", Value: firstNonEmpty(ln.Route, dash), Class: "mono"},
 		{Label: "Harness", Value: d.Harness},
 		{Label: "Started", Value: started},
 		{Label: "Usage", Value: dash},
@@ -452,20 +449,9 @@ func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery
 		return d
 	}
 	d.Transcript = "Studio shows no transcript. Open it in " + harnessName(ln.Harness) + "."
-	d.PullText = "Not looked up yet"
-	if ln.Branch != "" {
-		d.PullText += " for branch " + ln.Branch
-	}
-	d.PullText += "."
+	d.PullText = "Not looked up yet."
 	if ln.StartedAt != nil {
-		text := "Started"
-		if ln.Branch != "" {
-			text += " on branch " + ln.Branch
-		}
-		if ln.Base != "" {
-			text += " from " + ln.Base
-		}
-		d.Turns = append(d.Turns, TurnLine{Text: text, Age: age(now, *ln.StartedAt)})
+		d.Turns = append(d.Turns, TurnLine{Text: "Started in its own worktree", Age: age(now, *ln.StartedAt)})
 	}
 	if ln.SettledAt != nil {
 		d.Turns = append([]TurnLine{settledLine(ln, now)}, d.Turns...)

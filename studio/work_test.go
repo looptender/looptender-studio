@@ -47,7 +47,7 @@ func TestWorkFiltersKeepTheirCoordinators(t *testing.T) {
 func TestWorkLaneDetailShowsTheReportOnlyOnRequest(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	body := get(t, h, "/work?loop=k-api&lane=usage-reading").Body.String()
-	for _, want := range []string{"example-api › lane", "prompt.md", "copied at start · sha256 ", "Turn 1 ended · handoff", "Open report.md", "Not looked up yet for branch lt/usage-reading.", "Studio shows no transcript. Open it in Claude Code.", "Read-only."} {
+	for _, want := range []string{"example-api › lane", "prompt.md", "copied at start · sha256 ", "Turn 1 ended · handoff", "Open report.md", "Not looked up yet.", "Studio shows no transcript. Open it in Claude Code.", "Read-only."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("lane detail lacks %q", want)
 		}

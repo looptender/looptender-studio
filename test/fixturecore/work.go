@@ -19,9 +19,8 @@ type fixtureLane struct {
 }
 
 func fixtureLanes(now time.Time) map[string][]fixtureLane {
-	native := func(id, harness, route, state, outcome, class string, started, settled time.Duration) studio.WorkLane {
-		l := studio.WorkLane{ID: id, Kind: "native", Name: id, Harness: harness, Route: route, Repo: "example-app",
-			Base: "origin/main", Branch: "lt/" + id, State: state, Outcome: outcome, ErrorClass: class, StartedAt: at(now.Add(-started))}
+	native := func(id, harness, state, outcome, class string, started, settled time.Duration) studio.WorkLane {
+		l := studio.WorkLane{ID: id, Kind: "native", Name: id, Harness: harness, State: state, Outcome: outcome, ErrorClass: class, StartedAt: at(now.Add(-started))}
 		l.Phrase = map[string]string{"running": "Running", "settled": "Settled", "no_handoff": "No handoff", "error": "Error", "unknown": "Unknown"}[state]
 		if settled > 0 {
 			l.SettledAt = at(now.Add(-settled))
@@ -30,15 +29,15 @@ func fixtureLanes(now time.Time) map[string][]fixtureLane {
 	}
 	return map[string][]fixtureLane{
 		"k-api": {
-			{lane: native("docs-page", "claude-code", "claude-b", "running", "", "", 6*time.Minute, 0), brief: "Write the fictional docs page for example-app.\n"},
-			{lane: native("usage-reading", "claude-code", "claude-b", "settled", "complete", "", 50*time.Minute, 18*time.Minute),
+			{lane: native("docs-page", "claude-code", "running", "", "", 6*time.Minute, 0), brief: "Write the fictional docs page for example-app.\n"},
+			{lane: native("usage-reading", "claude-code", "settled", "complete", "", 50*time.Minute, 18*time.Minute),
 				brief:  "Add the fictional usage reading.\n",
 				report: "# usage-reading\n\nOpened example-app pull request 42 with the usage reading.\nChecks: 9 of 9 passed on the head commit.\nOpen: nothing.\n"},
-			{lane: native("flaky-test", "codex", "codex-a", "error", "", "auth", 70*time.Minute, 40*time.Minute), brief: "Fix the fictional flaky test.\n"},
-			{lane: native("api-review", "claude-code", "claude-a", "no_handoff", "", "", 2*time.Hour, time.Hour), brief: "Review the fictional API change.\n"},
+			{lane: native("flaky-test", "codex", "error", "", "auth", 70*time.Minute, 40*time.Minute), brief: "Fix the fictional flaky test.\n"},
+			{lane: native("api-review", "claude-code", "no_handoff", "", "", 2*time.Hour, time.Hour), brief: "Review the fictional API change.\n"},
 		},
 		"k-site": {
-			{lane: native("landing-copy", "claude-code", "claude-b", "settled", "waiting", "", 3*time.Hour, 2*time.Hour),
+			{lane: native("landing-copy", "claude-code", "settled", "waiting", "", 3*time.Hour, 2*time.Hour),
 				brief:  "Rewrite the fictional landing copy.\n",
 				report: "# landing-copy\n\nDraft pull request 7 is open.\nWaiting on a person: the headline needs a decision.\n"},
 		},

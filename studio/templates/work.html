@@ -31,7 +31,7 @@
 <tr class="lane{{if .Selected}} selected{{end}}" data-lane="{{.ID}}">
 <th scope="row" class="name"><span class="branch" aria-hidden="true"></span><a class="loop-link" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}>{{.Name}}</a></th>
 <td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></td>
-<td class="route wide" data-label="Route">{{if .Route}}{{.Route}}{{else}}—{{end}}</td>
+<td class="route wide muted" data-label="Route">—</td>
 <td class="wide muted" data-label="PR">—</td>
 <td class="wide" data-label="Report"><span class="{{.Report.Class}}">{{.Report.Value}}</span></td>
 <td class="wide muted" data-label="Usage">—</td>

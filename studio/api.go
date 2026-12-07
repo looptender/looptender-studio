@@ -295,10 +295,6 @@ type WorkLane struct {
 	Kind       string     `json:"kind"`
 	Name       string     `json:"name"`
 	Harness    string     `json:"harness"`
-	Route      string     `json:"route,omitempty"`
-	Repo       string     `json:"repo,omitempty"`
-	Base       string     `json:"base,omitempty"`
-	Branch     string     `json:"branch,omitempty"`
 	State      string     `json:"state"`
 	Phrase     string     `json:"phrase"`
 	Outcome    string     `json:"outcome,omitempty"`
