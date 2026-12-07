@@ -12,7 +12,13 @@
 <p class="calm-line">This Looptender core does not serve memory reads yet.</p>
 {{else}}
 {{if $m.Error}}<p class="error-line" role="alert">Can't read memory. <span class="sub">{{$m.Error}}</span></p>{{end}}
+{{if gt (len $m.Stores) 1}}
+<nav class="mem-stores" aria-label="Memory stores">
+{{range $m.Stores}}<a class="mem-store{{if .Selected}} active{{end}}" href="{{.Href}}"{{if .Selected}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+</nav>
+{{end}}
 <form class="search" role="search" action="memory" method="get">
+{{if $m.Project}}<input type="hidden" name="project" value="{{$m.Project}}">{{end}}
 <label for="memory-q" class="visually-hidden">Search memory</label>
 {{template "icon" "search"}}
 <input id="memory-q" name="q" type="search" value="{{$m.Query}}" placeholder="Search memory" autocomplete="off">

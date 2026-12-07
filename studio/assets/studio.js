@@ -5,6 +5,7 @@ const themes = ["system", "light", "dark"];
 const themeNames = { system: "System", light: "Light", dark: "Dark" };
 const api = new URL("../api/v2/", document.baseURI);
 const finished = new Set(["done", "succeeded"]);
+const navigable = new Set(["overview", "work"]);
 
 function applyTheme(theme) {
   const root = document.documentElement;
@@ -42,8 +43,15 @@ function view() {
 
 function liveQuery(url) {
   const params = new URLSearchParams({ view: view() });
-  const loop = new URL(url, document.baseURI).searchParams.get("loop");
+  const search = new URL(url, document.baseURI).searchParams;
+  const loop = search.get("loop");
   if (loop && view() === "overview") params.set("loop", loop);
+  if (view() === "work") {
+    for (const name of ["filter", "loop", "lane", "report"]) {
+      const value = search.get(name);
+      if (value) params.set(name, value);
+    }
+  }
   return params.toString();
 }
 
@@ -52,6 +60,7 @@ function applyMeta(meta) {
   for (const [name, value] of [
     ["needs", meta.dataset.needs],
     ["due", meta.dataset.due],
+    ["work", meta.dataset.work],
   ]) {
     const badge = document.querySelector(`[data-badge="${name}"]`);
     if (!badge) continue;
@@ -97,6 +106,7 @@ function swapBoard(html) {
     const again = board.querySelector(focusKey);
     if (again) again.focus();
   }
+  askDecorateAccounts();
 }
 
 async function refreshBoard() {
@@ -401,7 +411,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const link = event.target.closest("a[data-nav]");
     if (
       link &&
-      view() === "overview" &&
+      navigable.has(view()) &&
       !event.metaKey &&
       !event.ctrlKey &&
       !event.shiftKey &&
@@ -435,3 +445,450 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   connect();
 });
+
+const askKey = "looptender-ask-conversation";
+const askCompanies = {
+  "claude-code": "Anthropic",
+  codex: "OpenAI",
+  antigravity: "Google",
+  cursor: "xAI",
+};
+const askOutcomes = {
+  limit: "All Ask routes are at a limit.",
+  refused: "The provider refused this question.",
+  unknown: "Ask could not answer.",
+  tool_cap: "Ask reached its limit of reads for one question.",
+  time_cap: "Ask stopped: the question took too long.",
+  stopped: "Stopped.",
+  unavailable: "Ask could not use this route.",
+};
+const ask = { info: null, settings: null, conv: "", source: null, pending: false };
+
+function askEl(id) {
+  return document.getElementById(id);
+}
+
+function modelLabel(model) {
+  const words = String(model || "")
+    .toLowerCase()
+    .replace(/^claude-/, "")
+    .split("-")
+    .filter(Boolean);
+  const name = words.filter((w) => !/^[0-9]/.test(w)).map((w) => w[0].toUpperCase() + w.slice(1));
+  const version = words.filter((w) => /^[0-9]/.test(w));
+  const out = name.join(" ") + (version.length ? ` ${version.join(".")}` : "");
+  return out.trim() || model;
+}
+
+function clockText(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function askStoredConversation() {
+  try {
+    return sessionStorage.getItem(askKey) || "";
+  } catch {
+    return "";
+  }
+}
+
+function askRemember(conv) {
+  ask.conv = conv;
+  try {
+    if (conv) sessionStorage.setItem(askKey, conv);
+    else sessionStorage.removeItem(askKey);
+  } catch {}
+}
+
+async function askFetch(path, body) {
+  const options = { credentials: "same-origin", headers: { Accept: "application/json" } };
+  if (body !== undefined) {
+    options.method = "POST";
+    options.headers["Content-Type"] = "application/json";
+    options.headers["X-Keepgoing-Form"] = (ask.info && ask.info.form) || "";
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(new URL(path, api), options);
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {}
+  return { ok: response.ok, status: response.status, data };
+}
+
+function askSetState(text, live) {
+  askEl("ask-state-text").textContent = text;
+  document.querySelector("#ask .ask-state").dataset.state = live || "off";
+}
+
+function askEnableInput(on) {
+  askEl("ask-input").disabled = !on;
+  askEl("ask-send").disabled = !on;
+}
+
+async function askRefresh() {
+  const reply = await askFetch("").catch(() => null);
+  ask.info = reply && reply.ok ? reply.data : null;
+  const state = ask.info && ask.info.ask;
+  const settingsButton = askEl("ask-settings-open");
+  if (!state) {
+    askSetState("Ask is not available in this session", "unavailable");
+    askEnableInput(false);
+    settingsButton.hidden = true;
+    askEl("ask-setup").hidden = true;
+    askEl("ask-privacy").hidden = true;
+    return;
+  }
+  settingsButton.hidden = false;
+  const route = state.route || "";
+  const texts = {
+    off: "Ask is off · choose a route",
+    no_route: "Ask cannot reach its route · check settings",
+    ready: route ? `Ready · ${route}` : "Ready",
+    answering: "Answering…",
+    at_limit: "Ask is at its limit",
+  };
+  askSetState(texts[state.state] || state.state, state.state);
+  askEnableInput(state.state === "ready" && !ask.pending);
+  if (state.state === "off") {
+    await askOpenSettings(true);
+  }
+  await askLoadSettings();
+  askDecorateAccounts();
+}
+
+async function askLoadSettings() {
+  const reply = await askFetch("ask/settings").catch(() => null);
+  if (!reply || !reply.ok) return;
+  ask.settings = reply.data;
+  const privacy = askEl("ask-privacy");
+  const first = ask.settings.config.routes[0];
+  if (first) {
+    const choice = ask.settings.choices.find((c) => c.account === first.account);
+    const company = choice ? askCompanies[choice.provider] || "the account's provider" : "the account's provider";
+    privacy.textContent = `Answers come from ${modelLabel(first.model)} · ${choice ? choice.label : first.account}. Questions and what Ask reads go to ${company}.`;
+    privacy.hidden = false;
+  } else {
+    privacy.hidden = true;
+  }
+}
+
+function askOption(select, value, text, selected) {
+  const option = document.createElement("option");
+  option.value = value;
+  option.textContent = text;
+  option.selected = Boolean(selected);
+  select.append(option);
+}
+
+function askFillModels() {
+  const s = ask.settings;
+  const account = askEl("ask-account").value;
+  const choice = s.choices.find((c) => c.account === account);
+  const routes = s.config.routes;
+  const current = routes[0] && routes[0].account === account ? routes[0].model : "";
+  const larger = routes[1] && routes[1].account === account ? routes[1].model : "";
+  const suggested = s.suggested && s.suggested.account === account ? s.suggested.model : "";
+  const model = askEl("ask-model");
+  const largerSelect = askEl("ask-larger");
+  model.replaceChildren();
+  largerSelect.replaceChildren();
+  askOption(largerSelect, "", "no larger model", !larger);
+  for (const m of (choice && choice.models) || []) {
+    askOption(model, m, modelLabel(m) + (m === suggested ? " (suggested)" : ""), m === (current || suggested));
+    askOption(largerSelect, m, modelLabel(m), m === larger);
+  }
+}
+
+async function askOpenSettings(open) {
+  const setup = askEl("ask-setup");
+  const button = askEl("ask-settings-open");
+  if (!open) {
+    setup.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    return;
+  }
+  await askLoadSettings();
+  const s = ask.settings;
+  if (!s) return;
+  const account = askEl("ask-account");
+  account.replaceChildren();
+  const chosen = (s.config.routes[0] && s.config.routes[0].account) || (s.suggested && s.suggested.account) || "";
+  const usable = s.choices.filter((c) => c.supported);
+  for (const c of usable) {
+    const room = c.weeklyRemainingPercent == null ? "" : ` · ${Math.round(c.weeklyRemainingPercent)}% of the week left`;
+    askOption(account, c.account, `${c.label}${room}`, c.account === chosen);
+  }
+  const held = s.choices.filter((c) => !c.supported).map((c) => c.label);
+  askEl("ask-setup-note").textContent = usable.length
+    ? held.length
+      ? `Ask cannot answer on ${held.join(", ")} yet.`
+      : ""
+    : "No account Ask can answer on is set up yet. Add one in Accounts.";
+  askFillModels();
+  askEl("ask-cap-calls").value = s.config.caps.toolCalls;
+  askEl("ask-cap-seconds").value = s.config.caps.seconds;
+  askEl("ask-cap-day").value = s.config.caps.perDay;
+  askEl("ask-dontkeep").checked = s.config.retention.dontKeep;
+  const on = s.config.routes.length > 0;
+  askEl("ask-save").textContent = on ? "Save" : "Turn on";
+  askEl("ask-save").disabled = usable.length === 0;
+  askEl("ask-turn-off").hidden = !on;
+  askEl("ask-setup-result").textContent = "";
+  setup.hidden = false;
+  button.setAttribute("aria-expanded", "true");
+}
+
+async function askSaveSettings(routes) {
+  const s = ask.settings;
+  const config = {
+    routes,
+    caps: {
+      toolCalls: Number(askEl("ask-cap-calls").value),
+      seconds: Number(askEl("ask-cap-seconds").value),
+      perDay: Number(askEl("ask-cap-day").value),
+    },
+    retention: {
+      days: s.config.retention.days,
+      conversations: s.config.retention.conversations,
+      dontKeep: askEl("ask-dontkeep").checked,
+    },
+  };
+  const reply = await askFetch("ask/settings", { config });
+  askEl("ask-setup-result").textContent = reply.ok
+    ? "Saved."
+    : (reply.data && reply.data.error) || `Not saved (HTTP ${reply.status}).`;
+  if (reply.ok) {
+    if (config.retention.dontKeep) askClearLog();
+    await askOpenSettings(false);
+    await askRefresh();
+  }
+}
+
+function askRoutesFromForm() {
+  const account = askEl("ask-account").value;
+  const model = askEl("ask-model").value;
+  if (!account || !model) return null;
+  const suggested = ask.settings.suggested;
+  const effort = suggested && suggested.account === account && suggested.model === model ? suggested.effort : "";
+  const routes = [{ account, model, effort }];
+  const larger = askEl("ask-larger").value;
+  if (larger && larger !== model) routes.push({ account, model: larger });
+  return routes;
+}
+
+function askClearLog() {
+  askEl("ask-log").replaceChildren();
+  askRemember("");
+}
+
+function askPartNode(part) {
+  if (part.loop) {
+    const a = document.createElement("a");
+    a.href = `./?loop=${encodeURIComponent(part.loop)}`;
+    a.className = "ask-ref";
+    a.textContent = part.loop;
+    return a;
+  }
+  if (part.record) {
+    const a = document.createElement("a");
+    a.href = `memory?record=${encodeURIComponent(part.record)}`;
+    a.className = "ask-ref mono";
+    a.textContent = part.record;
+    return a;
+  }
+  if (part.account) {
+    const span = document.createElement("span");
+    span.className = "ask-ref";
+    span.textContent = part.account;
+    return span;
+  }
+  return document.createTextNode(part.t || "");
+}
+
+function askTurnNode(ex) {
+  let item = document.querySelector(`#ask-log [data-exchange="${CSS.escape(ex.id)}"]`);
+  if (!item) {
+    item = document.createElement("li");
+    item.className = "ask-turn";
+    item.dataset.exchange = ex.id;
+    askEl("ask-log").append(item);
+  }
+  item.replaceChildren();
+  const q = document.createElement("p");
+  q.className = "ask-q";
+  q.textContent = ex.question;
+  item.append(q);
+  const a = document.createElement("div");
+  a.className = "ask-a";
+  if (ex.outcome === "answering") {
+    a.textContent = "Reading…";
+    a.dataset.state = "answering";
+  } else if (ex.outcome === "answered" && ex.answer) {
+    a.append(...ex.answer.parts.map(askPartNode));
+  } else {
+    a.dataset.state = "problem";
+    let text = askOutcomes[ex.outcome] || "Ask could not answer.";
+    if (ex.outcome === "limit" && ex.limitResetsAt) text += ` The first resets at ${clockText(ex.limitResetsAt)}.`;
+    if (ex.outcome === "unknown" && ex.errorClass) text += ` (${ex.errorClass})`;
+    a.textContent = text;
+  }
+  item.append(a);
+  if (ex.outcome === "answered" && ex.answer) {
+    const sources = document.createElement("ul");
+    sources.className = "ask-sources";
+    sources.setAttribute("aria-label", "Sources");
+    const list = ex.answer.sources.length ? ex.answer.sources : [null];
+    for (const src of list) {
+      const li = document.createElement("li");
+      li.className = "chip";
+      li.textContent = src ? `${src.label} · read ${clockText(src.readAt)}` : "no source";
+      sources.append(li);
+    }
+    item.append(sources);
+  }
+  if (ex.outcome !== "answering") {
+    const meta = document.createElement("p");
+    meta.className = "ask-meta";
+    if (ex.route && ex.route.model) {
+      meta.append(document.createTextNode(`${modelLabel(ex.route.model)} · ${ex.route.label || ex.route.account}`));
+    }
+    const routes = ask.settings ? ask.settings.config.routes : [];
+    if (routes.length > (ex.routeIndex || 0) + 1) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn quiet";
+      button.dataset.larger = ex.id;
+      button.textContent = "Ask a larger model";
+      meta.append(button);
+    }
+    item.append(meta);
+  }
+  item.scrollIntoView({ block: "nearest" });
+}
+
+function askWatch(conv) {
+  if (ask.source) ask.source.close();
+  const source = new EventSource(new URL(`ask/${encodeURIComponent(conv)}/events`, api), { withCredentials: true });
+  ask.source = source;
+  source.addEventListener("conversation", (event) => {
+    const c = JSON.parse(event.data);
+    for (const ex of c.exchanges) askTurnNode(ex);
+    const last = c.exchanges[c.exchanges.length - 1];
+    if (!last || last.outcome !== "answering") askFinish();
+  });
+  source.addEventListener("exchange", (event) => {
+    askTurnNode(JSON.parse(event.data));
+    askFinish();
+  });
+  source.addEventListener("error", () => {
+    if (source.readyState === EventSource.CLOSED) askFinish();
+  });
+}
+
+function askFinish() {
+  if (ask.source) {
+    ask.source.close();
+    ask.source = null;
+  }
+  ask.pending = false;
+  askEl("ask-stop").hidden = true;
+  askRefresh();
+}
+
+async function askSend(body) {
+  ask.pending = true;
+  askEnableInput(false);
+  let reply = await askFetch("ask", body);
+  if (reply.status === 404 && body.conversation) {
+    askClearLog();
+    delete body.conversation;
+    reply = await askFetch("ask", body);
+  }
+  if (!reply.ok) {
+    ask.pending = false;
+    askSetState((reply.data && reply.data.error) || `Ask refused the question (HTTP ${reply.status}).`, "problem");
+    askEnableInput(Boolean(ask.info && ask.info.ask && ask.info.ask.state === "ready"));
+    return false;
+  }
+  askRemember(reply.data.conversation);
+  askSetState("Answering…", "answering");
+  askEl("ask-stop").hidden = false;
+  askWatch(reply.data.conversation);
+  return true;
+}
+
+function askDecorateAccounts() {
+  if (view() !== "accounts" || !ask.info || !ask.info.ask) return;
+  askFetch("ask").then((reply) => {
+    if (!reply.ok) return;
+    for (const old of document.querySelectorAll(".ask-use")) old.remove();
+    for (const c of reply.data.byAccount || []) {
+      const row = document.querySelector(`tr[data-account="${CSS.escape(c.label || "")}"] th`);
+      if (!row) continue;
+      const use = document.createElement("span");
+      use.className = "ask-use";
+      use.textContent = `Ask · ${c.questions} ${c.questions === 1 ? "question" : "questions"} today`;
+      row.append(use);
+    }
+  });
+}
+
+function askInit() {
+  const form = askEl("ask-form");
+  if (!form) return;
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const input = askEl("ask-input");
+    const question = input.value.trim();
+    if (!question || ask.pending) return;
+    const body = { question };
+    if (ask.conv) body.conversation = ask.conv;
+    if (await askSend(body)) input.value = "";
+  });
+  askEl("ask-stop").addEventListener("click", () => {
+    if (ask.conv) askFetch(`ask/${encodeURIComponent(ask.conv)}/stop`, {});
+  });
+  askEl("ask-log").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-larger]");
+    if (button && ask.conv && !ask.pending) askSend({ conversation: ask.conv, larger: button.dataset.larger });
+  });
+  askEl("ask-settings-open").addEventListener("click", () => {
+    askOpenSettings(askEl("ask-setup").hidden);
+  });
+  askEl("ask-account").addEventListener("change", askFillModels);
+  askEl("ask-setup").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const routes = askRoutesFromForm();
+    if (routes) askSaveSettings(routes);
+  });
+  askEl("ask-turn-off").addEventListener("click", () => askSaveSettings([]));
+  askEl("ask-clear").addEventListener("click", async () => {
+    const reply = await askFetch("ask/clear", {});
+    askEl("ask-setup-result").textContent = reply.ok ? "History cleared." : "History could not be cleared.";
+    if (reply.ok) askClearLog();
+  });
+  ask.conv = askStoredConversation();
+  askRefresh().then(() => {
+    if (ask.conv && ask.info && ask.info.ask) {
+      askFetch(`ask/${encodeURIComponent(ask.conv)}`).then((reply) => {
+        if (!reply.ok) {
+          askRemember("");
+          return;
+        }
+        for (const ex of reply.data.exchanges) askTurnNode(ex);
+        const last = reply.data.exchanges[reply.data.exchanges.length - 1];
+        if (last && last.outcome === "answering") {
+          ask.pending = true;
+          askEnableInput(false);
+          askEl("ask-stop").hidden = false;
+          askWatch(ask.conv);
+        }
+      });
+    }
+  });
+}
+
+document.addEventListener("DOMContentLoaded", askInit);

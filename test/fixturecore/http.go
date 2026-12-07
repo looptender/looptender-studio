@@ -44,7 +44,20 @@ func (c *Core) API() http.Handler {
 			respond(w)(c.MemoryDue(r.Context()))
 		case "memory/decisions":
 			respond(w)(c.MemoryDecisions(r.Context()))
+		case "skills":
+			respond(w)(c.Skills(r.Context(), r.URL.Query().Get("identifiers") == "1"))
 		default:
+			if parts := strings.Split(path, "/"); len(parts) >= 4 && parts[0] == "work" && parts[2] == "lanes" {
+				switch {
+				case len(parts) == 4:
+					respond(w)(c.WorkLane(r.Context(), parts[1], parts[3]))
+				case len(parts) == 5 && parts[4] == "report":
+					respond(w)(c.WorkReport(r.Context(), parts[1], parts[3]))
+				default:
+					http.NotFound(w, r)
+				}
+				return
+			}
 			if id, ok := strings.CutPrefix(path, "memory/record/"); ok && id != "" {
 				respond(w)(c.MemoryRecord(r.Context(), id))
 				return

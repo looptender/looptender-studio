@@ -32,7 +32,7 @@ func TestPageShowsTheFixtureFleet(t *testing.T) {
 		t.Fatalf("status %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"example-site", "Resume…", "claude-a", "9%/h", "antigravity-a", "Grok Build", "no reading", "Inactive 1 · archived 1", "near wake limit", "Not connected yet"} {
+	for _, want := range []string{"example-site", "Resume…", "claude-a", "9%/h", "antigravity-a", "Grok Build", "no reading", "Inactive 1 · archived 1", "near wake limit", "Ask is off", "Don't keep history"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -104,7 +104,7 @@ func (b brokenBackend) Snapshot(context.Context) (json.RawMessage, error) { retu
 func TestUnreadableCoreShowsAnErrorLine(t *testing.T) {
 	cases := map[string]brokenBackend{
 		"core error":   {err: errors.New("core is not running")},
-		"other schema": {snapshot: json.RawMessage(`{"schemaVersion":2}`)},
+		"other schema": {snapshot: json.RawMessage(`{"schemaVersion":3}`)},
 		"not json":     {snapshot: json.RawMessage(`<html>`)},
 	}
 	for name, b := range cases {
@@ -240,6 +240,7 @@ func TestEachSectionHasItsPage(t *testing.T) {
 		"/memory":              {"private · loopback", "Re-check codex-a", "Confirm on your device · nothing changed", "Recent decisions", "MEMORY.md"},
 		"/?loop=k-api":         {`class="loop-detail"`, "Wakes used <strong>59</strong> of 200", "it stops at the cap", `data-action="pause"`},
 		"/board?view=accounts": {`id="board-meta"`, "Runs out"},
+		"/skills":              {"4 skills · 2 in more than one place · 1 with differing copies · 1 broken link", "copies differ", "sha256:3f2a9c0d41be", "Codex · you", "Claude Code · example-app", "read-only"},
 	}
 	for path, wants := range cases {
 		body := get(t, h, path).Body.String()
@@ -310,5 +311,27 @@ func TestMemoryEventsCarryOnlyTheCounts(t *testing.T) {
 	first := readBoard(t, bufio.NewReader(resp.Body))
 	if !strings.Contains(first, `data-due="1"`) || strings.Contains(first, "Loops and lanes") || strings.Contains(first, "Re-check") {
 		t.Errorf("memory stream frame = %q, want the counts only", first)
+	}
+}
+
+func TestSkillsPageShowsNoPathsAndLiesInTheNav(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	body := get(t, h, "/skills").Body.String()
+	for _, bad := range []string{"~/.claude/skills", "/work/example-app", "/archive"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("skills page shows the path %q without identifiers", bad)
+		}
+	}
+	order := []string{`<span class="nav-label">Overview`, `<span class="nav-label">Accounts`, `<span class="nav-label">Memory`, `<span class="nav-label">Skills`, `<span class="nav-label">Ask`}
+	last := -1
+	for _, label := range order {
+		i := strings.Index(body, label)
+		if i <= last {
+			t.Fatalf("nav order: %q at %d after %d", label, i, last)
+		}
+		last = i
+	}
+	if !strings.Contains(body, `href="skills" aria-current="page"`) {
+		t.Errorf("skills is not the current page")
 	}
 }

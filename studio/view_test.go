@@ -301,3 +301,45 @@ func TestBoardNamesProvidersAndFoldsFinishedLanes(t *testing.T) {
 		t.Errorf("live lanes = %+v / %+v", live.Items, live.Folded)
 	}
 }
+
+func TestOverviewLanesShowTitleContextAndClickThrough(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	snap := Snapshot{SchemaVersion: 2, ReadAt: now, Complete: true,
+		Accounts: AccountsPart{State: "available", Complete: true, Items: []Account{}},
+		Loops: []Loop{
+			{Key: "k-api", Name: "Example API", State: "supervising", Phrase: "Supervising", Lanes: LanesPart{Availability: "available", Usage: "not_reported", Items: []Lane{
+				{Number: 1, State: "working", Phrase: "Working", Title: "usage reading"},
+				{Number: 2, State: "failed", Phrase: "Failed", Title: "quota sync", Reason: "Its conversation reported an error at the loop's last check."},
+				{Number: 3, State: "working", Phrase: "Working"},
+			}}},
+		},
+		Work: &WorkPart{
+			Availability: "available",
+			Usage:        "not_reported",
+			PullRequests: "not_reported",
+			Items: []WorkItem{{
+				Loop: "k-api",
+				Lanes: []WorkLane{
+					{ID: "usage-reading", Kind: "native", Name: "usage reading", Harness: "codex", State: "working", Phrase: "Working"},
+				},
+			}},
+		},
+	}
+	b := buildBoard(snap, now, "")
+	if len(b.Loops) != 1 {
+		t.Fatalf("loops = %d", len(b.Loops))
+	}
+	loop := b.Loops[0]
+	if len(loop.Items) != 2 || len(loop.Folded) != 1 {
+		t.Fatalf("items=%d folded=%d", len(loop.Items), len(loop.Folded))
+	}
+	if loop.Items[0].Name != "usage reading" || loop.Items[0].Href != "work?lane=usage-reading&loop=k-api" || loop.Items[0].Context != "Codex" {
+		t.Errorf("matched work lane = %+v", loop.Items[0])
+	}
+	if loop.Items[1].Name != "Lane 3" || loop.Items[1].Href != "?loop=k-api" || loop.Items[1].Context != "" {
+		t.Errorf("redacted fallback lane = %+v", loop.Items[1])
+	}
+	if loop.Folded[0].Name != "quota sync" || loop.Folded[0].Href != "?loop=k-api" || !strings.Contains(loop.Folded[0].Context, "reported an error") {
+		t.Errorf("folded failed lane = %+v", loop.Folded[0])
+	}
+}
