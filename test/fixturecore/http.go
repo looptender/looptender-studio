@@ -36,7 +36,19 @@ func (c *Core) API() http.Handler {
 			respond(w)(c.Snapshot(r.Context()))
 		case "events":
 			c.events(w, r)
+		case "memory/index":
+			respond(w)(c.MemoryIndex(r.Context()))
+		case "memory/recall":
+			respond(w)(c.MemoryRecall(r.Context(), r.URL.Query().Get("q")))
+		case "memory/due":
+			respond(w)(c.MemoryDue(r.Context()))
+		case "memory/decisions":
+			respond(w)(c.MemoryDecisions(r.Context()))
 		default:
+			if id, ok := strings.CutPrefix(path, "memory/record/"); ok && id != "" {
+				respond(w)(c.MemoryRecord(r.Context(), id))
+				return
+			}
 			http.NotFound(w, r)
 		}
 	})

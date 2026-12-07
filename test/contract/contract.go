@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -154,6 +155,17 @@ func (s *Schema) check(node map[string]any, value any, path string, problems *[]
 			}
 			if _, err := time.Parse(time.RFC3339Nano, str); err != nil {
 				fail("%q is not a date-time", str)
+			}
+		case "pattern":
+			str, ok := value.(string)
+			if !ok {
+				continue
+			}
+			re, err := regexp.Compile(arg.(string))
+			if err != nil {
+				fail("bad pattern %q: %v", arg, err)
+			} else if !re.MatchString(str) {
+				fail("%q does not match %s", str, arg)
 			}
 		case "minimum":
 			n, ok := value.(json.Number)

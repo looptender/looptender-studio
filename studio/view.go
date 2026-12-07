@@ -2,6 +2,8 @@ package studio
 
 import (
 	"math"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,29 +30,37 @@ type Cell struct {
 	Value string
 	Class string
 	Note  *Note
+	Bar   *Bar
 }
 
-type Tile struct {
-	Label string
-	Sub   string
-	Value string
+type Bar struct {
+	Width int
 	Class string
-	Note  *Note
 }
 
 type NeedView struct {
 	Key     string
 	Loop    string
 	Label   string
+	Class   string
 	Age     string
 	Reason  string
 	Actions []ActionView
 }
 
 type ActionView struct {
-	Action string
-	Label  string
-	Loop   string
+	Action  string
+	Label   string
+	Loop    string
+	Href    string
+	Primary bool
+}
+
+type UsageCard struct {
+	Label   string
+	Parts   []Cell
+	Reading bool
+	Bar     Bar
 }
 
 type AccountView struct {
@@ -71,17 +81,28 @@ type LaneView struct {
 }
 
 type LoopView struct {
-	Key     string
-	Name    string
-	Route   []string
-	Account Cell
-	State   Cell
-	Burn    Cell
-	Lanes   Cell
-	Checked Cell
-	Sends   Cell
-	Items   []LaneView
-	Omitted int
+	Key      string
+	Name     string
+	Reason   string
+	Route    []string
+	Account  Cell
+	State    Cell
+	Cadence  []string
+	Burn     Cell
+	Lanes    Cell
+	Checked  Cell
+	Wakes    *Wakes
+	Items    []LaneView
+	Omitted  int
+	Actions  []ActionView
+	Selected bool
+}
+
+type Wakes struct {
+	Used  int
+	Max   int
+	Class string
+	Note  *Note
 }
 
 type Board struct {
@@ -89,21 +110,25 @@ type Board struct {
 	Build       string
 	ReadAge     string
 	Partial     *Note
-	Tiles       []Tile
+	Counts      string
 	Needs       []NeedView
+	Usage       []UsageCard
 	WindowNames []string
 	Accounts    []AccountView
+	Reading     int
+	NoReading   []string
 	Loops       []LoopView
 	Resting     []LoopView
 	Inactive    int
 	Archived    int
+	Selected    *LoopView
 }
 
 const dash = "—"
 
 var muted = Cell{Value: dash, Class: "muted"}
 
-func buildBoard(snap Snapshot, now time.Time) Board {
+func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	notes := &noteSet{}
 	b := Board{
 		Build:    snap.Build,
@@ -118,16 +143,32 @@ func buildBoard(snap Snapshot, now time.Time) Board {
 	for _, a := range snap.Accounts.Items {
 		accounts[a.Label] = a
 	}
-	b.Tiles = buildTiles(snap, notes)
+	b.Counts = countsLine(snap.Summary)
 	for _, n := range snap.NeedsYou {
 		b.Needs = append(b.Needs, buildNeed(n, now))
+	}
+	for _, l := range snap.Loops {
+		if n, ok := wakeNeed(l); ok {
+			b.Needs = append(b.Needs, n)
+		}
 	}
 	b.WindowNames = windowNames(snap.Accounts.Items)
 	for _, a := range snap.Accounts.Items {
 		b.Accounts = append(b.Accounts, buildAccount(a, b.WindowNames, now, notes))
+		b.Usage = append(b.Usage, usageCard(a))
+		if a.State == "reported" {
+			b.Reading++
+		} else {
+			b.NoReading = append(b.NoReading, a.Label)
+		}
 	}
 	for _, l := range snap.Loops {
 		v := buildLoop(l, accounts, now, notes)
+		if l.Key == selected && selected != "" {
+			v.Selected = true
+			detail := v
+			b.Selected = &detail
+		}
 		if l.Inactive || l.Archived {
 			b.Resting = append(b.Resting, v)
 		} else {
@@ -137,33 +178,94 @@ func buildBoard(snap Snapshot, now time.Time) Board {
 	return b
 }
 
-func buildTiles(snap Snapshot, notes *noteSet) []Tile {
-	s := snap.Summary
-	tile := func(label string, n int, class string) Tile {
-		t := Tile{Label: label, Value: strconv.Itoa(n)}
-		if n > 0 {
-			t.Class = class
+func (b Board) NoReadingText() string {
+	n := len(b.NoReading)
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return b.NoReading[0] + " reports no usage reading yet."
+	}
+	return strings.Join(b.NoReading[:n-1], ", ") + " and " + b.NoReading[n-1] + " report no usage reading yet."
+}
+
+func countsLine(s Summary) string {
+	parts := []string{plural(s.Loops, "loop"), plural(s.Lanes, "lane")}
+	if s.Inactive > 0 {
+		parts = append(parts, strconv.Itoa(s.Inactive)+" inactive")
+	}
+	return strings.Join(parts, " · ")
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return strconv.Itoa(n) + " " + word + "s"
+}
+
+func nearWakeCap(s *Sends) bool {
+	return s != nil && s.Max > 0 && s.Used*10 >= s.Max*9
+}
+
+func wakeNeed(l Loop) (NeedView, bool) {
+	if l.Inactive || l.Archived || !nearWakeCap(l.Sends) {
+		return NeedView{}, false
+	}
+	return NeedView{
+		Key:    l.Key,
+		Loop:   l.Name,
+		Label:  "near wake limit",
+		Class:  "wake",
+		Age:    dash,
+		Reason: l.Name + " is close to its wake limit (" + strconv.Itoa(l.Sends.Used) + "/" + strconv.Itoa(l.Sends.Max) + ").",
+		Actions: []ActionView{{
+			Label: "Review…",
+			Loop:  l.Name,
+			Href:  "?loop=" + url.QueryEscape(l.Key),
+		}},
+	}, true
+}
+
+func usageCard(a Account) UsageCard {
+	c := UsageCard{Label: a.Label}
+	if a.State != "reported" {
+		return c
+	}
+	for i, w := range a.Windows {
+		if i == 2 {
+			break
 		}
-		return t
+		cell := windowCell(w)
+		cell.Label = w.Name
+		c.Parts = append(c.Parts, cell)
 	}
-	tiles := []Tile{
-		tile("loops", s.Loops, ""),
-		tile("working", s.Working, "good"),
-		tile("needs you", s.NeedsYou, "attn"),
-		tile("at limit", s.AtLimit, "limit"),
-		tile("lanes", s.Lanes, ""),
-		tile("inactive", s.Inactive, ""),
+	c.Reading = len(c.Parts) > 0
+	if len(a.Windows) > 0 && a.Windows[0].UsedPercent != nil {
+		c.Bar = Bar{Width: barWidth(*a.Windows[0].UsedPercent), Class: "good"}
+		if a.Warning != "" {
+			c.Bar.Class = "attn"
+		}
 	}
-	tiles[0].Note = notes.note("Loops neither archived nor inactive.")
-	if label, w, ok := fastestBurn(snap.Accounts.Items); ok {
-		tiles = append(tiles, Tile{
-			Label: "top burn",
-			Sub:   label,
-			Value: burnText(*w.Burn.PercentPerHour),
-			Note:  notes.note("Fastest use of any account window, in points of its " + w.Name + " window per hour."),
-		})
+	return c
+}
+
+func barWidth(p float64) int {
+	return int(math.Round(max(0, min(100, p))))
+}
+
+func windowBar(w Window) *Bar {
+	if w.UsedPercent == nil {
+		return &Bar{}
 	}
-	return tiles
+	b := &Bar{Width: barWidth(*w.UsedPercent), Class: "good"}
+	switch {
+	case *w.UsedPercent >= 100:
+		b.Class = "limit"
+	case w.Burn != nil && w.Burn.BeforeReset != nil && *w.Burn.BeforeReset:
+		b.Class = "attn"
+	}
+	return b
 }
 
 func projected(w Window) bool {
@@ -202,20 +304,6 @@ func earlier(a, b *time.Time) bool {
 	return b == nil || a.Before(*b)
 }
 
-func fastestBurn(accounts []Account) (string, Window, bool) {
-	var label string
-	var best Window
-	found := false
-	for _, a := range accounts {
-		for _, w := range a.Windows {
-			if projected(w) && (!found || *w.Burn.PercentPerHour > *best.Burn.PercentPerHour) {
-				label, best, found = a.Label, w, true
-			}
-		}
-	}
-	return label, best, found
-}
-
 var waitingLabels = map[string]string{
 	"asked":  "asked you",
 	"held":   "on hold",
@@ -228,13 +316,13 @@ func buildNeed(n Need, now time.Time) NeedView {
 	if label == "" {
 		label = words(n.Kind)
 	}
-	v := NeedView{Key: n.Key, Loop: n.Loop, Label: label, Reason: n.Reason, Age: dash}
+	v := NeedView{Key: n.Key, Loop: n.Loop, Label: label, Class: "attn", Reason: n.Reason, Age: dash}
 	if n.Since != nil {
 		v.Age = age(now, *n.Since)
 	}
 	for _, a := range n.Actions {
 		if a == "resume" {
-			v.Actions = append(v.Actions, ActionView{Action: a, Label: "Resume…", Loop: n.Loop})
+			v.Actions = append(v.Actions, ActionView{Action: a, Label: "Resume…", Loop: n.Loop, Primary: true})
 		}
 	}
 	return v
@@ -258,7 +346,7 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 	v := AccountView{Label: a.Label, Provider: a.Provider}
 	if a.State != "reported" {
 		for _, name := range windowNames {
-			v.Windows = append(v.Windows, labelled(name, muted))
+			v.Windows = append(v.Windows, labelled(name, withEmptyBar(muted)))
 		}
 		v.Resets, v.Burn, v.RunsOut = muted, muted, muted
 		v.Loops = loopsCell(a, notes)
@@ -273,10 +361,12 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 	for _, name := range windowNames {
 		w, ok := byName[name]
 		if !ok {
-			v.Windows = append(v.Windows, labelled(name, muted))
+			v.Windows = append(v.Windows, labelled(name, withEmptyBar(muted)))
 			continue
 		}
-		v.Windows = append(v.Windows, labelled(name, windowCell(w)))
+		cell := windowCell(w)
+		cell.Bar = windowBar(w)
+		v.Windows = append(v.Windows, labelled(name, cell))
 		if !w.Ended && earlier(w.ResetsAt, soonest) {
 			soonest = w.ResetsAt
 		}
@@ -296,6 +386,11 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 		}
 	}
 	return v
+}
+
+func withEmptyBar(c Cell) Cell {
+	c.Bar = &Bar{}
+	return c
 }
 
 func labelled(label string, c Cell) Cell {
@@ -375,8 +470,7 @@ var stateGroups = map[string]string{
 }
 
 var laneStates = map[string]string{
-	"working": "good",
-	"failed":  "warn",
+	"failed": "warn",
 }
 
 func stateClass(groups map[string]string, state string) string {
@@ -391,16 +485,19 @@ func buildLoop(l Loop, accounts map[string]Account, now time.Time, notes *noteSe
 	if phrase == "" {
 		phrase = words(l.State)
 	}
+	class := stateClass(stateGroups, l.State)
 	v := LoopView{
 		Key:     l.Key,
 		Name:    l.Name,
-		Route:   nonEmpty(l.Provider, l.Model),
-		State:   Cell{Value: phrase, Class: stateClass(stateGroups, l.State), Note: notes.note(l.Reason)},
+		Reason:  l.Reason,
+		Route:   nonEmpty(l.Account, firstNonEmpty(l.Model, l.Provider)),
+		State:   Cell{Value: phrase, Class: class, Note: notes.note(l.Reason)},
+		Cadence: cadence(class, l.Inactive || l.Archived),
 		Account: muted,
 		Burn:    muted,
 		Checked: muted,
-		Sends:   muted,
 		Omitted: l.Lanes.Omitted,
+		Actions: loopActions(l),
 	}
 	if l.Account != "" {
 		v.Account = Cell{Value: l.Account}
@@ -417,9 +514,9 @@ func buildLoop(l Loop, accounts map[string]Account, now time.Time, notes *noteSe
 		v.Checked = Cell{Value: age(now, *l.CheckedAt)}
 	}
 	if l.Sends != nil {
-		v.Sends = Cell{Value: strconv.Itoa(l.Sends.Used) + "/" + strconv.Itoa(l.Sends.Max)}
-		if l.Sends.Max > 0 && l.Sends.Used*10 >= l.Sends.Max*9 {
-			v.Sends.Class = "strong"
+		v.Wakes = &Wakes{Used: l.Sends.Used, Max: l.Sends.Max, Note: notes.note(wakesHint)}
+		if nearWakeCap(l.Sends) {
+			v.Wakes.Class = "attn"
 		}
 	}
 	count := len(l.Lanes.Items) + l.Lanes.Omitted
@@ -427,7 +524,7 @@ func buildLoop(l Loop, accounts map[string]Account, now time.Time, notes *noteSe
 	switch l.Lanes.Availability {
 	case "available":
 	case "none", "":
-		v.Lanes = Cell{Value: "0", Class: "muted"}
+		v.Lanes = Cell{Value: dash, Class: "muted"}
 	default:
 		v.Lanes.Class = "muted"
 		v.Lanes.Note = notes.note("Lane list is " + words(l.Lanes.Availability) + ".")
@@ -443,7 +540,7 @@ func buildLoop(l Loop, accounts map[string]Account, now time.Time, notes *noteSe
 		}
 		lv := LaneView{
 			Name:  name,
-			State: Cell{Value: lane.Phrase, Class: stateClass(laneStates, lane.State)},
+			State: Cell{Value: lane.Phrase, Class: laneClass(lane.State)},
 			Burn:  muted,
 		}
 		if i == 0 {
@@ -452,6 +549,55 @@ func buildLoop(l Loop, accounts map[string]Account, now time.Time, notes *noteSe
 		v.Items = append(v.Items, lv)
 	}
 	return v
+}
+
+const wakesHint = "Messages Looptender sent to keep this loop going; it stops at the cap."
+
+var actionLabels = map[string]string{"pause": "Pause", "stop": "Stop…", "resume": "Resume…"}
+
+func loopActions(l Loop) []ActionView {
+	var out []ActionView
+	for _, a := range []string{"resume", "pause", "stop"} {
+		if slices.Contains(l.Can, a) {
+			out = append(out, ActionView{Action: a, Label: actionLabels[a], Loop: l.Name, Primary: a == "resume"})
+		}
+	}
+	return out
+}
+
+func laneClass(state string) string {
+	if state == "working" {
+		return "work"
+	}
+	return stateClass(laneStates, state)
+}
+
+func cadence(class string, resting bool) []string {
+	ticks := make([]string, 11)
+	switch {
+	case resting:
+		for i := range ticks {
+			ticks[i] = "off"
+		}
+	case class == "good":
+		ticks[9] = "on"
+	case class == "attn":
+		ticks[8], ticks[9], ticks[10] = "gate", "gate", "off"
+	case class == "limit":
+		ticks[8], ticks[9], ticks[10] = "lim", "off", "off"
+	case class == "warn":
+		ticks[9], ticks[10] = "fail", "off"
+	}
+	return ticks
+}
+
+func firstNonEmpty(parts ...string) string {
+	for _, p := range parts {
+		if p != "" {
+			return p
+		}
+	}
+	return ""
 }
 
 func words(s string) string {

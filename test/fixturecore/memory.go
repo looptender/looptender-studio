@@ -1,0 +1,248 @@
+package fixturecore
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/looptender/looptender-studio/studio"
+)
+
+type memoryRecord struct {
+	record  studio.MemoryRecord
+	summary string
+	line    string
+	indexed bool
+}
+
+func day(text string) time.Time {
+	t, err := time.Parse(time.RFC3339, text)
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+func ref(id, title, summary string) studio.RecordRef {
+	return studio.RecordRef{ID: id, Title: title, Summary: summary}
+}
+
+var memoryRecords = []memoryRecord{
+	{
+		summary: "Keep codex-a as the last route for example-batch; it carries the nightly report.",
+		line:    "owner 2026-11-28: codex-a goes last; supersedes the 2026-11-20 order",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "route-order-example-batch", Kind: "decision", Status: "current",
+			Title: "Route order for example-batch",
+			Claim: "Keep codex-a as the last route for example-batch. It carries the nightly report, and its week resets on Mondays.",
+			Words: "codex-a goes last for batch, it's the nightly one",
+			Provenance: studio.Provenance{
+				Source: "owner, in conversation", RecordedAt: day("2026-11-28T14:02:00Z"), By: "coordinator",
+				File: "route-order-example-batch.md", Digest: "sha256:4f1c…e2a9",
+			},
+			Supersedes: []studio.RecordRef{ref("route-order-2026-11-20", "Route order (Nov 20)", "codex-a first for batch work")},
+			Related: []studio.RecordRef{
+				ref("preferred-routes", "Preferred routes", ""),
+				ref("calm-by-default", "Calm by default", ""),
+			},
+		},
+	},
+	{
+		summary: "Work does not stop while any route can take it; a loop returns to its most preferred route.",
+		line:    "reference 2026-11-15: work goes on while any route can take it",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "preferred-routes", Kind: "reference", Status: "current",
+			Title: "Preferred routes",
+			Claim: "Work does not stop while any route can take it; a loop returns to its most preferred route.",
+			Provenance: studio.Provenance{
+				Source: "project docs", RecordedAt: day("2026-11-15T10:20:00Z"), By: "coordinator",
+				File: "preferred-routes.md", Digest: "sha256:9a02…77c1",
+			},
+			Related: []studio.RecordRef{ref("route-order-example-batch", "Route order for example-batch", "")},
+		},
+	},
+	{
+		summary: "codex-a first for batch work.",
+		record: studio.MemoryRecord{
+			ID: "route-order-2026-11-20", Kind: "decision", Status: "superseded",
+			Title: "Route order (Nov 20)",
+			Claim: "codex-a first for batch work.",
+			Words: "put codex-a first for the batch loop",
+			Provenance: studio.Provenance{
+				Source: "owner, in conversation", RecordedAt: day("2026-11-20T08:45:00Z"), By: "coordinator",
+				File: "route-order-2026-11-20.md", Digest: "sha256:c3d8…0b14",
+			},
+			SupersededBy: []studio.RecordRef{ref("route-order-example-batch", "Route order for example-batch", "codex-a goes last")},
+		},
+	},
+	{
+		summary: "Block on Low findings; list nits for follow-up.",
+		line:    "owner 2026-11-20: block on Low findings; list nits for follow-up",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "review-level-standard", Kind: "decision", Status: "current",
+			Title: "Review level is standard",
+			Claim: "Block on Low findings until each is fixed or answered; list nits for follow-up.",
+			Words: "standard is fine, block on lows",
+			Provenance: studio.Provenance{
+				Source: "owner, in conversation", RecordedAt: day("2026-11-20T16:10:00Z"), By: "coordinator",
+				File: "review-level-standard.md", Digest: "sha256:51be…a3f0",
+			},
+		},
+	},
+	{
+		summary: "Brand blue for facts; amber only when you must act.",
+		line:    "owner 2026-12-01: brand blue for facts; amber only when you must act",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "calm-by-default", Kind: "decision", Status: "current",
+			Title: "Calm by default",
+			Claim: "Use brand blue for facts. Use amber only when a person must act.",
+			Words: "calm by default, colour only when I need to do something",
+			Provenance: studio.Provenance{
+				Source: "owner, in conversation", RecordedAt: day("2026-12-01T11:30:00Z"), By: "coordinator",
+				File: "calm-by-default.md", Digest: "sha256:0e7a…19d2",
+			},
+		},
+	},
+	{
+		summary: "A docs upkeep pass after every few merged pull requests.",
+		line:    "owner 2026-12-06: docs upkeep pass after every few merges",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "docs-upkeep", Kind: "decision", Status: "current",
+			Title: "Docs upkeep after every few merges",
+			Claim: "After every few merged pull requests, one docs lane checks the roadmap and privacy statements.",
+			Words: "keep the docs current as we go",
+			Provenance: studio.Provenance{
+				Source: "owner, in conversation", RecordedAt: day("2026-12-06T09:05:00Z"), By: "coordinator",
+				File: "docs-upkeep.md", Digest: "sha256:7d44…b812",
+			},
+		},
+	},
+	{
+		summary: "Reading private memory from another device needs a passkey sign-in.",
+		line:    "owner 2026-12-07: private memory needs a passkey from another device",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "private-memory-passkey", Kind: "decision", Status: "current",
+			Title: "Private memory needs a passkey remotely",
+			Claim: "Memory stays on loopback. Reading it from another device needs a passkey sign-in.",
+			Words: "memory is private, passkey if remote",
+			Provenance: studio.Provenance{
+				Source: "owner, in conversation", RecordedAt: day("2026-12-07T08:15:00Z"), By: "coordinator",
+				File: "private-memory-passkey.md", Digest: "sha256:aa90…5c3e",
+			},
+		},
+	},
+}
+
+func memoryReply(v any) (json.RawMessage, error) {
+	return json.Marshal(v)
+}
+
+func (c *Core) MemoryIndex(context.Context) (json.RawMessage, error) {
+	idx := studio.MemoryIndex{
+		SchemaVersion: studio.SchemaVersion,
+		ReadAt:        c.now().UTC().Truncate(time.Second),
+		Store:         studio.MemoryStore{Name: "example-project", Records: len(memoryRecords), Reach: "loopback"},
+		File:          "MEMORY.md",
+		Entries:       []studio.IndexEntry{},
+	}
+	for _, m := range memoryRecords {
+		if m.indexed {
+			idx.Entries = append(idx.Entries, studio.IndexEntry{ID: m.record.ID, Title: m.record.Title, Line: m.line})
+		}
+	}
+	return memoryReply(idx)
+}
+
+func (c *Core) MemoryRecall(_ context.Context, query string) (json.RawMessage, error) {
+	words := strings.Fields(strings.ToLower(query))
+	type scored struct {
+		score  int
+		result studio.RecallResult
+	}
+	var found []scored
+	for _, m := range memoryRecords {
+		text := strings.ToLower(m.record.ID + " " + m.record.Title + " " + m.summary)
+		score := 0
+		for _, w := range words {
+			if strings.Contains(text, w) {
+				score++
+			}
+		}
+		if score == 0 {
+			continue
+		}
+		if m.record.Status == "current" {
+			score *= 2
+		}
+		r := m.record
+		found = append(found, scored{score, studio.RecallResult{
+			ID: r.ID, Title: r.Title, Kind: r.Kind, Status: r.Status, Summary: m.summary,
+			File: r.Provenance.File, RecordedAt: r.Provenance.RecordedAt,
+		}})
+	}
+	slices.SortStableFunc(found, func(a, b scored) int { return b.score - a.score })
+	out := studio.MemoryRecall{SchemaVersion: studio.SchemaVersion, Query: query, Results: []studio.RecallResult{}}
+	for _, f := range found {
+		out.Results = append(out.Results, f.result)
+	}
+	return memoryReply(out)
+}
+
+func (c *Core) MemoryDue(context.Context) (json.RawMessage, error) {
+	now := c.now().UTC().Truncate(time.Second)
+	acts := []string{"resolve", "defer"}
+	return memoryReply(studio.MemoryDue{
+		SchemaVersion: studio.SchemaVersion,
+		ReadAt:        now,
+		Items: []studio.DueItem{
+			{ID: "recheck-codex-reset", Title: "Re-check codex-a's weekly reset before the next example-batch handoff", State: "due", Label: "Due now", Trigger: "when example-batch waits on a limit", FiredAt: at(now.Add(-2 * time.Hour)), Actions: acts},
+			{ID: "ask-tag-release", Title: "Ask about tagging v0.5.0", State: "upcoming", Label: "in 2d", Trigger: "on " + now.Add(48*time.Hour).Format("2006-01-02"), Actions: acts},
+			{ID: "refresh-roadmap", Title: "Refresh the roadmap", State: "upcoming", Label: "1 PR to go", Trigger: "after 3 merged PRs · 2 so far", Actions: acts},
+		},
+	})
+}
+
+func (c *Core) MemoryDecisions(context.Context) (json.RawMessage, error) {
+	var items []studio.DecisionItem
+	for _, m := range memoryRecords {
+		if m.record.Kind == "decision" && m.record.Status == "current" {
+			items = append(items, studio.DecisionItem{ID: m.record.ID, Title: m.record.Title, DecidedAt: m.record.Provenance.RecordedAt})
+		}
+	}
+	slices.SortStableFunc(items, func(a, b studio.DecisionItem) int { return b.DecidedAt.Compare(a.DecidedAt) })
+	omitted := 0
+	if len(items) > 4 {
+		omitted = len(items) - 4
+		items = items[:4]
+	}
+	return memoryReply(studio.MemoryDecisions{SchemaVersion: studio.SchemaVersion, Items: items, Omitted: omitted})
+}
+
+func (c *Core) MemoryRecord(_ context.Context, id string) (json.RawMessage, error) {
+	for _, m := range memoryRecords {
+		if m.record.ID == id {
+			r := m.record
+			r.SchemaVersion = studio.SchemaVersion
+			if r.Supersedes == nil {
+				r.Supersedes = []studio.RecordRef{}
+			}
+			if r.SupersededBy == nil {
+				r.SupersededBy = []studio.RecordRef{}
+			}
+			if r.Related == nil {
+				r.Related = []studio.RecordRef{}
+			}
+			return memoryReply(r)
+		}
+	}
+	return nil, &Refusal{Status: http.StatusNotFound, Text: "No such record."}
+}

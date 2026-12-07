@@ -1,0 +1,106 @@
+{{define "memory"}}
+{{$m := .Memory}}
+<div class="wrap wide">
+<header class="page-head">
+<div><h1>Memory</h1><p class="page-sub">Cortex{{if $m.Store}} · {{$m.Store}} · {{$m.Records}} records{{end}}</p></div>
+<div class="head-tools">
+{{if $m.Reach}}<span class="chip" title="Memory is read on this device only; another device would need a passkey sign-in.">{{template "icon" "lock"}}private · {{$m.Reach}}</span>{{end}}
+{{template "ask-button"}}
+</div>
+</header>
+{{if not $m.Available}}
+<p class="calm-line">This Looptender core does not serve memory reads yet.</p>
+{{else}}
+{{if $m.Error}}<p class="error-line" role="alert">Can't read memory. <span class="sub">{{$m.Error}}</span></p>{{end}}
+<form class="search" role="search" action="memory" method="get">
+<label for="memory-q" class="visually-hidden">Search memory</label>
+{{template "icon" "search"}}
+<input id="memory-q" name="q" type="search" value="{{$m.Query}}" placeholder="Search memory" autocomplete="off">
+<span class="chip mono">cortex recall</span>
+</form>
+<div class="mem-grid">
+<div class="mem-l">
+<section aria-labelledby="h-due">
+<div class="section-head"><h2 id="h-due">Due <span class="count-badge{{if $m.DueNow}} attn{{end}}">{{$m.DueNow}}</span></h2><span class="hint-line">cortex due · resolve and defer ask you to confirm</span></div>
+{{if $m.DueError}}<p class="error-line" role="alert">Can't read due items. <span class="sub">{{$m.DueError}}</span></p>
+{{else if $m.Due}}
+<ul class="due-list">
+{{range $d := $m.Due}}
+<li class="due {{$d.Class}}" data-due="{{$d.ID}}">
+<span class="due-icon {{$d.Class}}">{{if eq $d.Class "attn"}}{{template "icon" "pause"}}{{else}}{{template "icon" "ring"}}{{end}}</span>
+<div class="due-body">
+<p class="due-title">{{$d.Title}}</p>
+<p class="due-meta">{{$d.Meta}}</p>
+</div>
+<span class="chip {{$d.Class}}">{{$d.Label}}</span>
+<div class="due-actions">
+{{range $d.Actions}}<button type="button" class="btn small{{if eq . "defer"}} ghost{{end}}" popovertarget="due-{{$d.ID}}-{{.}}">{{if eq . "resolve"}}Resolve…{{else if eq . "defer"}}Defer…{{else}}{{.}}…{{end}}</button><span id="due-{{$d.ID}}-{{.}}" class="note-pop" popover>Confirm on your device · nothing changed</span>{{end}}
+</div>
+</li>
+{{end}}
+</ul>
+{{else}}<p class="calm-line">Nothing is due.</p>{{end}}
+</section>
+
+{{if $m.Searched}}
+<section aria-labelledby="h-results">
+<div class="section-head"><h2 id="h-results">Results</h2><span class="hint-line">{{$m.ResultsLine}}</span></div>
+{{if $m.SearchError}}<p class="error-line" role="alert">Search failed. <span class="sub">{{$m.SearchError}}</span></p>
+{{else if $m.Results}}
+<ul class="results">
+{{range $m.Results}}
+<li class="result{{if .Selected}} selected{{end}}">
+<a href="{{.Href}}"{{if .Selected}} aria-current="true"{{end}}><span class="result-title">{{.Title}}</span>{{if ne .Status "current"}} <span class="chip">{{.Status}}</span>{{end}}</a>
+<p class="result-summary">{{.Summary}}</p>
+<p class="result-meta">{{.Meta}}</p>
+</li>
+{{end}}
+</ul>
+{{else}}<p class="calm-line">Nothing found.</p>{{end}}
+</section>
+{{end}}
+
+<div class="mem-two">
+<section aria-labelledby="h-decisions">
+<h2 id="h-decisions">Recent decisions</h2>
+{{if $m.Decisions}}
+<ul class="decisions">
+{{range $m.Decisions}}<li><span class="date">{{.Date}}</span><a href="{{.Href}}">{{.Title}}</a></li>{{end}}
+</ul>
+{{else}}<p class="calm-line">No decisions recorded.</p>{{end}}
+</section>
+<section aria-labelledby="h-index">
+<div class="section-head"><h2 id="h-index">Index</h2><span class="hint-line">{{$m.IndexFile}}</span></div>
+{{if $m.Index}}
+<ul class="index">
+{{range $m.Index}}<li><a href="{{.Href}}">{{.Title}}</a><p>{{.Line}}</p></li>{{end}}
+</ul>
+{{else}}<p class="calm-line">The index is empty.</p>{{end}}
+</section>
+</div>
+</div>
+
+<aside class="mem-r" aria-labelledby="record-title">
+{{if $m.Record}}{{with $m.Record}}
+<p class="chips"><span class="chip info">{{.Kind}}</span><span class="chip">{{.Status}}</span></p>
+<h2 id="record-title" class="record-title">{{.Title}}</h2>
+<h3>Claim</h3>
+<p class="claim">{{.Claim}}</p>
+{{if .Words}}<h3>Owner's words</h3><blockquote class="words">“{{.Words}}”</blockquote>{{end}}
+<h3>Provenance</h3>
+<dl class="kv">{{range .Provenance}}<div><dt>{{.Label}}</dt><dd class="{{.Class}}">{{.Value}}</dd></div>{{end}}</dl>
+<h3>Supersession</h3>
+<dl class="kv">
+<div><dt>Supersedes</dt><dd>{{range .Supersedes}}<a class="mono" href="{{.Href}}">{{.Title}}</a>{{if .Line}}<span class="ref-line">{{.Line}}</span>{{end}}{{else}}nothing{{end}}</dd></div>
+<div><dt>Superseded by</dt><dd>{{range .SupersededBy}}<a class="mono" href="{{.Href}}">{{.Title}}</a>{{if .Line}}<span class="ref-line">{{.Line}}</span>{{end}}{{else}}nothing yet{{end}}</dd></div>
+</dl>
+{{if .Related}}<h3>Related</h3><p class="chips">{{range .Related}}<a class="chip mono" href="{{.Href}}">{{.Title}}</a>{{end}}</p>{{end}}
+{{end}}{{else}}
+<h2 id="record-title" class="record-title">Record</h2>
+<p class="muted">{{if $m.RecordError}}{{$m.RecordError}}{{else}}Search, or pick a decision or an index entry, to see its claim, provenance and supersession.{{end}}</p>
+{{end}}
+</aside>
+</div>
+{{end}}
+</div>
+{{end}}

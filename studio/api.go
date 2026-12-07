@@ -166,3 +166,106 @@ type ChangeReply struct {
 	Preview       *Preview `json:"preview,omitempty"`
 	Result        *Result  `json:"result,omitempty"`
 }
+
+type MemoryBackend interface {
+	MemoryIndex(ctx context.Context) (json.RawMessage, error)
+	MemoryRecall(ctx context.Context, query string) (json.RawMessage, error)
+	MemoryDue(ctx context.Context) (json.RawMessage, error)
+	MemoryDecisions(ctx context.Context) (json.RawMessage, error)
+	MemoryRecord(ctx context.Context, id string) (json.RawMessage, error)
+}
+
+type MemoryStore struct {
+	Name    string `json:"name"`
+	Records int    `json:"records"`
+	Reach   string `json:"reach"`
+}
+
+type MemoryIndex struct {
+	SchemaVersion int          `json:"schemaVersion"`
+	ReadAt        time.Time    `json:"readAt"`
+	Store         MemoryStore  `json:"store"`
+	File          string       `json:"file"`
+	Entries       []IndexEntry `json:"entries"`
+	Omitted       int          `json:"omitted"`
+}
+
+type IndexEntry struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Line  string `json:"line"`
+}
+
+type MemoryRecall struct {
+	SchemaVersion int            `json:"schemaVersion"`
+	Query         string         `json:"query"`
+	Results       []RecallResult `json:"results"`
+	Omitted       int            `json:"omitted"`
+}
+
+type RecallResult struct {
+	ID         string    `json:"id"`
+	Title      string    `json:"title"`
+	Kind       string    `json:"kind"`
+	Status     string    `json:"status"`
+	Summary    string    `json:"summary"`
+	File       string    `json:"file"`
+	RecordedAt time.Time `json:"recordedAt"`
+}
+
+type MemoryDue struct {
+	SchemaVersion int       `json:"schemaVersion"`
+	ReadAt        time.Time `json:"readAt"`
+	Items         []DueItem `json:"items"`
+	Omitted       int       `json:"omitted"`
+}
+
+type DueItem struct {
+	ID      string     `json:"id"`
+	Title   string     `json:"title"`
+	State   string     `json:"state"`
+	Label   string     `json:"label"`
+	Trigger string     `json:"trigger"`
+	FiredAt *time.Time `json:"firedAt,omitempty"`
+	Actions []string   `json:"actions"`
+}
+
+type MemoryDecisions struct {
+	SchemaVersion int            `json:"schemaVersion"`
+	Items         []DecisionItem `json:"items"`
+	Omitted       int            `json:"omitted"`
+}
+
+type DecisionItem struct {
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	DecidedAt time.Time `json:"decidedAt"`
+}
+
+type MemoryRecord struct {
+	SchemaVersion int         `json:"schemaVersion"`
+	ID            string      `json:"id"`
+	Kind          string      `json:"kind"`
+	Status        string      `json:"status"`
+	Title         string      `json:"title"`
+	Claim         string      `json:"claim"`
+	Words         string      `json:"words,omitempty"`
+	Provenance    Provenance  `json:"provenance"`
+	Supersedes    []RecordRef `json:"supersedes"`
+	SupersededBy  []RecordRef `json:"supersededBy"`
+	Related       []RecordRef `json:"related"`
+}
+
+type Provenance struct {
+	Source     string    `json:"source"`
+	RecordedAt time.Time `json:"recordedAt"`
+	By         string    `json:"by"`
+	File       string    `json:"file"`
+	Digest     string    `json:"digest"`
+}
+
+type RecordRef struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Summary string `json:"summary,omitempty"`
+}

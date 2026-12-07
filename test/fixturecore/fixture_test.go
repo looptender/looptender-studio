@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -215,4 +217,81 @@ func TestEventsStartWithAValidSnapshot(t *testing.T) {
 		}
 	}
 	t.Fatal("no snapshot event")
+}
+
+func TestMemoryPayloadsMatchTheContract(t *testing.T) {
+	c := New(nil)
+	valid(t, "memoryIndex")(c.MemoryIndex(ctx))
+	valid(t, "memoryDue")(c.MemoryDue(ctx))
+	valid(t, "memoryDecisions")(c.MemoryDecisions(ctx))
+	for _, q := range []string{"route order", "", "nothing-matches"} {
+		valid(t, "memoryRecall")(c.MemoryRecall(ctx, q))
+	}
+	for _, m := range memoryRecords {
+		valid(t, "memoryRecord")(c.MemoryRecord(ctx, m.record.ID))
+	}
+	if _, err := c.MemoryRecord(ctx, "missing"); err == nil {
+		t.Error("an unknown record must be refused")
+	}
+}
+
+func TestMemoryRecordsLinkBothWays(t *testing.T) {
+	ids := map[string]studio.MemoryRecord{}
+	for _, m := range memoryRecords {
+		ids[m.record.ID] = m.record
+	}
+	for _, r := range ids {
+		for _, s := range r.Supersedes {
+			if !slices.ContainsFunc(ids[s.ID].SupersededBy, func(x studio.RecordRef) bool { return x.ID == r.ID }) {
+				t.Errorf("%s supersedes %s, which does not name it back", r.ID, s.ID)
+			}
+		}
+		for _, x := range append(slices.Clone(r.Related), r.SupersededBy...) {
+			if _, ok := ids[x.ID]; !ok {
+				t.Errorf("%s points at unknown record %s", r.ID, x.ID)
+			}
+		}
+	}
+}
+
+func TestMemoryHTTPReadsOnly(t *testing.T) {
+	srv := httptest.NewServer(New(nil).API())
+	defer srv.Close()
+	reads := [][2]string{
+		{"/memory/index", "memoryIndex"},
+		{"/memory/recall?q=route", "memoryRecall"},
+		{"/memory/due", "memoryDue"},
+		{"/memory/decisions", "memoryDecisions"},
+		{"/memory/record/route-order-example-batch", "memoryRecord"},
+	}
+	for _, read := range reads {
+		path, def := read[0], read[1]
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("%s = %d", path, resp.StatusCode)
+			continue
+		}
+		valid(t, def)(raw, nil)
+	}
+	resp, err := http.Get(srv.URL + "/memory/record/missing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown record = %d, want 404", resp.StatusCode)
+	}
+	resp, err = http.Post(srv.URL+"/memory/due", "application/json", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("POST to memory = %d, want 403", resp.StatusCode)
+	}
 }
