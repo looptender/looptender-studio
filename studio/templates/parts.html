@@ -28,21 +28,22 @@
 {{template "cell" (dict "C" .Burn "L" "Burn")}}
 {{template "cell" (dict "C" .Checked "L" "Checked")}}
 </tr>
-{{range .Items}}
-<tr class="lane">
-<th scope="row" class="name"><span class="branch" aria-hidden="true"></span>{{.Name}}</th>
-<td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></td>
-<td></td><td></td>
-{{template "cell" (dict "C" .Burn "L" "Burn")}}
-<td></td>
-</tr>
-{{end}}
+{{range .Items}}{{template "lane-row" .}}{{end}}
+{{if .Folded}}<tr class="lane folded"><th scope="row" colspan="6" class="name"><details class="lane-fold"><summary><span class="branch" aria-hidden="true"></span>Finished or failed {{len .Folded}}</summary><ul class="fold-list">{{range .Folded}}<li><span class="fold-name">{{.Name}}</span><span class="state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span>{{template "note" .State.Note}}</span></li>{{end}}</ul></details></th></tr>{{end}}
 {{if .Omitted}}<tr class="lane"><th scope="row" class="name"><span class="branch" aria-hidden="true"></span>+{{.Omitted}} more</th><td colspan="5"></td></tr>{{end}}
 {{end}}
 </tbody>
 </table>
 </div>
 {{end}}
+
+{{define "lane-row"}}<tr class="lane">
+<th scope="row" class="name"><span class="branch" aria-hidden="true"></span>{{.Name}}</th>
+<td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span>{{template "note" .State.Note}}</td>
+<td></td><td></td>
+{{template "cell" (dict "C" .Burn "L" "Burn")}}
+<td></td>
+</tr>{{end}}
 
 {{define "loop-detail"}}
 <div class="loop-layer">
@@ -64,12 +65,13 @@
 </dl>
 <h3>Route</h3>
 <p class="ld-route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</p>
-{{if .Items}}
+{{if or .Items .Folded}}
 <h3>Lanes</h3>
-<ul class="ld-lanes">
-{{range .Items}}<li><span>{{.Name}}</span><span class="state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></span></li>{{end}}
+{{if or .Items .Omitted}}<ul class="ld-lanes">
+{{range .Items}}{{template "detail-lane" .}}{{end}}
 {{if .Omitted}}<li class="muted">+{{.Omitted}} more</li>{{end}}
-</ul>
+</ul>{{end}}
+{{if .Folded}}<details class="lane-fold"><summary>Finished or failed {{len .Folded}}</summary><ul class="ld-lanes">{{range .Folded}}{{template "detail-lane" .}}{{end}}</ul></details>{{end}}
 {{end}}
 {{if .Actions}}
 <div class="ld-actions">
@@ -79,3 +81,5 @@
 </aside>
 </div>
 {{end}}
+
+{{define "detail-lane"}}<li><span>{{.Name}}</span><span class="state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></span>{{with .Reason}}<span class="lane-reason">{{.}}</span>{{end}}</li>{{end}}

@@ -535,6 +535,12 @@ h2:focus-visible {
   font-weight: 500;
 }
 
+.usage-provider {
+  margin-top: -2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .usage-parts {
   font: 400 12px/1.4 var(--mono);
   color: var(--muted);
@@ -910,6 +916,52 @@ td.limit,
 
 .ld-lanes li:first-child {
   border-top: 0;
+}
+
+.ld-lanes li {
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+}
+
+.lane-reason {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.lane-fold summary {
+  padding: 2px 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.loop-detail .lane-fold {
+  margin-top: var(--space-2);
+}
+
+.fold-list {
+  margin: var(--space-1) 0 0;
+  padding: 0 0 0 24px;
+  list-style: none;
+}
+
+.fold-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px var(--space-3);
+  padding: 4px 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.fold-list li:first-child {
+  border-top: 0;
+}
+
+.fold-list .state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .ld-actions {

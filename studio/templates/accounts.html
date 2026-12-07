@@ -14,7 +14,7 @@
 <tbody>
 {{range .Board.Accounts}}
 <tr data-account="{{.Label}}">
-<th scope="row">{{.Label}} <span class="sub">{{.Provider}}</span></th>
+<th scope="row">{{.Label}}{{with .Provider}} <span class="sub">{{.}}</span>{{end}}</th>
 {{range .Windows}}<td class="win {{.Class}}" data-label="{{.Label}}"><span class="win-cell">{{with .Bar}}{{template "bar" .}}{{end}}<span class="win-value">{{.Value}}</span></span></td>{{end}}
 {{template "cell" (dict "C" .Resets "L" "Resets")}}
 {{template "cell" (dict "C" .Burn "L" "Burn")}}

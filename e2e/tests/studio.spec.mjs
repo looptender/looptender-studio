@@ -48,7 +48,10 @@ test("overview shows needs, a usage strip for every account and the loops table"
   await expect(needs(page)).toHaveText("3");
   await expect(page.locator('[data-badge="needs"] [data-badge-count]')).toHaveText("3");
   await expect(page.locator(".usage-card .usage-name")).toHaveText([
-    "claude-a", "claude-b", "codex-a", "antigravity-a", "grok-a",
+    "claude-a", "claude-b", "codex-a", "antigravity-a", "Grok Build",
+  ]);
+  await expect(page.locator(".usage-card .usage-provider")).toHaveText([
+    "Claude Code", "Claude Code", "Codex", "Antigravity",
   ]);
   await expect(page.locator('.usage-card[data-account="antigravity-a"]')).toContainText("no reading");
   await expect(page.locator('.usage-card[data-account="claude-a"]')).toContainText("5h 64%");
@@ -125,8 +128,8 @@ test("accounts lists every provider with usage bars", async ({ page, request }) 
   await expect(accountCell(page, "claude-a", 3)).toContainText("9%/h");
   await expect(accountCell(page, "claude-a", 4)).toContainText("2d · week");
   await expect(accountCell(page, "antigravity-a", 6)).toContainText("no reading");
-  await expect(page.locator(".footnote")).toContainText("antigravity-a and grok-a report no usage reading yet.");
-  await page.locator('tr[data-account="grok-a"] .note').click();
+  await expect(page.locator(".footnote")).toContainText("antigravity-a and Grok Build report no usage reading yet.");
+  await page.locator('tr[data-account="Grok Build"] .note').click();
   await expect(page.locator(".note-pop:popover-open")).toHaveText(
     "No usage reader for this provider yet.",
   );
@@ -159,6 +162,7 @@ for (const scheme of ["light", "dark"]) {
     for (const [name, path] of [
       ["overview", ""],
       ["loop", "?loop=k-api"],
+      ["paused", "?loop=k-paused"],
       ["accounts", "accounts"],
       ["memory", "memory?q=route+order"],
       ["ask", "memory#ask"],
@@ -268,4 +272,39 @@ test("theme toggle cycles system, light and dark", async ({ page, request }) => 
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(13, 16, 20)");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+for (const scheme of ["light", "dark"]) {
+test(`lanes show their titles and fold finished or failed ones behind a count in ${scheme}`, async ({ page, request }, testInfo) => {
+  await page.emulateMedia({ colorScheme: scheme });
+  await open(page, request);
+  const paused = page.locator('tr.loop[data-key="k-paused"]');
+  await expect(paused).toBeVisible();
+  const fold = page.locator("tr.lane.folded details.lane-fold");
+  await expect(fold.locator("summary")).toHaveText(["Finished or failed 1", "Finished or failed 3"]);
+  await expect(page.locator("tr.lane th.name")).toContainText(["docs page", "usage reading", "nightly report"]);
+  const pausedFold = fold.nth(1);
+  await expect(pausedFold.locator(".fold-name").first()).toBeHidden();
+  await pausedFold.locator("summary").click();
+  await expect(pausedFold.locator(".fold-name")).toHaveText(["migrate the settings page", "flaky test triage", "Lane 3"]);
+  await expect(pausedFold.locator(".note").first()).toHaveAttribute("title", /before this loop was held/);
+  await noViolations(page);
+  await shoot(page, testInfo, `${scheme}-lanes-folded`);
+  await page.locator('a.loop-link[href="?loop=k-paused"]').click();
+  const detail = page.locator(".loop-detail");
+  await expect(detail.locator(".lane-fold summary")).toHaveText("Finished or failed 3");
+  await expect(detail.locator(":scope > .ld-lanes")).toHaveCount(0);
+  await detail.locator(".lane-fold summary").click();
+  await expect(detail.locator(".lane-reason").first()).toContainText("before this loop was held");
+  await noViolations(page);
+  await shoot(page, testInfo, `${scheme}-lanes-detail`);
+});
+}
+
+test("accounts name every provider, with no reading where there is none", async ({ page, request }, testInfo) => {
+  await open(page, request, "accounts");
+  await expect(page.locator('tr[data-account="antigravity-a"] th .sub')).toHaveText("Antigravity");
+  await expect(page.locator('tr[data-account="Grok Build"] th .sub')).toHaveCount(0);
+  await expect(page.locator("table.accounts")).not.toContainText("Cursor");
+  await shoot(page, testInfo, "accounts-providers");
 });

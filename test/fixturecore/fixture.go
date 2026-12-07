@@ -72,7 +72,7 @@ func (c *Core) Reset() {
 	c.pending = map[string]pending{}
 	c.accounts = []studio.Account{
 		{
-			ID: "acct-1", Label: "claude-a", Provider: "claude-code", State: "reported", Freshness: "fresh",
+			ID: "acct-1", Label: "claude-a", Provider: "claude-code", ProviderName: "Claude Code", State: "reported", Freshness: "fresh",
 			ObservedAt: at(now.Add(-time.Minute)),
 			Loops:      []string{"example-api", "example-docs"},
 			Warning:    "2 loops share this account and its weekly window runs out before it resets.",
@@ -82,7 +82,7 @@ func (c *Core) Reset() {
 			},
 		},
 		{
-			ID: "acct-2", Label: "claude-b", Provider: "claude-code", State: "reported", Freshness: "fresh",
+			ID: "acct-2", Label: "claude-b", Provider: "claude-code", ProviderName: "Claude Code", State: "reported", Freshness: "fresh",
 			ObservedAt: at(now.Add(-time.Minute)),
 			Loops:      []string{"example-site", "example-held"},
 			Windows: []studio.Window{
@@ -91,7 +91,7 @@ func (c *Core) Reset() {
 			},
 		},
 		{
-			ID: "acct-3", Label: "codex-a", Provider: "codex", State: "reported", Freshness: "fresh",
+			ID: "acct-3", Label: "codex-a", Provider: "codex", ProviderName: "Codex", State: "reported", Freshness: "fresh",
 			ObservedAt: at(now.Add(-2 * time.Minute)),
 			Loops:      []string{"example-batch"},
 			Windows: []studio.Window{
@@ -100,12 +100,12 @@ func (c *Core) Reset() {
 			},
 		},
 		{
-			ID: "acct-5", Label: "antigravity-a", Provider: "antigravity", State: "unavailable",
+			ID: "acct-5", Label: "antigravity-a", Provider: "antigravity", ProviderName: "Antigravity", State: "unavailable",
 			Text:    "Antigravity runs only as a standalone first route; no usage reader yet.",
 			Windows: []studio.Window{}, Loops: []string{},
 		},
 		{
-			ID: "acct-4", Label: "grok-a", Provider: "grok-build", State: "unavailable",
+			ID: "acct-4", Label: "Grok Build", Provider: "cursor", ProviderName: "Grok Build", State: "unavailable",
 			Text:    "No usage reader for this provider yet.",
 			Windows: []studio.Window{}, Loops: []string{},
 		},
@@ -114,44 +114,54 @@ func (c *Core) Reset() {
 	c.loops = []studio.Loop{
 		{
 			Key: "k-api", Name: "example-api", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
-			Provider: "claude-code", Model: "claude-opus-5-5", CheckedAt: at(now.Add(-time.Minute)), Supervisor: "answering",
+			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-opus-5-5", CheckedAt: at(now.Add(-time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, Sends: &studio.Sends{Used: 59, Max: 200}, Account: "claude-a",
 			UsageBurn: "At this rate the weekly window is used up in about 2 d, before it resets.",
 			Lanes: studio.LanesPart{Availability: "available", Usage: "not_reported", Items: []studio.Lane{
 				{Number: 1, State: "working", Phrase: "Working", Title: "docs page"},
-				{Number: 2, State: "waiting", Phrase: "Waiting", Title: "usage reading"},
-				{Number: 3, State: "failed", Phrase: "Failed", Title: "review"},
+				{Number: 2, State: "waiting", Phrase: "Waiting", Title: "usage reading", Reason: "Its conversation is waiting for an answer."},
+				{Number: 3, State: "failed", Phrase: "Failed", Title: "review", Reason: "Its conversation reported an error at the loop's last check."},
 			}},
 		},
 		{
 			Key: "k-docs", Name: "example-docs", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
-			Provider: "claude-code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-4 * time.Minute)), Supervisor: "answering",
+			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-4 * time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, Sends: &studio.Sends{Used: 186, Max: 200}, Account: "claude-a",
 			Lanes: noLanes,
 		},
 		{
 			Key: "k-site", Name: "example-site", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Its own thread asked for a person.",
-			NeedsYou: true, Provider: "claude-code", Model: "claude-opus-5-5", CheckedAt: at(now.Add(-2 * time.Minute)), Supervisor: "not_asked",
+			NeedsYou: true, Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-opus-5-5", CheckedAt: at(now.Add(-2 * time.Minute)), Supervisor: "not_asked",
 			Can: []string{"resume", "stop"}, Sends: &studio.Sends{Used: 141, Max: 200}, Account: "claude-b",
 			Lanes: noLanes,
 		},
 		{
 			Key: "k-held", Name: "example-held", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Held by a person.",
-			NeedsYou: true, Provider: "claude-code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-3 * time.Minute)), Supervisor: "not_asked",
+			NeedsYou: true, Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-3 * time.Minute)), Supervisor: "not_asked",
 			Can: []string{"resume", "stop"}, Account: "claude-b",
 			Lanes: noLanes,
 		},
 		{
 			Key: "k-batch", Name: "example-batch", State: "waiting_on_limit", Phrase: "Waiting on a limit", Reason: "The provider reported a rate limit; the next try is scheduled.",
-			Provider: "codex", CheckedAt: at(now.Add(-6 * time.Minute)), Supervisor: "answering",
+			Provider: "codex", ProviderName: "Codex", CheckedAt: at(now.Add(-6 * time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, Sends: &studio.Sends{Used: 12, Max: 100}, Account: "codex-a",
 			Lanes: studio.LanesPart{Availability: "partial", Usage: "not_reported", Omitted: 2, Items: []studio.Lane{
 				{Number: 1, State: "working", Phrase: "Working", Title: "nightly report"},
 			}},
 		},
 		{
+			Key: "k-paused", Name: "example-paused", State: "paused", Phrase: "Paused", Reason: "Paused by a person.",
+			Provider: "antigravity", ProviderName: "Antigravity", CheckedAt: at(now.Add(-26 * time.Hour)), Supervisor: "answering",
+			Can: []string{"resume", "stop"},
+			Lanes: studio.LanesPart{Availability: "stale", Usage: "not_reported", Items: []studio.Lane{
+				{Number: 1, State: "failed", Phrase: "Had failed", Title: "migrate the settings page", Reason: "Reported an error at the last check before this loop was held. It may have finished since."},
+				{Number: 2, State: "failed", Phrase: "Had failed", Title: "flaky test triage", Reason: "Reported an error at the last check before this loop was held. It may have finished since."},
+				{Number: 3, State: "working", Phrase: "Was working", Reason: "Recorded at the last check before this loop was held. It may have finished since."},
+			}},
+		},
+		{
 			Key: "k-old", Name: "example-old", State: "off", Phrase: "Off", Reason: "Turned off by a person.",
-			Provider: "claude-code", CheckedAt: at(now.Add(-9 * 24 * time.Hour)), Supervisor: "none_recorded",
+			Provider: "claude-code", ProviderName: "Claude Code", CheckedAt: at(now.Add(-9 * 24 * time.Hour)), Supervisor: "none_recorded",
 			Can: []string{}, Inactive: true, Lanes: noLanes,
 		},
 		{
