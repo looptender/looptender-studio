@@ -1,0 +1,56 @@
+{{define "overview"}}
+<div class="wrap">
+<header class="page-head">
+<div><h1>Overview</h1>{{if .Board.Counts}}<p class="page-sub">{{.Board.Counts}}</p>{{end}}</div>
+{{template "ask-button"}}
+</header>
+{{template "status" .Board}}
+
+<section aria-labelledby="h-needs" class="needs">
+<h2 id="h-needs">Needs you <span class="count-badge{{if .Board.Needs}} attn{{end}}">{{len .Board.Needs}}</span></h2>
+{{if .Board.Needs}}
+<ul class="need-list">
+{{range $n := .Board.Needs}}
+<li class="need {{$n.Class}}" data-key="{{$n.Key}}">
+<span class="need-icon">{{template "icon" "pause"}}</span>
+<div class="need-body">
+<div class="need-head"><span class="need-loop">{{$n.Loop}}</span><span class="chip attn">{{$n.Label}}</span>{{if ne $n.Age "—"}}<span class="age">{{$n.Age}}</span>{{end}}</div>
+<p class="reason">{{$n.Reason}}</p>
+</div>
+{{if $n.Actions}}<div class="actions">{{range $n.Actions}}{{if .Href}}<a class="btn" href="{{.Href}}" data-nav>{{.Label}}</a>{{else}}<button type="button" class="btn{{if .Primary}} primary{{end}}" data-action="{{.Action}}" data-key="{{$n.Key}}" data-loop="{{.Loop}}">{{.Label}}</button>{{end}}{{end}}</div>{{end}}
+</li>
+{{end}}
+</ul>
+{{else}}
+<p class="calm-line">Nothing needs you.</p>
+{{end}}
+</section>
+
+<section aria-labelledby="h-usage">
+<div class="section-head"><h2 id="h-usage">Usage</h2><a class="more" href="accounts">Accounts →</a></div>
+{{if .Board.Usage}}
+<ul class="usage-strip">
+{{range .Board.Usage}}
+<li class="usage-card" data-account="{{.Label}}">
+<span class="usage-name">{{.Label}}</span>
+<span class="usage-parts">{{if .Reading}}{{range $i, $p := .Parts}}{{if $i}} · {{end}}{{$p.Label}} <b class="{{$p.Class}}">{{$p.Value}}</b>{{end}}{{else}}no reading{{end}}</span>
+{{template "bar" .Bar}}
+</li>
+{{end}}
+</ul>
+{{else}}<p class="calm-line">No accounts.</p>{{end}}
+</section>
+
+<section aria-labelledby="h-loops">
+<h2 id="h-loops">Loops and lanes</h2>
+{{if .Board.Loops}}{{template "loops-table" (dict "Label" "Loops and lanes" "Loops" .Board.Loops)}}{{else}}<p class="calm-line">No active loops.</p>{{end}}
+{{if .Board.Resting}}
+<details id="resting" class="resting">
+<summary>Inactive {{.Board.Inactive}} · archived {{.Board.Archived}}</summary>
+{{template "loops-table" (dict "Label" "Inactive and archived loops" "Loops" .Board.Resting)}}
+</details>
+{{end}}
+</section>
+</div>
+{{with .Board.Selected}}{{template "loop-detail" .}}{{end}}
+{{end}}

@@ -32,7 +32,7 @@ func TestPageShowsTheFixtureFleet(t *testing.T) {
 		t.Fatalf("status %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"example-site", "Resume…", "claude-a", "9%/h", "grok-a", "no reading", "Inactive 1 · archived 1"} {
+	for _, want := range []string{"example-site", "Resume…", "claude-a", "9%/h", "antigravity-a", "grok-a", "no reading", "Inactive 1 · archived 1", "near wake limit", "Not connected yet"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -57,7 +57,7 @@ func TestPageHasNoInlineScriptOrStyle(t *testing.T) {
 func TestStudioServesNothingThatChanges(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
-		for _, path := range []string{"/", "/board", "/events", "/loops/k-site/confirm", "/api/v2/loops/k-site/confirm"} {
+		for _, path := range []string{"/", "/accounts", "/memory", "/board", "/events", "/loops/k-site/confirm", "/api/v2/loops/k-site/confirm"} {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(`{"action":"resume"}`)))
 			if rec.Code != http.StatusMethodNotAllowed {
@@ -218,9 +218,9 @@ func TestLiveFilesAreReadOnEveryRequest(t *testing.T) {
 
 func TestLiveFilesShowATemplateError(t *testing.T) {
 	files := diskFiles(t)
-	files["templates/board.html"].Data = []byte(`{{define "board"}}{{.Missing`)
+	files["templates/overview.html"].Data = []byte(`{{define "overview"}}{{.Missing`)
 	rec := get(t, studio.New(fixturecore.New(nil), studio.WithLiveFiles(files)), "/")
-	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "board.html") {
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "overview.html") {
 		t.Errorf("got %d %q; want a 500 naming the broken template", rec.Code, rec.Body.String())
 	}
 }
@@ -229,5 +229,86 @@ func TestEmbeddedErrorsStayGeneric(t *testing.T) {
 	rec := get(t, studio.New(brokenBackend{snapshot: json.RawMessage(`{"schemaVersion":1}`)}), "/")
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "template:") {
 		t.Errorf("embedded handler leaked template detail: %d", rec.Code)
+	}
+}
+
+func TestEachSectionHasItsPage(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	cases := map[string][]string{
+		"/":                    {`aria-current="page">`, "Loops and lanes", `id="ask"`},
+		"/accounts":            {"5 accounts · 3 reading", "antigravity-a and grok-a report no usage reading yet."},
+		"/memory":              {"private · loopback", "Re-check codex-a", "Confirm on your device", "Recent decisions", "MEMORY.md"},
+		"/?loop=k-api":         {`class="loop-detail"`, "Wakes used <strong>59</strong> of 200", "it stops at the cap", `data-action="pause"`},
+		"/board?view=accounts": {`id="board-meta"`, "Runs out"},
+	}
+	for path, wants := range cases {
+		body := get(t, h, path).Body.String()
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q", path, want)
+			}
+		}
+	}
+	if body := get(t, h, "/").Body.String(); strings.Contains(body, `class="loop-detail"`) || strings.Contains(body, "Sends") {
+		t.Error("the overview without a selected loop shows a detail or the old sends column")
+	}
+}
+
+func TestMemorySearchShowsResultsAndTheRecord(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	body := get(t, h, "/memory?q=route+order").Body.String()
+	for _, want := range []string{"3 results for “route order”", "Route order (Nov 20)", "superseded", "sha256:4f1c…e2a9", "codex-a goes last for batch", "Superseded by", "nothing yet"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("search page lacks %q", want)
+		}
+	}
+	body = get(t, h, "/memory?record=route-order-2026-11-20").Body.String()
+	if !strings.Contains(body, `href="memory?record=route-order-example-batch"`) {
+		t.Error("a superseded record does not link to what superseded it")
+	}
+	body = get(t, h, "/memory?record=../secret").Body.String()
+	if strings.Contains(body, "No record") || !strings.Contains(body, "pick a decision") {
+		t.Error("an invalid record id must be ignored, not looked up")
+	}
+	body = get(t, h, "/memory?record=missing-record").Body.String()
+	if !strings.Contains(body, "No record missing-record.") {
+		t.Error("an unknown record must say so")
+	}
+}
+
+func TestMemoryWithoutAMemoryBackendSaysSo(t *testing.T) {
+	b := brokenBackend{Backend: fixturecore.New(nil), snapshot: mustSnapshot(t)}
+	body := get(t, studio.New(b), "/memory").Body.String()
+	if !strings.Contains(body, "does not serve memory reads yet") {
+		t.Error("memory page without memory reads does not say so")
+	}
+	if strings.Contains(body, `data-badge="due"><`) {
+		t.Error("due badge shown without memory reads")
+	}
+}
+
+func mustSnapshot(t *testing.T) json.RawMessage {
+	t.Helper()
+	raw, err := fixturecore.New(nil).Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func TestMemoryEventsCarryOnlyTheCounts(t *testing.T) {
+	srv := httptest.NewServer(studio.New(fixturecore.New(nil)))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/events?view=memory", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	first := readBoard(t, bufio.NewReader(resp.Body))
+	if !strings.Contains(first, `data-due="1"`) || strings.Contains(first, "Loops and lanes") || strings.Contains(first, "Re-check") {
+		t.Errorf("memory stream frame = %q, want the counts only", first)
 	}
 }

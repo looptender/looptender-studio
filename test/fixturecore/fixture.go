@@ -100,6 +100,11 @@ func (c *Core) Reset() {
 			},
 		},
 		{
+			ID: "acct-5", Label: "antigravity-a", Provider: "antigravity", State: "unavailable",
+			Text:    "Antigravity runs only as a standalone first route; no usage reader yet.",
+			Windows: []studio.Window{}, Loops: []string{},
+		},
+		{
 			ID: "acct-4", Label: "grok-a", Provider: "grok-build", State: "unavailable",
 			Text:    "No usage reader for this provider yet.",
 			Windows: []studio.Window{}, Loops: []string{},

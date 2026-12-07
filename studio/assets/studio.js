@@ -13,8 +13,7 @@ function applyTheme(theme) {
   } else {
     root.setAttribute("data-theme", theme);
   }
-  const button = document.getElementById("theme");
-  if (button) {
+  for (const button of document.querySelectorAll("[data-theme-toggle]")) {
     button.textContent = themeNames[theme];
     button.setAttribute("aria-label", `Theme: ${themeNames[theme]}`);
   }
@@ -37,16 +36,58 @@ function cycleTheme() {
   applyTheme(next);
 }
 
+function view() {
+  return document.body.dataset.view || "overview";
+}
+
+function liveQuery(url) {
+  const params = new URLSearchParams({ view: view() });
+  const loop = new URL(url, document.baseURI).searchParams.get("loop");
+  if (loop && view() === "overview") params.set("loop", loop);
+  return params.toString();
+}
+
+function applyMeta(meta) {
+  if (!meta) return;
+  for (const [name, value] of [
+    ["needs", meta.dataset.needs],
+    ["due", meta.dataset.due],
+  ]) {
+    const badge = document.querySelector(`[data-badge="${name}"]`);
+    if (!badge) continue;
+    badge.querySelector("[data-badge-count]").textContent = value;
+    badge.hidden = value === "0" || !value;
+  }
+  for (const read of document.querySelectorAll("[data-read]")) {
+    read.textContent = `read ${meta.dataset.read} ago`;
+  }
+}
+
 function swapBoard(html) {
   const board = document.getElementById("board");
+  const next = document.createElement("template");
+  next.innerHTML = html;
+  const meta = next.content.getElementById("board-meta");
+  applyMeta(meta);
+  if (board.dataset.live !== "true") {
+    const old = document.getElementById("board-meta");
+    if (old && meta) old.replaceWith(meta);
+    return;
+  }
   const open = new Set(
     [...board.querySelectorAll("details[open]")].map((d) => d.id),
   );
   const active = document.activeElement;
-  const focusKey =
-    active && board.contains(active) && active.dataset.key
-      ? `[data-key="${CSS.escape(active.dataset.key)}"][data-action="${CSS.escape(active.dataset.action || "")}"]`
-      : null;
+  let focusKey = null;
+  if (active && board.contains(active)) {
+    if (active.dataset.key) {
+      focusKey = `[data-key="${CSS.escape(active.dataset.key)}"][data-action="${CSS.escape(active.dataset.action || "")}"]`;
+    } else if (active.id) {
+      focusKey = `#${CSS.escape(active.id)}`;
+    } else if (active.matches("a[data-nav]")) {
+      focusKey = `a[data-nav][href="${CSS.escape(active.getAttribute("href"))}"]`;
+    }
+  }
   board.innerHTML = html;
   for (const id of open) {
     const details = document.getElementById(id);
@@ -59,20 +100,27 @@ function swapBoard(html) {
 }
 
 async function refreshBoard() {
-  const response = await fetch("board", { credentials: "same-origin" });
+  const response = await fetch(`board?${liveQuery(location.href)}`, {
+    credentials: "same-origin",
+  });
   if (response.ok) swapBoard(await response.text());
 }
 
 function setLive(state, text) {
-  const live = document.getElementById("live");
-  live.dataset.state = state;
-  live.textContent = text;
+  for (const live of document.querySelectorAll("[data-live-state]")) {
+    live.dataset.state = state;
+    live.textContent = text;
+  }
 }
 
-const reconnect = { delay: 1000, max: 60000 };
+const shownPage = { at: "" };
+
+const reconnect = { delay: 1000, max: 60000, source: null };
 
 function connect() {
-  const source = new EventSource("events");
+  if (reconnect.source) reconnect.source.close();
+  const source = new EventSource(`events?${liveQuery(location.href)}`);
+  reconnect.source = source;
   source.addEventListener("open", () => {
     reconnect.delay = 1000;
     setLive("live", "live");
@@ -82,12 +130,54 @@ function connect() {
     swapBoard(event.data);
   });
   source.addEventListener("error", () => {
+    if (reconnect.source !== source) return;
     setLive("off", "reconnecting");
     if (source.readyState === EventSource.CLOSED) {
-      setTimeout(connect, reconnect.delay);
+      setTimeout(() => {
+        if (reconnect.source === source) connect();
+      }, reconnect.delay);
       reconnect.delay = Math.min(reconnect.delay * 2, reconnect.max);
     }
   });
+}
+
+async function navigate(href, push) {
+  const target = new URL(href, location.href);
+  const closing = document.querySelector(".loop-detail")?.dataset.key;
+  const response = await fetch(`board?${liveQuery(target)}`, {
+    credentials: "same-origin",
+  });
+  if (!response.ok) {
+    location.href = target.href;
+    return;
+  }
+  swapBoard(await response.text());
+  if (push) history.pushState(null, "", target.pathname + target.search);
+  shownPage.at = target.pathname + target.search;
+  connect();
+  const title = document.getElementById("loop-title");
+  if (title) {
+    title.focus();
+  } else {
+    const key = closing;
+    const link = key
+      ? document.querySelector(`a.loop-link[href="?loop=${CSS.escape(key)}"]`)
+      : null;
+    (link || document.getElementById("board")).focus();
+  }
+}
+
+function closeOverlay() {
+  if (location.hash === "#ask") {
+    location.hash = "board";
+    return true;
+  }
+  const close = document.querySelector(".loop-detail [data-close]");
+  if (close) {
+    navigate(close.getAttribute("href"), true);
+    return true;
+  }
+  return false;
 }
 
 function formatPart(part) {
@@ -270,7 +360,9 @@ function openReview(button) {
 document.addEventListener("DOMContentLoaded", () => {
   applyTheme(storedTheme());
   review.dialog = document.getElementById("review");
-  document.getElementById("theme").addEventListener("click", cycleTheme);
+  for (const button of document.querySelectorAll("[data-theme-toggle]")) {
+    button.addEventListener("click", cycleTheme);
+  }
   document
     .getElementById("review-cancel")
     .addEventListener("click", () => review.dialog.close());
@@ -279,7 +371,44 @@ document.addEventListener("DOMContentLoaded", () => {
     .addEventListener("click", confirmChange);
   document.getElementById("board").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action]");
-    if (button) openReview(button);
+    if (button) {
+      openReview(button);
+      return;
+    }
+    const link = event.target.closest("a[data-nav]");
+    if (
+      link &&
+      view() === "overview" &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.shiftKey &&
+      event.button === 0
+    ) {
+      event.preventDefault();
+      navigate(link.getAttribute("href"), true);
+    }
+  });
+  shownPage.at = location.pathname + location.search;
+  window.addEventListener("popstate", () => {
+    const now = location.pathname + location.search;
+    if (now === shownPage.at) return;
+    navigate(location.href, false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (
+      event.key === "Escape" &&
+      !review.dialog.open &&
+      !document.querySelector(":popover-open") &&
+      closeOverlay()
+    ) {
+      event.preventDefault();
+    }
+  });
+  window.addEventListener("hashchange", () => {
+    if (location.hash === "#ask") {
+      const close = document.querySelector("#ask .ask-close");
+      if (close && close.offsetParent) close.focus();
+    }
   });
   connect();
 });

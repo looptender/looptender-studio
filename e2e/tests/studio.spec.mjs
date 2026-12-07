@@ -6,10 +6,10 @@ import { expect, test } from "@playwright/test";
 const studio = "/s/dev/studio/";
 const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
-async function open(page, request) {
+async function open(page, request, path = "") {
   await request.post("/fixture/reset");
-  await page.goto(studio);
-  await expect(page.locator("#live")).toHaveText("live");
+  await page.goto(studio + path);
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
 }
 
 async function noViolations(page) {
@@ -31,49 +31,141 @@ async function shoot(page, testInfo, name) {
   }
 }
 
-function tile(page, label) {
-  return page.locator(".tile").filter({ hasText: label }).locator("dd");
-}
-
 function accountCell(page, account, index) {
   return page.locator(`tr[data-account="${account}"] td`).nth(index);
 }
 
-test("overview shows counts, usage and burn as numbers", async ({ page, request }) => {
+function needs(page) {
+  return page.locator("#h-needs .count-badge");
+}
+
+function isPhone(testInfo) {
+  return testInfo.project.name === "phone";
+}
+
+test("overview shows needs, a usage strip for every account and the loops table", async ({ page, request }) => {
   await open(page, request);
-  await expect(tile(page, "needs you")).toHaveText("2");
-  await expect(tile(page, "working")).toHaveText("2");
-  await expect(tile(page, "top burn")).toHaveText("9%/h");
-  await expect(page.locator(".tile-sub")).toHaveText("claude-a");
-  await expect(page.locator(".tile-sub")).toHaveCSS("white-space", "nowrap");
-  await expect(page.locator('tr.loop[data-key="k-docs"] td[data-label="Route"] .nowrap')).toHaveText([
-    "claude-code", "claude-sonnet-5-5",
+  await expect(needs(page)).toHaveText("3");
+  await expect(page.locator('[data-badge="needs"] [data-badge-count]')).toHaveText("3");
+  await expect(page.locator(".usage-card .usage-name")).toHaveText([
+    "claude-a", "claude-b", "codex-a", "antigravity-a", "grok-a",
   ]);
+  await expect(page.locator('.usage-card[data-account="antigravity-a"]')).toContainText("no reading");
+  await expect(page.locator('.usage-card[data-account="claude-a"]')).toContainText("5h 64%");
+  await expect(page.locator("table.loops").first().locator("thead th")).toHaveText([
+    "Loop", "State", "Route", "Lanes", "Burn", "Checked",
+  ]);
+  await expect(page.locator('tr.loop[data-key="k-docs"] td.route .nowrap')).toHaveText([
+    "claude-a", "claude-sonnet-5-5",
+  ]);
+  await expect(page.locator('tr.loop[data-key="k-site"] .cadence i.gate')).toHaveCount(2);
+  await expect(page.locator('tr.loop[data-key="k-batch"] .cadence i.lim')).toHaveCount(1);
+  await expect(page.getByText("Sends")).toHaveCount(0);
+});
+
+test("a loop near its wake cap needs you and opens its detail", async ({ page, request }, testInfo) => {
+  await open(page, request);
+  const need = page.locator('li.need[data-key="k-docs"]');
+  await expect(need).toContainText("example-docs is close to its wake limit (186/200).");
+  await need.getByRole("link", { name: "Review…" }).click();
+  await expect(page).toHaveURL(/\?loop=k-docs$/);
+  const detail = page.locator(".loop-detail");
+  await expect(detail).toBeVisible();
+  await expect(page.locator("#loop-title")).toBeFocused();
+  await expect(detail.locator(".hint")).toHaveText("Wakes used 186 of 200");
+  await expect(page.locator(".loop-layer .scrim")).toBeVisible({ visible: isPhone(testInfo) });
+});
+
+test("loop detail is a pane on wide windows and closes with Escape", async ({ page, request }, testInfo) => {
+  await open(page, request);
+  await page.locator('a.loop-link[href="?loop=k-api"]').click();
+  const detail = page.locator(".loop-detail");
+  await expect(detail).toBeVisible();
+  await expect(detail.locator("#loop-title")).toHaveText("example-api");
+  await expect(detail.locator(".ld-lanes li")).toHaveCount(3);
+  await detail.locator(".hint").click();
+  await expect(page.locator(".note-pop:popover-open")).toHaveText(
+    "Messages Looptender sent to keep this loop going; it stops at the cap.",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".note-pop:popover-open")).toHaveCount(0);
+  if (!isPhone(testInfo)) {
+    await expect(page.locator("#ask")).toBeHidden();
+  }
+  await page.keyboard.press("Escape");
+  await expect(detail).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`${studio}$`));
+  await expect(page.locator('a.loop-link[href="?loop=k-api"]')).toBeFocused();
+  if (!isPhone(testInfo)) {
+    await expect(page.locator("#ask")).toBeVisible();
+  }
+});
+
+test("ask is docked on the wide overview and opens elsewhere, not connected", async ({ page, request }, testInfo) => {
+  await open(page, request, "accounts");
+  const ask = page.locator("#ask");
+  await expect(ask).toBeHidden();
+  await page.locator(".side-nav a.nav-ask").click();
+  await expect(ask).toBeVisible();
+  await expect(ask).toContainText("Not connected yet");
+  await expect(page.locator("#ask-input")).toBeDisabled();
+  await expect(ask.locator('button[type="submit"]')).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(ask).toBeHidden();
+  await page.goto(studio);
+  await expect(ask).toBeVisible({ visible: !isPhone(testInfo) });
+});
+
+test("accounts lists every provider with usage bars", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  await expect(page.locator("tr[data-account]")).toHaveCount(5);
   await expect(accountCell(page, "claude-a", 0)).toHaveText("64%");
   await expect(accountCell(page, "claude-a", 3)).toContainText("9%/h");
   await expect(accountCell(page, "claude-a", 4)).toContainText("2d · week");
-  await expect(accountCell(page, "grok-a", 6)).toContainText("no reading");
-  await expect(page.locator("table.loops").first().locator("thead th")).toHaveText([
-    "Account", "Route", "Loop", "State", "Burn", "Lanes", "Checked", "Sends",
-  ]);
-  await expect(page.locator("tr.loop", { hasText: "example-api" }).locator("td").nth(3)).toContainText("9%/h");
-});
-
-test("a note opens with its caveat", async ({ page, request }) => {
-  await open(page, request);
-  const note = page.locator('tr[data-account="grok-a"] .note');
-  await note.click();
+  await expect(accountCell(page, "antigravity-a", 6)).toContainText("no reading");
+  await expect(page.locator(".footnote")).toContainText("antigravity-a and grok-a report no usage reading yet.");
+  await page.locator('tr[data-account="grok-a"] .note').click();
   await expect(page.locator(".note-pop:popover-open")).toHaveText(
     "No usage reader for this provider yet.",
   );
 });
 
+test("memory searches, shows the record and changes nothing", async ({ page, request }) => {
+  await open(page, request, "memory");
+  await expect(page.locator(".chip", { hasText: "private · loopback" })).toBeVisible();
+  await expect(page.locator('[data-badge="due"] [data-badge-count]')).toHaveText("1");
+  await page.locator("#memory-q").fill("route order");
+  await page.locator("#memory-q").press("Enter");
+  await expect(page).toHaveURL(/memory\?q=route\+order$/);
+  await expect(page.locator(".result")).toHaveCount(3);
+  await expect(page.locator(".record-title")).toHaveText("Route order for example-batch");
+  await expect(page.locator(".mem-r")).toContainText("sha256:4f1c…e2a9");
+  await page.locator(".mem-r a", { hasText: "Route order (Nov 20)" }).click();
+  await expect(page.locator(".record-title")).toHaveText("Route order (Nov 20)");
+  await expect(page.locator(".mem-r")).toContainText("Superseded by");
+  const due = page.locator('li.due[data-due="recheck-codex-reset"]');
+  await due.getByRole("button", { name: "Resolve…" }).click();
+  await expect(page.locator(".note-pop:popover-open")).toContainText("Confirm on your device.");
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await expect(due).toHaveCount(1);
+});
+
 for (const scheme of ["light", "dark"]) {
   test(`no accessibility violations in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
+    for (const [name, path] of [
+      ["overview", ""],
+      ["loop", "?loop=k-api"],
+      ["accounts", "accounts"],
+      ["memory", "memory?q=route+order"],
+      ["ask", "memory#ask"],
+    ]) {
+      await open(page, request, path);
+      await noViolations(page);
+      await shoot(page, testInfo, `${scheme}-${name}`);
+    }
     await open(page, request);
-    await noViolations(page);
-    await shoot(page, testInfo, scheme);
     await page.locator('li.need[data-key="k-site"] button[data-action="resume"]').click();
     await expect(page.locator("#review-confirm")).toBeEnabled();
     await noViolations(page);
@@ -95,8 +187,18 @@ test("resume goes through review and confirm, and the page updates live", async 
   await expect(dialog).toBeHidden();
   await expect(page.locator("#toast")).toHaveText("Resumed example-site.");
   await expect(page.locator('li.need[data-key="k-site"]')).toHaveCount(0);
-  await expect(tile(page, "needs you")).toHaveText("1");
+  await expect(needs(page)).toHaveText("2");
+  await expect(page.locator('[data-badge="needs"] [data-badge-count]')).toHaveText("2");
   expect(await page.evaluate(() => window.sameDocument)).toBe(true);
+});
+
+test("pause from the loop detail goes through review", async ({ page, request }) => {
+  await open(page, request, "?loop=k-api");
+  await page.locator('.loop-detail button[data-action="pause"]').click();
+  await expect(page.locator("#review-title")).toHaveText("Pause example-api");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#toast")).toHaveText("Paused example-api.");
+  await expect(page.locator(".loop-detail .ld-state")).toContainText("Paused");
 });
 
 test("a refusal from the core is shown and nothing changes", async ({ page, request }) => {
@@ -109,7 +211,7 @@ test("a refusal from the core is shown and nothing changes", async ({ page, requ
   await expect(page.locator("#review-confirm")).toBeHidden();
   await page.locator("#review-cancel").click();
   await expect(page.locator('li.need[data-key="k-held"]')).toHaveCount(1);
-  await expect(tile(page, "needs you")).toHaveText("2");
+  await expect(needs(page)).toHaveText("3");
 });
 
 test("a loop that changed after review asks for a fresh review", async ({ page, request }) => {
@@ -127,7 +229,7 @@ test("a loop that changed after review asks for a fresh review", async ({ page, 
 });
 
 test("usage changes arrive over the live stream", async ({ page, request }) => {
-  await open(page, request);
+  await open(page, request, "accounts");
   await expect(accountCell(page, "claude-a", 0)).toHaveText("64%");
   await request.post("/fixture/advance");
   await expect(accountCell(page, "claude-a", 0)).toHaveText("69%");
@@ -155,13 +257,13 @@ test("skip link moves focus to the content", async ({ page, request }) => {
 
 test("theme toggle cycles system, light and dark", async ({ page, request }) => {
   await open(page, request);
-  const toggle = page.locator("#theme");
+  const toggle = page.locator("[data-theme-toggle]:visible");
   await expect(toggle).toHaveText("System");
   await toggle.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await toggle.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(18, 23, 29)");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(13, 16, 20)");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });

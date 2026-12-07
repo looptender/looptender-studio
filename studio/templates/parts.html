@@ -1,0 +1,81 @@
+{{define "note"}}{{if .}}<button type="button" class="note" popovertarget="{{.ID}}" aria-label="More about this" title="{{.Text}}">i</button><span id="{{.ID}}" class="note-pop" popover>{{.Text}}</span>{{end}}{{end}}
+
+{{define "cell"}}<td class="{{.C.Class}}" data-label="{{.L}}">{{.C.Value}}{{template "note" .C.Note}}</td>{{end}}
+
+{{define "bar"}}<svg class="bar {{.Class}}" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="bar-track" width="100" height="4"/><rect class="bar-fill" width="{{.Width}}" height="4"/></svg>{{end}}
+
+{{define "cadence"}}<span class="cadence" aria-hidden="true">{{range .}}<i class="{{.}}"></i>{{end}}</span>{{end}}
+
+{{define "state-icon"}}{{if eq . "good"}}{{template "icon" "target"}}{{else if eq . "attn"}}{{template "icon" "pause"}}{{else if eq . "limit"}}{{template "icon" "hourglass"}}{{else if eq . "warn"}}{{template "icon" "warn"}}{{else if eq . "work"}}{{template "icon" "dot"}}{{else}}{{template "icon" "ring"}}{{end}}{{end}}
+
+{{define "icon"}}<svg class="icon icon-{{.}}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{{if eq . "overview"}}<rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/>{{else if eq . "accounts"}}<path d="M4 17a8 8 0 0 1 16 0"/><path d="M12 17l4-5"/>{{else if eq . "memory"}}<path d="M6 4h12v16H6z"/><path d="M9 8h6M9 12h6M9 16h3"/>{{else if eq . "ask"}}<path d="M4 5h16v11H10l-4 4v-4H4z"/><path d="M8 10h8"/>{{else if eq . "lock"}}<rect x="6" y="11" width="12" height="9"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/>{{else if eq . "search"}}<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>{{else if eq . "close"}}<path d="M6 6l12 12M18 6L6 18"/>{{else if eq . "send"}}<path d="M12 19V5M6 11l6-6 6 6"/>{{else if eq . "logo"}}<path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19 4v4h-4"/><path d="M8 12h5"/>{{else if eq . "target"}}<circle cx="12" cy="12" r="7.5"/><circle class="fill" cx="12" cy="12" r="3"/>{{else if eq . "pause"}}<path class="thick" d="M9 6v12M15 6v12"/>{{else if eq . "hourglass"}}<path d="M7 4h10M7 20h10M8 4c0 5 8 5 8 8s-8 3-8 8M16 4c0 5-8 5-8 8s8 3 8 8"/>{{else if eq . "warn"}}<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>{{else if eq . "dot"}}<circle class="fill" cx="12" cy="12" r="4"/>{{else}}<circle cx="12" cy="12" r="5"/>{{end}}</svg>{{end}}
+
+{{define "status"}}{{if .Error}}<p class="error-line" role="alert">Can't read Looptender. <span class="sub">{{.Error}}</span></p>{{end}}{{if .Partial}}<p class="partial-line"><span class="strong">Partial read</span>{{template "note" .Partial}}</p>{{end}}{{end}}
+
+{{define "ask-button"}}<a class="btn quiet ask-open" href="#ask">{{template "icon" "ask"}}Ask</a>{{end}}
+
+{{define "loops-table"}}
+<div class="scroll" tabindex="0" role="region" aria-label="{{.Label}}">
+<table class="grid loops">
+<thead><tr><th scope="col">Loop</th><th scope="col">State</th><th scope="col">Route</th><th scope="col">Lanes</th><th scope="col">Burn</th><th scope="col">Checked</th></tr></thead>
+<tbody>
+{{range .Loops}}
+<tr class="loop{{if .Selected}} selected{{end}}" data-key="{{.Key}}">
+<th scope="row" class="name"><a class="loop-link" href="?loop={{.Key}}" data-nav{{if .Selected}} aria-current="true"{{end}}>{{.Name}}</a></th>
+<td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span>{{template "cadence" .Cadence}}</span></td>
+<td class="route" data-label="Route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</td>
+{{template "cell" (dict "C" .Lanes "L" "Lanes")}}
+{{template "cell" (dict "C" .Burn "L" "Burn")}}
+{{template "cell" (dict "C" .Checked "L" "Checked")}}
+</tr>
+{{range .Items}}
+<tr class="lane">
+<th scope="row" class="name"><span class="branch" aria-hidden="true"></span>{{.Name}}</th>
+<td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></td>
+<td></td><td></td>
+{{template "cell" (dict "C" .Burn "L" "Burn")}}
+<td></td>
+</tr>
+{{end}}
+{{if .Omitted}}<tr class="lane"><th scope="row" class="name"><span class="branch" aria-hidden="true"></span>+{{.Omitted}} more</th><td colspan="5"></td></tr>{{end}}
+{{end}}
+</tbody>
+</table>
+</div>
+{{end}}
+
+{{define "loop-detail"}}
+<div class="loop-layer">
+<a class="scrim" href="./" data-nav tabindex="-1" aria-hidden="true"></a>
+<aside class="loop-detail" aria-labelledby="loop-title" data-key="{{.Key}}">
+<div class="ld-head">
+<div>
+<h2 id="loop-title" tabindex="-1">{{.Name}}</h2>
+<p class="ld-state state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span>{{template "cadence" .Cadence}}</span></p>
+</div>
+<a class="icon-btn" href="./" data-nav data-close aria-label="Close {{.Name}}">{{template "icon" "close"}}</a>
+</div>
+{{if .Reason}}<p class="ld-reason">{{.Reason}}</p>{{end}}
+<dl class="ld-facts">
+<div><dt>Checked</dt><dd>{{if eq .Checked.Value "—"}}—{{else}}{{.Checked.Value}} ago{{end}}</dd></div>
+<div><dt>Burn</dt><dd>{{.Burn.Value}}</dd></div>
+<div><dt>Lanes</dt><dd>{{.Lanes.Value}}</dd></div>
+<div><dt>Wakes</dt><dd>{{if .Wakes}}<button type="button" class="hint {{.Wakes.Class}}" popovertarget="{{.Wakes.Note.ID}}">Wakes used <strong>{{.Wakes.Used}}</strong> of {{.Wakes.Max}}</button><span id="{{.Wakes.Note.ID}}" class="note-pop" popover>{{.Wakes.Note.Text}}</span>{{else}}—{{end}}</dd></div>
+</dl>
+<h3>Route</h3>
+<p class="ld-route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</p>
+{{if .Items}}
+<h3>Lanes</h3>
+<ul class="ld-lanes">
+{{range .Items}}<li><span>{{.Name}}</span><span class="state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></span></li>{{end}}
+{{if .Omitted}}<li class="muted">+{{.Omitted}} more</li>{{end}}
+</ul>
+{{end}}
+{{if .Actions}}
+<div class="ld-actions">
+{{range .Actions}}<button type="button" class="btn{{if .Primary}} primary{{end}}" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}">{{.Label}}</button>{{end}}
+</div>
+{{end}}
+</aside>
+</div>
+{{end}}

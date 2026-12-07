@@ -4,22 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Looptender Studio</title>
+<title>{{.Title}} · Looptender Studio</title>
 <link rel="stylesheet" href="assets/tokens.css">
 <link rel="stylesheet" href="assets/studio.css">
 <script src="assets/studio.js" defer></script>
 </head>
-<body>
+<body data-view="{{.View}}">
 <a class="skip" href="#board">Skip to content</a>
-<header class="top">
-<h1 class="wordmark">looptender <span>studio</span></h1>
-<div class="top-tools">
-<span id="live" class="live" data-state="off" role="status">offline</span>
-<button type="button" id="theme" class="btn quiet" aria-label="Theme: system">System</button>
-</div>
+<header class="phone-top">
+<a class="brand" href="./">{{template "icon" "logo"}}<span>looptender</span></a>
+<div class="phone-tools"><span class="read" data-read>read {{.Board.ReadAge}} ago</span><button type="button" class="btn quiet" data-theme-toggle aria-label="Theme: System">System</button></div>
 </header>
+<nav class="side" aria-label="Studio">
+<a class="brand" href="./">{{template "icon" "logo"}}<span>looptender <span class="brand-sub">studio</span></span></a>
+<ul class="side-nav">
+<li><a href="./"{{if eq .View "overview"}} aria-current="page"{{end}}>{{template "icon" "overview"}}<span class="nav-label">Overview</span><span class="badge attn" data-badge="needs"{{if not .NeedsNow}} hidden{{end}}><span data-badge-count>{{.NeedsNow}}</span><span class="visually-hidden"> need you</span></span></a></li>
+<li><a href="accounts"{{if eq .View "accounts"}} aria-current="page"{{end}}>{{template "icon" "accounts"}}<span class="nav-label">Accounts</span></a></li>
+<li><a href="memory"{{if eq .View "memory"}} aria-current="page"{{end}}>{{template "icon" "memory"}}<span class="nav-label">Memory</span><span class="badge attn" data-badge="due"{{if not .DueNow}} hidden{{end}}><span data-badge-count>{{.DueNow}}</span><span class="visually-hidden"> due</span></span></a></li>
+<li><a href="#ask" class="nav-ask">{{template "icon" "ask"}}<span class="nav-label">Ask</span></a></li>
+</ul>
+<div class="side-foot">
+{{if .Board.Build}}<span class="build">{{.Board.Build}}</span>{{end}}
+<span class="read" data-read>read {{.Board.ReadAge}} ago</span>
+<span class="live" data-live-state data-state="off" role="status">offline</span>
+<button type="button" class="btn quiet" data-theme-toggle aria-label="Theme: System">System</button>
+</div>
+</nav>
 <noscript><p class="noscript">Live updates and actions need JavaScript.</p></noscript>
-<main id="board" tabindex="-1">{{template "board" .}}</main>
+<main id="board" tabindex="-1" data-live="{{.Live}}">{{template "live" .}}{{if eq .View "memory"}}{{template "memory" .}}{{end}}</main>
+{{template "ask" .}}
 <dialog id="review" aria-labelledby="review-title">
 <h2 id="review-title">Review</h2>
 <ul id="review-lines" class="review-lines"></ul>
@@ -32,4 +45,29 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
+{{end}}
+
+{{define "live"}}<div id="board-meta" hidden data-needs="{{.NeedsNow}}" data-due="{{.DueNow}}" data-read="{{.Board.ReadAge}}"></div>{{if eq .View "overview"}}{{template "overview" .}}{{else if eq .View "accounts"}}{{template "accounts" .}}{{end}}{{end}}
+
+{{define "ask"}}
+<aside id="ask" class="ask" aria-labelledby="ask-title">
+<div class="ask-head">
+{{template "icon" "ask"}}<h2 id="ask-title">Ask looptender</h2>
+<span class="chip">{{template "icon" "lock"}}local</span>
+<a class="icon-btn ask-close" href="#board" aria-label="Close Ask">{{template "icon" "close"}}</a>
+</div>
+<div class="ask-body">
+<div class="ask-empty" role="status">
+<p class="ask-state"><span class="dot" aria-hidden="true"></span>Not connected yet</p>
+<p>Ask will answer from Looptender's status and Cortex memory once the core serves it. Until then nothing you could type here is sent anywhere, and no answer is shown.</p>
+<p>When it is connected, changes such as a resume will still be prepared for you to confirm on your own device.</p>
+</div>
+</div>
+<form class="ask-form" aria-label="Ask looptender">
+<label class="visually-hidden" for="ask-input">Question</label>
+<input id="ask-input" type="text" placeholder="Ask about loops, routes or memory…" disabled>
+<button type="submit" class="btn primary icon-only" aria-label="Send" disabled>{{template "icon" "send"}}</button>
+</form>
+<p class="ask-foot">Not connected · nothing is sent</p>
+</aside>
 {{end}}

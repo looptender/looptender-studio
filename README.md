@@ -1,6 +1,6 @@
 # Looptender Studio
 
-**One calm screen for all your agent work.**
+**One calm place for all your agent work.**
 
 [Looptender](https://github.com/looptender/looptender) keeps coding agents working across the harnesses, accounts and models you already use. Looptender Studio is its own interface: the place you open to see what is running, what it is costing your subscriptions, and what is waiting for you.
 
@@ -14,17 +14,20 @@ Open one page, on your desk or on your phone, and know at a glance whether every
 
 ## What it shows
 
-- **Overview.** Loops, their lanes and your accounts, each with its state and usage: how much of each window is used, when it resets, and how fast each account and lane is burning through it. Numbers and short labels; the fine print is in tooltips.
-- **Needs you.** Questions, holds and approvals from every loop in one list, each with its action: approve, refuse or resume.
+- **Overview.** What needs you first, then a usage strip for every account, then your loops and their lanes. Each loop shows its state in words, with a small track that shows a hold or a limit by its shape as well as its colour. Select a loop for its detail: lanes, route, wakes used and its pause, stop or resume.
+- **Needs you.** Questions, holds and loops close to their wake limit, in one list, each with its action.
+- **Accounts.** Every account you use, from every provider, with each usage window, reset, burn and when it runs out. An account Looptender cannot read yet says "no reading" instead of disappearing.
+- **Memory.** A read-only window into your project's Cortex memory: the index, search, what is due, recent decisions, and each record with where it came from and what it replaced.
+- **Ask.** A panel beside the overview for questions about your loops and memory. It is not connected yet and shows no answers.
 - **Live.** The page updates as things change, without reloading.
-- **Light and dark**, and laid out for phone width as well as a desktop.
+- **Light and dark**, with a sidebar on a desktop and tabs along the bottom on a phone.
 
 ## Key details
 
 - **Served by Looptender.** Studio is a Go package that the Looptender runtime serves from your own machine. There is nothing separate to install or keep running.
 - **Your checks stay in charge.** Approving, refusing and resuming go through Looptender's API, which applies its person-only checks, including a presence check such as Touch ID where your machine has one. Studio cannot act on its own and an agent cannot approve through it.
 - **Reads, does not watch.** Studio shows what Looptender records: states, counts, usage and requests. It never reads conversation text.
-- **Small on purpose.** Server-rendered pages, hand-written CSS and a few lines of script. No chat view, history browser or plugin system.
+- **Small on purpose.** Server-rendered pages, hand-written CSS and a few lines of script. No conversation history, file browser or plugin system.
 
 ## Run it locally
 

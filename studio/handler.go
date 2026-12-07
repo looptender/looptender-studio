@@ -16,7 +16,7 @@ import (
 //go:embed templates/*.html assets
 var embedded embed.FS
 
-const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 type Option func(*handler)
 
@@ -83,8 +83,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "":
 		w.Header().Set("Location", "studio/")
 		w.WriteHeader(http.StatusFound)
-	case path == "/":
-		h.page(w, r)
+	case views[path] != "":
+		h.page(w, r, views[path])
 	case path == "/board":
 		h.board(w, r)
 	case path == "/events":
@@ -95,6 +95,42 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+var views = map[string]string{"/": "overview", "/accounts": "accounts", "/memory": "memory"}
+
+var titles = map[string]string{"overview": "Overview", "accounts": "Accounts", "memory": "Memory"}
+
+type Page struct {
+	View     string
+	Title    string
+	Live     bool
+	Board    Board
+	Memory   *MemoryView
+	NeedsNow int
+	DueNow   int
+}
+
+type pageRequest struct {
+	view     string
+	loop     string
+	memory   memoryQuery
+	metaOnly bool
+}
+
+func requestFor(view string, r *http.Request) pageRequest {
+	if titles[view] == "" {
+		view = "overview"
+	}
+	q := r.URL.Query()
+	req := pageRequest{view: view}
+	if view == "overview" {
+		req.loop = q.Get("loop")
+	}
+	if view == "memory" {
+		req.memory = parseMemoryQuery(q)
+	}
+	return req
 }
 
 func dict(pairs ...any) (map[string]any, error) {
@@ -139,14 +175,24 @@ func decodeSnapshot(raw json.RawMessage) (Snapshot, error) {
 	return snap, nil
 }
 
-func (h *handler) boardFor(snap Snapshot, err error) Board {
+func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err error) Page {
+	p := Page{View: req.view, Title: titles[req.view], Live: req.view != "memory"}
 	if err != nil {
-		return Board{Error: err.Error()}
+		p.Board = Board{Error: err.Error()}
+	} else {
+		p.Board = buildBoard(snap, h.now(), req.loop)
 	}
-	return buildBoard(snap, h.now())
+	p.NeedsNow = len(p.Board.Needs)
+	if req.view == "memory" && !req.metaOnly {
+		p.Memory = buildMemory(ctx, h.backend, req.memory, h.now())
+		p.DueNow = p.Memory.DueNow()
+	} else {
+		p.DueNow = dueCount(ctx, h.backend)
+	}
+	return p
 }
 
-func (h *handler) render(name string, b Board) ([]byte, error) {
+func (h *handler) render(name string, b Page) ([]byte, error) {
 	tmpl := h.tmpl
 	if h.live {
 		parsed, err := parseTemplates(h.files)
@@ -162,18 +208,18 @@ func (h *handler) render(name string, b Board) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func (h *handler) page(w http.ResponseWriter, r *http.Request) {
+func (h *handler) page(w http.ResponseWriter, r *http.Request, view string) {
 	snap, err := h.read(r.Context())
-	h.write(w, "page", h.boardFor(snap, err))
+	h.write(w, "page", h.build(r.Context(), requestFor(view, r), snap, err))
 }
 
 func (h *handler) board(w http.ResponseWriter, r *http.Request) {
 	snap, err := h.read(r.Context())
-	h.write(w, "board", h.boardFor(snap, err))
+	h.write(w, "live", h.build(r.Context(), requestFor(r.URL.Query().Get("view"), r), snap, err))
 }
 
-func (h *handler) write(w http.ResponseWriter, name string, b Board) {
-	out, err := h.render(name, b)
+func (h *handler) write(w http.ResponseWriter, name string, p Page) {
+	out, err := h.render(name, p)
 	if err != nil {
 		message := "Studio could not draw the page."
 		if h.live {
@@ -194,12 +240,15 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	ctx := r.Context()
+	req := requestFor(r.URL.Query().Get("view"), r)
+	req.metaOnly = true
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
 	send := func(snap Snapshot, err error) bool {
-		out, rerr := h.render("board", h.boardFor(snap, err))
+		p := h.build(ctx, req, snap, err)
+		out, rerr := h.render("live", p)
 		if rerr != nil {
 			return false
 		}

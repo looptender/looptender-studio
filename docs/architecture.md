@@ -1,6 +1,6 @@
 # How Looptender Studio works
 
-Studio is one Go package, `github.com/looptender/looptender-studio/studio`. It renders a single screen on the server with `html/template`, embeds its templates and assets with `embed.FS`, and keeps the page current over server-sent events. It has no third-party Go dependencies.
+Studio is one Go package, `github.com/looptender/looptender-studio/studio`. It renders its pages on the server with `html/template`, embeds its templates and assets with `embed.FS`, and keeps the page current over server-sent events. It has no third-party Go dependencies.
 
 ## Mounting
 
@@ -18,12 +18,18 @@ Studio never handles authentication, cookies or the listener. A request for `/s/
 
 | Path under the mount | What |
 | --- | --- |
-| `/` | the screen |
-| `/board` | the screen's content alone, for a manual refresh |
-| `/events` | `event: board` frames with freshly rendered content: once at connect, after each snapshot from `Subscribe`, and every 15 seconds so ages stay current; `: keep-alive` every 25 seconds; `retry: 5000` |
+| `/` | Overview; `?loop=<key>` adds that loop's detail |
+| `/accounts` | Accounts |
+| `/memory` | Memory; `?q=` searches, `?record=<id>` shows a record |
+| `/board?view=…&loop=…` | a view's live content alone, for a refresh or an in-page move to a loop's detail |
+| `/events?view=…&loop=…` | `event: board` frames with freshly rendered content: once at connect, after each snapshot from `Subscribe`, and every 15 seconds so ages stay current; `: keep-alive` every 25 seconds; `retry: 5000`. For Memory a frame carries only the counts the sidebar shows. |
 | `/assets/…` | `tokens.css`, `studio.css`, `studio.js` |
 
-Every other method than `GET` and `HEAD` is answered with `405`. Studio serves nothing that changes anything.
+Every other method than `GET` and `HEAD` is answered with `405`. Studio serves nothing that changes anything. The Memory search is a `GET` form, so the content security policy allows `form-action 'self'`.
+
+### Memory reads
+
+A backend that also implements `studio.MemoryBackend` (`MemoryIndex`, `MemoryRecall`, `MemoryDue`, `MemoryDecisions`, `MemoryRecord`) feeds the Memory page. Their payloads are the proposed read-only `memory/*` documents of the core's Studio API; the fixture core implements them, and `test/contract/schema.json` carries their definitions. A backend without them gets a Memory page that says the core does not serve memory reads yet. Studio validates a record id before asking for it and caps a search at 200 characters.
 
 ## Changing: straight to the core
 
@@ -36,17 +42,21 @@ Approve (a resume, in schema 1) goes from the browser to the core's own API at `
 
 So the core's guard sees the person's own browser request, and its person-only checks (a person's session on a panel a person started, an unchanged control record, a presence check where one applies) decide. Studio holds no form value, token or credential of its own.
 
-## The screen
+## The pages
 
-- **Tiles**: loops, working, needs you, at limit, lanes, inactive, and the fastest account burn.
-- **Needs you**: each waiting loop with its reason, age and Resume button.
-- **Accounts**: used percentage per window, soonest reset, burn (the highest rate across the account's windows, in points per hour), when a window runs out before its reset, how many loops share the account, and when it was read.
-- **Loops**: account, route (harness and model), loop, state, burn of its account, lanes, last check and sends; lanes nested under their loop. Inactive and archived loops are one collapsed row.
+A labelled sidebar holds Overview, Accounts, Memory and Ask, with counts for what needs the person and what is due. Below 760px it becomes a tab bar along the bottom.
+
+- **Overview**: needs you (waiting loops with their reason, age and Resume button, and loops whose wakes used are at 90% or more of their cap, with a link to their detail); a usage strip with one card per account; and the loops-and-lanes table: loop, state, route (account and model, or harness), lanes, burn of its account and last check, with lanes nested under their loop. Inactive and archived loops are one collapsed row.
+- **Cadence track**: beside each loop's state, eleven marks drawn from the state alone: a filled mark for supervising, a gate for waiting for a person, a limit mark, a failure mark, all empty for a resting loop. It repeats the state by shape, so a hold or a limit does not rely on colour; it is not a history of checks, which the API does not carry.
+- **Loop detail**: state, reason, last check, burn, lanes, "Wakes used N of M" (the snapshot's `sends`, explained in a note), route, and the changes the core lists in `can`. From 1180px wide it is a pane in the right-hand column, in place of Ask; narrower, it is a drawer over the page. Escape or the close button goes back to the overview.
+- **Accounts**: every account from every provider: used percentage and a bar per window, soonest reset, burn (the highest rate across the account's windows, in points per hour), when a window runs out before its reset, loops on the account, and when it was read. An account without a reading says "no reading" with the core's reason in a note.
+- **Memory**: the private reach marker, a `cortex recall` search, `cortex due` obligations, recent decisions and the `MEMORY.md` index on the left, and the selected record on the right: claim, the person's words, provenance, supersession and related records. Resolve and Defer only explain that they need confirming on the person's device; Studio has no route that changes memory.
+- **Ask**: docked on the right of the overview from 1180px wide, opened from the sidebar or an Ask button elsewhere, and full screen on a phone. It states that it is not connected yet; its input is disabled and nothing is sent.
 
 Every value comes from the core. A missing reading is a dash with the core's reason in a note, never a zero. Lane rows show a dash for burn while the core reports `lanes.usage` as `not_reported`.
 
 ## Look
 
-Tokens live in `studio/assets/tokens.css` and match the Looptender brand's Direction B ("Orbital Control") values used on the public site. Ordinary facts use neutrals and the brand blue; amber marks only what needs the person, red only what is wrong. Panels have uniform 1px borders. The theme follows the system and can be set to light or dark from the header; the choice is kept in local storage. Notes open as popovers from a small button, so they work by touch and keyboard as well as by hover.
+Tokens live in `studio/assets/tokens.css` and match the Looptender brand's Direction B ("Orbital Control") values used on the public site. Ordinary facts use neutrals and the brand blue; amber marks only what needs the person, red only what is wrong. Panels have uniform 1px borders. The theme follows the system and can be set to light or dark from the sidebar (the top bar on a phone); the choice is kept in local storage. Notes open as popovers from a small button, so they work by touch and keyboard as well as by hover.
 
 The page has no inline script or style, so its content security policy allows only its own assets.

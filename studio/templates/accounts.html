@@ -1,0 +1,33 @@
+{{define "accounts"}}
+<div class="wrap">
+<header class="page-head">
+<div><h1>Accounts</h1><p class="page-sub">{{len .Board.Accounts}} accounts · {{.Board.Reading}} reading · read {{.Board.ReadAge}} ago</p></div>
+{{template "ask-button"}}
+</header>
+{{template "status" .Board}}
+<section aria-labelledby="h-accounts">
+<h2 id="h-accounts" class="visually-hidden">Accounts table</h2>
+{{if .Board.Accounts}}
+<div class="scroll" tabindex="0" role="region" aria-label="Accounts table">
+<table class="grid accounts">
+<thead><tr><th scope="col">Account</th>{{range .Board.WindowNames}}<th scope="col">{{.}}</th>{{end}}<th scope="col">Resets</th><th scope="col">Burn</th><th scope="col">Runs out</th><th scope="col">Loops</th><th scope="col">Read</th></tr></thead>
+<tbody>
+{{range .Board.Accounts}}
+<tr data-account="{{.Label}}">
+<th scope="row">{{.Label}} <span class="sub">{{.Provider}}</span></th>
+{{range .Windows}}<td class="win {{.Class}}" data-label="{{.Label}}"><span class="win-cell">{{with .Bar}}{{template "bar" .}}{{end}}<span class="win-value">{{.Value}}</span></span></td>{{end}}
+{{template "cell" (dict "C" .Resets "L" "Resets")}}
+{{template "cell" (dict "C" .Burn "L" "Burn")}}
+{{template "cell" (dict "C" .RunsOut "L" "Runs out")}}
+{{template "cell" (dict "C" .Loops "L" "Loops")}}
+{{template "cell" (dict "C" .Read "L" "Read")}}
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+<p class="footnote">Burn is the share of a window used per hour at the current pace.{{with .Board.NoReadingText}} {{.}}{{end}}</p>
+{{else}}<p class="calm-line">No accounts.</p>{{end}}
+</section>
+</div>
+{{end}}

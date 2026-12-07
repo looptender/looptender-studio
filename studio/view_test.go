@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -128,7 +129,7 @@ func TestBoardSplitsRestingLoopsAndNotesLaneUsage(t *testing.T) {
 			{Key: "c", Name: "example-c", State: "archived", Phrase: "Archived", Archived: true},
 		},
 	}
-	b := buildBoard(snap, testNow)
+	b := buildBoard(snap, testNow, "")
 	if len(b.Loops) != 1 || len(b.Resting) != 2 {
 		t.Fatalf("loops %d, resting %d; want 1 and 2", len(b.Loops), len(b.Resting))
 	}
@@ -147,17 +148,6 @@ func TestBoardSplitsRestingLoopsAndNotesLaneUsage(t *testing.T) {
 	}
 }
 
-func TestTopBurnTileKeepsTheAccountNameWhole(t *testing.T) {
-	snap := Snapshot{Accounts: AccountsPart{Items: []Account{
-		account(window("5h", 40, time.Hour, projectedBurn(3, 20*time.Hour, false))),
-	}}}
-	tiles := buildTiles(snap, &noteSet{})
-	top := tiles[len(tiles)-1]
-	if top.Label != "top burn" || top.Sub != "acct" || top.Value != "3%/h" {
-		t.Errorf("top burn tile = %+v", top)
-	}
-}
-
 func TestWindowWithoutReadingIsADash(t *testing.T) {
 	if c := windowCell(Window{Name: "5h"}); c.Value != dash || c.Note != nil {
 		t.Errorf("cell = %+v, want a plain dash", c)
@@ -171,5 +161,104 @@ func TestNeedOffersResumeOnly(t *testing.T) {
 	}
 	if n.Label != "asked you" || n.Age != "41h" {
 		t.Errorf("need = %+v", n)
+	}
+}
+
+func TestLoopNearItsWakeCapNeedsYou(t *testing.T) {
+	snap := Snapshot{Loops: []Loop{
+		{Key: "k-near", Name: "example-near", State: "supervising", Sends: &Sends{Used: 186, Max: 200}},
+		{Key: "k-far", Name: "example-far", State: "supervising", Sends: &Sends{Used: 141, Max: 200}},
+		{Key: "k-off", Name: "example-off", State: "off", Inactive: true, Sends: &Sends{Used: 199, Max: 200}},
+	}}
+	b := buildBoard(snap, testNow, "")
+	if len(b.Needs) != 1 {
+		t.Fatalf("needs = %+v, want one wake-limit item", b.Needs)
+	}
+	n := b.Needs[0]
+	if n.Label != "near wake limit" || n.Reason != "example-near is close to its wake limit (186/200)." {
+		t.Errorf("need = %+v", n)
+	}
+	if len(n.Actions) != 1 || n.Actions[0].Href != "?loop=k-near" || n.Actions[0].Action != "" {
+		t.Errorf("action = %+v, want a link to the loop's detail and no change", n.Actions)
+	}
+	if b.Loops[0].Wakes == nil || b.Loops[0].Wakes.Used != 186 || b.Loops[0].Wakes.Class != "attn" || b.Loops[0].Wakes.Note.Text != wakesHint {
+		t.Errorf("wakes = %+v", b.Loops[0].Wakes)
+	}
+}
+
+func TestCadenceShowsHoldAndLimitByShape(t *testing.T) {
+	cases := map[string]string{
+		"good":  "on",
+		"attn":  "gate",
+		"limit": "lim",
+		"warn":  "fail",
+	}
+	for class, mark := range cases {
+		ticks := cadence(class, false)
+		if len(ticks) != 11 || !slices.Contains(ticks, mark) {
+			t.Errorf("%s: ticks %v, want an %q mark", class, ticks, mark)
+		}
+	}
+	if ticks := cadence("calm", true); slices.ContainsFunc(ticks, func(s string) bool { return s != "off" }) {
+		t.Errorf("resting loop ticks %v, want all off", ticks)
+	}
+}
+
+func TestSelectedLoopHasDetailWithItsChanges(t *testing.T) {
+	snap := Snapshot{Loops: []Loop{
+		{Key: "a", Name: "example-a", State: "supervising", Account: "acct", Model: "model-x", Provider: "prov", Can: []string{"stop", "pause"}},
+		{Key: "b", Name: "example-b", State: "waiting_for_you", Provider: "prov", Can: []string{"resume"}},
+	}}
+	b := buildBoard(snap, testNow, "a")
+	if b.Selected == nil || b.Selected.Name != "example-a" || !b.Loops[0].Selected || b.Loops[1].Selected {
+		t.Fatalf("selected = %+v", b.Selected)
+	}
+	if got := b.Selected.Route; !slices.Equal(got, []string{"acct", "model-x"}) {
+		t.Errorf("route %v, want account and model", got)
+	}
+	if got := b.Loops[1].Route; !slices.Equal(got, []string{"prov"}) {
+		t.Errorf("route %v, want the provider when no account or model", got)
+	}
+	var actions []string
+	for _, a := range b.Selected.Actions {
+		actions = append(actions, a.Action)
+	}
+	if !slices.Equal(actions, []string{"pause", "stop"}) {
+		t.Errorf("actions %v", actions)
+	}
+	if buildBoard(snap, testNow, "missing").Selected != nil {
+		t.Error("an unknown loop key must not open a detail")
+	}
+}
+
+func TestUsageCardsKeepEveryAccount(t *testing.T) {
+	warned := account(window("5h", 64, time.Hour, projectedBurn(9, 4*time.Hour, false)))
+	warned.Warning = "runs out"
+	none := Account{Label: "antigravity-a", Provider: "antigravity", State: "unavailable", Windows: []Window{}, Loops: []string{}}
+	b := buildBoard(Snapshot{Accounts: AccountsPart{Items: []Account{warned, none}}}, testNow, "")
+	if len(b.Usage) != 2 {
+		t.Fatalf("usage cards %d, want 2", len(b.Usage))
+	}
+	if c := b.Usage[0]; !c.Reading || c.Bar.Width != 64 || c.Bar.Class != "attn" || c.Parts[0].Value != "64%" {
+		t.Errorf("card = %+v", c)
+	}
+	if c := b.Usage[1]; c.Reading || c.Label != "antigravity-a" {
+		t.Errorf("card = %+v, want no reading", c)
+	}
+	if got := b.NoReadingText(); got != "antigravity-a reports no usage reading yet." {
+		t.Errorf("footnote %q", got)
+	}
+	b.NoReading = []string{"a", "b", "c"}
+	if got := b.NoReadingText(); got != "a, b and c report no usage reading yet." {
+		t.Errorf("footnote %q", got)
+	}
+}
+
+func TestWindowBarFlagsARunOutBeforeReset(t *testing.T) {
+	if b := windowBar(window("week", 38, time.Hour, projectedBurn(1, time.Hour, true))); b.Class != "attn" || b.Width != 38 {
+		t.Errorf("bar = %+v", b)
+	}
+	if b := windowBar(window("5h", 120, time.Hour, nil)); b.Class != "limit" || b.Width != 100 {
+		t.Errorf("bar = %+v", b)
 	}
 }
