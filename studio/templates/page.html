@@ -1,0 +1,34 @@
+{{define "page"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Looptender Studio</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/studio.css">
+<script src="assets/studio.js" defer></script>
+</head>
+<body>
+<header class="top">
+<h1 class="wordmark">looptender <span>studio</span></h1>
+<div class="top-tools">
+<span id="live" class="live" data-state="off" role="status">offline</span>
+<button type="button" id="theme" class="btn quiet" aria-label="Theme: system">System</button>
+</div>
+</header>
+<noscript><p class="noscript">Live updates and actions need JavaScript.</p></noscript>
+<main id="board">{{template "board" .}}</main>
+<dialog id="review" aria-labelledby="review-title">
+<h2 id="review-title">Review</h2>
+<ul id="review-lines" class="review-lines"></ul>
+<p id="review-result" class="review-result" role="status"></p>
+<div class="dialog-actions">
+<button type="button" class="btn" id="review-cancel">Cancel</button>
+<button type="button" class="btn primary" id="review-confirm">Confirm</button>
+</div>
+</dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
+{{end}}

@@ -1,0 +1,46 @@
+# Developing Looptender Studio
+
+## Run it
+
+```sh
+go run ./cmd/studio-dev
+```
+
+This serves Studio at `http://127.0.0.1:8787/s/dev/studio/` against an in-memory fixture core with fictional loops and accounts. `-churn 10s` advances fixture usage every ten seconds to watch live updates. It listens on loopback only.
+
+The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's HTTP API at `/s/dev/api/v2/`, with the same rules as the contract: same-origin requests only, a form value on every change, single-use reviews that expire after two minutes, a fresh review when the loop changed, and resume only for a person's session. Development controls (fixture only):
+
+| Request | Effect |
+| --- | --- |
+| `POST /fixture/reset` | back to the starting data |
+| `POST /fixture/advance` | move usage on by half an hour of burn |
+| `POST /fixture/person?value=false` | treat the session as not a person's, so resume is refused |
+| `POST /fixture/touch?key=k-site` | change a loop's control record, so an open review must be redone |
+
+## Contract
+
+`test/contract/schema.json` is the core's Studio API schema (JSON Schema 2020-12, schema 1), copied from `docs/studio-api.schema.json` in the Looptender repository. `test/contract` validates documents against it; the fixture tests validate every payload the fixture produces. The validator supports exactly the keywords the schema uses and fails on any other, so a schema change that needs more is noticed. Update the copy when the core's schema changes.
+
+## Checks
+
+```sh
+gofmt -l .
+go vet ./...
+go run ./tools/commentcheck .
+go test ./...
+```
+
+Browser tests run Playwright with axe against `studio-dev`, in a desktop and a phone viewport:
+
+```sh
+cd e2e
+npm ci
+npx playwright install chromium
+npx playwright test
+```
+
+Set `SCREENSHOT_DIR` to also save screenshots there. Node is used only for these tests.
+
+## No comments
+
+Code carries no comments: not in Go, JavaScript, CSS, HTML templates, YAML or `.gitignore`. Names and structure explain the code; explanations go in `docs/` or the pull request. Only what a tool needs is allowed: Go directives such as `//go:embed` and `//go:build`, and a shebang. `tools/commentcheck` enforces this in CI and in `go test ./...`. The Go checks in CI (`gofmt`, `go vet`) do not ask for doc comments; no linter that does is configured.

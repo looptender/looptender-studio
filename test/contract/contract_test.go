@@ -1,0 +1,77 @@
+package contract
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestValidateAcceptsTheContractExample(t *testing.T) {
+	s := mustLoad(t)
+	doc := `{"schemaVersion":1,"readAt":"2026-12-07T09:00:00Z","complete":true,
+	"summary":{"loops":1,"working":1,"needsYou":0,"atLimit":0,"lanes":0,"inactive":0,"archived":0},
+	"needsYou":[],"loops":[],"accounts":{"state":"available","complete":true,"items":[]}}`
+	if err := s.Validate("snapshot", []byte(doc)); err != nil {
+		t.Fatalf("valid snapshot refused: %v", err)
+	}
+}
+
+func TestValidateReportsEachKindOfMistake(t *testing.T) {
+	s := mustLoad(t)
+	cases := []struct {
+		name, def, doc, want string
+	}{
+		{"missing required", "info", `{"schemaVersion":1,"changes":"controls","person":true}`, `missing required "presence"`},
+		{"wrong const", "info", `{"schemaVersion":2,"changes":"controls","person":true,"presence":false}`, "want 1"},
+		{"bad enum", "info", `{"schemaVersion":1,"changes":"everything","person":true,"presence":false}`, "is not one of"},
+		{"wrong type", "lane", `{"number":"one","state":"working","phrase":"Working"}`, "want integer"},
+		{"bad time", "need", `{"key":"k","loop":"l","kind":"waiting","reason":"r","actions":[],"since":"yesterday"}`, "is not a date-time"},
+		{"below minimum", "summary", `{"loops":-1,"working":0,"needsYou":0,"atLimit":0,"lanes":0,"inactive":0,"archived":0}`, "below the minimum"},
+		{"bad nested item", "need", `{"key":"k","loop":"l","kind":"waiting","reason":"r","actions":["delete"]}`, "need.actions[0]"},
+		{"null for optional field", "loop", `{"key":"k","name":"n","state":"off","phrase":"Off","reason":"","needsYou":false,"supervisor":"none_recorded","can":[],"lanes":{"availability":"none","items":[],"omitted":0,"usage":"not_reported"},"inactive":false,"archived":false,"checkedAt":null}`, "loop.checkedAt: want string"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := s.Validate(tc.def, []byte(tc.doc))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want an error containing %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestEveryKeywordInTheSchemaIsSupported(t *testing.T) {
+	s := mustLoad(t)
+	supported := map[string]bool{
+		"$ref": true, "type": true, "required": true, "properties": true,
+		"additionalProperties": true, "items": true, "enum": true, "const": true,
+		"format": true, "minimum": true,
+	}
+	var walk func(path string, node map[string]any)
+	walk = func(path string, node map[string]any) {
+		for keyword, arg := range node {
+			if !supported[keyword] && !ignoredKeywords[keyword] {
+				t.Errorf("%s: keyword %q is not supported by this checker", path, keyword)
+			}
+			switch keyword {
+			case "properties":
+				for name, sub := range arg.(map[string]any) {
+					walk(path+"."+name, sub.(map[string]any))
+				}
+			case "items":
+				walk(path+"[]", arg.(map[string]any))
+			}
+		}
+	}
+	for _, name := range s.Definitions() {
+		walk(name, s.defs[name].(map[string]any))
+	}
+}
+
+func mustLoad(t *testing.T) *Schema {
+	t.Helper()
+	s, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}

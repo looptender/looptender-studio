@@ -1,0 +1,156 @@
+package fixturecore
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+const session = "fixture-session"
+
+func (c *Core) API() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if !sameOrigin(r) {
+			http.Error(w, "Cross-site requests are refused.", http.StatusForbidden)
+			return
+		}
+		path := strings.TrimPrefix(r.URL.Path, "/")
+		if r.Method == http.MethodPost {
+			c.change(w, r, path)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "Method not allowed.", http.StatusForbidden)
+			return
+		}
+		switch path {
+		case "":
+			respond(w)(c.Info(r.Context(), session))
+		case "snapshot":
+			respond(w)(c.Snapshot(r.Context()))
+		case "events":
+			c.events(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+func sameOrigin(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+	default:
+		return false
+	}
+	if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
+		return false
+	}
+	return true
+}
+
+func respond(w http.ResponseWriter) func(json.RawMessage, error) {
+	return func(raw json.RawMessage, err error) { writeJSON(w, raw, err) }
+}
+
+func writeJSON(w http.ResponseWriter, raw json.RawMessage, err error) {
+	if err != nil {
+		var refusal *Refusal
+		if errors.As(err, &refusal) {
+			http.Error(w, refusal.Text, refusal.Status)
+			return
+		}
+		http.Error(w, "Fixture core error.", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(raw)
+}
+
+func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
+	parts := strings.Split(path, "/")
+	if len(parts) != 3 || parts[0] != "loops" || (parts[2] != "prepare" && parts[2] != "confirm") {
+		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
+		return
+	}
+	form := r.Header.Get("X-Keepgoing-Form")
+	if form == "" {
+		http.Error(w, "Missing form value.", http.StatusForbidden)
+		return
+	}
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		http.Error(w, "The body must be JSON.", http.StatusBadRequest)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 4096))
+	if err != nil {
+		http.Error(w, "Could not read the body.", http.StatusBadRequest)
+		return
+	}
+	if parts[2] == "prepare" {
+		respond(w)(c.Prepare(r.Context(), session, parts[1], body, form))
+		return
+	}
+	respond(w)(c.Confirm(r.Context(), session, parts[1], body, form))
+}
+
+func (c *Core) events(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "Streaming unsupported.", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	updates, _ := c.Subscribe(r.Context())
+	first, _ := c.Snapshot(r.Context())
+	_, _ = fmt.Fprintf(w, "retry: 5000\n\nevent: snapshot\ndata: %s\n\n", first)
+	flusher.Flush()
+	keepAlive := time.NewTicker(25 * time.Second)
+	defer keepAlive.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case raw, open := <-updates:
+			if !open {
+				return
+			}
+			_, _ = fmt.Fprintf(w, "event: snapshot\ndata: %s\n\n", raw)
+			flusher.Flush()
+		case <-keepAlive.C:
+			_, _ = fmt.Fprint(w, ": keep-alive\n\n")
+			flusher.Flush()
+		}
+	}
+}
+
+func (c *Core) Controls() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST only.", http.StatusMethodNotAllowed)
+			return
+		}
+		switch strings.TrimPrefix(r.URL.Path, "/") {
+		case "reset":
+			c.Reset()
+		case "advance":
+			c.Advance()
+		case "person":
+			c.SetPerson(r.URL.Query().Get("value") != "false")
+		case "touch":
+			if err := c.Touch(r.URL.Query().Get("key")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}

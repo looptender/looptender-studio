@@ -1,0 +1,103 @@
+{{define "note"}}{{if .}}<button type="button" class="note" popovertarget="{{.ID}}" aria-label="More about this" title="{{.Text}}">i</button><span id="{{.ID}}" class="note-pop" popover>{{.Text}}</span>{{end}}{{end}}
+
+{{define "cell"}}<td class="{{.C.Class}}" data-label="{{.L}}">{{.C.Value}}{{template "note" .C.Note}}</td>{{end}}
+
+{{define "loops-table"}}
+<div class="scroll" tabindex="0" role="region" aria-label="{{.Label}}">
+<table class="grid loops">
+<thead><tr><th scope="col">Account</th><th scope="col">Route</th><th scope="col">Loop</th><th scope="col">State</th><th scope="col">Burn</th><th scope="col">Lanes</th><th scope="col">Checked</th><th scope="col">Sends</th></tr></thead>
+<tbody>
+{{range .Loops}}
+<tr class="loop" data-key="{{.Key}}">
+{{template "cell" (dict "C" .Account "L" "Account")}}
+<td class="sub" data-label="Route">{{.Harness}}</td>
+<th scope="row" class="name">{{.Name}}</th>
+<td class="state {{.State.Class}}" data-label="State"><span class="dot" aria-hidden="true"></span>{{.State.Value}}{{template "note" .State.Note}}</td>
+{{template "cell" (dict "C" .Burn "L" "Burn")}}
+{{template "cell" (dict "C" .Lanes "L" "Lanes")}}
+{{template "cell" (dict "C" .Checked "L" "Checked")}}
+{{template "cell" (dict "C" .Sends "L" "Sends")}}
+</tr>
+{{range .Items}}
+<tr class="lane">
+<td></td><td></td>
+<th scope="row" class="name"><span class="branch" aria-hidden="true"></span>{{.Name}}</th>
+<td class="state {{.State.Class}}" data-label="State"><span class="dot" aria-hidden="true"></span>{{.State.Value}}</td>
+{{template "cell" (dict "C" .Burn "L" "Burn")}}
+<td></td><td></td><td></td>
+</tr>
+{{end}}
+{{if .Omitted}}<tr class="lane"><td colspan="2"></td><th scope="row" class="name"><span class="branch" aria-hidden="true"></span>+{{.Omitted}} more</th><td colspan="5"></td></tr>{{end}}
+{{end}}
+</tbody>
+</table>
+</div>
+{{end}}
+
+{{define "board"}}
+<div class="bar">
+{{if .Build}}<span class="build">{{.Build}}</span>{{end}}
+{{if .ReadAge}}<span>read <span data-testid="read-age">{{.ReadAge}}</span> ago</span>{{end}}
+{{if .Partial}}<span class="strong">partial{{template "note" .Partial}}</span>{{end}}
+</div>
+{{if .Error}}<p class="error-line" role="alert">Can't read Looptender. <span class="sub">{{.Error}}</span></p>{{end}}
+
+<section aria-labelledby="h-summary">
+<h2 id="h-summary" class="visually-hidden">Summary</h2>
+<dl class="tiles">
+{{range .Tiles}}<div class="tile {{.Class}}"><dt>{{.Label}}{{template "note" .Note}}</dt><dd>{{.Value}}</dd></div>
+{{end}}</dl>
+</section>
+
+<section aria-labelledby="h-needs" class="needs">
+<h2 id="h-needs">Needs you <span class="count">{{len .Needs}}</span></h2>
+{{if .Needs}}
+<ul class="need-list">
+{{range $n := .Needs}}
+<li class="need" data-key="{{$n.Key}}">
+<div class="need-head"><span class="need-loop">{{$n.Loop}}</span><span class="kind">{{$n.Label}}</span><span class="age">{{$n.Age}}</span></div>
+<p class="reason">{{$n.Reason}}</p>
+{{if $n.Actions}}<div class="actions">{{range $n.Actions}}<button type="button" class="btn primary" data-action="{{.Action}}" data-key="{{$n.Key}}" data-loop="{{.Loop}}">{{.Label}}</button>{{end}}</div>{{end}}
+</li>
+{{end}}
+</ul>
+{{else}}
+<p class="calm-line">Nothing needs you.</p>
+{{end}}
+</section>
+
+<section aria-labelledby="h-accounts">
+<h2 id="h-accounts">Accounts</h2>
+{{if .Accounts}}
+<div class="scroll" tabindex="0" role="region" aria-label="Accounts table">
+<table class="grid accounts">
+<thead><tr><th scope="col">Account</th>{{range .WindowNames}}<th scope="col">{{.}}</th>{{end}}<th scope="col">Resets</th><th scope="col">Burn</th><th scope="col">Runs out</th><th scope="col">Loops</th><th scope="col">Read</th></tr></thead>
+<tbody>
+{{range .Accounts}}
+<tr data-account="{{.Label}}">
+<th scope="row">{{.Label}} <span class="sub">{{.Provider}}</span></th>
+{{range .Windows}}{{template "cell" (dict "C" . "L" .Label)}}{{end}}
+{{template "cell" (dict "C" .Resets "L" "Resets")}}
+{{template "cell" (dict "C" .Burn "L" "Burn")}}
+{{template "cell" (dict "C" .RunsOut "L" "Runs out")}}
+{{template "cell" (dict "C" .Loops "L" "Loops")}}
+{{template "cell" (dict "C" .Read "L" "Read")}}
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}<p class="calm-line">No accounts.</p>{{end}}
+</section>
+
+<section aria-labelledby="h-loops">
+<h2 id="h-loops">Loops</h2>
+{{if .Loops}}{{template "loops-table" (dict "Label" "Loops table" "Loops" .Loops)}}{{else}}<p class="calm-line">No active loops.</p>{{end}}
+{{if .Resting}}
+<details id="resting" class="resting">
+<summary>Inactive {{.Inactive}} · archived {{.Archived}}</summary>
+{{template "loops-table" (dict "Label" "Inactive and archived loops table" "Loops" .Resting)}}
+</details>
+{{end}}
+</section>
+{{end}}
