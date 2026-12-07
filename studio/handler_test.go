@@ -8,8 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/looptender/looptender-studio/studio"
@@ -176,4 +178,56 @@ func TestEventsSendTheBoardThenEachChange(t *testing.T) {
 	}
 	cancel()
 	_, _ = io.Copy(io.Discard, r)
+}
+
+func diskFiles(t *testing.T) fstest.MapFS {
+	t.Helper()
+	files := fstest.MapFS{}
+	for _, dir := range []string{"templates", "assets"} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			data, err := os.ReadFile(dir + "/" + e.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			files[dir+"/"+e.Name()] = &fstest.MapFile{Data: data}
+		}
+	}
+	return files
+}
+
+func TestLiveFilesAreReadOnEveryRequest(t *testing.T) {
+	files := diskFiles(t)
+	h := studio.New(fixturecore.New(nil), studio.WithLiveFiles(files))
+	if body := get(t, h, "/").Body.String(); strings.Contains(body, "edited-heading") {
+		t.Fatal("marker present before the edit")
+	}
+	page := files["templates/page.html"]
+	page.Data = []byte(strings.Replace(string(page.Data), "<main", `<p id="edited-heading">x</p><main`, 1))
+	if body := get(t, h, "/").Body.String(); !strings.Contains(body, "edited-heading") {
+		t.Error("an edited template was not used on the next request")
+	}
+	files["assets/studio.css"].Data = []byte("body{color:red}")
+	if body := get(t, h, "/assets/studio.css").Body.String(); body != "body{color:red}" {
+		t.Errorf("asset = %q, want the edited file", body)
+	}
+}
+
+func TestLiveFilesShowATemplateError(t *testing.T) {
+	files := diskFiles(t)
+	files["templates/board.html"].Data = []byte(`{{define "board"}}{{.Missing`)
+	rec := get(t, studio.New(fixturecore.New(nil), studio.WithLiveFiles(files)), "/")
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "board.html") {
+		t.Errorf("got %d %q; want a 500 naming the broken template", rec.Code, rec.Body.String())
+	}
+}
+
+func TestEmbeddedErrorsStayGeneric(t *testing.T) {
+	rec := get(t, studio.New(brokenBackend{snapshot: json.RawMessage(`{"schemaVersion":1}`)}), "/")
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "template:") {
+		t.Errorf("embedded handler leaked template detail: %d", rec.Code)
+	}
 }

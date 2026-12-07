@@ -8,6 +8,12 @@ go run ./cmd/studio-dev
 
 This serves Studio at `http://127.0.0.1:8787/s/dev/studio/` against an in-memory fixture core with fictional loops and accounts. `-churn 10s` advances fixture usage every ten seconds to watch live updates. It listens on loopback only.
 
+### Hot reload
+
+`go run ./cmd/studio-dev -dev` (from the repository root) serves `studio/templates` and `studio/assets` from the working tree instead of the embedded copies, through `studio.WithLiveFiles`. Templates are parsed on every request, so a template error shows as a page naming the file. The server checks those two directories every 300 ms by file size and modification time; on a change it logs the files and sends `event: reload` on `/dev/events`. The page loads `/dev/reload.js`, which listens there and reloads. After a restart the stream's `ready` event carries a new boot id, and the page reloads when it reconnects, so a Go change needs only a restart.
+
+Without `-dev`, nothing changes: the files come from `embed.FS`, are parsed once, `/dev/*` does not exist, and no script is added. The reload script is added only to `studio-dev`'s own responses; the `studio` package never includes it.
+
 The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's HTTP API at `/s/dev/api/v2/`, with the same rules as the contract: same-origin requests only, a form value on every change, single-use reviews that expire after two minutes, a fresh review when the loop changed, and resume only for a person's session. Development controls (fixture only):
 
 | Request | Effect |

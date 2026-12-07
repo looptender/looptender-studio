@@ -26,6 +26,18 @@ Open one page, on your desk or on your phone, and know at a glance whether every
 - **Reads, does not watch.** Studio shows what Looptender records: states, counts, usage and requests. It never reads conversation text.
 - **Small on purpose.** Server-rendered pages, hand-written CSS and a few lines of script. No chat view, history browser or plugin system.
 
+## Run it locally
+
+You need Go 1.24 or newer.
+
+```sh
+git clone https://github.com/looptender/looptender-studio.git
+cd looptender-studio
+go run ./cmd/studio-dev -dev -churn 5s
+```
+
+Open the address it prints, `http://127.0.0.1:8787/s/dev/studio/`. It shows fictional loops and accounts from a built-in fixture, with usage moving every five seconds. With `-dev`, templates, CSS and JavaScript are read from the working tree, and the open page reloads itself when you save one. After a change to Go code, stop it and run the command again; the page reconnects and reloads on its own. The development server listens on your own machine only.
+
 ## License
 
 Looptender Studio is source-available under the [Sustainable Use License, Version 1.0](LICENSE), the same as Looptender: free for personal use and for your company's own internal work. See [LICENSING.md](LICENSING.md) for what needs a commercial agreement, and [CONTRIBUTING.md](CONTRIBUTING.md) to contribute.
