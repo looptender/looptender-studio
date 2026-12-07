@@ -2,6 +2,7 @@ package studio
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -143,7 +144,7 @@ func TestBoardSplitsRestingLoopsAndNotesLaneUsage(t *testing.T) {
 	if loop.Burn.Value != "6%/h" {
 		t.Errorf("loop burn %q, want its account's rate", loop.Burn.Value)
 	}
-	if loop.Items[0].Name != "#1 docs" || loop.Items[0].Burn.Note == nil {
+	if loop.Items[0].Name != "docs" || loop.Items[0].Burn.Note == nil {
 		t.Errorf("lane = %+v, want a name and a note that lane usage is not reported", loop.Items[0])
 	}
 }
@@ -260,5 +261,43 @@ func TestWindowBarFlagsARunOutBeforeReset(t *testing.T) {
 	}
 	if b := windowBar(window("5h", 120, time.Hour, nil)); b.Class != "limit" || b.Width != 100 {
 		t.Errorf("bar = %+v", b)
+	}
+}
+
+func TestBoardNamesProvidersAndFoldsFinishedLanes(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	snap := Snapshot{SchemaVersion: 1, ReadAt: now, Complete: true,
+		Accounts: AccountsPart{State: "available", Complete: true, Items: []Account{
+			{Label: "example-razor", Provider: "antigravity", ProviderName: "Antigravity", State: "unavailable", Windows: []Window{}, Loops: []string{}},
+			{Label: "Grok Build", Provider: "cursor", ProviderName: "Grok Build", State: "unavailable", Windows: []Window{}, Loops: []string{}},
+			{Label: "example-old", Provider: "codex", State: "unavailable", Windows: []Window{}, Loops: []string{}},
+		}},
+		Loops: []Loop{
+			{Key: "p", Name: "example-paused", State: "paused", Phrase: "Paused", Lanes: LanesPart{Availability: "stale", Usage: "not_reported", Items: []Lane{
+				{Number: 1, State: "failed", Phrase: "Had failed", Title: "settings page", Reason: "Reported an error before the hold."},
+				{Number: 2, State: "working", Phrase: "Was working"},
+			}}},
+			{Key: "w", Name: "example-live", State: "supervising", Phrase: "Supervising", Lanes: LanesPart{Availability: "available", Usage: "not_reported", Items: []Lane{
+				{Number: 1, State: "working", Phrase: "Working", Title: "docs"},
+				{Number: 2, State: "failed", Phrase: "Failed", Reason: "Its conversation reported an error."},
+			}}},
+		},
+	}
+	b := buildBoard(snap, now, "")
+	if got := []string{b.Usage[0].Provider, b.Usage[1].Provider, b.Usage[2].Provider}; strings.Join(got, ",") != "Antigravity,,codex" {
+		t.Errorf("usage providers = %q", got)
+	}
+	if got := []string{b.Accounts[0].Provider, b.Accounts[1].Provider}; strings.Join(got, ",") != "Antigravity," {
+		t.Errorf("account providers = %q", got)
+	}
+	paused, live := b.Loops[0], b.Loops[1]
+	if len(paused.Items) != 0 || len(paused.Folded) != 2 || paused.Folded[0].Name != "settings page" || paused.Folded[1].Name != "Lane 2" {
+		t.Errorf("paused lanes = %+v / %+v", paused.Items, paused.Folded)
+	}
+	if paused.Folded[0].State.Note == nil || paused.Folded[0].State.Note.Text != "Reported an error before the hold." || paused.Lanes.Note == nil {
+		t.Errorf("reasons = %+v, lanes = %+v", paused.Folded[0].State, paused.Lanes)
+	}
+	if len(live.Items) != 1 || live.Items[0].Name != "docs" || live.Items[0].Burn.Note == nil || len(live.Folded) != 1 {
+		t.Errorf("live lanes = %+v / %+v", live.Items, live.Folded)
 	}
 }
