@@ -57,10 +57,11 @@ type ActionView struct {
 }
 
 type UsageCard struct {
-	Label   string
-	Parts   []Cell
-	Reading bool
-	Bar     Bar
+	Label    string
+	Provider string
+	Parts    []Cell
+	Reading  bool
+	Bar      Bar
 }
 
 type AccountView struct {
@@ -75,9 +76,13 @@ type AccountView struct {
 }
 
 type LaneView struct {
-	Name  string
-	State Cell
-	Burn  Cell
+	Name     string
+	Href     string
+	WorkHref string
+	Context  string
+	State    Cell
+	Burn     Cell
+	Reason   string
 }
 
 type LoopView struct {
@@ -93,6 +98,7 @@ type LoopView struct {
 	Checked  Cell
 	Wakes    *Wakes
 	Items    []LaneView
+	Folded   []LaneView
 	Omitted  int
 	Actions  []ActionView
 	Selected bool
@@ -162,8 +168,14 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 			b.NoReading = append(b.NoReading, a.Label)
 		}
 	}
+	workByLoop := map[string][]WorkLane{}
+	if snap.Work != nil {
+		for _, item := range snap.Work.Items {
+			workByLoop[item.Loop] = item.Lanes
+		}
+	}
 	for _, l := range snap.Loops {
-		v := buildLoop(l, accounts, now, notes)
+		v := buildLoop(l, accounts, workByLoop[l.Key], now, notes)
 		if l.Key == selected && selected != "" {
 			v.Selected = true
 			detail := v
@@ -227,8 +239,15 @@ func wakeNeed(l Loop) (NeedView, bool) {
 	}, true
 }
 
+func providerName(a Account) string {
+	return firstNonEmpty(a.ProviderName, a.Provider)
+}
+
 func usageCard(a Account) UsageCard {
 	c := UsageCard{Label: a.Label}
+	if p := providerName(a); !strings.EqualFold(p, a.Label) {
+		c.Provider = p
+	}
 	if a.State != "reported" {
 		return c
 	}
@@ -343,7 +362,10 @@ func windowNames(accounts []Account) []string {
 }
 
 func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet) AccountView {
-	v := AccountView{Label: a.Label, Provider: a.Provider}
+	v := AccountView{Label: a.Label, Provider: providerName(a)}
+	if strings.EqualFold(v.Provider, a.Label) {
+		v.Provider = ""
+	}
 	if a.State != "reported" {
 		for _, name := range windowNames {
 			v.Windows = append(v.Windows, labelled(name, withEmptyBar(muted)))
@@ -480,7 +502,7 @@ func stateClass(groups map[string]string, state string) string {
 	return "calm"
 }
 
-func buildLoop(l Loop, accounts map[string]Account, now time.Time, notes *noteSet) LoopView {
+func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now time.Time, notes *noteSet) LoopView {
 	phrase := l.Phrase
 	if phrase == "" {
 		phrase = words(l.State)
@@ -490,7 +512,7 @@ func buildLoop(l Loop, accounts map[string]Account, now time.Time, notes *noteSe
 		Key:     l.Key,
 		Name:    l.Name,
 		Reason:  l.Reason,
-		Route:   nonEmpty(l.Account, firstNonEmpty(l.Model, l.Provider)),
+		Route:   nonEmpty(l.Account, firstNonEmpty(l.Model, l.ProviderName, l.Provider)),
 		State:   Cell{Value: phrase, Class: class, Note: notes.note(l.Reason)},
 		Cadence: cadence(class, l.Inactive || l.Archived),
 		Account: muted,
@@ -525,6 +547,9 @@ func buildLoop(l Loop, accounts map[string]Account, now time.Time, notes *noteSe
 	case "available":
 	case "none", "":
 		v.Lanes = Cell{Value: dash, Class: "muted"}
+	case "stale":
+		v.Lanes.Class = "muted"
+		v.Lanes.Note = notes.note("Recorded at the last check before this loop was held.")
 	default:
 		v.Lanes.Class = "muted"
 		v.Lanes.Note = notes.note("Lane list is " + words(l.Lanes.Availability) + ".")
@@ -533,22 +558,77 @@ func buildLoop(l Loop, accounts map[string]Account, now time.Time, notes *noteSe
 	if l.Lanes.Usage != "reported" && len(l.Lanes.Items) > 0 {
 		laneBurn = Cell{Value: dash, Class: "muted", Note: notes.note("No harness reports a lane's own usage yet; the loop's figure covers its lanes.")}
 	}
-	for i, lane := range l.Lanes.Items {
-		name := "#" + strconv.Itoa(lane.Number)
-		if lane.Title != "" {
-			name += " " + lane.Title
+	for _, lane := range l.Lanes.Items {
+		name := firstNonEmpty(lane.Title, "Lane "+strconv.Itoa(lane.Number))
+		wl, hasWork := matchOverviewWorkLane(lane, workLanes)
+		laneWorkHref := ""
+		if hasWork && workLoopKey.MatchString(l.Key) && wl.ID != "" {
+			laneWorkHref = workHref("", l.Key, wl.ID, false)
 		}
+		href := laneWorkHref
+		if href == "" && l.Key != "" {
+			href = "?loop=" + url.QueryEscape(l.Key)
+		}
+		ctxText := overviewLaneContext(lane, wl, hasWork)
 		lv := LaneView{
-			Name:  name,
-			State: Cell{Value: lane.Phrase, Class: laneClass(lane.State)},
-			Burn:  muted,
+			Name:     name,
+			Href:     href,
+			WorkHref: laneWorkHref,
+			Context:  ctxText,
+			State:    Cell{Value: lane.Phrase, Class: laneClass(lane.State), Note: notes.note(lane.Reason)},
+			Burn:     muted,
+			Reason:   lane.Reason,
 		}
-		if i == 0 {
+		if foldedLane(lane, l.Lanes.Availability) {
+			v.Folded = append(v.Folded, lv)
+			continue
+		}
+		if len(v.Items) == 0 {
 			lv.Burn = laneBurn
 		}
 		v.Items = append(v.Items, lv)
 	}
 	return v
+}
+
+func matchOverviewWorkLane(lane Lane, workLanes []WorkLane) (WorkLane, bool) {
+	if len(workLanes) == 0 {
+		return WorkLane{}, false
+	}
+	if lane.Title != "" {
+		for _, wl := range workLanes {
+			if strings.EqualFold(strings.TrimSpace(wl.Name), strings.TrimSpace(lane.Title)) {
+				return wl, true
+			}
+		}
+	}
+	bbID := "bb-" + strconv.Itoa(lane.Number)
+	for _, wl := range workLanes {
+		if wl.ID == bbID {
+			return wl, true
+		}
+	}
+	return WorkLane{}, false
+}
+
+func overviewLaneContext(lane Lane, wl WorkLane, hasWork bool) string {
+	var parts []string
+	if hasWork {
+		if h := harnessName(wl.Harness); h != "" {
+			parts = append(parts, h)
+		}
+		if wl.Outcome != "" {
+			parts = append(parts, words(wl.Outcome))
+		}
+	}
+	if lane.Reason != "" {
+		parts = append(parts, lane.Reason)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func foldedLane(lane Lane, availability string) bool {
+	return lane.State == "failed" || availability == "stale"
 }
 
 const wakesHint = "Messages Looptender sent to keep this loop going; it stops at the cap."

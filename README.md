@@ -15,6 +15,7 @@ Open one page, on your desk or on your phone, and know at a glance whether every
 ## What it shows
 
 - **Overview.** What needs you first, then a usage strip for every account, then your loops and their lanes. Each loop shows its state in words, with a small track that shows a hold or a limit by its shape as well as its colour. Select a loop for its detail: lanes, route, wakes used and its pause, stop or resume.
+- **Work.** Every coordinator with its lanes: state, the coordinator's route, the last report's outcome and how long ago. A lane's route and branch names stay hidden, as Looptender withholds them while identifiers are off. Select a lane for its brief (by name and digest), its reports and, when you ask, its own `report.md`, read-only. Usage and pull requests show a dash until Looptender reports them; transcripts stay in their harness.
 - **Needs you.** Questions, holds and loops close to their wake limit, in one list, each with its action.
 - **Accounts.** Every account you use, from every provider, with each usage window, reset, burn and when it runs out. An account Looptender cannot read yet says "no reading" instead of disappearing.
 - **Memory.** A read-only window into your project's Cortex memory: the index, search, what is due, recent decisions, and each record with where it came from and what it replaced.

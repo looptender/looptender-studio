@@ -48,7 +48,10 @@ test("overview shows needs, a usage strip for every account and the loops table"
   await expect(needs(page)).toHaveText("3");
   await expect(page.locator('[data-badge="needs"] [data-badge-count]')).toHaveText("3");
   await expect(page.locator(".usage-card .usage-name")).toHaveText([
-    "claude-a", "claude-b", "codex-a", "antigravity-a", "grok-a",
+    "claude-a", "claude-b", "codex-a", "antigravity-a", "Grok Build",
+  ]);
+  await expect(page.locator(".usage-card .usage-provider")).toHaveText([
+    "Claude Code", "Claude Code", "Codex", "Antigravity",
   ]);
   await expect(page.locator('.usage-card[data-account="antigravity-a"]')).toContainText("no reading");
   await expect(page.locator('.usage-card[data-account="claude-a"]')).toContainText("5h 64%");
@@ -118,6 +121,34 @@ test("ask is docked on the wide overview and opens elsewhere, unavailable withou
   await expect(ask).toBeVisible({ visible: !isPhone(testInfo) });
 });
 
+test("work lists coordinators with their lanes and opens a lane read-only", async ({ page, request }, testInfo) => {
+  await open(page, request, "work");
+  await expect(page.locator("h1")).toHaveText("Work");
+  await expect(page.locator(".work-table tr.coord")).toHaveCount(7);
+  await expect(page.locator(".work-table tr.lane[data-lane]")).toHaveCount(12);
+  await expect(page.locator('[data-badge="work"] [data-badge-count]')).toHaveText("5");
+  await page.locator(".filters a", { hasText: "Settled" }).click();
+  await expect(page).toHaveURL(/work\?filter=settled$/);
+  await expect(page.locator(".work-table tr.lane[data-lane]")).toHaveCount(2);
+  await page.locator('tr[data-lane="usage-reading"] a.loop-link').click();
+  const detail = page.locator(".work-detail");
+  await expect(detail.locator("#loop-title")).toHaveText("usage-reading");
+  await expect(detail.locator("#loop-title")).toBeFocused();
+  await expect(detail).toContainText("prompt.md");
+  await expect(detail.locator(".report-text")).toHaveCount(0);
+  await detail.locator("a.open-link", { hasText: "Open report.md" }).click();
+  await expect(detail.locator(".report-text")).toContainText("Opened example-app pull request 42");
+  await expect(detail.locator("button, [data-action]")).toHaveCount(0);
+  if (isPhone(testInfo)) {
+    await expect(page.locator('.work-table td[data-label="Route"]').first()).toBeHidden();
+  } else {
+    await expect(page.locator("#ask")).toBeHidden();
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".work-detail")).toHaveCount(0);
+  await expect(page).toHaveURL(/work\?filter=settled$/);
+});
+
 test("accounts lists every provider with usage bars", async ({ page, request }) => {
   await open(page, request, "accounts");
   await expect(page.locator("tr[data-account]")).toHaveCount(5);
@@ -125,8 +156,8 @@ test("accounts lists every provider with usage bars", async ({ page, request }) 
   await expect(accountCell(page, "claude-a", 3)).toContainText("9%/h");
   await expect(accountCell(page, "claude-a", 4)).toContainText("2d · week");
   await expect(accountCell(page, "antigravity-a", 6)).toContainText("no reading");
-  await expect(page.locator(".footnote")).toContainText("antigravity-a and grok-a report no usage reading yet.");
-  await page.locator('tr[data-account="grok-a"] .note').click();
+  await expect(page.locator(".footnote")).toContainText("antigravity-a and Grok Build report no usage reading yet.");
+  await page.locator('tr[data-account="Grok Build"] .note').click();
   await expect(page.locator(".note-pop:popover-open")).toHaveText(
     "No usage reader for this provider yet.",
   );
@@ -159,8 +190,14 @@ for (const scheme of ["light", "dark"]) {
     for (const [name, path] of [
       ["overview", ""],
       ["loop", "?loop=k-api"],
+      ["paused", "?loop=k-paused"],
+      ["work", "work"],
+      ["work-lane", "work?loop=k-api&lane=usage-reading"],
+      ["work-report", "work?loop=k-api&lane=usage-reading&report=1"],
+      ["work-coordinator", "work?loop=k-site"],
       ["accounts", "accounts"],
       ["memory", "memory?q=route+order"],
+      ["skills", "skills"],
       ["ask", "memory#ask"],
     ]) {
       await open(page, request, path);
@@ -287,7 +324,7 @@ test("ask turns on from a suggested route, answers with checked sources and rend
     structured: true,
   };
   await page.route(/\/api\/v2\/$/, (route) =>
-    route.fulfill({ json: { schemaVersion: 1, changes: "controls", person: true, presence: false, form: "f", ask: state.ask } }),
+    route.fulfill({ json: { schemaVersion: 2, changes: "controls", person: true, presence: false, form: "f", ask: state.ask } }),
   );
   await page.route(/\/api\/v2\/ask\/settings$/, async (route) => {
     if (route.request().method() === "POST") {
@@ -357,3 +394,57 @@ test("ask turns on from a suggested route, answers with checked sources and rend
   await noViolations(page);
   await shoot(page, testInfo, "ask-answered");
 });
+
+for (const scheme of ["light", "dark"]) {
+test(`lanes show their titles and fold finished or failed ones behind a count in ${scheme}`, async ({ page, request }, testInfo) => {
+  await page.emulateMedia({ colorScheme: scheme });
+  await open(page, request);
+  const paused = page.locator('tr.loop[data-key="k-paused"]');
+  await expect(paused).toBeVisible();
+  const fold = page.locator("tr.lane.folded details.lane-fold");
+  await expect(fold.locator("summary")).toHaveText(["Finished or failed 1", "Finished or failed 3"]);
+  await expect(page.locator("tr.lane th.name")).toContainText(["docs page", "usage reading", "nightly report"]);
+  const pausedFold = fold.nth(1);
+  await expect(pausedFold.locator(".fold-name").first()).toBeHidden();
+  await pausedFold.locator("summary").click();
+  await expect(pausedFold.locator(".fold-name")).toHaveText(["migrate the settings page", "flaky test triage", "Lane 3"]);
+  await expect(pausedFold.locator(".note").first()).toHaveAttribute("title", /before this loop was held/);
+  await noViolations(page);
+  await shoot(page, testInfo, `${scheme}-lanes-folded`);
+  await page.locator('a.loop-link[href="?loop=k-paused"]').click();
+  const detail = page.locator(".loop-detail");
+  await expect(detail.locator(".lane-fold summary")).toHaveText("Finished or failed 3");
+  await expect(detail.locator(":scope > .ld-lanes")).toHaveCount(0);
+  await detail.locator(".lane-fold summary").click();
+  await expect(detail.locator(".lane-reason").first()).toContainText("before this loop was held");
+  await noViolations(page);
+  await shoot(page, testInfo, `${scheme}-lanes-detail`);
+});
+}
+
+test("accounts name every provider, with no reading where there is none", async ({ page, request }, testInfo) => {
+  await open(page, request, "accounts");
+  await expect(page.locator('tr[data-account="antigravity-a"] th .sub')).toHaveText("Antigravity");
+  await expect(page.locator('tr[data-account="Grok Build"] th .sub')).toHaveCount(0);
+  await expect(page.locator("table.accounts")).not.toContainText("Cursor");
+  await shoot(page, testInfo, "accounts-providers");
+});
+
+for (const scheme of ["light", "dark"]) {
+  test(`skills are grouped by name, read-only and without paths in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request, "skills");
+    await expect(page.locator("h1")).toHaveText("Skills");
+    await expect(page.locator(".skill .skill-name")).toHaveText(["changelog-entry", "deploy", "old-release", "review"]);
+    const deploy = page.locator('.skill[data-skill="deploy"]');
+    await expect(deploy.locator(".chip")).toHaveText(["copies differ"]);
+    await expect(deploy.locator(".skill-where")).toHaveText("Claude Code · you · Agents · you");
+    await deploy.locator("summary").click();
+    await expect(deploy.locator(".skill-copies td.mono")).toHaveText(["sha256:3f2a9c0d41be", "sha256:91c4e07a2d55"]);
+    await expect(page.locator('.skill[data-skill="old-release"] .chip.warn')).toHaveText("1 broken link");
+    await expect(page.locator("main")).not.toContainText("~/.");
+    await expect(page.locator("main button, main form")).toHaveCount(0);
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-skills`);
+  });
+}

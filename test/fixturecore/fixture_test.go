@@ -83,7 +83,7 @@ func TestFixturePayloadsMatchTheContract(t *testing.T) {
 func TestSummaryCountsFollowTheLoops(t *testing.T) {
 	var s studio.Snapshot
 	_ = json.Unmarshal(valid(t, "snapshot")(New(nil).Snapshot(ctx)), &s)
-	want := studio.Summary{Loops: 5, Working: 2, NeedsYou: 2, AtLimit: 1, Lanes: 4, Inactive: 1, Archived: 1}
+	want := studio.Summary{Loops: 6, Working: 2, NeedsYou: 2, AtLimit: 1, Lanes: 7, Inactive: 1, Archived: 1}
 	if s.Summary != want {
 		t.Errorf("summary %+v, want %+v", s.Summary, want)
 	}
@@ -293,5 +293,56 @@ func TestMemoryHTTPReadsOnly(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("POST to memory = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestWorkPayloadsMatchTheContract(t *testing.T) {
+	c := New(nil)
+	for loop, lanes := range c.lanes {
+		for _, f := range lanes {
+			valid(t, "laneDoc")(c.WorkLane(ctx, loop, f.lane.ID))
+			if f.report != "" {
+				valid(t, "laneReport")(c.WorkReport(ctx, loop, f.lane.ID))
+			} else if _, err := c.WorkReport(ctx, loop, f.lane.ID); err == nil {
+				t.Errorf("%s/%s: a missing report.md must be refused", loop, f.lane.ID)
+			}
+		}
+	}
+	if _, err := c.WorkLane(ctx, "k-api", "bb-1"); err == nil {
+		t.Error("a BB lane has no lane document")
+	}
+}
+
+func TestWorkHTTPReadsLaneDocuments(t *testing.T) {
+	c := New(nil)
+	srv := httptest.NewServer(c.API())
+	defer srv.Close()
+	for path, want := range map[string]int{
+		"/work/k-api/lanes/usage-reading":        http.StatusOK,
+		"/work/k-api/lanes/usage-reading/report": http.StatusOK,
+		"/work/k-api/lanes/docs-page/report":     http.StatusNotFound,
+		"/work/k-api/lanes/missing":              http.StatusNotFound,
+		"/work/k-api/lanes/usage-reading/brief":  http.StatusNotFound,
+	} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: %d, want %d", path, resp.StatusCode, want)
+		}
+	}
+}
+
+func TestSkillsMatchTheContractAndWithholdPaths(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+	plain := valid(t, "skills")(c.Skills(ctx, false))
+	if strings.Contains(string(plain), `"path"`) || strings.Contains(string(plain), "linkTarget") {
+		t.Errorf("paths without identifiers: %s", plain)
+	}
+	shown := valid(t, "skills")(c.Skills(ctx, true))
+	if !strings.Contains(string(shown), "~/.claude/skills/deploy/SKILL.md") {
+		t.Errorf("paths with identifiers: %s", shown)
 	}
 }
