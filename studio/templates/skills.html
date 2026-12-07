@@ -1,0 +1,40 @@
+{{define "skills"}}
+{{$s := .Skills}}
+<div class="wrap wide">
+<header class="page-head">
+<div><h1>Skills</h1><p class="page-sub">{{if $s.Available}}{{$s.Summary}}{{else}}skill inventory{{end}}</p></div>
+<div class="head-tools"><span class="chip">read-only</span>{{template "ask-button"}}</div>
+</header>
+{{if $s.Error}}<p class="calm-line">{{$s.Error}}</p>{{else}}
+<p class="hint-line skills-hint">Where each skill sits, from each harness's skill folders. Being in a folder does not prove a harness loads it. Digests tell copies apart; skill text is never shown.</p>
+{{if $s.Incomplete}}<p class="partial-line"><span class="strong">Partial read</span> · some folders could not be read completely.</p>{{end}}
+{{if $s.Groups}}
+<ul class="skill-list">
+{{range $s.Groups}}
+<li class="skill" data-skill="{{.Name}}">
+<details>
+<summary>
+<span class="skill-head"><span class="skill-name{{if .Unnamed}} muted{{end}}">{{.Name}}</span>{{range .Tags}}<span class="chip {{.Class}}">{{.Value}}</span>{{end}}</span>
+{{if .Description}}<span class="skill-desc">{{.Description}}</span>{{end}}
+<span class="skill-where">{{range $i, $w := .Where}}{{if $i}} · {{end}}<span class="nowrap">{{$w}}</span>{{end}}</span>
+</summary>
+<table class="grid skill-copies">
+<caption class="visually-hidden">Copies of {{.Name}}</caption>
+<thead><tr><th scope="col">Where</th><th scope="col">Digest</th><th scope="col">State</th></tr></thead>
+<tbody>
+{{range .Copies}}<tr>
+<th scope="row">{{.Where}}{{with .Path}}<span class="sub mono">{{.}}</span>{{end}}{{with .Description}}<span class="sub copy-desc">{{.}}</span>{{end}}</th>
+<td class="mono" data-label="Digest">{{.Digest}}</td>
+<td class="{{.State.Class}}" data-label="State">{{.State.Value}}</td>
+</tr>{{end}}
+</tbody>
+</table>
+</details>
+</li>
+{{end}}
+</ul>
+{{if $s.Omitted}}<p class="footnote">{{$s.Omitted}} more not listed.</p>{{end}}
+{{else}}<p class="calm-line">No skills found in the harness folders.</p>{{end}}
+{{end}}
+</div>
+{{end}}
