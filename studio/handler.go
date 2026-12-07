@@ -97,9 +97,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-var views = map[string]string{"/": "overview", "/accounts": "accounts", "/memory": "memory"}
+var views = map[string]string{"/": "overview", "/accounts": "accounts", "/memory": "memory", "/skills": "skills"}
 
-var titles = map[string]string{"overview": "Overview", "accounts": "Accounts", "memory": "Memory"}
+var titles = map[string]string{"overview": "Overview", "accounts": "Accounts", "memory": "Memory", "skills": "Skills"}
 
 type Page struct {
 	View     string
@@ -107,6 +107,7 @@ type Page struct {
 	Live     bool
 	Board    Board
 	Memory   *MemoryView
+	Skills   *SkillsView
 	NeedsNow int
 	DueNow   int
 }
@@ -176,13 +177,16 @@ func decodeSnapshot(raw json.RawMessage) (Snapshot, error) {
 }
 
 func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err error) Page {
-	p := Page{View: req.view, Title: titles[req.view], Live: req.view != "memory"}
+	p := Page{View: req.view, Title: titles[req.view], Live: req.view != "memory" && req.view != "skills"}
 	if err != nil {
 		p.Board = Board{Error: err.Error()}
 	} else {
 		p.Board = buildBoard(snap, h.now(), req.loop)
 	}
 	p.NeedsNow = len(p.Board.Needs)
+	if req.view == "skills" && !req.metaOnly {
+		p.Skills = buildSkills(ctx, h.backend)
+	}
 	if req.view == "memory" && !req.metaOnly {
 		p.Memory = buildMemory(ctx, h.backend, req.memory, h.now())
 		p.DueNow = p.Memory.DueNow()

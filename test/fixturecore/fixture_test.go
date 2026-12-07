@@ -295,3 +295,15 @@ func TestMemoryHTTPReadsOnly(t *testing.T) {
 		t.Errorf("POST to memory = %d, want 403", resp.StatusCode)
 	}
 }
+
+func TestSkillsMatchTheContractAndWithholdPaths(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+	plain := valid(t, "skills")(c.Skills(ctx, false))
+	if strings.Contains(string(plain), `"path"`) || strings.Contains(string(plain), "linkTarget") {
+		t.Errorf("paths without identifiers: %s", plain)
+	}
+	shown := valid(t, "skills")(c.Skills(ctx, true))
+	if !strings.Contains(string(shown), "~/.claude/skills/deploy/SKILL.md") {
+		t.Errorf("paths with identifiers: %s", shown)
+	}
+}
