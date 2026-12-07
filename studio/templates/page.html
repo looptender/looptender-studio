@@ -54,18 +54,42 @@
 <div class="ask-head">
 {{template "icon" "ask"}}<h2 id="ask-title">Ask looptender</h2>
 <span class="chip">{{template "icon" "lock"}}local</span>
+<button type="button" class="btn quiet ask-settings-open" id="ask-settings-open" aria-controls="ask-setup" aria-expanded="false" hidden>Settings</button>
 <a class="icon-btn ask-close" href="#board" aria-label="Close Ask">{{template "icon" "close"}}</a>
 </div>
 <div class="ask-body">
-<div class="ask-empty" role="status">
-<p class="ask-state"><span class="dot" aria-hidden="true"></span>Not connected yet</p>
-<p>Nothing is sent · no answers</p>
+<p class="ask-state" role="status"><span class="dot" aria-hidden="true"></span><span id="ask-state-text">Ask is off</span></p>
+<form id="ask-setup" class="ask-setup" aria-label="Ask settings" hidden>
+<p class="ask-setup-lead">Choose the account and model that answer. Nothing is sent until you ask.</p>
+<label for="ask-account">Account</label>
+<select id="ask-account"></select>
+<label for="ask-model">Model</label>
+<select id="ask-model"></select>
+<label for="ask-larger">Ask a larger model uses</label>
+<select id="ask-larger"><option value="">no larger model</option></select>
+<fieldset class="ask-caps">
+<legend>Caps per question and per day</legend>
+<label for="ask-cap-calls">Reads per question</label><input id="ask-cap-calls" type="number" min="1" max="32" required>
+<label for="ask-cap-seconds">Seconds per question</label><input id="ask-cap-seconds" type="number" min="1" max="600" required>
+<label for="ask-cap-day">Questions per day</label><input id="ask-cap-day" type="number" min="1" max="1000" required>
+</fieldset>
+<label class="ask-check"><input id="ask-dontkeep" type="checkbox"> Don't keep history</label>
+<p class="ask-setup-note" id="ask-setup-note"></p>
+<div class="ask-setup-actions">
+<button type="submit" class="btn primary" id="ask-save">Turn on</button>
+<button type="button" class="btn" id="ask-turn-off" hidden>Turn off</button>
+<button type="button" class="btn" id="ask-clear">Clear history</button>
 </div>
-</div>
-<form class="ask-form" aria-label="Ask looptender">
-<label class="visually-hidden" for="ask-input">Question</label>
-<input id="ask-input" type="text" placeholder="Ask about loops, routes or memory…" disabled>
-<button type="submit" class="btn primary icon-only" aria-label="Send" disabled>{{template "icon" "send"}}</button>
+<p class="ask-setup-result" id="ask-setup-result" role="status"></p>
 </form>
+<ol id="ask-log" class="ask-log" aria-label="Answers" aria-live="polite"></ol>
+</div>
+<form class="ask-form" id="ask-form" aria-label="Ask looptender">
+<label class="visually-hidden" for="ask-input">Question</label>
+<input id="ask-input" type="text" maxlength="2000" placeholder="Ask about loops, routes or memory…" autocomplete="off" disabled>
+<button type="submit" class="btn primary icon-only" id="ask-send" aria-label="Send" disabled>{{template "icon" "send"}}</button>
+<button type="button" class="btn" id="ask-stop" hidden>Stop</button>
+</form>
+<p class="ask-privacy" id="ask-privacy" hidden></p>
 </aside>
 {{end}}
