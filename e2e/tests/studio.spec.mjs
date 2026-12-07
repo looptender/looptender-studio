@@ -105,16 +105,16 @@ test("loop detail is a pane on wide windows and closes with Escape", async ({ pa
   }
 });
 
-test("ask is docked on the wide overview and opens elsewhere, not connected", async ({ page, request }, testInfo) => {
+test("ask is docked on the wide overview and opens elsewhere, unavailable without the core", async ({ page, request }, testInfo) => {
   await open(page, request, "accounts");
   const ask = page.locator("#ask");
   await expect(ask).toBeHidden();
   await page.locator(".side-nav a.nav-ask").click();
   await expect(ask).toBeVisible();
-  await expect(ask).toContainText("Not connected yet");
-  await expect(ask).toContainText("Nothing is sent · no answers");
+  await expect(ask).toContainText("Ask is not available in this session");
   await expect(page.locator("#ask-input")).toBeDisabled();
-  await expect(ask.locator('button[type="submit"]')).toBeDisabled();
+  await expect(page.locator("#ask-send")).toBeDisabled();
+  await expect(page.locator("#ask-setup")).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(ask).toBeHidden();
   await page.goto(studio);
@@ -305,6 +305,94 @@ test("theme toggle cycles system, light and dark", async ({ page, request }) => 
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(13, 16, 20)");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+test("ask turns on from a suggested route, answers with checked sources and renders no markup", async ({ page, request }, testInfo) => {
+  const conv = "0123456789abcdef";
+  const state = { ask: { state: "off" }, routes: [], posted: null, asked: null };
+  const exchange = (outcome, answer) => ({
+    id: "fedcba9876543210",
+    question: "What needs me?",
+    outcome,
+    routeIndex: 0,
+    route: { account: "acct-b", label: "Example B", provider: "claude-code", model: "claude-haiku-5-5", effort: "low" },
+    answer,
+  });
+  const answer = {
+    parts: [{ t: "One loop needs you: " }, { loop: "k1" }, { t: " <b>not bold</b>" }],
+    sources: [{ call: "call_1", label: "snapshot", readAt: "2026-12-07T09:00:00Z" }],
+    structured: true,
+  };
+  await page.route(/\/api\/v2\/$/, (route) =>
+    route.fulfill({ json: { schemaVersion: 2, changes: "controls", person: true, presence: false, form: "f", ask: state.ask } }),
+  );
+  await page.route(/\/api\/v2\/ask\/settings$/, async (route) => {
+    if (route.request().method() === "POST") {
+      state.posted = route.request().postDataJSON();
+      state.routes = state.posted.config.routes;
+      state.ask = { state: "ready", route: "Haiku 5.5 · Example B" };
+      return route.fulfill({ json: { state: "ready" } });
+    }
+    return route.fulfill({
+      json: {
+        config: { version: 1, routes: state.routes, caps: { toolCalls: 8, seconds: 120, perDay: 60 }, retention: { days: 30, conversations: 500, dontKeep: false } },
+        choices: [
+          { account: "acct-a", label: "Example A", provider: "claude-code", supported: true, models: ["claude-haiku-5-5", "claude-sonnet-5-5"], weeklyRemainingPercent: 39 },
+          { account: "acct-b", label: "Example B", provider: "claude-code", supported: true, models: ["claude-haiku-5-5", "claude-sonnet-5-5"], weeklyRemainingPercent: 82 },
+          { account: "acct-c", label: "Example C", provider: "antigravity", supported: false, models: [] },
+        ],
+        suggested: { account: "acct-b", model: "claude-haiku-5-5", effort: "low" },
+        status: {},
+      },
+    });
+  });
+  await page.route(/\/api\/v2\/ask$/, (route) => {
+    if (route.request().method() === "POST") {
+      state.asked = route.request().postDataJSON();
+      return route.fulfill({ status: 202, json: { conversation: conv, exchange: "fedcba9876543210" } });
+    }
+    return route.fulfill({ json: { state: state.ask.state, byAccount: [], today: 0, perDay: 60 } });
+  });
+  await page.route(new RegExp(`/api/v2/ask/${conv}/events$`), (route) =>
+    route.fulfill({
+      headers: { "Content-Type": "text/event-stream" },
+      body:
+        `event: conversation\ndata: ${JSON.stringify({ id: conv, exchanges: [exchange("answering")] })}\n\n` +
+        `event: exchange\ndata: ${JSON.stringify(exchange("answered", answer))}\n\n`,
+    }),
+  );
+  await open(page, request, "accounts#ask");
+  const ask = page.locator("#ask");
+  await expect(ask).toContainText("Ask is off · choose a route");
+  await expect(page.locator("#ask-setup")).toBeVisible();
+  await expect(page.locator("#ask-account")).toHaveValue("acct-b");
+  await expect(page.locator("#ask-account option:checked")).toHaveText("Example B · 82% of the week left");
+  await expect(page.locator("#ask-model option:checked")).toHaveText("Haiku 5.5 (suggested)");
+  await expect(page.locator("#ask-setup-note")).toHaveText("Ask cannot answer on Example C yet.");
+  await noViolations(page);
+  await page.locator("#ask-larger").selectOption("claude-sonnet-5-5");
+  await page.locator("#ask-save").click();
+  await expect(ask).toContainText("Ready · Haiku 5.5 · Example B");
+  expect(state.posted.config.routes).toEqual([
+    { account: "acct-b", model: "claude-haiku-5-5", effort: "low" },
+    { account: "acct-b", model: "claude-sonnet-5-5" },
+  ]);
+  await expect(page.locator("#ask-privacy")).toHaveText(
+    "Answers come from Haiku 5.5 · Example B. Questions and what Ask reads go to Anthropic.",
+  );
+  await page.locator("#ask-input").fill("What needs me?");
+  await page.locator("#ask-send").click();
+  const turn = page.locator(".ask-turn");
+  await expect(turn.locator(".ask-a")).toHaveText("One loop needs you: k1 <b>not bold</b>");
+  await expect(turn.locator(".ask-a b")).toHaveCount(0);
+  await expect(turn.locator(".ask-a a.ask-ref")).toHaveAttribute("href", "./?loop=k1");
+  await expect(turn.locator(".ask-sources li")).toHaveText([/^snapshot · read /]);
+  await expect(turn.locator(".ask-meta")).toContainText("Haiku 5.5 · Example B");
+  await expect(turn.getByRole("button", { name: "Ask a larger model" })).toBeVisible();
+  expect(state.asked).toEqual({ question: "What needs me?" });
+  await expect(ask).not.toContainText("Claude Code");
+  await noViolations(page);
+  await shoot(page, testInfo, "ask-answered");
 });
 
 for (const scheme of ["light", "dark"]) {
