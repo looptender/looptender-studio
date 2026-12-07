@@ -5,6 +5,7 @@ const themes = ["system", "light", "dark"];
 const themeNames = { system: "System", light: "Light", dark: "Dark" };
 const api = new URL("../api/v2/", document.baseURI);
 const finished = new Set(["done", "succeeded"]);
+const navigable = new Set(["overview", "work"]);
 
 function applyTheme(theme) {
   const root = document.documentElement;
@@ -42,8 +43,15 @@ function view() {
 
 function liveQuery(url) {
   const params = new URLSearchParams({ view: view() });
-  const loop = new URL(url, document.baseURI).searchParams.get("loop");
+  const search = new URL(url, document.baseURI).searchParams;
+  const loop = search.get("loop");
   if (loop && view() === "overview") params.set("loop", loop);
+  if (view() === "work") {
+    for (const name of ["filter", "loop", "lane", "report"]) {
+      const value = search.get(name);
+      if (value) params.set(name, value);
+    }
+  }
   return params.toString();
 }
 
@@ -52,6 +60,7 @@ function applyMeta(meta) {
   for (const [name, value] of [
     ["needs", meta.dataset.needs],
     ["due", meta.dataset.due],
+    ["work", meta.dataset.work],
   ]) {
     const badge = document.querySelector(`[data-badge="${name}"]`);
     if (!badge) continue;
@@ -378,7 +387,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const link = event.target.closest("a[data-nav]");
     if (
       link &&
-      view() === "overview" &&
+      navigable.has(view()) &&
       !event.metaKey &&
       !event.ctrlKey &&
       !event.shiftKey &&

@@ -21,7 +21,7 @@ func (c *Core) Skills(_ context.Context, identifiers bool) (json.RawMessage, err
 	deploy := "Ship the example app to its staging host and check the health page."
 	review := "Review a pull request in two passes: correctness, then wording."
 	s := studio.Skills{
-		SchemaVersion: 1, ReadAt: now, Coverage: "complete_selected_scope", Discovery: "not_verified",
+		SchemaVersion: studio.SchemaVersion, ReadAt: now, Coverage: "complete_selected_scope", Discovery: "not_verified",
 		Ownership: "unknown", Comparison: "skill_md_bytes_only", Identifiers: identifiers,
 		Roots: []studio.SkillRoot{
 			{Harness: "Claude Code", Scope: "user", Path: path("~/.claude/skills"), State: "observed"},

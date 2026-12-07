@@ -1,0 +1,92 @@
+package studio_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/looptender/looptender-studio/studio"
+	"github.com/looptender/looptender-studio/test/fixturecore"
+)
+
+type snapshotOnly struct {
+	brokenBackend
+}
+
+func TestWorkListsCoordinatorsAndTheirLanes(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	body := get(t, h, "/work").Body.String()
+	for _, want := range []string{
+		`aria-current="page"`, ">Work<", "7 coordinators · 12 lanes · 5 needs you",
+		"example-api", "docs-page", "usage-reading", "#3 review", "Error · auth", "No handoff",
+		`class="chip info">complete`, `class="chip attn">waiting`, `class="chip">missing`, "wakes 59/200",
+		"a dash means no reading",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("work list lacks %q", want)
+		}
+	}
+	for _, absent := range []string{"example-archive", "Resume…", "data-action", "loop-detail"} {
+		if strings.Contains(body, absent) {
+			t.Errorf("work list shows %q", absent)
+		}
+	}
+}
+
+func TestWorkFiltersKeepTheirCoordinators(t *testing.T) {
+	body := get(t, studio.New(fixturecore.New(nil)), "/work?filter=settled").Body.String()
+	if !strings.Contains(body, "usage-reading") || !strings.Contains(body, "landing-copy") || strings.Contains(body, "flaky-test") || strings.Contains(body, "example-docs") {
+		t.Errorf("settled filter: %s", body)
+	}
+	body = get(t, studio.New(fixturecore.New(nil)), "/work?filter=needs").Body.String()
+	if !strings.Contains(body, "flaky-test") || !strings.Contains(body, "example-held") || strings.Contains(body, "usage-reading") || strings.Contains(body, "migrate the settings page") {
+		t.Errorf("needs filter")
+	}
+}
+
+func TestWorkLaneDetailShowsTheReportOnlyOnRequest(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	body := get(t, h, "/work?loop=k-api&lane=usage-reading").Body.String()
+	for _, want := range []string{"example-api › lane", "prompt.md", "copied at start · sha256 ", "Turn 1 ended · handoff", "Open report.md", "Not looked up yet.", "Studio shows no transcript. Open it in Claude Code.", "Read-only."} {
+		if !strings.Contains(body, want) {
+			t.Errorf("lane detail lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "Opened example-app pull request 42") || strings.Contains(body, "Write the fictional") {
+		t.Error("report or brief text shown without a request")
+	}
+	body = get(t, h, "/work?loop=k-api&lane=usage-reading&report=1").Body.String()
+	if !strings.Contains(body, "Opened example-app pull request 42") || !strings.Contains(body, "read-only") || strings.Contains(body, "fictional docs page") {
+		t.Error("report.md not shown on request")
+	}
+	if body := get(t, h, "/work?loop=k-api&lane=docs-page").Body.String(); !strings.Contains(body, "No report.md yet.") || strings.Contains(body, "Open report.md") {
+		t.Error("a lane without report.md offers one")
+	}
+	if body := get(t, h, "/work?loop=k-api&lane=bb-3").Body.String(); !strings.Contains(body, "stay in BB") || strings.Contains(body, "prompt.md") {
+		t.Error("BB lane detail")
+	}
+	if body := get(t, h, "/work?loop=k-site").Body.String(); !strings.Contains(body, "Pause, stop or resume in Overview") || strings.Contains(body, "data-action") {
+		t.Error("coordinator detail must link to Overview and offer no action")
+	}
+	if body := get(t, h, "/work?loop=k-api&lane=../x&report=1").Body.String(); strings.Contains(body, "› lane") {
+		t.Error("a malformed lane id opened a detail")
+	}
+}
+
+func TestWorkBadgeCountsWhatNeedsYou(t *testing.T) {
+	body := get(t, studio.New(fixturecore.New(nil)), "/").Body.String()
+	if !strings.Contains(body, `data-work="5"`) || !strings.Contains(body, `data-badge="work"`) {
+		t.Error("work badge")
+	}
+}
+
+func TestWorkOnAnOlderCoreSaysSo(t *testing.T) {
+	old := snapshotOnly{brokenBackend{snapshot: json.RawMessage(`{"schemaVersion":1,"readAt":"2026-12-07T09:00:00Z","complete":true,"summary":{},"needsYou":[],"loops":[],"accounts":{"state":"available","complete":true,"items":[]}}`)}}
+	body := get(t, studio.New(old), "/work").Body.String()
+	if !strings.Contains(body, "This Looptender does not list work yet.") || strings.Contains(body, `role="alert"`) {
+		t.Error("schema 1 snapshot on Work")
+	}
+	if _, ok := any(old).(studio.WorkBackend); ok {
+		t.Fatal("test backend must not serve work")
+	}
+}

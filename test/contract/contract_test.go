@@ -7,9 +7,10 @@ import (
 
 func TestValidateAcceptsTheContractExample(t *testing.T) {
 	s := mustLoad(t)
-	doc := `{"schemaVersion":1,"readAt":"2026-12-07T09:00:00Z","complete":true,
+	doc := `{"schemaVersion":2,"readAt":"2026-12-07T09:00:00Z","complete":true,
 	"summary":{"loops":1,"working":1,"needsYou":0,"atLimit":0,"lanes":0,"inactive":0,"archived":0},
-	"needsYou":[],"loops":[],"accounts":{"state":"available","complete":true,"items":[]}}`
+	"needsYou":[],"loops":[],"accounts":{"state":"available","complete":true,"items":[]},
+	"work":{"availability":"available","usage":"not_reported","pullRequests":"not_looked_up","items":[]}}`
 	if err := s.Validate("snapshot", []byte(doc)); err != nil {
 		t.Fatalf("valid snapshot refused: %v", err)
 	}
@@ -20,13 +21,15 @@ func TestValidateReportsEachKindOfMistake(t *testing.T) {
 	cases := []struct {
 		name, def, doc, want string
 	}{
-		{"missing required", "info", `{"schemaVersion":1,"changes":"controls","person":true}`, `missing required "presence"`},
-		{"wrong const", "info", `{"schemaVersion":2,"changes":"controls","person":true,"presence":false}`, "want 1"},
-		{"bad enum", "info", `{"schemaVersion":1,"changes":"everything","person":true,"presence":false}`, "is not one of"},
+		{"missing required", "info", `{"schemaVersion":2,"changes":"controls","person":true}`, `missing required "presence"`},
+		{"wrong const", "info", `{"schemaVersion":1,"changes":"controls","person":true,"presence":false}`, "want 2"},
+		{"bad enum", "info", `{"schemaVersion":2,"changes":"everything","person":true,"presence":false}`, "is not one of"},
 		{"wrong type", "lane", `{"number":"one","state":"working","phrase":"Working"}`, "want integer"},
 		{"bad time", "need", `{"key":"k","loop":"l","kind":"waiting","reason":"r","actions":[],"since":"yesterday"}`, "is not a date-time"},
 		{"below minimum", "summary", `{"loops":-1,"working":0,"needsYou":0,"atLimit":0,"lanes":0,"inactive":0,"archived":0}`, "below the minimum"},
 		{"bad nested item", "need", `{"key":"k","loop":"l","kind":"waiting","reason":"r","actions":["delete"]}`, "need.actions[0]"},
+		{"lane id pattern", "workLane", `{"id":"../x","kind":"native","name":"x","harness":"codex","state":"running","phrase":"Running"}`, "does not match"},
+		{"lane kind", "workLane", `{"id":"x","kind":"thread","name":"x","harness":"codex","state":"running","phrase":"Running"}`, "is not one of"},
 		{"pattern", "memoryRef", `{"id":"../secret","title":"t"}`, "does not match"},
 		{"null for optional field", "loop", `{"key":"k","name":"n","state":"off","phrase":"Off","reason":"","needsYou":false,"supervisor":"none_recorded","can":[],"lanes":{"availability":"none","items":[],"omitted":0,"usage":"not_reported"},"inactive":false,"archived":false,"checkedAt":null}`, "loop.checkedAt: want string"},
 	}

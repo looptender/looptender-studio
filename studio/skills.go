@@ -92,7 +92,7 @@ func buildSkills(ctx context.Context, b Backend) *SkillsView {
 		return v
 	}
 	var s Skills
-	if json.Unmarshal(raw, &s) != nil || s.SchemaVersion != 1 {
+	if json.Unmarshal(raw, &s) != nil || s.SchemaVersion < OldestSchemaVersion || s.SchemaVersion > SchemaVersion {
 		v.Error = "The skill inventory is in a form this Studio does not read."
 		return v
 	}
