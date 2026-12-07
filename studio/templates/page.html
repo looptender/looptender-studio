@@ -22,6 +22,7 @@
 <li><a href="work"{{if eq .View "work"}} aria-current="page"{{end}}>{{template "icon" "work"}}<span class="nav-label">Work</span><span class="badge attn" data-badge="work"{{if not .WorkNow}} hidden{{end}}><span data-badge-count>{{.WorkNow}}</span><span class="visually-hidden"> need you</span></span></a></li>
 <li><a href="accounts"{{if eq .View "accounts"}} aria-current="page"{{end}}>{{template "icon" "accounts"}}<span class="nav-label">Accounts</span></a></li>
 <li><a href="memory"{{if eq .View "memory"}} aria-current="page"{{end}}>{{template "icon" "memory"}}<span class="nav-label">Memory</span><span class="badge attn" data-badge="due"{{if not .DueNow}} hidden{{end}}><span data-badge-count>{{.DueNow}}</span><span class="visually-hidden"> due</span></span></a></li>
+<li><a href="skills"{{if eq .View "skills"}} aria-current="page"{{end}}>{{template "icon" "skills"}}<span class="nav-label">Skills</span></a></li>
 <li><a href="#ask" class="nav-ask">{{template "icon" "ask"}}<span class="nav-label">Ask</span></a></li>
 </ul>
 <div class="side-foot">
@@ -32,7 +33,7 @@
 </div>
 </nav>
 <noscript><p class="noscript">Live updates and actions need JavaScript.</p></noscript>
-<main id="board" tabindex="-1" data-live="{{.Live}}">{{template "live" .}}{{if eq .View "memory"}}{{template "memory" .}}{{end}}</main>
+<main id="board" tabindex="-1" data-live="{{.Live}}">{{template "live" .}}{{if eq .View "memory"}}{{template "memory" .}}{{end}}{{if eq .View "skills"}}{{template "skills" .}}{{end}}</main>
 {{template "ask" .}}
 <dialog id="review" aria-labelledby="review-title">
 <h2 id="review-title">Review</h2>

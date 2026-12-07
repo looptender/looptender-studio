@@ -97,9 +97,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-var views = map[string]string{"/": "overview", "/work": "work", "/accounts": "accounts", "/memory": "memory"}
+var views = map[string]string{"/": "overview", "/work": "work", "/accounts": "accounts", "/memory": "memory", "/skills": "skills"}
 
-var titles = map[string]string{"overview": "Overview", "work": "Work", "accounts": "Accounts", "memory": "Memory"}
+var titles = map[string]string{"overview": "Overview", "work": "Work", "accounts": "Accounts", "memory": "Memory", "skills": "Skills"}
 
 type Page struct {
 	View     string
@@ -108,6 +108,7 @@ type Page struct {
 	Board    Board
 	Memory   *MemoryView
 	Work     *WorkView
+	Skills   *SkillsView
 	NeedsNow int
 	WorkNow  int
 	DueNow   int
@@ -182,7 +183,7 @@ func decodeSnapshot(raw json.RawMessage) (Snapshot, error) {
 }
 
 func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err error) Page {
-	p := Page{View: req.view, Title: titles[req.view], Live: req.view != "memory"}
+	p := Page{View: req.view, Title: titles[req.view], Live: req.view != "memory" && req.view != "skills"}
 	if err != nil {
 		p.Board = Board{Error: err.Error()}
 	} else {
@@ -192,6 +193,9 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 	p.WorkNow = workNeedsCount(snap)
 	if req.view == "work" {
 		p.Work = buildWork(ctx, h.backend, snap, err, req.work, h.now())
+	}
+	if req.view == "skills" && !req.metaOnly {
+		p.Skills = buildSkills(ctx, h.backend)
 	}
 	if req.view == "memory" && !req.metaOnly {
 		p.Memory = buildMemory(ctx, h.backend, req.memory, h.now())

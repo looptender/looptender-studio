@@ -44,6 +44,8 @@ func (c *Core) API() http.Handler {
 			respond(w)(c.MemoryDue(r.Context()))
 		case "memory/decisions":
 			respond(w)(c.MemoryDecisions(r.Context()))
+		case "skills":
+			respond(w)(c.Skills(r.Context(), r.URL.Query().Get("identifiers") == "1"))
 		default:
 			if parts := strings.Split(path, "/"); len(parts) >= 4 && parts[0] == "work" && parts[2] == "lanes" {
 				switch {

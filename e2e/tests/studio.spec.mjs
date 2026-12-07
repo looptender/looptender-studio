@@ -197,6 +197,7 @@ for (const scheme of ["light", "dark"]) {
       ["work-coordinator", "work?loop=k-site"],
       ["accounts", "accounts"],
       ["memory", "memory?q=route+order"],
+      ["skills", "skills"],
       ["ask", "memory#ask"],
     ]) {
       await open(page, request, path);
@@ -340,3 +341,22 @@ test("accounts name every provider, with no reading where there is none", async 
   await expect(page.locator("table.accounts")).not.toContainText("Cursor");
   await shoot(page, testInfo, "accounts-providers");
 });
+
+for (const scheme of ["light", "dark"]) {
+  test(`skills are grouped by name, read-only and without paths in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request, "skills");
+    await expect(page.locator("h1")).toHaveText("Skills");
+    await expect(page.locator(".skill .skill-name")).toHaveText(["changelog-entry", "deploy", "old-release", "review"]);
+    const deploy = page.locator('.skill[data-skill="deploy"]');
+    await expect(deploy.locator(".chip")).toHaveText(["copies differ"]);
+    await expect(deploy.locator(".skill-where")).toHaveText("Claude Code · you · Agents · you");
+    await deploy.locator("summary").click();
+    await expect(deploy.locator(".skill-copies td.mono")).toHaveText(["sha256:3f2a9c0d41be", "sha256:91c4e07a2d55"]);
+    await expect(page.locator('.skill[data-skill="old-release"] .chip.warn')).toHaveText("1 broken link");
+    await expect(page.locator("main")).not.toContainText("~/.");
+    await expect(page.locator("main button, main form")).toHaveCount(0);
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-skills`);
+  });
+}
