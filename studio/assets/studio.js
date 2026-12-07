@@ -69,9 +69,14 @@ function setLive(state, text) {
   live.textContent = text;
 }
 
+const reconnect = { delay: 1000, max: 60000 };
+
 function connect() {
   const source = new EventSource("events");
-  source.addEventListener("open", () => setLive("live", "live"));
+  source.addEventListener("open", () => {
+    reconnect.delay = 1000;
+    setLive("live", "live");
+  });
   source.addEventListener("board", (event) => {
     setLive("live", "live");
     swapBoard(event.data);
@@ -79,7 +84,8 @@ function connect() {
   source.addEventListener("error", () => {
     setLive("off", "reconnecting");
     if (source.readyState === EventSource.CLOSED) {
-      setTimeout(connect, 5000);
+      setTimeout(connect, reconnect.delay);
+      reconnect.delay = Math.min(reconnect.delay * 2, reconnect.max);
     }
   });
 }

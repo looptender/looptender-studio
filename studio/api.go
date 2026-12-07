@@ -118,7 +118,6 @@ type Account struct {
 
 type Window struct {
 	Name             string     `json:"name"`
-	Text             string     `json:"text,omitempty"`
 	UsedPercent      *float64   `json:"usedPercent,omitempty"`
 	ResetsAt         *time.Time `json:"resetsAt,omitempty"`
 	Ended            bool       `json:"ended,omitempty"`

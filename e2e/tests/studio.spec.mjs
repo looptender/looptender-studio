@@ -44,6 +44,11 @@ test("overview shows counts, usage and burn as numbers", async ({ page, request 
   await expect(tile(page, "needs you")).toHaveText("2");
   await expect(tile(page, "working")).toHaveText("2");
   await expect(tile(page, "top burn")).toHaveText("9%/h");
+  await expect(page.locator(".tile-sub")).toHaveText("claude-a");
+  await expect(page.locator(".tile-sub")).toHaveCSS("white-space", "nowrap");
+  await expect(page.locator('tr.loop[data-key="k-docs"] td[data-label="Route"] .nowrap')).toHaveText([
+    "claude-code", "claude-sonnet-5-5",
+  ]);
   await expect(accountCell(page, "claude-a", 0)).toHaveText("64%");
   await expect(accountCell(page, "claude-a", 3)).toContainText("9%/h");
   await expect(accountCell(page, "claude-a", 4)).toContainText("2d · week");
@@ -126,6 +131,26 @@ test("usage changes arrive over the live stream", async ({ page, request }) => {
   await expect(accountCell(page, "claude-a", 0)).toHaveText("64%");
   await request.post("/fixture/advance");
   await expect(accountCell(page, "claude-a", 0)).toHaveText("69%");
+});
+
+test("primary actions are brand blue in both schemes", async ({ page, request }) => {
+  const resume = page.locator('li.need[data-key="k-site"] button[data-action="resume"]');
+  await page.emulateMedia({ colorScheme: "light" });
+  await open(page, request);
+  await expect(resume).toHaveCSS("background-color", "rgb(11, 101, 140)");
+  await expect(resume).toHaveCSS("color", "rgb(255, 255, 255)");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(resume).toHaveCSS("background-color", "rgb(86, 194, 240)");
+});
+
+test("skip link moves focus to the content", async ({ page, request }) => {
+  await open(page, request);
+  await page.keyboard.press("Tab");
+  const skip = page.locator("a.skip");
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#board")).toBeFocused();
 });
 
 test("theme toggle cycles system, light and dark", async ({ page, request }) => {

@@ -10,6 +10,7 @@
 <script src="assets/studio.js" defer></script>
 </head>
 <body>
+<a class="skip" href="#board">Skip to content</a>
 <header class="top">
 <h1 class="wordmark">looptender <span>studio</span></h1>
 <div class="top-tools">
@@ -18,7 +19,7 @@
 </div>
 </header>
 <noscript><p class="noscript">Live updates and actions need JavaScript.</p></noscript>
-<main id="board">{{template "board" .}}</main>
+<main id="board" tabindex="-1">{{template "board" .}}</main>
 <dialog id="review" aria-labelledby="review-title">
 <h2 id="review-title">Review</h2>
 <ul id="review-lines" class="review-lines"></ul>

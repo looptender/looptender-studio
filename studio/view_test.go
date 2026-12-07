@@ -147,6 +147,23 @@ func TestBoardSplitsRestingLoopsAndNotesLaneUsage(t *testing.T) {
 	}
 }
 
+func TestTopBurnTileKeepsTheAccountNameWhole(t *testing.T) {
+	snap := Snapshot{Accounts: AccountsPart{Items: []Account{
+		account(window("5h", 40, time.Hour, projectedBurn(3, 20*time.Hour, false))),
+	}}}
+	tiles := buildTiles(snap, &noteSet{})
+	top := tiles[len(tiles)-1]
+	if top.Label != "top burn" || top.Sub != "acct" || top.Value != "3%/h" {
+		t.Errorf("top burn tile = %+v", top)
+	}
+}
+
+func TestWindowWithoutReadingIsADash(t *testing.T) {
+	if c := windowCell(Window{Name: "5h"}); c.Value != dash || c.Note != nil {
+		t.Errorf("cell = %+v, want a plain dash", c)
+	}
+}
+
 func TestNeedOffersResumeOnly(t *testing.T) {
 	n := buildNeed(Need{Key: "k", Loop: "example", Kind: "waiting", Waiting: "asked", Reason: "r", Since: ptr(testNow.Add(-41 * time.Hour)), Actions: []string{"stop", "resume"}}, testNow)
 	if len(n.Actions) != 1 || n.Actions[0].Action != "resume" {

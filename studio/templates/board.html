@@ -10,7 +10,7 @@
 {{range .Loops}}
 <tr class="loop" data-key="{{.Key}}">
 {{template "cell" (dict "C" .Account "L" "Account")}}
-<td class="sub" data-label="Route">{{.Harness}}</td>
+<td class="sub" data-label="Route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{end}}</td>
 <th scope="row" class="name">{{.Name}}</th>
 <td class="state {{.State.Class}}" data-label="State"><span class="dot" aria-hidden="true"></span>{{.State.Value}}{{template "note" .State.Note}}</td>
 {{template "cell" (dict "C" .Burn "L" "Burn")}}
@@ -45,7 +45,7 @@
 <section aria-labelledby="h-summary">
 <h2 id="h-summary" class="visually-hidden">Summary</h2>
 <dl class="tiles">
-{{range .Tiles}}<div class="tile {{.Class}}"><dt>{{.Label}}{{template "note" .Note}}</dt><dd>{{.Value}}</dd></div>
+{{range .Tiles}}<div class="tile {{.Class}}"><dt>{{.Label}}{{if .Sub}} <span class="tile-sub">{{.Sub}}</span>{{end}}{{template "note" .Note}}</dt><dd>{{.Value}}</dd></div>
 {{end}}</dl>
 </section>
 

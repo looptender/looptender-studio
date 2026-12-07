@@ -32,6 +32,7 @@ type Cell struct {
 
 type Tile struct {
 	Label string
+	Sub   string
 	Value string
 	Class string
 	Note  *Note
@@ -72,7 +73,7 @@ type LaneView struct {
 type LoopView struct {
 	Key     string
 	Name    string
-	Harness string
+	Route   []string
 	Account Cell
 	State   Cell
 	Burn    Cell
@@ -156,7 +157,8 @@ func buildTiles(snap Snapshot, notes *noteSet) []Tile {
 	tiles[0].Note = notes.note("Loops neither archived nor inactive.")
 	if label, w, ok := fastestBurn(snap.Accounts.Items); ok {
 		tiles = append(tiles, Tile{
-			Label: "top burn · " + label,
+			Label: "top burn",
+			Sub:   label,
 			Value: burnText(*w.Burn.PercentPerHour),
 			Note:  notes.note("Fastest use of any account window, in points of its " + w.Name + " window per hour."),
 		})
@@ -274,7 +276,7 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 			v.Windows = append(v.Windows, labelled(name, muted))
 			continue
 		}
-		v.Windows = append(v.Windows, labelled(name, windowCell(w, notes)))
+		v.Windows = append(v.Windows, labelled(name, windowCell(w)))
 		if !w.Ended && earlier(w.ResetsAt, soonest) {
 			soonest = w.ResetsAt
 		}
@@ -301,9 +303,9 @@ func labelled(label string, c Cell) Cell {
 	return c
 }
 
-func windowCell(w Window, notes *noteSet) Cell {
+func windowCell(w Window) Cell {
 	if w.UsedPercent == nil {
-		return Cell{Value: dash, Class: "muted", Note: notes.note(w.Text)}
+		return muted
 	}
 	c := Cell{Value: pctText(*w.UsedPercent)}
 	switch {
@@ -392,7 +394,7 @@ func buildLoop(l Loop, accounts map[string]Account, now time.Time, notes *noteSe
 	v := LoopView{
 		Key:     l.Key,
 		Name:    l.Name,
-		Harness: joinNonEmpty(" · ", l.Provider, l.Model),
+		Route:   nonEmpty(l.Provider, l.Model),
 		State:   Cell{Value: phrase, Class: stateClass(stateGroups, l.State), Note: notes.note(l.Reason)},
 		Account: muted,
 		Burn:    muted,
@@ -456,14 +458,18 @@ func words(s string) string {
 	return strings.ReplaceAll(s, "_", " ")
 }
 
-func joinNonEmpty(sep string, parts ...string) string {
+func nonEmpty(parts ...string) []string {
 	var kept []string
 	for _, p := range parts {
 		if p != "" {
 			kept = append(kept, p)
 		}
 	}
-	return strings.Join(kept, sep)
+	return kept
+}
+
+func joinNonEmpty(sep string, parts ...string) string {
+	return strings.Join(nonEmpty(parts...), sep)
 }
 
 func pctText(p float64) string {
