@@ -257,13 +257,15 @@ func TestMemoryRecordsLinkBothWays(t *testing.T) {
 func TestMemoryHTTPReadsOnly(t *testing.T) {
 	srv := httptest.NewServer(New(nil).API())
 	defer srv.Close()
-	for path, def := range map[string]string{
-		"/memory/index":          "memoryIndex",
-		"/memory/recall?q=route": "memoryRecall",
-		"/memory/due":            "memoryDue",
-		"/memory/decisions":      "memoryDecisions",
-		"/memory/record/route-order-example-batch": "memoryRecord",
-	} {
+	reads := [][2]string{
+		{"/memory/index", "memoryIndex"},
+		{"/memory/recall?q=route", "memoryRecall"},
+		{"/memory/due", "memoryDue"},
+		{"/memory/decisions", "memoryDecisions"},
+		{"/memory/record/route-order-example-batch", "memoryRecord"},
+	}
+	for _, read := range reads {
+		path, def := read[0], read[1]
 		resp, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
