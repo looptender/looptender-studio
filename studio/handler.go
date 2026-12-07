@@ -97,9 +97,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-var views = map[string]string{"/": "overview", "/accounts": "accounts", "/memory": "memory"}
+var views = map[string]string{"/": "overview", "/work": "work", "/accounts": "accounts", "/memory": "memory"}
 
-var titles = map[string]string{"overview": "Overview", "accounts": "Accounts", "memory": "Memory"}
+var titles = map[string]string{"overview": "Overview", "work": "Work", "accounts": "Accounts", "memory": "Memory"}
 
 type Page struct {
 	View     string
@@ -107,7 +107,9 @@ type Page struct {
 	Live     bool
 	Board    Board
 	Memory   *MemoryView
+	Work     *WorkView
 	NeedsNow int
+	WorkNow  int
 	DueNow   int
 }
 
@@ -115,6 +117,7 @@ type pageRequest struct {
 	view     string
 	loop     string
 	memory   memoryQuery
+	work     workQuery
 	metaOnly bool
 }
 
@@ -129,6 +132,9 @@ func requestFor(view string, r *http.Request) pageRequest {
 	}
 	if view == "memory" {
 		req.memory = parseMemoryQuery(q)
+	}
+	if view == "work" {
+		req.work = parseWorkQuery(q)
 	}
 	return req
 }
@@ -169,8 +175,8 @@ func decodeSnapshot(raw json.RawMessage) (Snapshot, error) {
 	if err := json.Unmarshal(raw, &snap); err != nil {
 		return Snapshot{}, fmt.Errorf("snapshot: %w", err)
 	}
-	if snap.SchemaVersion != SchemaVersion {
-		return Snapshot{}, fmt.Errorf("snapshot schema %d; this Studio reads %d", snap.SchemaVersion, SchemaVersion)
+	if snap.SchemaVersion < OldestSchemaVersion || snap.SchemaVersion > SchemaVersion {
+		return Snapshot{}, fmt.Errorf("snapshot schema %d; this Studio reads %d to %d", snap.SchemaVersion, OldestSchemaVersion, SchemaVersion)
 	}
 	return snap, nil
 }
@@ -183,6 +189,10 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 		p.Board = buildBoard(snap, h.now(), req.loop)
 	}
 	p.NeedsNow = len(p.Board.Needs)
+	p.WorkNow = workNeedsCount(snap)
+	if req.view == "work" {
+		p.Work = buildWork(ctx, h.backend, snap, err, req.work, h.now())
+	}
 	if req.view == "memory" && !req.metaOnly {
 		p.Memory = buildMemory(ctx, h.backend, req.memory, h.now())
 		p.DueNow = p.Memory.DueNow()

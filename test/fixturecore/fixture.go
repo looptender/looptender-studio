@@ -39,6 +39,7 @@ type Core struct {
 	loops       []studio.Loop
 	needs       []studio.Need
 	accounts    []studio.Account
+	lanes       map[string][]fixtureLane
 	revisions   map[string]int
 	pending     map[string]pending
 	subscribers map[chan json.RawMessage]struct{}
@@ -163,6 +164,7 @@ func (c *Core) Reset() {
 		{Key: "k-site", Loop: "example-site", Kind: "waiting", Waiting: "asked", By: "agent", Reason: "Its own thread asked for a person.", Since: at(now.Add(-41 * time.Hour)), Actions: []string{"resume", "stop"}},
 		{Key: "k-held", Loop: "example-held", Kind: "waiting", Waiting: "held", By: "person", Reason: "Held by a person.", Since: at(now.Add(-10 * time.Minute)), Actions: []string{"resume", "stop"}},
 	}
+	c.lanes = fixtureLanes(now)
 	c.mu.Unlock()
 	c.broadcast()
 }
@@ -176,6 +178,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		NeedsYou:      slices.Clone(c.needs),
 		Loops:         slices.Clone(c.loops),
 		Accounts:      studio.AccountsPart{State: "available", Complete: true, Items: slices.Clone(c.accounts)},
+		Work:          c.workLocked(),
 	}
 	for _, l := range c.loops {
 		switch {

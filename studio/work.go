@@ -1,0 +1,562 @@
+package studio
+
+import (
+	"context"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var (
+	workLoopKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+	workLaneID  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+)
+
+var workFilters = []struct{ key, label string }{
+	{"", "All"},
+	{"running", "Running"},
+	{"needs", "Needs you"},
+	{"settled", "Settled"},
+}
+
+var harnessNames = map[string]string{
+	"claude-code": "Claude Code",
+	"codex":       "Codex",
+	"bb":          "BB",
+	"antigravity": "Antigravity",
+	"cursor":      "Grok Build",
+	"grok-build":  "Grok Build",
+}
+
+var outcomeChips = map[string]string{
+	"complete":   "info",
+	"waiting":    "attn",
+	"unfinished": "",
+	"superseded": "",
+}
+
+type workQuery struct {
+	loop   string
+	lane   string
+	filter string
+	report bool
+}
+
+type WorkView struct {
+	Supported   bool
+	Error       string
+	Partial     *Note
+	Counts      string
+	Filters     []FilterView
+	Rows        []WorkCoordinatorRow
+	Empty       string
+	Coordinator *WorkCoordinatorDetail
+	Lane        *WorkLaneDetail
+}
+
+type FilterView struct {
+	Label   string
+	Count   int
+	Href    string
+	Current bool
+}
+
+type WorkCoordinatorRow struct {
+	Key      string
+	Name     string
+	Href     string
+	Sub      string
+	State    Cell
+	Route    []string
+	Usage    Cell
+	Last     Cell
+	Selected bool
+	Lanes    []WorkLaneRow
+	Omitted  int
+}
+
+type WorkLaneRow struct {
+	ID       string
+	Name     string
+	Href     string
+	State    Cell
+	Route    string
+	Report   Cell
+	Last     Cell
+	Selected bool
+}
+
+type WorkCoordinatorDetail struct {
+	Key      string
+	Name     string
+	Sub      string
+	State    Cell
+	Reason   string
+	Route    []string
+	Facts    []Cell
+	Close    string
+	Overview string
+}
+
+type WorkLaneDetail struct {
+	LoopName   string
+	Name       string
+	Native     bool
+	Harness    string
+	State      Cell
+	Facts      []Cell
+	Brief      *BriefView
+	BriefError string
+	Turns      []TurnLine
+	ReportHref string
+	ReportOpen bool
+	Report     *ReportView
+	PullText   string
+	Transcript string
+	Close      string
+}
+
+type BriefView struct {
+	File string
+	Meta string
+}
+
+type TurnLine struct {
+	Text  string
+	Chip  *Cell
+	After string
+	Age   string
+}
+
+type ReportView struct {
+	Text  string
+	Meta  string
+	Error string
+	Close string
+}
+
+func parseWorkQuery(values url.Values) workQuery {
+	q := workQuery{}
+	if k := values.Get("loop"); workLoopKey.MatchString(k) {
+		q.loop = k
+	}
+	if id := values.Get("lane"); q.loop != "" && workLaneID.MatchString(id) {
+		q.lane = id
+	}
+	for _, f := range workFilters {
+		if values.Get("filter") == f.key {
+			q.filter = f.key
+		}
+	}
+	q.report = q.lane != "" && values.Get("report") == "1"
+	return q
+}
+
+func workHref(filter, loop, lane string, report bool) string {
+	v := url.Values{}
+	if filter != "" {
+		v.Set("filter", filter)
+	}
+	if loop != "" {
+		v.Set("loop", loop)
+	}
+	if lane != "" {
+		v.Set("lane", lane)
+	}
+	if report {
+		v.Set("report", "1")
+	}
+	if len(v) == 0 {
+		return "work"
+	}
+	return "work?" + v.Encode()
+}
+
+func harnessName(h string) string {
+	if n, ok := harnessNames[h]; ok {
+		return n
+	}
+	return h
+}
+
+func laneHarness(l WorkLane) string {
+	if l.Kind == "bb" {
+		return "BB thread"
+	}
+	return harnessName(l.Harness) + " headless"
+}
+
+func workLaneClass(l WorkLane) string {
+	switch l.State {
+	case "running", "working":
+		return "work"
+	case "settled":
+		return "done"
+	case "error", "unknown", "failed":
+		return "warn"
+	}
+	return "calm"
+}
+
+func workLanePhrase(l WorkLane) string {
+	if l.State == "error" && l.ErrorClass != "" {
+		return l.Phrase + " · " + words(l.ErrorClass)
+	}
+	return firstNonEmpty(l.Phrase, words(l.State))
+}
+
+func laneNeedsYou(l WorkLane) bool {
+	switch l.State {
+	case "error", "unknown", "no_handoff", "failed":
+		return true
+	}
+	return false
+}
+
+func laneRunning(l WorkLane) bool {
+	return l.State == "running" || l.State == "working"
+}
+
+func laneSettled(l WorkLane) bool {
+	return l.State == "settled"
+}
+
+func laneMatches(filter string, l WorkLane) bool {
+	switch filter {
+	case "running":
+		return laneRunning(l)
+	case "needs":
+		return laneNeedsYou(l)
+	case "settled":
+		return laneSettled(l)
+	}
+	return true
+}
+
+func loopMatches(filter string, l Loop) bool {
+	switch filter {
+	case "running":
+		return l.State == "supervising"
+	case "needs":
+		return l.NeedsYou
+	case "settled":
+		return false
+	}
+	return true
+}
+
+func reportCell(l WorkLane) Cell {
+	switch {
+	case l.State == "settled" && l.Outcome != "":
+		return Cell{Value: l.Outcome, Class: "chip " + outcomeChips[l.Outcome]}
+	case l.State == "no_handoff":
+		return Cell{Value: "missing", Class: "chip"}
+	}
+	return muted
+}
+
+func laneLast(l WorkLane, now time.Time) Cell {
+	switch {
+	case l.SettledAt != nil:
+		return Cell{Value: age(now, *l.SettledAt)}
+	case l.StartedAt != nil:
+		return Cell{Value: age(now, *l.StartedAt)}
+	}
+	return muted
+}
+
+func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q workQuery, now time.Time) *WorkView {
+	v := &WorkView{}
+	if readErr != nil {
+		v.Error = readErr.Error()
+		return v
+	}
+	if snap.Work == nil {
+		v.Empty = "This Looptender does not list work yet."
+		return v
+	}
+	v.Supported = true
+	notes := &noteSet{next: 1000}
+	if snap.Work.Availability != "available" {
+		v.Partial = notes.note("Some lane records could not be read; lanes may be missing.")
+	}
+	items := map[string]WorkItem{}
+	for _, it := range snap.Work.Items {
+		items[it.Loop] = it
+	}
+	counts := map[string]int{}
+	coordinators, lanes := 0, 0
+	for _, l := range snap.Loops {
+		it, listed := items[l.Key]
+		if !listed {
+			continue
+		}
+		coordinators++
+		counts[""]++
+		for _, f := range workFilters[1:] {
+			if loopMatches(f.key, l) {
+				counts[f.key]++
+			}
+		}
+		for _, ln := range it.Lanes {
+			lanes++
+			counts[""]++
+			for _, f := range workFilters[1:] {
+				if laneMatches(f.key, ln) {
+					counts[f.key]++
+				}
+			}
+		}
+	}
+	v.Counts = joinNonEmpty(" · ", plural(coordinators, "coordinator"), plural(lanes, "lane"), needsText(counts["needs"]))
+	for _, f := range workFilters {
+		v.Filters = append(v.Filters, FilterView{Label: f.label, Count: counts[f.key], Href: workHref(f.key, "", "", false), Current: f.key == q.filter})
+	}
+	for _, l := range snap.Loops {
+		it, listed := items[l.Key]
+		if !listed {
+			continue
+		}
+		row := coordinatorRow(l, q, now)
+		for _, ln := range it.Lanes {
+			if !laneMatches(q.filter, ln) {
+				continue
+			}
+			row.Lanes = append(row.Lanes, laneRow(l.Key, ln, q, now))
+		}
+		row.Omitted = it.Omitted
+		if len(row.Lanes) == 0 && !loopMatches(q.filter, l) {
+			continue
+		}
+		v.Rows = append(v.Rows, row)
+		if q.loop != l.Key {
+			continue
+		}
+		if q.lane == "" {
+			v.Coordinator = coordinatorDetail(l, q, now)
+			continue
+		}
+		for _, ln := range it.Lanes {
+			if ln.ID == q.lane {
+				v.Lane = laneDetail(ctx, b, l, ln, q, now)
+			}
+		}
+	}
+	if len(v.Rows) == 0 {
+		v.Empty = "Nothing here."
+		if q.filter == "" {
+			v.Empty = "No coordinators yet."
+		}
+	}
+	return v
+}
+
+func needsText(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return strconv.Itoa(n) + " needs you"
+}
+
+func coordinatorRoute(l Loop) []string {
+	return nonEmpty(l.Account, firstNonEmpty(l.Model, l.Provider))
+}
+
+func coordinatorRow(l Loop, q workQuery, now time.Time) WorkCoordinatorRow {
+	row := WorkCoordinatorRow{
+		Key:      l.Key,
+		Name:     l.Name,
+		Href:     workHref(q.filter, l.Key, "", false),
+		Sub:      harnessName(l.Provider),
+		State:    Cell{Value: firstNonEmpty(l.Phrase, words(l.State)), Class: stateClass(stateGroups, l.State)},
+		Route:    coordinatorRoute(l),
+		Usage:    muted,
+		Last:     muted,
+		Selected: q.loop == l.Key && q.lane == "",
+	}
+	if l.Sends != nil {
+		row.Usage = Cell{Value: "wakes " + strconv.Itoa(l.Sends.Used) + "/" + strconv.Itoa(l.Sends.Max)}
+	}
+	if l.CheckedAt != nil {
+		row.Last = Cell{Value: age(now, *l.CheckedAt)}
+	}
+	return row
+}
+
+func laneRow(loop string, l WorkLane, q workQuery, now time.Time) WorkLaneRow {
+	return WorkLaneRow{
+		ID:       l.ID,
+		Name:     l.Name,
+		Href:     workHref(q.filter, loop, l.ID, false),
+		State:    Cell{Value: workLanePhrase(l), Class: workLaneClass(l)},
+		Route:    l.Route,
+		Report:   reportCell(l),
+		Last:     laneLast(l, now),
+		Selected: q.loop == loop && q.lane == l.ID,
+	}
+}
+
+func coordinatorDetail(l Loop, q workQuery, now time.Time) *WorkCoordinatorDetail {
+	d := &WorkCoordinatorDetail{
+		Key:      l.Key,
+		Name:     l.Name,
+		Sub:      harnessName(l.Provider),
+		State:    Cell{Value: firstNonEmpty(l.Phrase, words(l.State)), Class: stateClass(stateGroups, l.State)},
+		Reason:   l.Reason,
+		Route:    coordinatorRoute(l),
+		Close:    workHref(q.filter, "", "", false),
+		Overview: "./?loop=" + url.QueryEscape(l.Key),
+	}
+	checked := dash
+	if l.CheckedAt != nil {
+		checked = age(now, *l.CheckedAt) + " ago"
+	}
+	wakes := dash
+	if l.Sends != nil {
+		wakes = strconv.Itoa(l.Sends.Used) + " of " + strconv.Itoa(l.Sends.Max)
+	}
+	d.Facts = []Cell{{Label: "Checked", Value: checked}, {Label: "Wakes", Value: wakes}}
+	return d
+}
+
+func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery, now time.Time) *WorkLaneDetail {
+	d := &WorkLaneDetail{
+		LoopName: l.Name,
+		Name:     ln.Name,
+		Native:   ln.Kind == "native",
+		Harness:  laneHarness(ln),
+		State:    Cell{Value: workLanePhrase(ln), Class: workLaneClass(ln)},
+		Close:    workHref(q.filter, "", "", false),
+	}
+	started := dash
+	if ln.StartedAt != nil {
+		started = age(now, *ln.StartedAt) + " ago"
+	}
+	d.Facts = []Cell{
+		{Label: "Route", Value: firstNonEmpty(ln.Route, dash), Class: "mono"},
+		{Label: "Harness", Value: d.Harness},
+		{Label: "Started", Value: started},
+		{Label: "Usage", Value: dash},
+	}
+	if !d.Native {
+		d.Transcript = "Its brief, reports and transcript stay in BB."
+		return d
+	}
+	d.Transcript = "Studio shows no transcript. Open it in " + harnessName(ln.Harness) + "."
+	d.PullText = "Not looked up yet"
+	if ln.Branch != "" {
+		d.PullText += " for branch " + ln.Branch
+	}
+	d.PullText += "."
+	if ln.StartedAt != nil {
+		text := "Started"
+		if ln.Branch != "" {
+			text += " on branch " + ln.Branch
+		}
+		if ln.Base != "" {
+			text += " from " + ln.Base
+		}
+		d.Turns = append(d.Turns, TurnLine{Text: text, Age: age(now, *ln.StartedAt)})
+	}
+	if ln.SettledAt != nil {
+		d.Turns = append([]TurnLine{settledLine(ln, now)}, d.Turns...)
+	}
+	wb, ok := b.(WorkBackend)
+	if !ok {
+		d.BriefError = "This Looptender does not serve lane documents."
+		return d
+	}
+	var doc LaneDoc
+	if err := decodeInto(&doc)(wb.WorkLane(ctx, l.Key, ln.ID)); err != nil {
+		d.BriefError = "The lane record could not be read."
+		return d
+	}
+	d.Brief = briefView(doc.Brief)
+	if doc.Report.State == "available" {
+		d.ReportHref = workHref(q.filter, l.Key, ln.ID, true)
+	}
+	if q.report {
+		d.ReportOpen = true
+		d.Report = reportView(ctx, wb, l.Key, ln.ID, workHref(q.filter, l.Key, ln.ID, false))
+	}
+	return d
+}
+
+func settledLine(ln WorkLane, now time.Time) TurnLine {
+	t := TurnLine{Text: "Turn 1 ended", Age: age(now, *ln.SettledAt)}
+	switch {
+	case ln.State == "settled" && ln.Outcome != "":
+		c := reportCell(ln)
+		t.Text += " · handoff"
+		t.Chip = &c
+	case ln.State == "no_handoff":
+		t.Text += " · no handoff"
+	case ln.State == "error":
+		t.Text += " · error"
+		if ln.ErrorClass != "" {
+			t.Text += " (" + words(ln.ErrorClass) + ")"
+		}
+	}
+	return t
+}
+
+func briefView(f LaneFile) *BriefView {
+	switch f.State {
+	case "available":
+		meta := "copied at start"
+		if f.Digest != "" {
+			meta += " · " + shortDigest(f.Digest)
+		}
+		return &BriefView{File: f.File, Meta: meta}
+	case "missing":
+		return &BriefView{File: f.File, Meta: "not found"}
+	}
+	return &BriefView{File: f.File, Meta: "could not be read"}
+}
+
+func shortDigest(d string) string {
+	algo, hex, ok := strings.Cut(d, ":")
+	if !ok || len(hex) < 8 {
+		return d
+	}
+	return algo + " " + hex[:8] + "…"
+}
+
+func reportView(ctx context.Context, wb WorkBackend, loop, lane, close string) *ReportView {
+	r := &ReportView{Close: close}
+	var rep LaneReport
+	if err := decodeInto(&rep)(wb.WorkReport(ctx, loop, lane)); err != nil {
+		r.Error = "No report.md to show."
+		return r
+	}
+	r.Text = rep.Text
+	r.Meta = rep.File + " · " + plural(int(rep.Bytes), "byte") + " · read-only"
+	if rep.Truncated {
+		r.Meta += " · first " + strconv.Itoa(len(rep.Text)) + " bytes shown"
+	}
+	return r
+}
+
+func workNeedsCount(snap Snapshot) int {
+	if snap.Work == nil {
+		return 0
+	}
+	needs := map[string]bool{}
+	for _, l := range snap.Loops {
+		needs[l.Key] = l.NeedsYou
+	}
+	n := 0
+	for _, it := range snap.Work.Items {
+		if needs[it.Loop] {
+			n++
+		}
+		for _, ln := range it.Lanes {
+			if laneNeedsYou(ln) {
+				n++
+			}
+		}
+	}
+	return n
+}

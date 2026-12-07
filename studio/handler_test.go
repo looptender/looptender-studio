@@ -104,7 +104,7 @@ func (b brokenBackend) Snapshot(context.Context) (json.RawMessage, error) { retu
 func TestUnreadableCoreShowsAnErrorLine(t *testing.T) {
 	cases := map[string]brokenBackend{
 		"core error":   {err: errors.New("core is not running")},
-		"other schema": {snapshot: json.RawMessage(`{"schemaVersion":2}`)},
+		"other schema": {snapshot: json.RawMessage(`{"schemaVersion":3}`)},
 		"not json":     {snapshot: json.RawMessage(`<html>`)},
 	}
 	for name, b := range cases {

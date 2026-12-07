@@ -118,6 +118,34 @@ test("ask is docked on the wide overview and opens elsewhere, not connected", as
   await expect(ask).toBeVisible({ visible: !isPhone(testInfo) });
 });
 
+test("work lists coordinators with their lanes and opens a lane read-only", async ({ page, request }, testInfo) => {
+  await open(page, request, "work");
+  await expect(page.locator("h1")).toHaveText("Work");
+  await expect(page.locator(".work-table tr.coord")).toHaveCount(6);
+  await expect(page.locator(".work-table tr.lane[data-lane]")).toHaveCount(9);
+  await expect(page.locator('[data-badge="work"] [data-badge-count]')).toHaveText("5");
+  await page.locator(".filters a", { hasText: "Settled" }).click();
+  await expect(page).toHaveURL(/work\?filter=settled$/);
+  await expect(page.locator(".work-table tr.lane[data-lane]")).toHaveCount(2);
+  await page.locator('tr[data-lane="usage-reading"] a.loop-link').click();
+  const detail = page.locator(".work-detail");
+  await expect(detail.locator("#loop-title")).toHaveText("usage-reading");
+  await expect(detail.locator("#loop-title")).toBeFocused();
+  await expect(detail).toContainText("prompt.md");
+  await expect(detail.locator(".report-text")).toHaveCount(0);
+  await detail.locator("a.open-link", { hasText: "Open report.md" }).click();
+  await expect(detail.locator(".report-text")).toContainText("Opened example-app pull request 42");
+  await expect(detail.locator("button, [data-action]")).toHaveCount(0);
+  if (isPhone(testInfo)) {
+    await expect(page.locator('.work-table td[data-label="Route"]').first()).toBeHidden();
+  } else {
+    await expect(page.locator("#ask")).toBeHidden();
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".work-detail")).toHaveCount(0);
+  await expect(page).toHaveURL(/work\?filter=settled$/);
+});
+
 test("accounts lists every provider with usage bars", async ({ page, request }) => {
   await open(page, request, "accounts");
   await expect(page.locator("tr[data-account]")).toHaveCount(5);
@@ -159,6 +187,10 @@ for (const scheme of ["light", "dark"]) {
     for (const [name, path] of [
       ["overview", ""],
       ["loop", "?loop=k-api"],
+      ["work", "work"],
+      ["work-lane", "work?loop=k-api&lane=usage-reading"],
+      ["work-report", "work?loop=k-api&lane=usage-reading&report=1"],
+      ["work-coordinator", "work?loop=k-site"],
       ["accounts", "accounts"],
       ["memory", "memory?q=route+order"],
       ["ask", "memory#ask"],

@@ -1,0 +1,114 @@
+{{define "work"}}
+<div class="wrap">
+<header class="page-head">
+<div><h1>Work</h1>{{with .Work}}{{if .Counts}}<p class="page-sub">{{.Counts}}</p>{{end}}{{end}}</div>
+{{template "ask-button"}}
+</header>
+{{template "status" .Board}}
+{{with .Work}}
+{{if .Partial}}<p class="partial-line"><span class="strong">Partial list</span>{{template "note" .Partial}}</p>{{end}}
+{{if .Supported}}
+<nav class="filters" aria-label="Filter work">
+{{range .Filters}}<a class="chip{{if .Current}} info{{end}}" href="{{.Href}}" data-nav{{if .Current}} aria-current="true"{{end}}>{{.Label}} <b>{{.Count}}</b></a>{{end}}
+</nav>
+{{end}}
+{{if .Rows}}
+<div class="scroll" tabindex="0" role="region" aria-label="Coordinators and lanes">
+<table class="grid loops work-table">
+<thead><tr><th scope="col">Coordinator / lane</th><th scope="col">State</th><th scope="col" class="wide">Route</th><th scope="col" class="wide">PR</th><th scope="col" class="wide">Report</th><th scope="col" class="wide">Usage</th><th scope="col">Last</th></tr></thead>
+<tbody>
+{{range .Rows}}
+<tr class="loop coord{{if .Selected}} selected{{end}}" data-key="{{.Key}}">
+<th scope="row" class="name"><a class="loop-link" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}>{{.Name}}</a>{{if .Sub}}<span class="sub coord-sub">{{.Sub}}</span>{{end}}</th>
+<td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></td>
+<td class="route wide" data-label="Route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</td>
+<td class="wide"></td>
+<td class="wide"></td>
+<td class="wide {{.Usage.Class}}" data-label="Usage">{{.Usage.Value}}</td>
+<td class="{{.Last.Class}}" data-label="Last">{{.Last.Value}}</td>
+</tr>
+{{range .Lanes}}
+<tr class="lane{{if .Selected}} selected{{end}}" data-lane="{{.ID}}">
+<th scope="row" class="name"><span class="branch" aria-hidden="true"></span><a class="loop-link" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}>{{.Name}}</a></th>
+<td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></td>
+<td class="route wide" data-label="Route">{{if .Route}}{{.Route}}{{else}}—{{end}}</td>
+<td class="wide muted" data-label="PR">—</td>
+<td class="wide" data-label="Report"><span class="{{.Report.Class}}">{{.Report.Value}}</span></td>
+<td class="wide muted" data-label="Usage">—</td>
+<td class="{{.Last.Class}}" data-label="Last">{{.Last.Value}}</td>
+</tr>
+{{end}}
+{{if .Omitted}}<tr class="lane"><th scope="row" class="name"><span class="branch" aria-hidden="true"></span>+{{.Omitted}} more</th><td colspan="6"></td></tr>{{end}}
+{{end}}
+</tbody>
+</table>
+</div>
+<p class="hint-line work-foot">Usage and pull requests are not reported yet; a dash means no reading. Transcripts stay in their harness.</p>
+{{else}}
+<p class="calm-line">{{.Empty}}</p>
+{{end}}
+{{end}}
+</div>
+{{with .Work}}{{with .Lane}}{{template "work-lane" .}}{{end}}{{with .Coordinator}}{{template "work-coordinator" .}}{{end}}{{end}}
+{{end}}
+
+{{define "work-lane"}}
+<div class="loop-layer">
+<a class="scrim" href="{{.Close}}" data-nav tabindex="-1" aria-hidden="true"></a>
+<aside class="loop-detail work-detail" aria-labelledby="loop-title">
+<div class="ld-head">
+<div>
+<p class="crumb">{{.LoopName}} › lane</p>
+<h2 id="loop-title" tabindex="-1">{{.Name}}</h2>
+<p class="ld-state state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></p>
+</div>
+<a class="icon-btn" href="{{.Close}}" data-nav data-close aria-label="Close {{.Name}}">{{template "icon" "close"}}</a>
+</div>
+<dl class="ld-facts work-facts">
+{{range .Facts}}<div><dt>{{.Label}}</dt><dd{{if .Class}} class="{{.Class}}"{{end}}>{{.Value}}</dd></div>{{end}}
+</dl>
+{{if .Native}}
+<h3>Brief</h3>
+{{with .Brief}}<p class="brief-file">{{template "icon" "file"}}<span class="mono">{{.File}}</span><span class="sub">{{.Meta}}</span></p>{{end}}
+{{if .BriefError}}<p class="muted">{{.BriefError}}</p>{{end}}
+<h3>Reports</h3>
+{{if .Turns}}<ul class="turns">{{range .Turns}}<li><span>{{.Text}}{{with .Chip}} <span class="{{.Class}}">{{.Value}}</span>{{end}}</span><span class="age">{{.Age}}</span></li>{{end}}</ul>{{end}}
+{{if .ReportOpen}}{{with .Report}}
+<section class="report" aria-label="report.md">
+<div class="report-head"><span class="sub">{{if .Error}}report.md{{else}}{{.Meta}}{{end}}</span><a class="more" href="{{.Close}}" data-nav>Close</a></div>
+{{if .Error}}<p class="muted">{{.Error}}</p>{{else}}<pre class="report-text" tabindex="0">{{.Text}}</pre>{{end}}
+</section>
+{{end}}{{else if .ReportHref}}<p><a class="open-link mono" href="{{.ReportHref}}" data-nav>Open report.md</a></p>{{else}}<p class="muted">No report.md yet.</p>{{end}}
+<h3>Pull request</h3>
+<p class="muted mono small">{{.PullText}}</p>
+{{end}}
+<h3>Transcript</h3>
+<p class="muted">{{.Transcript}}</p>
+<p class="ld-note">Read-only. Nothing here changes a lane.</p>
+</aside>
+</div>
+{{end}}
+
+{{define "work-coordinator"}}
+<div class="loop-layer">
+<a class="scrim" href="{{.Close}}" data-nav tabindex="-1" aria-hidden="true"></a>
+<aside class="loop-detail work-detail" aria-labelledby="loop-title" data-key="{{.Key}}">
+<div class="ld-head">
+<div>
+<p class="crumb">coordinator{{if .Sub}} · {{.Sub}}{{end}}</p>
+<h2 id="loop-title" tabindex="-1">{{.Name}}</h2>
+<p class="ld-state state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></p>
+</div>
+<a class="icon-btn" href="{{.Close}}" data-nav data-close aria-label="Close {{.Name}}">{{template "icon" "close"}}</a>
+</div>
+{{if .Reason}}<p class="ld-reason">{{.Reason}}</p>{{end}}
+<dl class="ld-facts">
+{{range .Facts}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}
+</dl>
+<h3>Route</h3>
+<p class="ld-route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</p>
+<p><a class="open-link" href="{{.Overview}}">Pause, stop or resume in Overview →</a></p>
+<p class="ld-note">Read-only. Nothing here changes a loop.</p>
+</aside>
+</div>
+{{end}}

@@ -14,7 +14,7 @@ Studio never handles authentication, cookies or the listener. A request for `/s/
 
 ## Reading: the Backend
 
-`studio.Backend` is the interface the runtime implements in-process. Its payloads are the JSON of the core's Studio API (schema 1): `Info`, `Snapshot`, `Subscribe` (each new snapshot until the context ends), `Prepare` and `Confirm`. Studio decodes snapshots into the typed structs in `api.go` and refuses a snapshot whose `schemaVersion` it does not read; the page then shows an error line instead of guessing.
+`studio.Backend` is the interface the runtime implements in-process. Its payloads are the JSON of the core's Studio API (schema 2): `Info`, `Snapshot`, `Subscribe` (each new snapshot until the context ends), `Prepare` and `Confirm`. Studio decodes snapshots into the typed structs in `api.go` and refuses a snapshot whose `schemaVersion` it does not read (it reads 1 and 2); the page then shows an error line instead of guessing. A core that also implements the optional `studio.WorkBackend` (`WorkLane`, `WorkReport`) serves the Work page's lane documents; without it the Work list still shows, and a lane's brief says the core does not serve lane documents.
 
 | Path under the mount | What |
 | --- | --- |

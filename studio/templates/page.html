@@ -19,6 +19,7 @@
 <a class="brand" href="./">{{template "icon" "logo"}}<span>looptender <span class="brand-sub">studio</span></span></a>
 <ul class="side-nav">
 <li><a href="./"{{if eq .View "overview"}} aria-current="page"{{end}}>{{template "icon" "overview"}}<span class="nav-label">Overview</span><span class="badge attn" data-badge="needs"{{if not .NeedsNow}} hidden{{end}}><span data-badge-count>{{.NeedsNow}}</span><span class="visually-hidden"> need you</span></span></a></li>
+<li><a href="work"{{if eq .View "work"}} aria-current="page"{{end}}>{{template "icon" "work"}}<span class="nav-label">Work</span><span class="badge attn" data-badge="work"{{if not .WorkNow}} hidden{{end}}><span data-badge-count>{{.WorkNow}}</span><span class="visually-hidden"> need you</span></span></a></li>
 <li><a href="accounts"{{if eq .View "accounts"}} aria-current="page"{{end}}>{{template "icon" "accounts"}}<span class="nav-label">Accounts</span></a></li>
 <li><a href="memory"{{if eq .View "memory"}} aria-current="page"{{end}}>{{template "icon" "memory"}}<span class="nav-label">Memory</span><span class="badge attn" data-badge="due"{{if not .DueNow}} hidden{{end}}><span data-badge-count>{{.DueNow}}</span><span class="visually-hidden"> due</span></span></a></li>
 <li><a href="#ask" class="nav-ask">{{template "icon" "ask"}}<span class="nav-label">Ask</span></a></li>
@@ -47,7 +48,7 @@
 </html>
 {{end}}
 
-{{define "live"}}<div id="board-meta" hidden data-needs="{{.NeedsNow}}" data-due="{{.DueNow}}" data-read="{{.Board.ReadAge}}"></div>{{if eq .View "overview"}}{{template "overview" .}}{{else if eq .View "accounts"}}{{template "accounts" .}}{{end}}{{end}}
+{{define "live"}}<div id="board-meta" hidden data-needs="{{.NeedsNow}}" data-due="{{.DueNow}}" data-work="{{.WorkNow}}" data-read="{{.Board.ReadAge}}"></div>{{if eq .View "overview"}}{{template "overview" .}}{{else if eq .View "work"}}{{template "work" .}}{{else if eq .View "accounts"}}{{template "accounts" .}}{{end}}{{end}}
 
 {{define "ask"}}
 <aside id="ask" class="ask" aria-labelledby="ask-title">

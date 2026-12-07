@@ -23,11 +23,13 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 | `POST /fixture/person?value=false` | treat the session as not a person's, so resume is refused |
 | `POST /fixture/touch?key=k-site` | change a loop's control record, so an open review must be redone |
 
+The fixture core also serves the read-only Work lane documents at `/s/dev/api/v2/work/<loop>/lanes/<lane>` and `…/report`, with fictional lanes under `example-api` and `example-site`.
+
 The fixture core also serves the proposed read-only memory documents at `/s/dev/api/v2/memory/index`, `memory/recall?q=`, `memory/due`, `memory/decisions` and `memory/record/<id>`, from a small fictional store.
 
 ## Contract
 
-`test/contract/schema.json` is the core's Studio API schema (JSON Schema 2020-12, schema 1), copied from `docs/studio-api.schema.json` in the Looptender repository. `test/contract` validates documents against it; the fixture tests validate every payload the fixture produces. The validator supports exactly the keywords the schema uses and fails on any other, so a schema change that needs more is noticed. Update the copy when the core's schema changes. The `memory*` definitions are the read-only additions proposed in looptender/looptender#879; the core does not serve them yet.
+`test/contract/schema.json` is the core's Studio API schema (JSON Schema 2020-12, schema 2), copied from `docs/studio-api.schema.json` in the Looptender repository; Studio reads snapshots of schema 1 and 2, and on schema 1 the Work page says the core does not list work yet. `test/contract` validates documents against it; the fixture tests validate every payload the fixture produces. The validator supports exactly the keywords the schema uses and fails on any other, so a schema change that needs more is noticed. Update the copy when the core's schema changes. The `memory*` definitions are the read-only additions proposed in looptender/looptender#879; the core does not serve them yet.
 
 ## Checks
 

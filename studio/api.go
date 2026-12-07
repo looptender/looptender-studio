@@ -6,7 +6,10 @@ import (
 	"time"
 )
 
-const SchemaVersion = 1
+const (
+	SchemaVersion       = 2
+	OldestSchemaVersion = 1
+)
 
 type Backend interface {
 	Info(ctx context.Context, session string) (json.RawMessage, error)
@@ -34,6 +37,7 @@ type Snapshot struct {
 	NeedsYou      []Need       `json:"needsYou"`
 	Loops         []Loop       `json:"loops"`
 	Accounts      AccountsPart `json:"accounts"`
+	Work          *WorkPart    `json:"work,omitempty"`
 }
 
 type Summary struct {
@@ -268,4 +272,66 @@ type RecordRef struct {
 	ID      string `json:"id"`
 	Title   string `json:"title"`
 	Summary string `json:"summary,omitempty"`
+}
+
+type WorkPart struct {
+	Availability string     `json:"availability"`
+	Usage        string     `json:"usage"`
+	PullRequests string     `json:"pullRequests"`
+	Items        []WorkItem `json:"items"`
+}
+
+type WorkItem struct {
+	Loop    string     `json:"loop"`
+	Lanes   []WorkLane `json:"lanes"`
+	Omitted int        `json:"omitted"`
+}
+
+type WorkLane struct {
+	ID         string     `json:"id"`
+	Kind       string     `json:"kind"`
+	Name       string     `json:"name"`
+	Harness    string     `json:"harness"`
+	Route      string     `json:"route,omitempty"`
+	Repo       string     `json:"repo,omitempty"`
+	Base       string     `json:"base,omitempty"`
+	Branch     string     `json:"branch,omitempty"`
+	State      string     `json:"state"`
+	Phrase     string     `json:"phrase"`
+	Outcome    string     `json:"outcome,omitempty"`
+	ErrorClass string     `json:"errorClass,omitempty"`
+	StartedAt  *time.Time `json:"startedAt,omitempty"`
+	SettledAt  *time.Time `json:"settledAt,omitempty"`
+}
+
+type WorkBackend interface {
+	WorkLane(ctx context.Context, loop, lane string) (json.RawMessage, error)
+	WorkReport(ctx context.Context, loop, lane string) (json.RawMessage, error)
+}
+
+type LaneFile struct {
+	State  string `json:"state"`
+	File   string `json:"file"`
+	Bytes  int64  `json:"bytes,omitempty"`
+	Digest string `json:"digest,omitempty"`
+}
+
+type LaneDoc struct {
+	SchemaVersion int       `json:"schemaVersion"`
+	ReadAt        time.Time `json:"readAt"`
+	Loop          string    `json:"loop"`
+	Lane          WorkLane  `json:"lane"`
+	Brief         LaneFile  `json:"brief"`
+	Report        LaneFile  `json:"report"`
+}
+
+type LaneReport struct {
+	SchemaVersion int       `json:"schemaVersion"`
+	ReadAt        time.Time `json:"readAt"`
+	Loop          string    `json:"loop"`
+	Lane          string    `json:"lane"`
+	File          string    `json:"file"`
+	Bytes         int64     `json:"bytes"`
+	Truncated     bool      `json:"truncated"`
+	Text          string    `json:"text"`
 }
