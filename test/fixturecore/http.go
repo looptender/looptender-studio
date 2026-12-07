@@ -99,7 +99,9 @@ func writeJSON(w http.ResponseWriter, raw json.RawMessage, err error) {
 
 func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	parts := strings.Split(path, "/")
-	if len(parts) != 3 || parts[0] != "loops" || (parts[2] != "prepare" && parts[2] != "confirm") {
+	isLoop := len(parts) == 3 && parts[0] == "loops" && (parts[2] == "prepare" || parts[2] == "confirm")
+	isAccounts := len(parts) == 2 && parts[0] == "accounts" && (parts[1] == "prepare" || parts[1] == "confirm")
+	if !isLoop && !isAccounts {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
@@ -115,6 +117,14 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 4096))
 	if err != nil {
 		http.Error(w, "Could not read the body.", http.StatusBadRequest)
+		return
+	}
+	if isAccounts {
+		if parts[1] == "prepare" {
+			respond(w)(c.PrepareAccount(r.Context(), session, body, form))
+			return
+		}
+		respond(w)(c.ConfirmAccount(r.Context(), session, body, form))
 		return
 	}
 	if parts[2] == "prepare" {
@@ -167,6 +177,8 @@ func (c *Core) Controls() http.Handler {
 			c.Advance()
 		case "person":
 			c.SetPerson(r.URL.Query().Get("value") != "false")
+		case "changes":
+			c.SetChanges(r.URL.Query().Get("value"))
 		case "touch":
 			if err := c.Touch(r.URL.Query().Get("key")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)

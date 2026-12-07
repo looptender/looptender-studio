@@ -74,6 +74,8 @@ type Loop struct {
 	CheckedAt    *time.Time `json:"checkedAt,omitempty"`
 	Supervisor   string     `json:"supervisor"`
 	Can          []string   `json:"can"`
+	RouteMode    string     `json:"routeMode,omitempty"`
+	RouteCan     []string   `json:"routeCan,omitempty"`
 	Sends        *Sends     `json:"sends,omitempty"`
 	Lanes        LanesPart  `json:"lanes"`
 	Inactive     bool       `json:"inactive"`
@@ -103,24 +105,26 @@ type Lane struct {
 }
 
 type AccountsPart struct {
-	State    string    `json:"state"`
-	Complete bool      `json:"complete"`
-	Items    []Account `json:"items"`
-	Omitted  int       `json:"omitted,omitempty"`
+	State             string    `json:"state"`
+	Complete          bool      `json:"complete"`
+	DefaultRouteOrder bool      `json:"defaultRouteOrder,omitempty"`
+	Items             []Account `json:"items"`
+	Omitted           int       `json:"omitted,omitempty"`
 }
 
 type Account struct {
-	ID           string     `json:"id,omitempty"`
-	Label        string     `json:"label"`
-	Provider     string     `json:"provider"`
-	ProviderName string     `json:"providerName,omitempty"`
-	State        string     `json:"state"`
-	Text         string     `json:"text,omitempty"`
-	Freshness    string     `json:"freshness,omitempty"`
-	ObservedAt   *time.Time `json:"observedAt,omitempty"`
-	Windows      []Window   `json:"windows"`
-	Loops        []string   `json:"loops"`
-	Warning      string     `json:"warning,omitempty"`
+	ID             string     `json:"id,omitempty"`
+	Label          string     `json:"label"`
+	Provider       string     `json:"provider"`
+	ProviderName   string     `json:"providerName,omitempty"`
+	State          string     `json:"state"`
+	Text           string     `json:"text,omitempty"`
+	Freshness      string     `json:"freshness,omitempty"`
+	ObservedAt     *time.Time `json:"observedAt,omitempty"`
+	Windows        []Window   `json:"windows"`
+	Loops          []string   `json:"loops"`
+	Warning        string     `json:"warning,omitempty"`
+	ReservePercent int        `json:"reservePercent,omitempty"`
 }
 
 type Window struct {
@@ -143,6 +147,14 @@ type Burn struct {
 
 type ActionRequest struct {
 	Action string `json:"action"`
+}
+
+type AccountActionRequest struct {
+	Action         string   `json:"action"`
+	Enabled        *bool    `json:"enabled,omitempty"`
+	IDs            []string `json:"ids,omitempty"`
+	Account        string   `json:"account,omitempty"`
+	ReservePercent *int     `json:"reservePercent,omitempty"`
 }
 
 type TextPart struct {

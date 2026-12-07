@@ -448,3 +448,118 @@ for (const scheme of ["light", "dark"]) {
     await shoot(page, testInfo, `${scheme}-skills`);
   });
 }
+
+for (const scheme of ["light", "dark"]) {
+  test(`accounts default route order, reorder and personal reserve go through review in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request, "accounts");
+    const toggle = page.locator('button[role="switch"][data-account-action="set_default_route_order"]');
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(toggle).toContainText("Off");
+    await noViolations(page);
+
+    await toggle.click();
+    await expect(page.locator("#review")).toBeVisible();
+    await expect(page.locator("#review-title")).toContainText("Use Accounts order as the default route order");
+    await page.locator("#review-confirm").click();
+    await expect(page.locator("#review")).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(toggle).toContainText("Linked");
+
+    await page.locator('button[aria-label="Move claude-a down"]').click();
+    await expect(page.locator("#review")).toBeVisible();
+    await expect(page.locator("#review-title")).toContainText("Save new account priority order");
+    await page.locator("#review-confirm").click();
+    await expect(page.locator("#review")).toBeHidden();
+    await expect(page.locator("table.accounts tbody tr").nth(0)).toHaveAttribute("data-account", "claude-b");
+    await expect(page.locator("table.accounts tbody tr").nth(1)).toHaveAttribute("data-account", "claude-a");
+
+    await page.locator('tr[data-account="codex-a"]').dragTo(page.locator('tr[data-account="claude-b"]'));
+    await expect(page.locator("#review")).toBeVisible();
+    await page.locator("#review-confirm").click();
+    await expect(page.locator("#review")).toBeHidden();
+    await expect(page.locator("table.accounts tbody tr").nth(0)).toHaveAttribute("data-account", "codex-a");
+
+    const claudeRow = page.locator('tr[data-account="claude-a"]');
+    const slider = claudeRow.locator("[data-reserve-slider]");
+    const save = claudeRow.locator('[data-account-action="set_account_reserve"]');
+    await expect(slider).toHaveValue("15");
+    await expect(save).toBeHidden();
+    await slider.fill("35");
+    await expect(claudeRow.locator("[data-reserve-value]")).toHaveText("35%");
+    await expect(save).toBeVisible();
+    await save.click();
+    await expect(page.locator("#review")).toBeVisible();
+    await expect(page.locator("#review-lines")).toContainText("15% → 35%");
+    await page.locator("#review-confirm").click();
+    await expect(page.locator("#review")).toBeHidden();
+    await expect(claudeRow.locator("[data-reserve-slider]")).toHaveValue("35");
+    await expect(claudeRow.locator('[data-account-action="set_account_reserve"]')).toBeHidden();
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-accounts-routing`);
+  });
+}
+
+test("loop detail pins to own list and switches back to default route order through review", async ({ page, request }) => {
+  await open(page, request, "?loop=k-api");
+  const detail = page.locator(".loop-detail");
+  await expect(detail.locator(".route-mode-chip")).toHaveText("Follows default route order");
+  await detail.locator('button[data-action="own"]').click();
+  await expect(page.locator("#review")).toBeVisible();
+  await expect(page.locator("#review-title")).toContainText("Pin example-api to its own route list");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#review")).toBeHidden();
+  await expect(detail.locator(".route-mode-chip")).toHaveText("Pinned to own route list");
+  await expect(detail.locator('button[data-action="follow_standard"]')).toBeVisible();
+
+  await detail.locator('button[data-action="follow_standard"]').click();
+  await expect(page.locator("#review")).toBeVisible();
+  await expect(page.locator("#review-title")).toContainText("Follow the Accounts default route order for example-api");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#review")).toBeHidden();
+  await expect(detail.locator(".route-mode-chip")).toHaveText("Follows default route order");
+  await noViolations(page);
+});
+
+test("failing controls refuse non-person routing changes and read-only changes", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  await request.post("/fixture/person?value=false");
+
+  const toggle = page.locator('button[role="switch"][data-account-action="set_default_route_order"]');
+  await toggle.click();
+  await expect(page.locator("#review-result")).toContainText("Only a person");
+  await expect(page.locator("#review-confirm")).toBeHidden();
+  await page.locator("#review-cancel").click();
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+
+  await page.locator('button[aria-label="Move claude-a down"]').click();
+  await expect(page.locator("#review-result")).toContainText("Only a person");
+  await page.locator("#review-cancel").click();
+  await expect(page.locator("table.accounts tbody tr").nth(0)).toHaveAttribute("data-account", "claude-a");
+
+  const claudeRow = page.locator('tr[data-account="claude-a"]');
+  await claudeRow.locator("[data-reserve-slider]").fill("5");
+  await claudeRow.locator('[data-account-action="set_account_reserve"]').click();
+  await expect(page.locator("#review-result")).toContainText("Only a person can lower");
+  await page.locator("#review-cancel").click();
+
+  await claudeRow.locator("[data-reserve-slider]").fill("25");
+  await claudeRow.locator('[data-account-action="set_account_reserve"]').click();
+  await expect(page.locator("#review-confirm")).toBeVisible();
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#review")).toBeHidden();
+  await expect(claudeRow.locator("[data-reserve-slider]")).toHaveValue("25");
+
+  await page.goto("/s/dev/studio/?loop=k-api");
+  await page.locator('.loop-detail button[data-action="own"]').click();
+  await expect(page.locator("#review-result")).toContainText("Only a person");
+  await page.locator("#review-cancel").click();
+  await expect(page.locator(".loop-detail .route-mode-chip")).toHaveText("Follows default route order");
+
+  await request.post("/fixture/person?value=true");
+  await request.post("/fixture/changes?value=controls");
+  await page.goto("/s/dev/studio/accounts");
+  await page.locator('button[role="switch"][data-account-action="set_default_route_order"]').click();
+  await expect(page.locator("#review-result")).toContainText("--allow-changes");
+  await page.locator("#review-cancel").click();
+});

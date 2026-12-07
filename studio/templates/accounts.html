@@ -8,25 +8,34 @@
 <section aria-labelledby="h-accounts">
 <h2 id="h-accounts" class="visually-hidden">Accounts table</h2>
 {{if .Board.Accounts}}
+<div class="accounts-routing" data-default-route-order="{{if .Board.DefaultRouteOrder}}true{{else}}false{{end}}">
+<div class="accounts-routing-copy">
+<span class="accounts-routing-title" id="default-route-order-label">Use account order as default route order</span>
+<span class="accounts-routing-desc">{{if .Board.DefaultRouteOrder}}Reordering accounts updates routes.yaml for loops following the default order.{{else}}Display order only. Turn on to link account order to routes.yaml.{{end}}</span>
+</div>
+<button type="button" class="switch" role="switch" aria-checked="{{if .Board.DefaultRouteOrder}}true{{else}}false{{end}}" aria-labelledby="default-route-order-label" data-account-action="set_default_route_order" data-next="{{if .Board.DefaultRouteOrder}}false{{else}}true{{end}}"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span><span class="switch-state">{{if .Board.DefaultRouteOrder}}Linked{{else}}Off{{end}}</span></button>
+</div>
 <div class="scroll" tabindex="0" role="region" aria-label="Accounts table">
 <table class="grid accounts">
-<thead><tr><th scope="col">Account</th>{{range .Board.WindowNames}}<th scope="col">{{.}}</th>{{end}}<th scope="col">Resets</th><th scope="col">Burn</th><th scope="col">Runs out</th><th scope="col">Loops</th><th scope="col">Read</th></tr></thead>
+<thead><tr><th scope="col">Account</th>{{range .Board.WindowNames}}<th scope="col">{{.}}</th>{{end}}<th scope="col">Resets</th><th scope="col">Burn</th><th scope="col">Runs out</th><th scope="col">Loops</th><th scope="col">Read</th><th scope="col">Reserve</th><th scope="col">Order</th></tr></thead>
 <tbody>
 {{range .Board.Accounts}}
-<tr data-account="{{.Label}}">
-<th scope="row">{{.Label}}{{with .Provider}} <span class="sub">{{.}}</span>{{end}}</th>
+<tr data-account="{{.Label}}"{{if .ID}} data-account-id="{{.ID}}" draggable="true"{{end}}>
+<th scope="row">{{if .ID}}<span class="drag-handle" aria-hidden="true" title="Drag to reorder">⋮⋮</span>{{end}}{{.Label}}{{with .Provider}} <span class="sub">{{.}}</span>{{end}}</th>
 {{range .Windows}}<td class="win {{.Class}}" data-label="{{.Label}}"><span class="win-cell">{{with .Bar}}{{template "bar" .}}{{end}}<span class="win-value">{{.Value}}</span></span></td>{{end}}
 {{template "cell" (dict "C" .Resets "L" "Resets")}}
 {{template "cell" (dict "C" .Burn "L" "Burn")}}
 {{template "cell" (dict "C" .RunsOut "L" "Runs out")}}
 {{template "cell" (dict "C" .Loops "L" "Loops")}}
 {{template "cell" (dict "C" .Read "L" "Read")}}
+<td class="reserve-cell" data-label="Reserve">{{if .ID}}<div class="reserve-control"><input type="range" class="reserve-slider" min="0" max="50" step="5" value="{{.ReservePercent}}" data-reserve-slider data-account-id="{{.ID}}" data-account-label="{{.Label}}" data-saved="{{.ReservePercent}}" aria-label="Personal usage reserve for {{.Label}}"><output class="reserve-value" data-reserve-value>{{.ReservePercent}}%</output><button type="button" class="btn quiet reserve-save" data-account-action="set_account_reserve" data-account-id="{{.ID}}" data-account-label="{{.Label}}" hidden>Save</button></div>{{else}}<span class="muted">—</span>{{end}}</td>
+<td class="order-cell" data-label="Order">{{if .ID}}<div class="order-controls"><span class="order-rank" aria-hidden="true">#{{.Rank}}</span><button type="button" class="icon-btn order-btn" data-move="up" data-account-id="{{.ID}}" data-account-label="{{.Label}}" aria-label="Move {{.Label}} up"{{if not .CanMoveUp}} disabled{{end}}>↑</button><button type="button" class="icon-btn order-btn" data-move="down" data-account-id="{{.ID}}" data-account-label="{{.Label}}" aria-label="Move {{.Label}} down"{{if not .CanMoveDown}} disabled{{end}}>↓</button></div>{{else}}<span class="muted">—</span>{{end}}</td>
 </tr>
 {{end}}
 </tbody>
 </table>
 </div>
-<p class="footnote">Burn is the share of a window used per hour at the current pace.{{with .Board.NoReadingText}} {{.}}{{end}}</p>
+<p class="footnote">Burn is the share of a window used per hour at the current pace. Personal usage reserve keeps 0–50% of fresh reported windows for your own use.{{with .Board.NoReadingText}} {{.}}{{end}}</p>
 {{else}}<p class="calm-line">No accounts.</p>{{end}}
 </section>
 </div>
