@@ -27,6 +27,7 @@ func TestValidateReportsEachKindOfMistake(t *testing.T) {
 		{"bad time", "need", `{"key":"k","loop":"l","kind":"waiting","reason":"r","actions":[],"since":"yesterday"}`, "is not a date-time"},
 		{"below minimum", "summary", `{"loops":-1,"working":0,"needsYou":0,"atLimit":0,"lanes":0,"inactive":0,"archived":0}`, "below the minimum"},
 		{"bad nested item", "need", `{"key":"k","loop":"l","kind":"waiting","reason":"r","actions":["delete"]}`, "need.actions[0]"},
+		{"pattern", "memoryRef", `{"id":"../secret","title":"t"}`, "does not match"},
 		{"null for optional field", "loop", `{"key":"k","name":"n","state":"off","phrase":"Off","reason":"","needsYou":false,"supervisor":"none_recorded","can":[],"lanes":{"availability":"none","items":[],"omitted":0,"usage":"not_reported"},"inactive":false,"archived":false,"checkedAt":null}`, "loop.checkedAt: want string"},
 	}
 	for _, tc := range cases {
@@ -44,7 +45,7 @@ func TestEveryKeywordInTheSchemaIsSupported(t *testing.T) {
 	supported := map[string]bool{
 		"$ref": true, "type": true, "required": true, "properties": true,
 		"additionalProperties": true, "items": true, "enum": true, "const": true,
-		"format": true, "minimum": true,
+		"format": true, "minimum": true, "pattern": true,
 	}
 	var walk func(path string, node map[string]any)
 	walk = func(path string, node map[string]any) {

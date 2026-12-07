@@ -34,7 +34,7 @@
 </div>
 <span class="chip {{$d.Class}}">{{$d.Label}}</span>
 <div class="due-actions">
-{{range $d.Actions}}<button type="button" class="btn small{{if eq . "defer"}} ghost{{end}}" popovertarget="due-{{$d.ID}}-{{.}}">{{if eq . "resolve"}}Resolve…{{else if eq . "defer"}}Defer…{{else}}{{.}}…{{end}}</button><span id="due-{{$d.ID}}-{{.}}" class="note-pop" popover>Confirm on your device. Studio can't {{.}} this yet: the core has no person-confirmed action for it, so nothing was changed.</span>{{end}}
+{{range $d.Actions}}<button type="button" class="btn small{{if eq . "defer"}} ghost{{end}}" popovertarget="due-{{$d.ID}}-{{.}}">{{if eq . "resolve"}}Resolve…{{else if eq . "defer"}}Defer…{{else}}{{.}}…{{end}}</button><span id="due-{{$d.ID}}-{{.}}" class="note-pop" popover>Confirm on your device · nothing changed</span>{{end}}
 </div>
 </li>
 {{end}}

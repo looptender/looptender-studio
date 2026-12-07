@@ -60,6 +60,7 @@ test("overview shows needs, a usage strip for every account and the loops table"
   ]);
   await expect(page.locator('tr.loop[data-key="k-site"] .cadence i.gate')).toHaveCount(2);
   await expect(page.locator('tr.loop[data-key="k-batch"] .cadence i.lim')).toHaveCount(1);
+  await expect(page.locator('tr.loop[data-key="k-batch"] .cadence')).toHaveAttribute("title", "Current state, not check history");
   await expect(page.getByText("Sends")).toHaveCount(0);
 });
 
@@ -108,6 +109,7 @@ test("ask is docked on the wide overview and opens elsewhere, not connected", as
   await page.locator(".side-nav a.nav-ask").click();
   await expect(ask).toBeVisible();
   await expect(ask).toContainText("Not connected yet");
+  await expect(ask).toContainText("Nothing is sent · no answers");
   await expect(page.locator("#ask-input")).toBeDisabled();
   await expect(ask.locator('button[type="submit"]')).toBeDisabled();
   await page.keyboard.press("Escape");
@@ -145,7 +147,7 @@ test("memory searches, shows the record and changes nothing", async ({ page, req
   await expect(page.locator(".mem-r")).toContainText("Superseded by");
   const due = page.locator('li.due[data-due="recheck-codex-reset"]');
   await due.getByRole("button", { name: "Resolve…" }).click();
-  await expect(page.locator(".note-pop:popover-open")).toContainText("Confirm on your device.");
+  await expect(page.locator(".note-pop:popover-open")).toHaveText("Confirm on your device · nothing changed");
   await page.keyboard.press("Escape");
   await page.reload();
   await expect(due).toHaveCount(1);

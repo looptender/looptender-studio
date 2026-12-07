@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const maxQuery = 200
@@ -77,15 +78,20 @@ type memoryQuery struct {
 }
 
 func parseMemoryQuery(values url.Values) memoryQuery {
-	q := strings.TrimSpace(values.Get("q"))
-	if len(q) > maxQuery {
-		q = q[:maxQuery]
-	}
+	q := capQuery(strings.TrimSpace(strings.ToValidUTF8(values.Get("q"), "")))
 	id := values.Get("record")
 	if !recordID.MatchString(id) {
 		id = ""
 	}
 	return memoryQuery{q: q, record: id}
+}
+
+func capQuery(q string) string {
+	for len(q) > maxQuery {
+		_, size := utf8.DecodeLastRuneInString(q)
+		q = q[:len(q)-size]
+	}
+	return q
 }
 
 func memoryHref(q, id string) string {
