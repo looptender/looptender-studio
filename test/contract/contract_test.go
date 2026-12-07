@@ -27,6 +27,8 @@ func TestValidateReportsEachKindOfMistake(t *testing.T) {
 		{"wrong type", "lane", `{"number":"one","state":"working","phrase":"Working"}`, "want integer"},
 		{"bad time", "need", `{"key":"k","loop":"l","kind":"waiting","reason":"r","actions":[],"since":"yesterday"}`, "is not a date-time"},
 		{"below minimum", "summary", `{"loops":-1,"working":0,"needsYou":0,"atLimit":0,"lanes":0,"inactive":0,"archived":0}`, "below the minimum"},
+		{"above maximum", "account", `{"label":"a","provider":"codex","state":"reported","windows":[],"loops":[],"reservePercent":55}`, "above the maximum"},
+		{"not multipleOf", "account", `{"label":"a","provider":"codex","state":"reported","windows":[],"loops":[],"reservePercent":7}`, "not a multiple of"},
 		{"bad nested item", "need", `{"key":"k","loop":"l","kind":"waiting","reason":"r","actions":["delete"]}`, "need.actions[0]"},
 		{"lane id pattern", "workLane", `{"id":"../x","kind":"native","name":"x","harness":"codex","state":"running","phrase":"Running"}`, "does not match"},
 		{"lane kind", "workLane", `{"id":"x","kind":"thread","name":"x","harness":"codex","state":"running","phrase":"Running"}`, "is not one of"},
@@ -48,7 +50,7 @@ func TestEveryKeywordInTheSchemaIsSupported(t *testing.T) {
 	supported := map[string]bool{
 		"$ref": true, "type": true, "required": true, "properties": true,
 		"additionalProperties": true, "items": true, "enum": true, "const": true,
-		"format": true, "minimum": true, "pattern": true,
+		"format": true, "minimum": true, "maximum": true, "multipleOf": true, "pattern": true,
 	}
 	var walk func(path string, node map[string]any)
 	walk = func(path string, node map[string]any) {

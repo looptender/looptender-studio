@@ -24,25 +24,34 @@ type Refusal struct {
 func (r *Refusal) Error() string { return r.Text }
 
 type pending struct {
-	key      string
-	action   string
-	revision int
-	expires  time.Time
+	key           string
+	action        string
+	revision      int
+	expires       time.Time
+	enabled       bool
+	ids           []string
+	accountID     string
+	reserveBefore int
+	reserveAfter  int
+	defaultBefore bool
 }
 
 type Core struct {
-	mu          sync.Mutex
-	now         func() time.Time
-	person      bool
-	form        string
-	nextForm    int
-	loops       []studio.Loop
-	needs       []studio.Need
-	accounts    []studio.Account
-	lanes       map[string][]fixtureLane
-	revisions   map[string]int
-	pending     map[string]pending
-	subscribers map[chan json.RawMessage]struct{}
+	mu                sync.Mutex
+	now               func() time.Time
+	person            bool
+	changes           string
+	defaultRouteOrder bool
+	accountsRevision  int
+	form              string
+	nextForm          int
+	loops             []studio.Loop
+	needs             []studio.Need
+	accounts          []studio.Account
+	lanes             map[string][]fixtureLane
+	revisions         map[string]int
+	pending           map[string]pending
+	subscribers       map[chan json.RawMessage]struct{}
 }
 
 func New(now func() time.Time) *Core {
@@ -68,15 +77,19 @@ func (c *Core) Reset() {
 	c.mu.Lock()
 	now := c.now().UTC().Truncate(time.Second)
 	c.person = true
+	c.changes = "all"
+	c.defaultRouteOrder = false
+	c.accountsRevision = 0
 	c.form = "form-session-1"
 	c.revisions = map[string]int{}
 	c.pending = map[string]pending{}
 	c.accounts = []studio.Account{
 		{
 			ID: "acct-1", Label: "claude-a", Provider: "claude-code", ProviderName: "Claude Code", State: "reported", Freshness: "fresh",
-			ObservedAt: at(now.Add(-time.Minute)),
-			Loops:      []string{"example-api", "example-docs"},
-			Warning:    "2 loops share this account and its weekly window runs out before it resets.",
+			ObservedAt:     at(now.Add(-time.Minute)),
+			Loops:          []string{"example-api", "example-docs"},
+			Warning:        "2 loops share this account and its weekly window runs out before it resets.",
+			ReservePercent: 15,
 			Windows: []studio.Window{
 				{Name: "5h", Kind: "five_hour", UsedPercent: pct(64), ResetsAt: at(now.Add(2 * time.Hour)), Burn: projected(9, now.Add(4*time.Hour), false)},
 				{Name: "week", Kind: "weekly", UsedPercent: pct(38), ResetsAt: at(now.Add(72 * time.Hour)), Burn: projected(1.2, now.Add(52*time.Hour), true)},
@@ -116,7 +129,7 @@ func (c *Core) Reset() {
 		{
 			Key: "k-api", Name: "example-api", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
 			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-opus-5-5", CheckedAt: at(now.Add(-time.Minute)), Supervisor: "answering",
-			Can: []string{"pause", "stop"}, Sends: &studio.Sends{Used: 59, Max: 200}, Account: "claude-a",
+			Can: []string{"pause", "stop"}, RouteMode: "standard", RouteCan: []string{"own"}, Sends: &studio.Sends{Used: 59, Max: 200}, Account: "claude-a",
 			UsageBurn: "At this rate the weekly window is used up in about 2 d, before it resets.",
 			Lanes: studio.LanesPart{Availability: "available", Usage: "not_reported", Items: []studio.Lane{
 				{Number: 1, State: "working", Phrase: "Working", Title: "docs page"},
@@ -127,25 +140,25 @@ func (c *Core) Reset() {
 		{
 			Key: "k-docs", Name: "example-docs", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
 			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-4 * time.Minute)), Supervisor: "answering",
-			Can: []string{"pause", "stop"}, Sends: &studio.Sends{Used: 186, Max: 200}, Account: "claude-a",
+			Can: []string{"pause", "stop"}, RouteMode: "own", RouteCan: []string{"follow_standard"}, Sends: &studio.Sends{Used: 186, Max: 200}, Account: "claude-a",
 			Lanes: noLanes,
 		},
 		{
 			Key: "k-site", Name: "example-site", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Its own thread asked for a person.",
 			NeedsYou: true, Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-opus-5-5", CheckedAt: at(now.Add(-2 * time.Minute)), Supervisor: "not_asked",
-			Can: []string{"resume", "stop"}, Sends: &studio.Sends{Used: 141, Max: 200}, Account: "claude-b",
+			Can: []string{"resume", "stop"}, RouteMode: "standard", RouteCan: []string{"own"}, Sends: &studio.Sends{Used: 141, Max: 200}, Account: "claude-b",
 			Lanes: noLanes,
 		},
 		{
 			Key: "k-held", Name: "example-held", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Held by a person.",
 			NeedsYou: true, Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-3 * time.Minute)), Supervisor: "not_asked",
-			Can: []string{"resume", "stop"}, Account: "claude-b",
+			Can: []string{"resume", "stop"}, RouteMode: "own", RouteCan: []string{"follow_standard"}, Account: "claude-b",
 			Lanes: noLanes,
 		},
 		{
 			Key: "k-batch", Name: "example-batch", State: "waiting_on_limit", Phrase: "Waiting on a limit", Reason: "The provider reported a rate limit; the next try is scheduled.",
 			Provider: "codex", ProviderName: "Codex", CheckedAt: at(now.Add(-6 * time.Minute)), Supervisor: "answering",
-			Can: []string{"pause", "stop"}, Sends: &studio.Sends{Used: 12, Max: 100}, Account: "codex-a",
+			Can: []string{"pause", "stop"}, RouteMode: "standard", RouteCan: []string{"own"}, Sends: &studio.Sends{Used: 12, Max: 100}, Account: "codex-a",
 			Lanes: studio.LanesPart{Availability: "partial", Usage: "not_reported", Omitted: 2, Items: []studio.Lane{
 				{Number: 1, State: "working", Phrase: "Working", Title: "nightly report"},
 			}},
@@ -153,7 +166,7 @@ func (c *Core) Reset() {
 		{
 			Key: "k-paused", Name: "example-paused", State: "paused", Phrase: "Paused", Reason: "Paused by a person.",
 			Provider: "antigravity", ProviderName: "Antigravity", CheckedAt: at(now.Add(-26 * time.Hour)), Supervisor: "answering",
-			Can: []string{"resume", "stop"},
+			Can: []string{"resume", "stop"}, RouteMode: "none",
 			Lanes: studio.LanesPart{Availability: "stale", Usage: "not_reported", Items: []studio.Lane{
 				{Number: 1, State: "failed", Phrase: "Had failed", Title: "migrate the settings page", Reason: "Reported an error at the last check before this loop was held. It may have finished since."},
 				{Number: 2, State: "failed", Phrase: "Had failed", Title: "flaky test triage", Reason: "Reported an error at the last check before this loop was held. It may have finished since."},
@@ -187,7 +200,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		Build:         Build,
 		NeedsYou:      slices.Clone(c.needs),
 		Loops:         slices.Clone(c.loops),
-		Accounts:      studio.AccountsPart{State: "available", Complete: true, Items: slices.Clone(c.accounts)},
+		Accounts:      studio.AccountsPart{State: "available", Complete: true, DefaultRouteOrder: c.defaultRouteOrder, Items: slices.Clone(c.accounts)},
 		Work:          c.workLocked(),
 	}
 	for _, l := range c.loops {
@@ -214,7 +227,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 func (c *Core) Info(_ context.Context, _ string) (json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return json.Marshal(studio.Info{SchemaVersion: studio.SchemaVersion, Build: Build, Changes: "controls", Person: c.person, Presence: false, Form: c.form})
+	return json.Marshal(studio.Info{SchemaVersion: studio.SchemaVersion, Build: Build, Changes: c.changes, Person: c.person, Presence: false, Form: c.form})
 }
 
 func (c *Core) Snapshot(_ context.Context) (json.RawMessage, error) {
@@ -267,7 +280,7 @@ func parseAction(body json.RawMessage) (string, error) {
 		return "", &Refusal{Status: http.StatusBadRequest, Text: "The body is not an action."}
 	}
 	switch req.Action {
-	case "pause", "stop", "resume":
+	case "pause", "stop", "resume", "own", "follow_standard":
 		return req.Action, nil
 	}
 	return "", &Refusal{Status: http.StatusBadRequest, Text: "Unknown action."}
@@ -282,7 +295,13 @@ func refused(outcome, text string, retry bool) (json.RawMessage, error) {
 	return reply(studio.ChangeReply{Result: &studio.Result{Outcome: outcome, Text: text, Retry: retry}})
 }
 
-var verbs = map[string]string{"pause": "Pause", "stop": "Stop", "resume": "Resume"}
+var verbs = map[string]string{
+	"pause":           "Pause",
+	"stop":            "Stop",
+	"resume":          "Resume",
+	"own":             "Use own list",
+	"follow_standard": "Follow default",
+}
 
 func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMessage, form string) (json.RawMessage, error) {
 	action, err := parseAction(body)
@@ -299,6 +318,42 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 		return nil, &Refusal{Status: http.StatusNotFound, Text: "No such loop."}
 	}
 	loop := c.loops[i]
+	if action == "own" || action == "follow_standard" {
+		if c.changes != "all" {
+			return refused("refused", "Changing a loop's route mode needs --allow-changes.", false)
+		}
+		if !c.person {
+			return refused("refused", "Only a person can change whether a loop follows the default route list: open the panel from an ordinary terminal outside BB. Nothing was changed.", false)
+		}
+		if !slices.Contains(loop.RouteCan, action) {
+			return refused("unchanged", "This loop already uses that route mode. Nothing was changed.", false)
+		}
+		now := c.now().UTC()
+		c.nextForm++
+		token := "review-" + strconv.Itoa(c.nextForm)
+		c.pending[token] = pending{key: key, action: action, revision: c.revisions[key], expires: now.Add(2 * time.Minute)}
+		title := "Follow the Accounts default route order for " + loop.Name + "?"
+		lines := [][]studio.TextPart{
+			{{T: "Switches this loop to loop.routes: standard so it follows the default route order on its next check."}},
+			{{T: "Holds, budgets, handoff settings, and conversation-creation limits stay unchanged."}},
+		}
+		if action == "own" {
+			title = "Pin " + loop.Name + " to its own route list?"
+			lines = [][]studio.TextPart{
+				{{T: "Copies the resolved routes into fallbacks.yaml beside this loop's configuration."}},
+				{{T: "Future Accounts page reorders will not affect this loop."}},
+			}
+		}
+		return reply(studio.ChangeReply{Preview: &studio.Preview{
+			Action:    action,
+			Key:       key,
+			Title:     title,
+			Lines:     lines,
+			Confirm:   verbs[action],
+			Form:      token,
+			ExpiresAt: now.Add(2 * time.Minute),
+		}})
+	}
 	if !slices.Contains(loop.Can, action) {
 		return refused("refused", "That change is not available for "+loop.Name+" now.", false)
 	}
@@ -354,9 +409,9 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 		c.mu.Unlock()
 		return refused("review_again", "The loop changed since this review.", true)
 	}
-	if action == "resume" && !c.person {
+	if (action == "resume" || action == "own" || action == "follow_standard") && !c.person {
 		c.mu.Unlock()
-		return refused("refused", "Resume needs a person's session on a panel a person started.", false)
+		return refused("refused", "Only a person can carry out this change on a panel a person started.", false)
 	}
 	i := c.loopIndex(key)
 	loop := &c.loops[i]
@@ -375,6 +430,14 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 		loop.State, loop.Phrase, loop.Reason, loop.NeedsYou = "stopped", "Stopped", "Stopped by a person.", false
 		loop.Can = []string{"resume"}
 		text = "Stopped " + loop.Name + "."
+	case "own":
+		loop.RouteMode = "own"
+		loop.RouteCan = []string{"follow_standard"}
+		text = loop.Name + " is now pinned to its own fallbacks.yaml."
+	case "follow_standard":
+		loop.RouteMode = "standard"
+		loop.RouteCan = []string{"own"}
+		text = loop.Name + " now follows the default route list."
 	}
 	if !loop.NeedsYou {
 		c.needs = slices.DeleteFunc(c.needs, func(n studio.Need) bool { return n.Key == key })
@@ -382,6 +445,234 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 	c.mu.Unlock()
 	c.broadcast()
 	return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: text}})
+}
+
+func parseAccountAction(body json.RawMessage, isPrepare bool) (studio.AccountActionRequest, error) {
+	var req studio.AccountActionRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "The body is not an account action."}
+	}
+	switch req.Action {
+	case "set_default_route_order":
+		if isPrepare {
+			if req.Enabled == nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
+				return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid set_default_route_order request."}
+			}
+		} else if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
+			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Confirm takes only action."}
+		}
+		return req, nil
+	case "set_account_order":
+		if isPrepare {
+			if len(req.IDs) == 0 || req.Enabled != nil || req.Account != "" || req.ReservePercent != nil {
+				return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid set_account_order request."}
+			}
+		} else if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
+			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Confirm takes only action."}
+		}
+		return req, nil
+	case "set_account_reserve":
+		if isPrepare {
+			if req.Account == "" || req.ReservePercent == nil || *req.ReservePercent < 0 || *req.ReservePercent > 50 || *req.ReservePercent%5 != 0 || req.Enabled != nil || len(req.IDs) > 0 {
+				return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid set_account_reserve request."}
+			}
+		} else if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
+			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Confirm takes only action."}
+		}
+		return req, nil
+	default:
+		return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Unknown account action."}
+	}
+}
+
+func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
+	req, err := parseAccountAction(body, true)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if form != c.form {
+		return nil, &Refusal{Status: http.StatusForbidden, Text: "The form value does not belong to this session."}
+	}
+	if c.changes != "all" {
+		return refused("refused", "Accounts routing and reserve changes need --allow-changes.", false)
+	}
+	now := c.now().UTC()
+	var title, confirm string
+	var lines [][]studio.TextPart
+	p := pending{key: "accounts", action: req.Action, revision: c.accountsRevision, expires: now.Add(2 * time.Minute), defaultBefore: c.defaultRouteOrder}
+	switch req.Action {
+	case "set_default_route_order":
+		if !c.person {
+			return refused("refused", "Only a person can change whether Accounts order drives the default route order: open the panel from an ordinary terminal outside BB. Nothing was changed.", false)
+		}
+		want := *req.Enabled
+		if c.defaultRouteOrder == want {
+			return refused("unchanged", "Accounts default route order is already in that state. Nothing was changed.", false)
+		}
+		p.enabled = want
+		if want {
+			title, confirm = "Use Accounts order as the default route order?", "Enable default route order"
+			lines = [][]studio.TextPart{
+				{{T: "Reordering accounts on the Accounts page will update routes.yaml for every loop following the standard route list."}},
+				{{T: "Loops with their own fallbacks.yaml or pinned routes are unaffected. Changes apply at the next check, never mid-turn."}},
+			}
+		} else {
+			title, confirm = "Stop linking Accounts order to the default route order?", "Disable default route order"
+			lines = [][]studio.TextPart{
+				{{T: "Accounts order returns to display-only. Existing routes.yaml and all loops stay as they are."}},
+			}
+		}
+	case "set_account_order":
+		if !c.person {
+			return refused("refused", "Only a person can reorder accounts: open the panel from an ordinary terminal outside BB. Nothing was changed.", false)
+		}
+		byID := map[string]studio.Account{}
+		for _, a := range c.accounts {
+			byID[a.ID] = a
+		}
+		seen := map[string]bool{}
+		resolved := make([]string, 0, len(c.accounts))
+		for _, id := range req.IDs {
+			if _, ok := byID[id]; !ok || seen[id] {
+				return refused("review_again", "The account list changed. Read it again, then reorder again.", true)
+			}
+			seen[id] = true
+			resolved = append(resolved, id)
+		}
+		for _, a := range c.accounts {
+			if !seen[a.ID] {
+				resolved = append(resolved, a.ID)
+			}
+		}
+		p.ids = resolved
+		title, confirm = "Save new account priority order?", "Save order"
+		if c.defaultRouteOrder {
+			lines = [][]studio.TextPart{
+				{{T: "Saves the new account order and projects it onto the standard route list (routes.yaml)."}},
+			}
+		} else {
+			lines = [][]studio.TextPart{
+				{{T: "Display order only: routes.yaml and loops are not changed until default route order is enabled."}},
+			}
+		}
+	case "set_account_reserve":
+		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == req.Account })
+		if idx < 0 {
+			return refused("review_again", "That account is no longer in the catalog. Read Accounts again.", true)
+		}
+		acc := c.accounts[idx]
+		before := acc.ReservePercent
+		after := *req.ReservePercent
+		if before == after {
+			return refused("unchanged", fmt.Sprintf("Personal reserve for %s is already %d%%. Nothing was changed.", acc.Label, after), false)
+		}
+		if after < before && !c.person {
+			return refused("refused", "Only a person can lower a personal usage reserve: open the panel from an ordinary terminal outside BB. Raising it works here. Nothing was changed.", false)
+		}
+		p.accountID = acc.ID
+		p.reserveBefore = before
+		p.reserveAfter = after
+		title = fmt.Sprintf("Change personal usage reserve for %s?", acc.Label)
+		confirm = "Save personal reserve"
+		lines = [][]studio.TextPart{
+			{{T: fmt.Sprintf("Personal reserve: %d%% → %d%% across all reported windows on %s.", before, after, acc.Label)}},
+			{{T: "Evaluated against fresh structured window readings only; missing or stale readings never trigger a move."}},
+		}
+	}
+	c.nextForm++
+	token := "review-" + strconv.Itoa(c.nextForm)
+	c.pending[token] = p
+	return reply(studio.ChangeReply{Preview: &studio.Preview{
+		Action:    req.Action,
+		Key:       "accounts",
+		Title:     title,
+		Lines:     lines,
+		Confirm:   confirm,
+		Form:      token,
+		ExpiresAt: now.Add(2 * time.Minute),
+	}})
+}
+
+func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
+	req, err := parseAccountAction(body, false)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	p, ok := c.pending[form]
+	delete(c.pending, form)
+	if !ok || p.key != "accounts" || p.action != req.Action || c.now().After(p.expires) {
+		c.mu.Unlock()
+		return refused("review_again", "This review expired, was already used, or belongs to another page. Review again; nothing was changed.", true)
+	}
+	if c.accountsRevision != p.revision {
+		c.mu.Unlock()
+		return refused("review_again", "Accounts changed since this review. Review again; nothing was changed.", true)
+	}
+	text := ""
+	switch req.Action {
+	case "set_default_route_order":
+		if !c.person {
+			c.mu.Unlock()
+			return refused("refused", "Only a person can change whether Accounts order drives the default route order. Nothing was changed.", false)
+		}
+		c.defaultRouteOrder = p.enabled
+		c.accountsRevision++
+		if p.enabled {
+			text = "Accounts order now drives the default route order."
+		} else {
+			text = "Accounts order is now display-only."
+		}
+	case "set_account_order":
+		if !c.person {
+			c.mu.Unlock()
+			return refused("refused", "Only a person can reorder accounts. Nothing was changed.", false)
+		}
+		byID := map[string]studio.Account{}
+		for _, a := range c.accounts {
+			byID[a.ID] = a
+		}
+		reordered := make([]studio.Account, 0, len(p.ids))
+		for _, id := range p.ids {
+			a, ok := byID[id]
+			if !ok {
+				c.mu.Unlock()
+				return refused("review_again", "The account list changed since this review. Read it again, then reorder again.", true)
+			}
+			reordered = append(reordered, a)
+		}
+		c.accounts = reordered
+		c.accountsRevision++
+		if p.defaultBefore {
+			text = "Account priority order saved and projected to the standard route list."
+		} else {
+			text = "Order saved."
+		}
+	case "set_account_reserve":
+		if p.reserveAfter < p.reserveBefore && !c.person {
+			c.mu.Unlock()
+			return refused("refused", "Only a person can lower a personal usage reserve. Nothing was changed.", false)
+		}
+		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == p.accountID })
+		if idx < 0 {
+			c.mu.Unlock()
+			return refused("review_again", "That account is no longer in the catalog. Read Accounts again.", true)
+		}
+		c.accounts[idx].ReservePercent = p.reserveAfter
+		c.accountsRevision++
+		text = fmt.Sprintf("Personal reserve for %s set to %d%%.", c.accounts[idx].Label, p.reserveAfter)
+	}
+	c.mu.Unlock()
+	c.broadcast()
+	return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: text}})
+}
+
+func (c *Core) SetChanges(mode string) {
+	c.mu.Lock()
+	c.changes = mode
+	c.mu.Unlock()
 }
 
 func (c *Core) SetPerson(person bool) {
