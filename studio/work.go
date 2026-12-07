@@ -223,7 +223,14 @@ func laneSettled(l WorkLane) bool {
 	return l.State == "settled"
 }
 
-func laneMatches(filter string, l WorkLane) bool {
+func staleLane(loop Loop, l WorkLane) bool {
+	return l.Kind == "bb" && loop.Lanes.Availability == "stale"
+}
+
+func laneMatches(filter string, loop Loop, l WorkLane) bool {
+	if filter != "" && filter != "settled" && staleLane(loop, l) {
+		return false
+	}
 	switch filter {
 	case "running":
 		return laneRunning(l)
@@ -304,7 +311,7 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 			lanes++
 			counts[""]++
 			for _, f := range workFilters[1:] {
-				if laneMatches(f.key, ln) {
+				if laneMatches(f.key, l, ln) {
 					counts[f.key]++
 				}
 			}
@@ -321,7 +328,7 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 		}
 		row := coordinatorRow(l, q, now)
 		for _, ln := range it.Lanes {
-			if !laneMatches(q.filter, ln) {
+			if !laneMatches(q.filter, l, ln) {
 				continue
 			}
 			row.Lanes = append(row.Lanes, laneRow(l.Key, ln, q, now))
@@ -369,7 +376,7 @@ func coordinatorRow(l Loop, q workQuery, now time.Time) WorkCoordinatorRow {
 		Key:      l.Key,
 		Name:     l.Name,
 		Href:     workHref(q.filter, l.Key, "", false),
-		Sub:      harnessName(l.Provider),
+		Sub:      firstNonEmpty(l.ProviderName, harnessName(l.Provider)),
 		State:    Cell{Value: firstNonEmpty(l.Phrase, words(l.State)), Class: stateClass(stateGroups, l.State)},
 		Route:    coordinatorRoute(l),
 		Usage:    muted,
@@ -402,7 +409,7 @@ func coordinatorDetail(l Loop, q workQuery, now time.Time) *WorkCoordinatorDetai
 	d := &WorkCoordinatorDetail{
 		Key:      l.Key,
 		Name:     l.Name,
-		Sub:      harnessName(l.Provider),
+		Sub:      firstNonEmpty(l.ProviderName, harnessName(l.Provider)),
 		State:    Cell{Value: firstNonEmpty(l.Phrase, words(l.State)), Class: stateClass(stateGroups, l.State)},
 		Reason:   l.Reason,
 		Route:    coordinatorRoute(l),
@@ -543,17 +550,18 @@ func workNeedsCount(snap Snapshot) int {
 	if snap.Work == nil {
 		return 0
 	}
-	needs := map[string]bool{}
+	loops := map[string]Loop{}
 	for _, l := range snap.Loops {
-		needs[l.Key] = l.NeedsYou
+		loops[l.Key] = l
 	}
 	n := 0
 	for _, it := range snap.Work.Items {
-		if needs[it.Loop] {
+		loop := loops[it.Loop]
+		if loop.NeedsYou {
 			n++
 		}
 		for _, ln := range it.Lanes {
-			if laneNeedsYou(ln) {
+			if laneMatches("needs", loop, ln) {
 				n++
 			}
 		}

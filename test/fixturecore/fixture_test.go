@@ -83,7 +83,7 @@ func TestFixturePayloadsMatchTheContract(t *testing.T) {
 func TestSummaryCountsFollowTheLoops(t *testing.T) {
 	var s studio.Snapshot
 	_ = json.Unmarshal(valid(t, "snapshot")(New(nil).Snapshot(ctx)), &s)
-	want := studio.Summary{Loops: 5, Working: 2, NeedsYou: 2, AtLimit: 1, Lanes: 4, Inactive: 1, Archived: 1}
+	want := studio.Summary{Loops: 6, Working: 2, NeedsYou: 2, AtLimit: 1, Lanes: 7, Inactive: 1, Archived: 1}
 	if s.Summary != want {
 		t.Errorf("summary %+v, want %+v", s.Summary, want)
 	}

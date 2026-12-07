@@ -32,7 +32,7 @@
 <ul class="usage-strip">
 {{range .Board.Usage}}
 <li class="usage-card" data-account="{{.Label}}">
-<span class="usage-name">{{.Label}}</span>
+<span class="usage-name">{{.Label}}</span>{{with .Provider}}<span class="usage-provider">{{.}}</span>{{end}}
 <span class="usage-parts">{{if .Reading}}{{range $i, $p := .Parts}}{{if $i}} · {{end}}{{$p.Label}} <b class="{{$p.Class}}">{{$p.Value}}</b>{{end}}{{else}}no reading{{end}}</span>
 {{template "bar" .Bar}}
 </li>

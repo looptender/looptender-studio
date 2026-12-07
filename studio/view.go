@@ -57,10 +57,11 @@ type ActionView struct {
 }
 
 type UsageCard struct {
-	Label   string
-	Parts   []Cell
-	Reading bool
-	Bar     Bar
+	Label    string
+	Provider string
+	Parts    []Cell
+	Reading  bool
+	Bar      Bar
 }
 
 type AccountView struct {
@@ -75,9 +76,10 @@ type AccountView struct {
 }
 
 type LaneView struct {
-	Name  string
-	State Cell
-	Burn  Cell
+	Name   string
+	State  Cell
+	Burn   Cell
+	Reason string
 }
 
 type LoopView struct {
@@ -93,6 +95,7 @@ type LoopView struct {
 	Checked  Cell
 	Wakes    *Wakes
 	Items    []LaneView
+	Folded   []LaneView
 	Omitted  int
 	Actions  []ActionView
 	Selected bool
@@ -227,8 +230,15 @@ func wakeNeed(l Loop) (NeedView, bool) {
 	}, true
 }
 
+func providerName(a Account) string {
+	return firstNonEmpty(a.ProviderName, a.Provider)
+}
+
 func usageCard(a Account) UsageCard {
 	c := UsageCard{Label: a.Label}
+	if p := providerName(a); !strings.EqualFold(p, a.Label) {
+		c.Provider = p
+	}
 	if a.State != "reported" {
 		return c
 	}
@@ -343,7 +353,10 @@ func windowNames(accounts []Account) []string {
 }
 
 func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet) AccountView {
-	v := AccountView{Label: a.Label, Provider: a.Provider}
+	v := AccountView{Label: a.Label, Provider: providerName(a)}
+	if strings.EqualFold(v.Provider, a.Label) {
+		v.Provider = ""
+	}
 	if a.State != "reported" {
 		for _, name := range windowNames {
 			v.Windows = append(v.Windows, labelled(name, withEmptyBar(muted)))
@@ -490,7 +503,7 @@ func buildLoop(l Loop, accounts map[string]Account, now time.Time, notes *noteSe
 		Key:     l.Key,
 		Name:    l.Name,
 		Reason:  l.Reason,
-		Route:   nonEmpty(l.Account, firstNonEmpty(l.Model, l.Provider)),
+		Route:   nonEmpty(l.Account, firstNonEmpty(l.Model, l.ProviderName, l.Provider)),
 		State:   Cell{Value: phrase, Class: class, Note: notes.note(l.Reason)},
 		Cadence: cadence(class, l.Inactive || l.Archived),
 		Account: muted,
@@ -525,6 +538,9 @@ func buildLoop(l Loop, accounts map[string]Account, now time.Time, notes *noteSe
 	case "available":
 	case "none", "":
 		v.Lanes = Cell{Value: dash, Class: "muted"}
+	case "stale":
+		v.Lanes.Class = "muted"
+		v.Lanes.Note = notes.note("Recorded at the last check before this loop was held.")
 	default:
 		v.Lanes.Class = "muted"
 		v.Lanes.Note = notes.note("Lane list is " + words(l.Lanes.Availability) + ".")
@@ -533,22 +549,27 @@ func buildLoop(l Loop, accounts map[string]Account, now time.Time, notes *noteSe
 	if l.Lanes.Usage != "reported" && len(l.Lanes.Items) > 0 {
 		laneBurn = Cell{Value: dash, Class: "muted", Note: notes.note("No harness reports a lane's own usage yet; the loop's figure covers its lanes.")}
 	}
-	for i, lane := range l.Lanes.Items {
-		name := "#" + strconv.Itoa(lane.Number)
-		if lane.Title != "" {
-			name += " " + lane.Title
-		}
+	for _, lane := range l.Lanes.Items {
 		lv := LaneView{
-			Name:  name,
-			State: Cell{Value: lane.Phrase, Class: laneClass(lane.State)},
-			Burn:  muted,
+			Name:   firstNonEmpty(lane.Title, "Lane "+strconv.Itoa(lane.Number)),
+			State:  Cell{Value: lane.Phrase, Class: laneClass(lane.State), Note: notes.note(lane.Reason)},
+			Burn:   muted,
+			Reason: lane.Reason,
 		}
-		if i == 0 {
+		if foldedLane(lane, l.Lanes.Availability) {
+			v.Folded = append(v.Folded, lv)
+			continue
+		}
+		if len(v.Items) == 0 {
 			lv.Burn = laneBurn
 		}
 		v.Items = append(v.Items, lv)
 	}
 	return v
+}
+
+func foldedLane(lane Lane, availability string) bool {
+	return lane.State == "failed" || availability == "stale"
 }
 
 const wakesHint = "Messages Looptender sent to keep this loop going; it stops at the cap."

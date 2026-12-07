@@ -17,7 +17,7 @@ func TestWorkListsCoordinatorsAndTheirLanes(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	body := get(t, h, "/work").Body.String()
 	for _, want := range []string{
-		`aria-current="page"`, ">Work<", "6 coordinators · 9 lanes · 5 needs you",
+		`aria-current="page"`, ">Work<", "7 coordinators · 12 lanes · 5 needs you",
 		"example-api", "docs-page", "usage-reading", "#3 review", "Error · auth", "No handoff",
 		`class="chip info">complete`, `class="chip attn">waiting`, `class="chip">missing`, "wakes 59/200",
 		"a dash means no reading",
@@ -39,7 +39,7 @@ func TestWorkFiltersKeepTheirCoordinators(t *testing.T) {
 		t.Errorf("settled filter: %s", body)
 	}
 	body = get(t, studio.New(fixturecore.New(nil)), "/work?filter=needs").Body.String()
-	if !strings.Contains(body, "flaky-test") || !strings.Contains(body, "example-held") || strings.Contains(body, "usage-reading") {
+	if !strings.Contains(body, "flaky-test") || !strings.Contains(body, "example-held") || strings.Contains(body, "usage-reading") || strings.Contains(body, "migrate the settings page") {
 		t.Errorf("needs filter")
 	}
 }

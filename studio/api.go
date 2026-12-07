@@ -62,23 +62,24 @@ type Need struct {
 }
 
 type Loop struct {
-	Key        string     `json:"key"`
-	Name       string     `json:"name"`
-	State      string     `json:"state"`
-	Phrase     string     `json:"phrase"`
-	Reason     string     `json:"reason"`
-	NeedsYou   bool       `json:"needsYou"`
-	Provider   string     `json:"provider,omitempty"`
-	Model      string     `json:"model,omitempty"`
-	CheckedAt  *time.Time `json:"checkedAt,omitempty"`
-	Supervisor string     `json:"supervisor"`
-	Can        []string   `json:"can"`
-	Sends      *Sends     `json:"sends,omitempty"`
-	Lanes      LanesPart  `json:"lanes"`
-	Inactive   bool       `json:"inactive"`
-	Archived   bool       `json:"archived"`
-	Account    string     `json:"account,omitempty"`
-	UsageBurn  string     `json:"usageBurn,omitempty"`
+	Key          string     `json:"key"`
+	Name         string     `json:"name"`
+	State        string     `json:"state"`
+	Phrase       string     `json:"phrase"`
+	Reason       string     `json:"reason"`
+	NeedsYou     bool       `json:"needsYou"`
+	Provider     string     `json:"provider,omitempty"`
+	ProviderName string     `json:"providerName,omitempty"`
+	Model        string     `json:"model,omitempty"`
+	CheckedAt    *time.Time `json:"checkedAt,omitempty"`
+	Supervisor   string     `json:"supervisor"`
+	Can          []string   `json:"can"`
+	Sends        *Sends     `json:"sends,omitempty"`
+	Lanes        LanesPart  `json:"lanes"`
+	Inactive     bool       `json:"inactive"`
+	Archived     bool       `json:"archived"`
+	Account      string     `json:"account,omitempty"`
+	UsageBurn    string     `json:"usageBurn,omitempty"`
 }
 
 type Sends struct {
@@ -98,6 +99,7 @@ type Lane struct {
 	State  string `json:"state"`
 	Phrase string `json:"phrase"`
 	Title  string `json:"title,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 type AccountsPart struct {
@@ -108,16 +110,17 @@ type AccountsPart struct {
 }
 
 type Account struct {
-	ID         string     `json:"id,omitempty"`
-	Label      string     `json:"label"`
-	Provider   string     `json:"provider"`
-	State      string     `json:"state"`
-	Text       string     `json:"text,omitempty"`
-	Freshness  string     `json:"freshness,omitempty"`
-	ObservedAt *time.Time `json:"observedAt,omitempty"`
-	Windows    []Window   `json:"windows"`
-	Loops      []string   `json:"loops"`
-	Warning    string     `json:"warning,omitempty"`
+	ID           string     `json:"id,omitempty"`
+	Label        string     `json:"label"`
+	Provider     string     `json:"provider"`
+	ProviderName string     `json:"providerName,omitempty"`
+	State        string     `json:"state"`
+	Text         string     `json:"text,omitempty"`
+	Freshness    string     `json:"freshness,omitempty"`
+	ObservedAt   *time.Time `json:"observedAt,omitempty"`
+	Windows      []Window   `json:"windows"`
+	Loops        []string   `json:"loops"`
+	Warning      string     `json:"warning,omitempty"`
 }
 
 type Window struct {
