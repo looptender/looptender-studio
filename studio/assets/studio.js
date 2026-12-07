@@ -6,6 +6,7 @@ const themeNames = { system: "System", light: "Light", dark: "Dark" };
 const api = new URL("../api/v2/", document.baseURI);
 const finished = new Set(["done", "succeeded"]);
 const navigable = new Set(["overview", "work"]);
+const remoteLoopActions = new Set(["pause", "stop", "resume"]);
 
 function applyTheme(theme) {
   const root = document.documentElement;
@@ -91,12 +92,21 @@ function swapBoard(html) {
   if (active && board.contains(active)) {
     if (active.dataset.key) {
       focusKey = `[data-key="${CSS.escape(active.dataset.key)}"][data-action="${CSS.escape(active.dataset.action || "")}"]`;
+    } else if (active.dataset.accountAction && active.dataset.accountId) {
+      focusKey = `[data-account-action="${CSS.escape(active.dataset.accountAction)}"][data-account-id="${CSS.escape(active.dataset.accountId)}"]`;
+    } else if (active.dataset.accountAction) {
+      focusKey = `[data-account-action="${CSS.escape(active.dataset.accountAction)}"]`;
+    } else if (active.dataset.move && active.dataset.accountId) {
+      focusKey = `[data-move="${CSS.escape(active.dataset.move)}"][data-account-id="${CSS.escape(active.dataset.accountId)}"]`;
+    } else if (active.matches("[data-reserve-slider]") && active.dataset.accountId) {
+      focusKey = `[data-reserve-slider][data-account-id="${CSS.escape(active.dataset.accountId)}"]`;
     } else if (active.id) {
       focusKey = `#${CSS.escape(active.id)}`;
     } else if (active.matches("a[data-nav]")) {
       focusKey = `a[data-nav][href="${CSS.escape(active.getAttribute("href"))}"]`;
     }
   }
+  clearDragState();
   board.innerHTML = html;
   for (const id of open) {
     const details = document.getElementById(id);
@@ -213,7 +223,7 @@ async function readReply(response) {
   return response.json();
 }
 
-async function post(path, action, form) {
+async function post(path, payload, form) {
   const response = await fetch(new URL(path, api), {
     method: "POST",
     credentials: "same-origin",
@@ -221,18 +231,29 @@ async function post(path, action, form) {
       "Content-Type": "application/json",
       "X-Keepgoing-Form": form,
     },
-    body: JSON.stringify({ action }),
+    body: JSON.stringify(payload),
   });
   return readReply(response);
 }
 
 const review = {
   dialog: null,
+  scope: "loop",
   key: "",
   action: "",
   loop: "",
+  title: "",
+  payload: null,
   preview: null,
   mode: "confirm",
+};
+
+const reviewActionTitles = {
+  resume: "Resume",
+  pause: "Pause",
+  stop: "Stop",
+  own: "Pin to own list",
+  follow_standard: "Follow default order",
 };
 
 function reviewParts() {
@@ -281,7 +302,9 @@ async function prepare() {
   const parts = reviewParts();
   review.preview = null;
   review.mode = "confirm";
-  parts.title.textContent = `${review.action === "resume" ? "Resume" : review.action} ${review.loop}`;
+  parts.title.textContent =
+    review.title ||
+    `${reviewActionTitles[review.action] || review.action} ${review.loop}`.trim();
   parts.result.textContent = "";
   delete parts.result.dataset.outcome;
   showLines([[{ t: "Reviewing…" }]]);
@@ -304,11 +327,15 @@ async function prepare() {
       showResult({ outcome: "refused", text: "This panel is read-only." });
       return;
     }
-    const reply = await post(
-      `loops/${encodeURIComponent(review.key)}/prepare`,
-      review.action,
-      info.form,
-    );
+    const preparePath =
+      review.scope === "accounts"
+        ? "accounts/prepare"
+        : `loops/${encodeURIComponent(review.key)}/prepare`;
+    const prepareBody =
+      review.scope === "accounts"
+        ? { action: review.action, ...(review.payload || {}) }
+        : { action: review.action };
+    const reply = await post(preparePath, prepareBody, info.form);
     if (reply.preview) {
       review.preview = reply.preview;
       parts.title.textContent = reply.preview.title;
@@ -334,9 +361,13 @@ async function confirmChange() {
   }
   parts.confirm.disabled = true;
   try {
+    const confirmPath =
+      review.scope === "accounts"
+        ? "accounts/confirm"
+        : `loops/${encodeURIComponent(review.key)}/confirm`;
     const reply = await post(
-      `loops/${encodeURIComponent(review.key)}/confirm`,
-      review.action,
+      confirmPath,
+      { action: review.action },
       review.preview.form,
     );
     review.preview = null;
@@ -354,21 +385,26 @@ async function confirmChange() {
   } catch {
     showResult({
       outcome: "uncertain",
-      text: "Looptender did not answer; check the loop before trying again.",
+      text: "Looptender did not answer; check before trying again.",
     });
   }
 }
 
 function openReview(button) {
   if (document.body.dataset.mode === "remote") {
+    const action = button.dataset.action || "";
+    if (!remoteLoopActions.has(action)) return;
     const key = encodeURIComponent(button.dataset.key || "");
-    const target = `../loops/${key}#${button.dataset.action}`;
+    const target = `../loops/${key}#${encodeURIComponent(action)}`;
     location.assign(new URL(target, document.baseURI));
     return;
   }
+  review.scope = "loop";
   review.key = button.dataset.key;
   review.action = button.dataset.action;
   review.loop = button.dataset.loop || "";
+  review.title = "";
+  review.payload = null;
   review.dialog.showModal();
   prepare();
 }
@@ -389,6 +425,55 @@ async function detectMode() {
   } catch {}
 }
 
+function openAccountReview(action, payload, title) {
+  if (document.body.dataset.mode === "remote") return;
+  review.scope = "accounts";
+  review.key = "";
+  review.action = action;
+  review.loop = "";
+  review.title = title;
+  review.payload = payload;
+  review.dialog.showModal();
+  prepare();
+}
+
+function accountRowIDs() {
+  return [...document.querySelectorAll("#board table.accounts tbody tr[data-account-id]")]
+    .map((row) => row.dataset.accountId)
+    .filter(Boolean);
+}
+
+function moveAccountOrder(id, direction) {
+  const ids = accountRowIDs();
+  const index = ids.indexOf(id);
+  if (index < 0) return;
+  const target = direction === "up" ? index - 1 : index + 1;
+  if (target < 0 || target >= ids.length) return;
+  const next = [...ids];
+  [next[index], next[target]] = [next[target], next[index]];
+  openAccountReview("set_account_order", { ids: next }, "Save account priority order");
+}
+
+function reorderAccountRows(sourceID, targetID) {
+  const ids = accountRowIDs();
+  const from = ids.indexOf(sourceID);
+  const to = ids.indexOf(targetID);
+  if (from < 0 || to < 0 || from === to) return;
+  const next = [...ids];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  openAccountReview("set_account_order", { ids: next }, "Save account priority order");
+}
+
+let draggedAccountID = "";
+
+function clearDragState() {
+  draggedAccountID = "";
+  for (const row of document.querySelectorAll("#board table.accounts tbody tr")) {
+    row.classList.remove("dragging", "drag-over");
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   applyTheme(storedTheme());
   detectMode();
@@ -402,10 +487,41 @@ document.addEventListener("DOMContentLoaded", () => {
   document
     .getElementById("review-confirm")
     .addEventListener("click", confirmChange);
-  document.getElementById("board").addEventListener("click", (event) => {
+  const board = document.getElementById("board");
+  board.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action]");
     if (button) {
       openReview(button);
+      return;
+    }
+    const accountButton = event.target.closest("button[data-account-action]");
+    if (accountButton) {
+      const action = accountButton.dataset.accountAction;
+      if (action === "set_default_route_order") {
+        const enabled = accountButton.dataset.next === "true";
+        openAccountReview(
+          action,
+          { enabled },
+          enabled ? "Enable default route order" : "Disable default route order",
+        );
+        return;
+      }
+      if (action === "set_account_reserve") {
+        const control = accountButton.closest(".reserve-control");
+        const slider = control && control.querySelector("[data-reserve-slider]");
+        if (!slider) return;
+        const reservePercent = Number(slider.value);
+        openAccountReview(
+          action,
+          { account: accountButton.dataset.accountId, reservePercent },
+          `Change personal usage reserve for ${accountButton.dataset.accountLabel || accountButton.dataset.accountId}`,
+        );
+        return;
+      }
+    }
+    const moveButton = event.target.closest("button[data-move]");
+    if (moveButton && !moveButton.disabled) {
+      moveAccountOrder(moveButton.dataset.accountId, moveButton.dataset.move);
       return;
     }
     const link = event.target.closest("a[data-nav]");
@@ -421,6 +537,64 @@ document.addEventListener("DOMContentLoaded", () => {
       navigate(link.getAttribute("href"), true);
     }
   });
+  board.addEventListener("input", (event) => {
+    const slider = event.target.closest("[data-reserve-slider]");
+    if (!slider) return;
+    const control = slider.closest(".reserve-control");
+    if (!control) return;
+    const output = control.querySelector("[data-reserve-value]");
+    const save = control.querySelector('[data-account-action="set_account_reserve"]');
+    if (output) output.textContent = `${slider.value}%`;
+    if (save) save.hidden = Number(slider.value) === Number(slider.dataset.saved);
+  });
+  board.addEventListener("dragstart", (event) => {
+    const row = event.target.closest("table.accounts tbody tr[data-account-id]");
+    if (
+      document.body.dataset.mode === "remote" ||
+      !row ||
+      event.target.closest("input, button")
+    ) {
+      event.preventDefault();
+      return;
+    }
+    draggedAccountID = row.dataset.accountId || "";
+    if (!draggedAccountID) return;
+    row.classList.add("dragging");
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", draggedAccountID);
+    }
+  });
+  board.addEventListener("dragover", (event) => {
+    if (!draggedAccountID) return;
+    const row = event.target.closest("table.accounts tbody tr[data-account-id]");
+    if (!row || row.dataset.accountId === draggedAccountID) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    for (const other of board.querySelectorAll("table.accounts tbody tr.drag-over")) {
+      if (other !== row) other.classList.remove("drag-over");
+    }
+    row.classList.add("drag-over");
+  });
+  board.addEventListener("dragleave", (event) => {
+    const row = event.target.closest("table.accounts tbody tr[data-account-id]");
+    if (row && !row.contains(event.relatedTarget)) {
+      row.classList.remove("drag-over");
+    }
+  });
+  board.addEventListener("drop", (event) => {
+    if (!draggedAccountID) return;
+    const row = event.target.closest("table.accounts tbody tr[data-account-id]");
+    const sourceID = draggedAccountID;
+    clearDragState();
+    if (!row) return;
+    event.preventDefault();
+    const targetID = row.dataset.accountId || "";
+    if (targetID && targetID !== sourceID) {
+      reorderAccountRows(sourceID, targetID);
+    }
+  });
+  board.addEventListener("dragend", clearDragState);
   shownPage.at = location.pathname + location.search;
   window.addEventListener("popstate", () => {
     const now = location.pathname + location.search;

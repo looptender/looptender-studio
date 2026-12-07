@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -175,6 +176,25 @@ func (s *Schema) check(node map[string]any, value any, path string, problems *[]
 			got, _ := n.Float64()
 			if got < arg.(float64) {
 				fail("%v is below the minimum %v", n, arg)
+			}
+		case "maximum":
+			n, ok := value.(json.Number)
+			if !ok {
+				continue
+			}
+			got, _ := n.Float64()
+			if got > arg.(float64) {
+				fail("%v is above the maximum %v", n, arg)
+			}
+		case "multipleOf":
+			n, ok := value.(json.Number)
+			if !ok {
+				continue
+			}
+			got, _ := n.Float64()
+			step := arg.(float64)
+			if step > 0 && math.Abs(math.Mod(got, step)) > 1e-9 {
+				fail("%v is not a multiple of %v", n, arg)
 			}
 		default:
 			if !ignoredKeywords[keyword] {

@@ -335,3 +335,60 @@ func TestSkillsPageShowsNoPathsAndLiesInTheNav(t *testing.T) {
 		t.Errorf("skills is not the current page")
 	}
 }
+
+func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
+	core := fixturecore.New(nil)
+	h := studio.New(core)
+	body := get(t, h, "/accounts").Body.String()
+	for _, want := range []string{
+		`role="switch"`,
+		`aria-checked="false"`,
+		`data-account-action="set_default_route_order"`,
+		`data-account-id="acct-1" draggable="true"`,
+		`min="0" max="50" step="5" value="15"`,
+		`aria-label="Personal usage reserve for claude-a"`,
+		`aria-label="Move claude-a up" disabled`,
+		`aria-label="Move Grok Build down" disabled`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/accounts lacks %q", want)
+		}
+	}
+	prepRaw, err := core.PrepareAccount(context.Background(), "s", json.RawMessage(`{"action":"set_default_route_order","enabled":true}`), "form-session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prep studio.ChangeReply
+	if err := json.Unmarshal(prepRaw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("prepare failed: %s %v", prepRaw, err)
+	}
+	if _, err := core.ConfirmAccount(context.Background(), "s", json.RawMessage(`{"action":"set_default_route_order"}`), prep.Preview.Form); err != nil {
+		t.Fatal(err)
+	}
+	body = get(t, h, "/accounts").Body.String()
+	for _, want := range []string{`aria-checked="true"`, `data-default-route-order="true"`, `>Linked<`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("linked /accounts lacks %q", want)
+		}
+	}
+}
+
+func TestLoopDetailRendersRoutePinControls(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	apiBody := get(t, h, "/?loop=k-api").Body.String()
+	for _, want := range []string{`data-route-mode="standard"`, "Follows default route order", `data-action="own"`, "Pin to own list…"} {
+		if !strings.Contains(apiBody, want) {
+			t.Errorf("/?loop=k-api lacks %q", want)
+		}
+	}
+	docsBody := get(t, h, "/?loop=k-docs").Body.String()
+	for _, want := range []string{`data-route-mode="own"`, "Pinned to own route list", `data-action="follow_standard"`, "Follow default order…"} {
+		if !strings.Contains(docsBody, want) {
+			t.Errorf("/?loop=k-docs lacks %q", want)
+		}
+	}
+	pausedBody := get(t, h, "/?loop=k-paused").Body.String()
+	if !strings.Contains(pausedBody, "No other routes") || strings.Contains(pausedBody, `data-action="own"`) || strings.Contains(pausedBody, `data-action="follow_standard"`) {
+		t.Errorf("/?loop=k-paused should show No other routes without route pin buttons")
+	}
+}

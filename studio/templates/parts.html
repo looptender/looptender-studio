@@ -65,6 +65,12 @@
 </dl>
 <h3>Route</h3>
 <p class="ld-route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</p>
+{{if or .RouteModeLabel .RouteActions}}
+<div class="ld-route-pin">
+{{with .RouteModeLabel}}<span class="chip route-mode-chip" data-route-mode="{{$.RouteMode}}">{{.}}</span>{{end}}
+{{range .RouteActions}}<button type="button" class="btn quiet" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}">{{.Label}}</button>{{end}}
+</div>
+{{end}}
 {{if or .Items .Folded}}
 <h3>Lanes</h3>
 {{if or .Items .Omitted}}<ul class="ld-lanes">

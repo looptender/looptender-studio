@@ -343,3 +343,44 @@ func TestOverviewLanesShowTitleContextAndClickThrough(t *testing.T) {
 		t.Errorf("folded failed lane = %+v", loop.Folded[0])
 	}
 }
+
+func TestBuildBoardMapsRoutingOrderReserveAndLoopRoutePin(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	snap := Snapshot{
+		SchemaVersion: SchemaVersion,
+		ReadAt:        now,
+		Complete:      true,
+		Accounts: AccountsPart{
+			State:             "available",
+			Complete:          true,
+			DefaultRouteOrder: true,
+			Items: []Account{
+				{ID: "a1", Label: "claude-a", Provider: "claude-code", State: "reported", ReservePercent: 25},
+				{ID: "a2", Label: "codex-a", Provider: "codex", State: "reported", ReservePercent: 73},
+			},
+		},
+		Loops: []Loop{
+			{Key: "k-1", Name: "example-api", State: "supervising", Phrase: "Supervising", RouteMode: "standard", RouteCan: []string{"own"}},
+			{Key: "k-2", Name: "example-docs", State: "supervising", Phrase: "Supervising", RouteMode: "own", RouteCan: []string{"follow_standard"}},
+		},
+	}
+	b := buildBoard(snap, now, "k-1")
+	if !b.DefaultRouteOrder {
+		t.Fatal("want DefaultRouteOrder true")
+	}
+	if len(b.Accounts) != 2 {
+		t.Fatalf("accounts = %d", len(b.Accounts))
+	}
+	if b.Accounts[0].ID != "a1" || b.Accounts[0].Rank != 1 || b.Accounts[0].CanMoveUp || !b.Accounts[0].CanMoveDown || b.Accounts[0].ReservePercent != 25 {
+		t.Errorf("first account = %+v", b.Accounts[0])
+	}
+	if b.Accounts[1].ID != "a2" || b.Accounts[1].Rank != 2 || !b.Accounts[1].CanMoveUp || b.Accounts[1].CanMoveDown || b.Accounts[1].ReservePercent != 50 {
+		t.Errorf("second account = %+v", b.Accounts[1])
+	}
+	if b.Selected == nil || b.Selected.RouteModeLabel != "Follows default route order" || len(b.Selected.RouteActions) != 1 || b.Selected.RouteActions[0].Action != "own" {
+		t.Errorf("selected loop route = %+v", b.Selected)
+	}
+	if b.Loops[1].RouteModeLabel != "Pinned to own route list" || len(b.Loops[1].RouteActions) != 1 || b.Loops[1].RouteActions[0].Action != "follow_standard" {
+		t.Errorf("second loop route = %+v", b.Loops[1])
+	}
+}

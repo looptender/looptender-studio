@@ -346,3 +346,68 @@ func TestSkillsMatchTheContractAndWithholdPaths(t *testing.T) {
 		t.Errorf("paths with identifiers: %s", shown)
 	}
 }
+
+func TestAccountsPrepareConfirmAndLoopRoutePin(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+	srv := httptest.NewServer(c.API())
+	defer srv.Close()
+	postJSON := func(path, body, form string) (*http.Response, []byte) {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Keepgoing-Form", form)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var raw json.RawMessage
+		_ = json.NewDecoder(resp.Body).Decode(&raw)
+		return resp, raw
+	}
+	resp, raw := postJSON("/accounts/prepare", `{"action":"set_default_route_order","enabled":true}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("prepare default route order: %d", resp.StatusCode)
+	}
+	var prep studio.ChangeReply
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("want preview, got %s", raw)
+	}
+	badResp, _ := postJSON("/accounts/confirm", `{"action":"set_default_route_order","enabled":true}`, prep.Preview.Form)
+	if badResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("confirm with extra field = %d, want 400", badResp.StatusCode)
+	}
+	resp, raw = postJSON("/accounts/confirm", `{"action":"set_default_route_order"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"done"`) {
+		t.Fatalf("confirm default route order = %d %s", resp.StatusCode, raw)
+	}
+	snapRaw := valid(t, "snapshot")(c.Snapshot(ctx))
+	if !strings.Contains(string(snapRaw), `"defaultRouteOrder":true`) {
+		t.Errorf("snapshot lacks defaultRouteOrder:true: %s", snapRaw)
+	}
+	c.SetPerson(false)
+	_, raw = postJSON("/accounts/prepare", `{"action":"set_account_reserve","account":"acct-1","reservePercent":5}`, "form-session-1")
+	if !strings.Contains(string(raw), `"refused"`) {
+		t.Errorf("lowering reserve without person should be refused, got %s", raw)
+	}
+	_, raw = postJSON("/accounts/prepare", `{"action":"set_account_reserve","account":"acct-1","reservePercent":25}`, "form-session-1")
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("raising reserve without person should preview, got %s", raw)
+	}
+	_, raw = postJSON("/accounts/confirm", `{"action":"set_account_reserve"}`, prep.Preview.Form)
+	if !strings.Contains(string(raw), `"done"`) {
+		t.Fatalf("confirm raised reserve failed: %s", raw)
+	}
+	c.SetPerson(true)
+	_, raw = postJSON("/loops/k-api/prepare", `{"action":"own"}`, "form-session-1")
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("prepare loop own failed: %s", raw)
+	}
+	_, raw = postJSON("/loops/k-api/confirm", `{"action":"own"}`, prep.Preview.Form)
+	if !strings.Contains(string(raw), `"done"`) {
+		t.Fatalf("confirm loop own failed: %s", raw)
+	}
+	snapRaw = valid(t, "snapshot")(c.Snapshot(ctx))
+	if !strings.Contains(string(snapRaw), `"routeMode":"own"`) {
+		t.Errorf("snapshot should reflect pinned loop: %s", snapRaw)
+	}
+}

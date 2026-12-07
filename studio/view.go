@@ -65,14 +65,19 @@ type UsageCard struct {
 }
 
 type AccountView struct {
-	Label    string
-	Provider string
-	Windows  []Cell
-	Resets   Cell
-	Burn     Cell
-	RunsOut  Cell
-	Loops    Cell
-	Read     Cell
+	ID             string
+	Label          string
+	Provider       string
+	Windows        []Cell
+	Resets         Cell
+	Burn           Cell
+	RunsOut        Cell
+	Loops          Cell
+	Read           Cell
+	ReservePercent int
+	Rank           int
+	CanMoveUp      bool
+	CanMoveDown    bool
 }
 
 type LaneView struct {
@@ -86,22 +91,25 @@ type LaneView struct {
 }
 
 type LoopView struct {
-	Key      string
-	Name     string
-	Reason   string
-	Route    []string
-	Account  Cell
-	State    Cell
-	Cadence  []string
-	Burn     Cell
-	Lanes    Cell
-	Checked  Cell
-	Wakes    *Wakes
-	Items    []LaneView
-	Folded   []LaneView
-	Omitted  int
-	Actions  []ActionView
-	Selected bool
+	Key            string
+	Name           string
+	Reason         string
+	Route          []string
+	RouteMode      string
+	RouteModeLabel string
+	RouteActions   []ActionView
+	Account        Cell
+	State          Cell
+	Cadence        []string
+	Burn           Cell
+	Lanes          Cell
+	Checked        Cell
+	Wakes          *Wakes
+	Items          []LaneView
+	Folded         []LaneView
+	Omitted        int
+	Actions        []ActionView
+	Selected       bool
 }
 
 type Wakes struct {
@@ -112,22 +120,23 @@ type Wakes struct {
 }
 
 type Board struct {
-	Error       string
-	Build       string
-	ReadAge     string
-	Partial     *Note
-	Counts      string
-	Needs       []NeedView
-	Usage       []UsageCard
-	WindowNames []string
-	Accounts    []AccountView
-	Reading     int
-	NoReading   []string
-	Loops       []LoopView
-	Resting     []LoopView
-	Inactive    int
-	Archived    int
-	Selected    *LoopView
+	Error             string
+	Build             string
+	ReadAge           string
+	Partial           *Note
+	Counts            string
+	Needs             []NeedView
+	Usage             []UsageCard
+	WindowNames       []string
+	DefaultRouteOrder bool
+	Accounts          []AccountView
+	Reading           int
+	NoReading         []string
+	Loops             []LoopView
+	Resting           []LoopView
+	Inactive          int
+	Archived          int
+	Selected          *LoopView
 }
 
 const dash = "—"
@@ -159,8 +168,14 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		}
 	}
 	b.WindowNames = windowNames(snap.Accounts.Items)
-	for _, a := range snap.Accounts.Items {
-		b.Accounts = append(b.Accounts, buildAccount(a, b.WindowNames, now, notes))
+	b.DefaultRouteOrder = snap.Accounts.DefaultRouteOrder
+	totalAccounts := len(snap.Accounts.Items)
+	for i, a := range snap.Accounts.Items {
+		av := buildAccount(a, b.WindowNames, now, notes)
+		av.Rank = i + 1
+		av.CanMoveUp = i > 0
+		av.CanMoveDown = i+1 < totalAccounts
+		b.Accounts = append(b.Accounts, av)
 		b.Usage = append(b.Usage, usageCard(a))
 		if a.State == "reported" {
 			b.Reading++
@@ -362,7 +377,7 @@ func windowNames(accounts []Account) []string {
 }
 
 func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet) AccountView {
-	v := AccountView{Label: a.Label, Provider: providerName(a)}
+	v := AccountView{ID: a.ID, Label: a.Label, Provider: providerName(a), ReservePercent: clampReserve(a.ReservePercent)}
 	if strings.EqualFold(v.Provider, a.Label) {
 		v.Provider = ""
 	}
@@ -509,17 +524,20 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 	}
 	class := stateClass(stateGroups, l.State)
 	v := LoopView{
-		Key:     l.Key,
-		Name:    l.Name,
-		Reason:  l.Reason,
-		Route:   nonEmpty(l.Account, firstNonEmpty(l.Model, l.ProviderName, l.Provider)),
-		State:   Cell{Value: phrase, Class: class, Note: notes.note(l.Reason)},
-		Cadence: cadence(class, l.Inactive || l.Archived),
-		Account: muted,
-		Burn:    muted,
-		Checked: muted,
-		Omitted: l.Lanes.Omitted,
-		Actions: loopActions(l),
+		Key:            l.Key,
+		Name:           l.Name,
+		Reason:         l.Reason,
+		Route:          nonEmpty(l.Account, firstNonEmpty(l.Model, l.ProviderName, l.Provider)),
+		RouteMode:      l.RouteMode,
+		RouteModeLabel: routeModeLabels[l.RouteMode],
+		RouteActions:   loopRouteActions(l),
+		State:          Cell{Value: phrase, Class: class, Note: notes.note(l.Reason)},
+		Cadence:        cadence(class, l.Inactive || l.Archived),
+		Account:        muted,
+		Burn:           muted,
+		Checked:        muted,
+		Omitted:        l.Lanes.Omitted,
+		Actions:        loopActions(l),
 	}
 	if l.Account != "" {
 		v.Account = Cell{Value: l.Account}
@@ -634,6 +652,37 @@ func foldedLane(lane Lane, availability string) bool {
 const wakesHint = "Messages Looptender sent to keep this loop going; it stops at the cap."
 
 var actionLabels = map[string]string{"pause": "Pause", "stop": "Stop…", "resume": "Resume…"}
+
+var routeModeLabels = map[string]string{
+	"standard": "Follows default route order",
+	"own":      "Pinned to own route list",
+	"none":     "No other routes",
+}
+
+var routeActionLabels = map[string]string{
+	"own":             "Pin to own list…",
+	"follow_standard": "Follow default order…",
+}
+
+func clampReserve(p int) int {
+	if p < 0 {
+		return 0
+	}
+	if p > 50 {
+		return 50
+	}
+	return p - (p % 5)
+}
+
+func loopRouteActions(l Loop) []ActionView {
+	var out []ActionView
+	for _, a := range []string{"own", "follow_standard"} {
+		if slices.Contains(l.RouteCan, a) {
+			out = append(out, ActionView{Action: a, Label: routeActionLabels[a], Loop: l.Name})
+		}
+	}
+	return out
+}
 
 func loopActions(l Loop) []ActionView {
 	var out []ActionView
