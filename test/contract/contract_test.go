@@ -30,6 +30,18 @@ func TestValidateAcceptsTheContractExample(t *testing.T) {
 	if err := s.Validate("workActionReply", []byte(workReply)); err != nil {
 		t.Fatalf("valid workActionReply refused: %v", err)
 	}
+	laneDiff := `{"schemaVersion":2,"readAt":"2026-12-08T09:00:00Z","loop":"k-api","lane":"docs-page","header":{"provider":"claude-code","providerName":"Claude Code","model":"claude-sonnet-5-5","effort":"high","accountId":"acct-1","accountLabel":"claude-a","quotaState":"reported","reservePercent":15,"reserveStatus":"ok","windows":[{"name":"5h","usedPercent":64}]},"branch":"cb/docs-page","base":"origin/main","baseResolved":true,"ahead":2,"behind":0,"dirty":false,"stagedFiles":0,"unstagedFiles":0,"untrackedFiles":0,"files":[{"path":"docs/index.md","status":"modified","additions":12,"deletions":3}],"diff":"@@ -1,2 +1,3 @@\n+hello\n","diffBytes":21,"diffLines":2,"truncated":false,"pr":{"status":"open","repo":"example-org/example-app","number":42,"url":"https://github.com/example-org/example-app/pull/42","prState":"OPEN","draft":false,"checks":{"summary":"all_passed","passed":9,"failed":0,"running":0,"unknown":0,"total":9}}}`
+	if err := s.Validate("laneDiffDoc", []byte(laneDiff)); err != nil {
+		t.Fatalf("valid laneDiffDoc refused: %v", err)
+	}
+	reauthReq := `{"account":"acct-3","attemptId":"0123456789abcdef0123456789abcdef"}`
+	if err := s.Validate("accountReauthAttemptRequest", []byte(reauthReq)); err != nil {
+		t.Fatalf("valid accountReauthAttemptRequest refused: %v", err)
+	}
+	reauthConnect := `{"id":"0123456789abcdef0123456789abcdef","accountId":"acct-3","provider":"codex","state":"running","expiresAt":"2026-12-08T09:10:00Z","authorizationUrl":"https://auth.example.com/login"}`
+	if err := s.Validate("accountConnect", []byte(reauthConnect)); err != nil {
+		t.Fatalf("valid accountConnect refused: %v", err)
+	}
 }
 
 func TestValidateReportsEachKindOfMistake(t *testing.T) {
@@ -54,6 +66,8 @@ func TestValidateReportsEachKindOfMistake(t *testing.T) {
 		{"bad work new action", "workNewConfirmRequest", `{"action":"delete_lane"}`, "want launch_lane"},
 		{"bad work action", "workActionPrepareRequest", `{"action":"approve_all"}`, "is not one of"},
 		{"bad work event kind", "workEvent", `{"version":1,"seq":1,"at":"2026-12-08T09:00:00Z","provider":"acp","kind":"unknown.kind"}`, "is not one of"},
+		{"bad lane reserveStatus", "laneHeader", `{"provider":"codex","providerName":"Codex","quotaState":"reported","reserveStatus":"broken","windows":[]}`, "is not one of"},
+		{"bad reauth attemptId", "accountReauthAttemptRequest", `{"account":"acct-3","attemptId":"not-hex"}`, "does not match"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

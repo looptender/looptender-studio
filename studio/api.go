@@ -175,6 +175,23 @@ type Preview struct {
 	Confirm   string       `json:"confirm"`
 	Form      string       `json:"form"`
 	ExpiresAt time.Time    `json:"expiresAt"`
+	AttemptID string       `json:"attemptId,omitempty"`
+}
+
+type AccountConnect struct {
+	ID                 string    `json:"id"`
+	AccountID          string    `json:"accountId"`
+	Provider           string    `json:"provider"`
+	State              string    `json:"state"`
+	Reason             string    `json:"reason,omitempty"`
+	ExpiresAt          time.Time `json:"expiresAt"`
+	ConnectedAccountID string    `json:"connectedAccountId,omitempty"`
+	AuthorizationURL   string    `json:"authorizationUrl,omitempty"`
+}
+
+type AccountReauthAttemptRequest struct {
+	Account   string `json:"account"`
+	AttemptID string `json:"attemptId"`
 }
 
 type Result struct {
@@ -185,9 +202,10 @@ type Result struct {
 }
 
 type ChangeReply struct {
-	SchemaVersion int      `json:"schemaVersion"`
-	Preview       *Preview `json:"preview,omitempty"`
-	Result        *Result  `json:"result,omitempty"`
+	SchemaVersion int             `json:"schemaVersion"`
+	Preview       *Preview        `json:"preview,omitempty"`
+	Result        *Result         `json:"result,omitempty"`
+	Connect       *AccountConnect `json:"connect,omitempty"`
 }
 
 type MemoryBackend interface {
@@ -528,4 +546,81 @@ type WorkActionReply struct {
 	Passkey   bool               `json:"passkey,omitempty"`
 	Challenge string             `json:"challenge,omitempty"`
 	Options   any                `json:"options,omitempty"`
+}
+
+type LaneHeader struct {
+	Provider       string     `json:"provider"`
+	ProviderName   string     `json:"providerName"`
+	Route          string     `json:"route,omitempty"`
+	Model          string     `json:"model,omitempty"`
+	Effort         string     `json:"effort,omitempty"`
+	AccountID      string     `json:"accountId,omitempty"`
+	AccountLabel   string     `json:"accountLabel,omitempty"`
+	QuotaState     string     `json:"quotaState"`
+	QuotaText      string     `json:"quotaText,omitempty"`
+	Freshness      string     `json:"freshness,omitempty"`
+	ObservedAt     *time.Time `json:"observedAt,omitempty"`
+	ReservePercent int        `json:"reservePercent,omitempty"`
+	ReserveStatus  string     `json:"reserveStatus"`
+	Windows        []Window   `json:"windows"`
+}
+
+type LanePRChecks struct {
+	Summary      string `json:"summary"`
+	Completeness string `json:"completeness,omitempty"`
+	Passed       int    `json:"passed"`
+	Failed       int    `json:"failed"`
+	Running      int    `json:"running"`
+	Unknown      int    `json:"unknown"`
+	Total        int    `json:"total"`
+}
+
+type LanePR struct {
+	Status         string        `json:"status"`
+	Repo           string        `json:"repo,omitempty"`
+	Number         int           `json:"number,omitempty"`
+	URL            string        `json:"url,omitempty"`
+	PRState        string        `json:"prState,omitempty"`
+	Draft          *bool         `json:"draft,omitempty"`
+	Mergeable      string        `json:"mergeable,omitempty"`
+	MergeState     string        `json:"mergeState,omitempty"`
+	ReviewDecision string        `json:"reviewDecision,omitempty"`
+	Freshness      string        `json:"freshness,omitempty"`
+	ObservedAt     *time.Time    `json:"observedAt,omitempty"`
+	Checks         *LanePRChecks `json:"checks,omitempty"`
+}
+
+type LaneDiffFile struct {
+	Path      string `json:"path"`
+	Status    string `json:"status"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Binary    bool   `json:"binary,omitempty"`
+}
+
+type LaneDiffDoc struct {
+	SchemaVersion  int            `json:"schemaVersion"`
+	ReadAt         time.Time      `json:"readAt"`
+	Loop           string         `json:"loop"`
+	Lane           string         `json:"lane"`
+	Header         LaneHeader     `json:"header"`
+	Branch         string         `json:"branch"`
+	Detached       bool           `json:"detached,omitempty"`
+	Base           string         `json:"base"`
+	BaseResolved   bool           `json:"baseResolved"`
+	Ahead          int            `json:"ahead"`
+	Behind         int            `json:"behind"`
+	Dirty          bool           `json:"dirty"`
+	StagedFiles    int            `json:"stagedFiles"`
+	UnstagedFiles  int            `json:"unstagedFiles"`
+	UntrackedFiles int            `json:"untrackedFiles"`
+	Files          []LaneDiffFile `json:"files"`
+	OmittedFiles   int            `json:"omittedFiles,omitempty"`
+	FilesTruncated bool           `json:"filesTruncated,omitempty"`
+	Diff           string         `json:"diff"`
+	DiffBytes      int            `json:"diffBytes"`
+	DiffLines      int            `json:"diffLines"`
+	Truncated      bool           `json:"truncated"`
+	DiffError      string         `json:"diffError,omitempty"`
+	PR             LanePR         `json:"pr"`
 }

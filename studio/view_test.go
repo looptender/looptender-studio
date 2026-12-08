@@ -286,11 +286,27 @@ func TestEndedWindowIsMutedInsteadOfLiveLimit(t *testing.T) {
 
 func TestAccountSurfacesFailedRefreshOnRow(t *testing.T) {
 	a := account(window("5h", 100, -time.Hour, nil))
+	a.ID = "acct-fail"
 	a.FailedRefreshAt = ptr(testNow.Add(-2 * time.Hour))
 	a.FailedRefreshText = "Login expired."
 	v := buildAccount(a, []string{"5h"}, testNow, &noteSet{})
 	if v.RefreshWarning != "Login expired. · 2h ago" {
 		t.Errorf("refresh warning = %q, want Login expired. · 2h ago", v.RefreshWarning)
+	}
+	if !v.NeedsReauth {
+		t.Errorf("expected NeedsReauth true for failed refresh")
+	}
+	stale := account(window("5h", 10, time.Hour, nil))
+	stale.ID = "acct-stale"
+	stale.Freshness = "stale"
+	if !buildAccount(stale, []string{"5h"}, testNow, &noteSet{}).NeedsReauth {
+		t.Errorf("expected NeedsReauth true for stale freshness")
+	}
+	healthy := account(window("5h", 10, time.Hour, nil))
+	healthy.ID = "acct-ok"
+	healthy.Freshness = "fresh"
+	if buildAccount(healthy, []string{"5h"}, testNow, &noteSet{}).NeedsReauth {
+		t.Errorf("expected NeedsReauth false for healthy account")
 	}
 }
 

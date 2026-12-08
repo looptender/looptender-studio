@@ -31,6 +31,7 @@ type pending struct {
 	enabled       bool
 	ids           []string
 	accountID     string
+	attemptID     string
 	reserveBefore int
 	reserveAfter  int
 	defaultBefore bool
@@ -51,8 +52,10 @@ type Core struct {
 	accounts          []studio.Account
 	lanes             map[string][]fixtureLane
 	workEvents        map[string][]studio.WorkEvent
+	workDiffs         map[string]studio.LaneDiffDoc
 	workActionForms   map[string]pendingWorkAction
 	workSubscribers   map[string]map[chan struct{}]struct{}
+	reauthAttempts    map[string]*studio.AccountConnect
 	revisions         map[string]int
 	pending           map[string]pending
 	subscribers       map[chan json.RawMessage]struct{}
@@ -110,8 +113,10 @@ func (c *Core) Reset() {
 		},
 		{
 			ID: "acct-3", Label: "codex-a", Provider: "codex", ProviderName: "Codex", State: "reported", Freshness: "fresh",
-			ObservedAt: at(now.Add(-2 * time.Minute)),
-			Loops:      []string{"example-batch"},
+			ObservedAt:        at(now.Add(-2 * time.Minute)),
+			FailedRefreshAt:   at(now.Add(-45 * time.Minute)),
+			FailedRefreshText: "Login expired.",
+			Loops:             []string{"example-batch"},
 			Windows: []studio.Window{
 				{Name: "5h", Kind: "five_hour", UsedPercent: pct(12), ResetsAt: at(now.Add(3 * time.Hour)), Burn: projected(2.5, now.Add(35*time.Hour), false)},
 				{Name: "week", Kind: "weekly", UsedPercent: pct(51), ResetsAt: at(now.Add(96 * time.Hour)), Burn: &studio.Burn{State: "not_enough_readings"}},
@@ -193,7 +198,9 @@ func (c *Core) Reset() {
 	}
 	c.lanes = fixtureLanes(now)
 	c.workEvents = initialWorkEvents(now)
+	c.workDiffs = initialWorkDiffs(now, c.accounts)
 	c.workActionForms = map[string]pendingWorkAction{}
+	c.reauthAttempts = map[string]*studio.AccountConnect{}
 	c.mu.Unlock()
 	c.broadcast()
 }
@@ -486,6 +493,15 @@ func parseAccountAction(body json.RawMessage, isPrepare bool) (studio.AccountAct
 			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Confirm takes only action."}
 		}
 		return req, nil
+	case "refresh_quota", "reauth":
+		if isPrepare {
+			if req.Account == "" || req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
+				return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid account CLI action request."}
+			}
+		} else if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
+			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Confirm takes only action."}
+		}
+		return req, nil
 	default:
 		return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Unknown account action."}
 	}
@@ -501,11 +517,16 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 	if form != c.form {
 		return nil, &Refusal{Status: http.StatusForbidden, Text: "The form value does not belong to this session."}
 	}
-	if c.changes != "all" {
+	if req.Action == "refresh_quota" || req.Action == "reauth" {
+		if !c.person || c.changes == "remote" || c.changes == "off" {
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session can refresh account quota or re-authenticate an account."}
+		}
+	} else if c.changes != "all" {
 		return refused("refused", "Accounts routing and reserve changes need --allow-changes.", false)
 	}
 	now := c.now().UTC()
-	var title, confirm string
+	var title, confirm, previewKey, attemptID string
+	previewKey = "accounts"
 	var lines [][]studio.TextPart
 	p := pending{key: "accounts", action: req.Action, revision: c.accountsRevision, expires: now.Add(2 * time.Minute), defaultBefore: c.defaultRouteOrder}
 	switch req.Action {
@@ -586,18 +607,63 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			{{T: fmt.Sprintf("Personal reserve: %d%% → %d%% across all reported windows on %s.", before, after, acc.Label)}},
 			{{T: "Evaluated against fresh structured window readings only; missing or stale readings never trigger a move."}},
 		}
+	case "refresh_quota":
+		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == req.Account })
+		if idx < 0 {
+			return nil, &Refusal{Status: http.StatusNotFound, Text: "No such account."}
+		}
+		acc := c.accounts[idx]
+		p.accountID = acc.ID
+		previewKey = acc.ID
+		title = "Retrieve usage for " + acc.Label + "?"
+		confirm = "Retrieve usage"
+		cmd := acc.Provider + " usage"
+		switch acc.Provider {
+		case "codex":
+			cmd = "codex app-server (account/rateLimits/read)"
+		case "claude-code":
+			cmd = "claude usage exchange (read-only, no model request)"
+		case "antigravity":
+			cmd = "antigravity /usage (read-only plan mode)"
+		}
+		lines = [][]studio.TextPart{
+			{{T: fmt.Sprintf("Reviewed CLI context: %s · %s (%s, isolated) — command: %s.", acc.ProviderName, acc.Label, acc.Provider, cmd)}},
+			{{T: "Reads subscription usage windows once without starting a model request or login."}},
+		}
+	case "reauth":
+		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == req.Account })
+		if idx < 0 {
+			return nil, &Refusal{Status: http.StatusNotFound, Text: "No such account."}
+		}
+		acc := c.accounts[idx]
+		p.accountID = acc.ID
+		c.nextForm++
+		attemptID = fmt.Sprintf("%032x", c.nextForm)
+		p.attemptID = attemptID
+		previewKey = acc.ID
+		title = "Re-authenticate " + acc.Label + "?"
+		confirm = "Start sign-in"
+		cmd := acc.Provider + " login"
+		if acc.Provider == "claude-code" {
+			cmd = "claude auth login"
+		}
+		lines = [][]studio.TextPart{
+			{{T: fmt.Sprintf("Reviewed CLI context: %s · %s (%s, isolated) — command: %s.", acc.ProviderName, acc.Label, acc.Provider, cmd)}},
+			{{T: "Starts the isolated provider sign-in flow on this device. Complete sign-in personally in your browser."}},
+		}
 	}
 	c.nextForm++
 	token := "review-" + strconv.Itoa(c.nextForm)
 	c.pending[token] = p
 	return reply(studio.ChangeReply{Preview: &studio.Preview{
 		Action:    req.Action,
-		Key:       "accounts",
+		Key:       previewKey,
 		Title:     title,
 		Lines:     lines,
 		Confirm:   confirm,
 		Form:      token,
 		ExpiresAt: now.Add(2 * time.Minute),
+		AttemptID: attemptID,
 	}})
 }
 
@@ -609,15 +675,22 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 	c.mu.Lock()
 	p, ok := c.pending[form]
 	delete(c.pending, form)
+	if req.Action == "refresh_quota" || req.Action == "reauth" {
+		if !c.person || c.changes == "remote" || c.changes == "off" {
+			c.mu.Unlock()
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session can refresh account quota or re-authenticate an account."}
+		}
+	}
 	if !ok || p.key != "accounts" || p.action != req.Action || c.now().After(p.expires) {
 		c.mu.Unlock()
 		return refused("review_again", "This review expired, was already used, or belongs to another page. Review again; nothing was changed.", true)
 	}
-	if c.accountsRevision != p.revision {
+	if req.Action != "refresh_quota" && req.Action != "reauth" && c.accountsRevision != p.revision {
 		c.mu.Unlock()
 		return refused("review_again", "Accounts changed since this review. Review again; nothing was changed.", true)
 	}
 	text := ""
+	var connect *studio.AccountConnect
 	switch req.Action {
 	case "set_default_route_order":
 		if !c.person {
@@ -669,10 +742,102 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 		c.accounts[idx].ReservePercent = p.reserveAfter
 		c.accountsRevision++
 		text = fmt.Sprintf("Personal reserve for %s set to %d%%.", c.accounts[idx].Label, p.reserveAfter)
+	case "refresh_quota":
+		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == p.accountID })
+		if idx < 0 {
+			c.mu.Unlock()
+			return refused("review_again", "That account is no longer in the catalog. Read Accounts again.", true)
+		}
+		now := c.now().UTC().Truncate(time.Second)
+		c.accounts[idx].ObservedAt = at(now)
+		c.accounts[idx].Freshness = "fresh"
+		c.accounts[idx].FailedRefreshAt = nil
+		c.accounts[idx].FailedRefreshText = ""
+		text = fmt.Sprintf("Refreshed usage reading for %s.", c.accounts[idx].Label)
+	case "reauth":
+		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == p.accountID })
+		if idx < 0 {
+			c.mu.Unlock()
+			return refused("review_again", "That account is no longer in the catalog. Read Accounts again.", true)
+		}
+		acc := c.accounts[idx]
+		now := c.now().UTC().Truncate(time.Second)
+		att := &studio.AccountConnect{
+			ID:               p.attemptID,
+			AccountID:        acc.ID,
+			Provider:         acc.Provider,
+			State:            "running",
+			ExpiresAt:        now.Add(10 * time.Minute),
+			AuthorizationURL: "https://auth.example.com/sign-in/" + p.attemptID[:8],
+		}
+		c.reauthAttempts[p.attemptID] = att
+		cp := *att
+		connect = &cp
+		text = "Provider sign-in started for " + acc.Label + ". Complete sign-in personally in your browser."
 	}
 	c.mu.Unlock()
 	c.broadcast()
-	return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: text}})
+	return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: text}, Connect: connect})
+}
+
+func (c *Core) AccountReauthAttempt(_ context.Context, _ string, body json.RawMessage, form string, cancel bool) (json.RawMessage, error) {
+	var req studio.AccountReauthAttemptRequest
+	if err := json.Unmarshal(body, &req); err != nil || req.Account == "" || req.AttemptID == "" {
+		return nil, &Refusal{Status: http.StatusBadRequest, Text: "Invalid re-auth attempt request."}
+	}
+	c.mu.Lock()
+	if form != c.form {
+		c.mu.Unlock()
+		return nil, &Refusal{Status: http.StatusForbidden, Text: "The form value does not belong to this session."}
+	}
+	if !c.person || c.changes == "remote" || c.changes == "off" {
+		c.mu.Unlock()
+		return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session can inspect or cancel account sign-in."}
+	}
+	idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == req.Account })
+	if idx < 0 {
+		c.mu.Unlock()
+		return nil, &Refusal{Status: http.StatusNotFound, Text: "No such account."}
+	}
+	att, ok := c.reauthAttempts[req.AttemptID]
+	if !ok || att.AccountID != req.Account {
+		c.mu.Unlock()
+		return refused("refused", "No such sign-in attempt.", false)
+	}
+	var res *studio.Result
+	if cancel && att.State == "running" {
+		att.State = "cancelled"
+		att.Reason = "Cancelled by a person."
+		res = &studio.Result{Outcome: "done", Text: "Cancelled provider sign-in for " + c.accounts[idx].Label + "."}
+	} else if att.State == "completed" {
+		res = &studio.Result{Outcome: "done", Text: "Signed in to " + c.accounts[idx].Label + "."}
+	}
+	cp := *att
+	c.mu.Unlock()
+	return reply(studio.ChangeReply{Connect: &cp, Result: res})
+}
+
+func (c *Core) CompleteReauth(attemptID string) error {
+	c.mu.Lock()
+	att, ok := c.reauthAttempts[attemptID]
+	if !ok {
+		c.mu.Unlock()
+		return errors.New("no such reauth attempt")
+	}
+	att.State = "completed"
+	att.ConnectedAccountID = att.AccountID
+	now := c.now().UTC().Truncate(time.Second)
+	for i := range c.accounts {
+		if c.accounts[i].ID == att.AccountID {
+			c.accounts[i].FailedRefreshAt = nil
+			c.accounts[i].FailedRefreshText = ""
+			c.accounts[i].Freshness = "fresh"
+			c.accounts[i].ObservedAt = at(now)
+		}
+	}
+	c.mu.Unlock()
+	c.broadcast()
+	return nil
 }
 
 func (c *Core) SetChanges(mode string) {
