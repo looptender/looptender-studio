@@ -45,6 +45,80 @@
 <button type="button" class="btn primary" id="review-confirm">Confirm</button>
 </div>
 </dialog>
+{{if and (eq .View "work") .Work .Work.Supported}}
+<dialog id="work-new-dialog" class="work-new-dialog" aria-labelledby="work-new-title">
+<form id="work-new-form" class="work-new-form">
+<div class="work-new-head">
+<h2 id="work-new-title">New lane</h2>
+<button type="button" class="icon-btn" id="work-new-close" aria-label="Close New lane">{{template "icon" "close"}}</button>
+</div>
+<p class="work-new-lead">Start one bounded headless lane on this device. Nothing runs until you review and confirm.</p>
+<div class="work-new-field">
+<label for="work-new-parent">Coordinator</label>
+<select id="work-new-parent" name="parent" required></select>
+</div>
+<div class="work-new-field">
+<label for="work-new-repo">Tracked repository</label>
+<input id="work-new-repo" name="repo" type="text" required placeholder="/path/to/repository" autocomplete="off">
+</div>
+<div class="work-new-row">
+<div class="work-new-field">
+<label for="work-new-branch">New branch</label>
+<input id="work-new-branch" name="branch" type="text" required placeholder="cb/lane-task" autocomplete="off">
+</div>
+<div class="work-new-field">
+<label for="work-new-base">Base ref</label>
+<input id="work-new-base" name="base" type="text" value="origin/main" placeholder="origin/main" autocomplete="off">
+</div>
+</div>
+<div class="work-new-row">
+<div class="work-new-field">
+<label for="work-new-route-mode">Route</label>
+<select id="work-new-route-mode" name="routeMode">
+<option value="">Standard route order (default)</option>
+<option value="primary">Coordinator primary route</option>
+<option value="custom">Named route…</option>
+</select>
+</div>
+<div class="work-new-field">
+<label for="work-new-id">Lane ID <span class="work-new-opt">(optional)</span></label>
+<input id="work-new-id" name="id" type="text" placeholder="Derived from branch" pattern="[a-z0-9][a-z0-9-]{0,39}" autocomplete="off">
+</div>
+</div>
+<div class="work-new-field" id="work-new-route-custom-wrap" hidden>
+<label for="work-new-route-custom">Route name</label>
+<input id="work-new-route-custom" name="routeCustom" type="text" placeholder="e.g. claude-opus-high" autocomplete="off">
+</div>
+<div class="work-new-field">
+<label for="work-new-brief">Task brief</label>
+<textarea id="work-new-brief" name="brief" rows="4" required placeholder="Describe the bounded task, target files, and checks to run…"></textarea>
+</div>
+<p id="work-new-error" class="review-result" role="alert"></p>
+<div class="dialog-actions">
+<button type="button" class="btn" id="work-new-cancel">Cancel</button>
+<button type="submit" class="btn primary" id="work-new-prepare">Review launch…</button>
+</div>
+</form>
+<div id="work-new-review" class="work-new-review" hidden>
+<div class="work-new-head">
+<h2 id="work-new-review-title" tabindex="-1">Review lane launch</h2>
+<button type="button" class="icon-btn" id="work-new-review-close" aria-label="Close review">{{template "icon" "close"}}</button>
+</div>
+<dl id="work-new-review-facts" class="work-new-facts"></dl>
+<ul id="work-new-review-lines" class="review-lines"></ul>
+<div id="work-new-stronger" class="work-new-stronger" role="alert" hidden>
+<p class="work-new-stronger-head">{{template "icon" "warn"}}<span>Stronger route than coordinator</span></p>
+<p id="work-new-stronger-text" class="work-new-stronger-text"></p>
+<label class="work-new-stronger-check"><input type="checkbox" id="work-new-stronger-confirm"><span>I confirm starting this lane on a stronger route than its coordinator.</span></label>
+</div>
+<p id="work-new-review-result" class="review-result" role="status"></p>
+<div class="dialog-actions">
+<button type="button" class="btn" id="work-new-back">Back</button>
+<button type="button" class="btn primary" id="work-new-confirm">Confirm on this device</button>
+</div>
+</div>
+</dialog>
+{{end}}
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

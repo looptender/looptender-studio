@@ -411,3 +411,68 @@ func TestAccountsPrepareConfirmAndLoopRoutePin(t *testing.T) {
 		t.Errorf("snapshot should reflect pinned loop: %s", snapRaw)
 	}
 }
+
+func TestWorkNewPrepareConfirmAndStrongerRoute(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+	srv := httptest.NewServer(c.API())
+	defer srv.Close()
+	postJSON := func(path, body, form string) (*http.Response, []byte) {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Keepgoing-Form", form)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp, raw
+	}
+
+	resp, raw := postJSON("/work/new/prepare", `{"kind":"lane","parent":"k-api","repo":"/workspace/example-api","branch":"cb/docs-fix","brief":"Fix docs links."}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("prepare work new: %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "workNewReply")(raw, nil)
+	var prep studio.WorkNewReply
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("want preview, got %s", raw)
+	}
+	if prep.Preview.StrongerRoute {
+		t.Fatalf("standard sonnet route on opus parent should not be stronger")
+	}
+	resp, raw = postJSON("/work/new/confirm", `{"action":"launch_lane","confirmStrongerRoute":false}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("confirm work new: %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "workNewReply")(raw, nil)
+	if !strings.Contains(string(raw), `"outcome":"done"`) {
+		t.Fatalf("want done, got %s", raw)
+	}
+
+	resp, raw = postJSON("/work/new/prepare", `{"kind":"lane","parent":"k-docs","repo":"/workspace/example-docs","branch":"cb/opus-task","route":"claude-opus-high","brief":"Deep refactor."}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("prepare stronger route: %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "workNewReply")(raw, nil)
+	var strongerPrep studio.WorkNewReply
+	if err := json.Unmarshal(raw, &strongerPrep); err != nil || strongerPrep.Preview == nil || !strongerPrep.Preview.StrongerRoute {
+		t.Fatalf("want strongerRoute preview, got %s", raw)
+	}
+	resp, raw = postJSON("/work/new/confirm", `{"action":"launch_lane","confirmStrongerRoute":false}`, strongerPrep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"refused"`) {
+		t.Fatalf("stronger route without confirmStrongerRoute should refuse: %d %s", resp.StatusCode, raw)
+	}
+	_, raw = postJSON("/work/new/prepare", `{"kind":"lane","parent":"k-docs","repo":"/workspace/example-docs","branch":"cb/opus-task","route":"claude-opus-high","brief":"Deep refactor."}`, "form-session-1")
+	_ = json.Unmarshal(raw, &strongerPrep)
+	resp, raw = postJSON("/work/new/confirm", `{"action":"launch_lane","confirmStrongerRoute":true}`, strongerPrep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"done"`) {
+		t.Fatalf("stronger route with confirmStrongerRoute:true failed: %d %s", resp.StatusCode, raw)
+	}
+
+	c.SetPerson(false)
+	resp, _ = postJSON("/work/new/prepare", `{"kind":"lane","parent":"k-api","repo":"/workspace/example-api","branch":"cb/nope","brief":"Nope."}`, "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-person work/new/prepare = %d, want 403", resp.StatusCode)
+	}
+}

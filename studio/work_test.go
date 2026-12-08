@@ -20,7 +20,7 @@ func TestWorkListsCoordinatorsAndTheirLanes(t *testing.T) {
 		`aria-current="page"`, ">Work<", "7 coordinators · 12 lanes · 5 needs you",
 		"example-api", "docs-page", "usage-reading", "#3 review", "Error · auth", "No handoff",
 		`class="chip info">complete`, `class="chip attn">waiting`, `class="chip">missing`, "wakes 59/200",
-		"a dash means no reading",
+		"a dash means no reading", `data-work-new-open`, "New lane…", `id="work-new-dialog"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("work list lacks %q", want)
@@ -83,7 +83,7 @@ func TestWorkBadgeCountsWhatNeedsYou(t *testing.T) {
 func TestWorkOnAnOlderCoreSaysSo(t *testing.T) {
 	old := snapshotOnly{brokenBackend{snapshot: json.RawMessage(`{"schemaVersion":1,"readAt":"2026-12-07T09:00:00Z","complete":true,"summary":{},"needsYou":[],"loops":[],"accounts":{"state":"available","complete":true,"items":[]}}`)}}
 	body := get(t, studio.New(old), "/work").Body.String()
-	if !strings.Contains(body, "This Looptender does not list work yet.") || strings.Contains(body, `role="alert"`) {
+	if !strings.Contains(body, "This Looptender does not list work yet.") || strings.Contains(body, `role="alert"`) || strings.Contains(body, `data-work-new-open`) {
 		t.Error("schema 1 snapshot on Work")
 	}
 	if _, ok := any(old).(studio.WorkBackend); ok {

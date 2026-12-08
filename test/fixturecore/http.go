@@ -101,7 +101,8 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	parts := strings.Split(path, "/")
 	isLoop := len(parts) == 3 && parts[0] == "loops" && (parts[2] == "prepare" || parts[2] == "confirm")
 	isAccounts := len(parts) == 2 && parts[0] == "accounts" && (parts[1] == "prepare" || parts[1] == "confirm")
-	if !isLoop && !isAccounts {
+	isWorkNew := len(parts) == 3 && parts[0] == "work" && parts[1] == "new" && (parts[2] == "prepare" || parts[2] == "confirm")
+	if !isLoop && !isAccounts && !isWorkNew {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
@@ -114,9 +115,21 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 		http.Error(w, "The body must be JSON.", http.StatusBadRequest)
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 4096))
+	limit := int64(4096)
+	if isWorkNew && parts[2] == "prepare" {
+		limit = 72 << 10
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, limit))
 	if err != nil {
 		http.Error(w, "Could not read the body.", http.StatusBadRequest)
+		return
+	}
+	if isWorkNew {
+		if parts[2] == "prepare" {
+			respond(w)(c.PrepareWorkNew(r.Context(), session, body, form))
+			return
+		}
+		respond(w)(c.ConfirmWorkNew(r.Context(), session, body, form))
 		return
 	}
 	if isAccounts {

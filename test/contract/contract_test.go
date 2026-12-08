@@ -14,6 +14,14 @@ func TestValidateAcceptsTheContractExample(t *testing.T) {
 	if err := s.Validate("snapshot", []byte(doc)); err != nil {
 		t.Fatalf("valid snapshot refused: %v", err)
 	}
+	proposal := `{"kind":"loop","action":"pause","key":"k-api","target":"example-api","title":"Pause example-api","summary":"Not paused yet · review and confirm on this device.","preparePath":"api/v2/loops/k-api/prepare","confirmPath":"api/v2/loops/k-api/confirm","prepareBody":{"action":"pause"},"confirmBody":{"action":"pause"}}`
+	if err := s.Validate("askProposal", []byte(proposal)); err != nil {
+		t.Fatalf("valid askProposal refused: %v", err)
+	}
+	acctProposal := `{"kind":"account","action":"set_account_reserve","account":"acct-1","reservePercent":25,"target":"claude-a","title":"Set personal reserve on claude-a to 25%","summary":"Not changed yet · review and confirm on this device.","preparePath":"api/v2/accounts/prepare","confirmPath":"api/v2/accounts/confirm","prepareBody":{"action":"set_account_reserve","account":"acct-1","reservePercent":25},"confirmBody":{"action":"set_account_reserve"},"requiresAllowChanges":true}`
+	if err := s.Validate("askProposal", []byte(acctProposal)); err != nil {
+		t.Fatalf("valid account askProposal refused: %v", err)
+	}
 }
 
 func TestValidateReportsEachKindOfMistake(t *testing.T) {
@@ -34,6 +42,8 @@ func TestValidateReportsEachKindOfMistake(t *testing.T) {
 		{"lane kind", "workLane", `{"id":"x","kind":"thread","name":"x","harness":"codex","state":"running","phrase":"Running"}`, "is not one of"},
 		{"pattern", "memoryRef", `{"id":"../secret","title":"t"}`, "does not match"},
 		{"null for optional field", "loop", `{"key":"k","name":"n","state":"off","phrase":"Off","reason":"","needsYou":false,"supervisor":"none_recorded","can":[],"lanes":{"availability":"none","items":[],"omitted":0,"usage":"not_reported"},"inactive":false,"archived":false,"checkedAt":null}`, "loop.checkedAt: want string"},
+		{"bad ask proposal path", "askProposal", `{"kind":"loop","action":"pause","target":"example-api","title":"Pause","summary":"Review","preparePath":"../evil/prepare","confirmPath":"api/v2/loops/k1/confirm","prepareBody":{"action":"pause"},"confirmBody":{"action":"pause"}}`, "does not match"},
+		{"bad work new action", "workNewConfirmRequest", `{"action":"delete_lane"}`, "want launch_lane"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
