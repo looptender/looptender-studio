@@ -376,6 +376,10 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 		`class="drag-handle" draggable="true"`,
 		`min="0" max="50" step="5" value="15"`,
 		`aria-label="Personal usage reserve for claude-a"`,
+		`data-account-action="refresh_quota"`,
+		`aria-label="Refresh quota for claude-a"`,
+		`data-account-action="reauth"`,
+		`aria-label="Re-authenticate codex-a"`,
 		`aria-label="Move claude-a up" disabled`,
 		`aria-label="Move Grok Build down" disabled`,
 	} {

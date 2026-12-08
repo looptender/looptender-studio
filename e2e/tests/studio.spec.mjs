@@ -445,6 +445,9 @@ test("a remote session shows Remote, hides Ask and sends actions to the passkey 
   await expect(page.locator(".accounts-routing")).toBeHidden();
   await expect(page.locator(".reserve-slider").first()).toBeHidden();
   await expect(page.locator(".order-btn").first()).toBeHidden();
+  await expect(page.locator(".account-actions").first()).toBeHidden();
+  await expect(page.locator('[data-account-action="refresh_quota"]').first()).toBeHidden();
+  await expect(page.locator('[data-account-action="reauth"]').first()).toBeHidden();
   await expect(page.locator('tr[data-account="claude-a"] .reserve-value')).toHaveText("15%");
   await noViolations(page);
 
@@ -1212,3 +1215,152 @@ for (const scheme of ["light", "dark"]) {
     await shoot(page, testInfo, `${scheme}-work-lane-chat`);
   });
 }
+
+
+for (const scheme of ["light", "dark"]) {
+  test(`work lane diff, PR checks and quota header render cleanly with zero overflow or axe violations in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const sizes = isPhone(testInfo)
+      ? [{ width: 390, height: 844 }]
+      : [{ width: 1440, height: 900 }, { width: 1280, height: 800 }];
+
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      await open(page, request, "work?loop=k-api&lane=docs-page");
+      const header = page.locator("[data-work-header]");
+      await expect(header).toBeVisible();
+      await expect(header).toContainText("Claude Code");
+      await expect(header).toContainText("claude-a");
+      await expect(header).toContainText("claude-sonnet-5-5 (high)");
+      await expect(header).toContainText("5h 64%");
+      await expect(header).toContainText("15% reserve · ok");
+
+      const diffTab = page.locator('[role="tab"][data-wt-tab="diff"]');
+      await diffTab.click();
+      await expect(diffTab).toHaveAttribute("aria-selected", "true");
+      const diffPanel = page.locator("[data-work-diff]");
+      await expect(diffPanel).toBeVisible();
+      await expect(diffPanel.locator("[data-wd-git]")).toContainText("cb/docs-page");
+      await expect(diffPanel.locator("[data-wd-git]")).toContainText("origin/main");
+      await expect(diffPanel.locator("[data-wd-git]")).toContainText("2 ahead · 0 behind");
+      await expect(diffPanel.locator("[data-wd-git]")).toContainText("dirty · 1 staged, 1 unstaged");
+      await expect(diffPanel.locator("[data-wd-pr] a")).toHaveText("example-org/example-app#42");
+      await expect(diffPanel.locator("[data-wd-pr] a")).toHaveAttribute(
+        "href",
+        "https://github.com/example-org/example-app/pull/42",
+      );
+      await expect(diffPanel.locator("[data-wd-pr]")).toContainText("9/9 passed");
+      await expect(diffPanel.locator(".wd-file-row")).toHaveCount(3);
+      await expect(diffPanel.locator(".wd-file-row").nth(0)).toContainText("docs/index.md");
+      await expect(diffPanel.locator(".wd-file-row").nth(0)).toContainText("+2 -1");
+      await expect(diffPanel.locator(".wd-file-row").nth(2)).toContainText("binary");
+      await expect(diffPanel.locator("[data-wd-diff]")).toContainText("+See the updated quickstart");
+      await expect(diffPanel.locator("[data-wd-truncated]")).toBeHidden();
+      await expect(diffPanel.locator("textarea, input, [contenteditable]")).toHaveCount(0);
+
+      await noViolations(page);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      );
+      expect(overflow).toBe(false);
+    }
+
+    await page.setViewportSize(sizes[0]);
+    await shoot(page, testInfo, `${scheme}-work-lane-diff`);
+  });
+}
+
+test("work lane diff shows truncated notice and prevents XSS on untrusted diff output", async ({ page, request }) => {
+  await open(page, request, "work?loop=k-api&lane=usage-reading");
+  await page.locator('[role="tab"][data-wt-tab="diff"]').click();
+  const diffPanel = page.locator("[data-work-diff]");
+  await expect(diffPanel.locator("[data-wd-truncated]")).toBeVisible();
+  await expect(diffPanel.locator("[data-wd-truncated]")).toContainText("Diff truncated");
+
+  const payload = '<img src=x onerror="window.__diffXss=1"><script>window.__diffXss=2</script>';
+  await request.post("/fixture/work-diff?loop=k-api&lane=usage-reading", {
+    data: {
+      branch: payload,
+      base: "origin/main",
+      baseResolved: true,
+      ahead: 1,
+      behind: 0,
+      dirty: false,
+      files: [{ path: payload, status: "modified", additions: 1, deletions: 0 }],
+      diff: `@@ -1 +1 @@\n+${payload}\n`,
+      diffBytes: payload.length + 14,
+      diffLines: 2,
+      truncated: true,
+      pr: {
+        status: "open",
+        repo: payload,
+        number: 99,
+        url: "javascript:alert(1)",
+        prState: "OPEN",
+      },
+    },
+  });
+
+  await diffPanel.locator("[data-wd-refresh]").click();
+  await expect(diffPanel.locator("[data-wd-diff]")).toContainText(payload);
+  await expect(diffPanel.locator(".wd-file-path").first()).toHaveText(payload);
+  await expect(diffPanel.locator("[data-wd-pr] a")).toHaveCount(0);
+  await expect(diffPanel.locator("script, img")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__diffXss)).toBeUndefined();
+});
+
+for (const scheme of ["light", "dark"]) {
+  test(`accounts inline Refresh and Re-auth review CLI context and manage sign-in in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request, "accounts");
+
+    const claudeRow = page.locator('tr[data-account="claude-a"]');
+    const codexRow = page.locator('tr[data-account="codex-a"]');
+    await expect(claudeRow.locator('[data-account-action="refresh_quota"]')).toBeVisible();
+    await expect(claudeRow.locator('[data-account-action="reauth"]')).toHaveCount(0);
+    await expect(codexRow.locator('[data-account-action="refresh_quota"]')).toBeVisible();
+    await expect(codexRow.locator('[data-account-action="reauth"]')).toBeVisible();
+    await expect(codexRow.locator(".refresh-warn")).toContainText("Login expired.");
+
+    await claudeRow.locator('[data-account-action="refresh_quota"]').click();
+    const dialog = page.locator("#review");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("#review-lines")).toContainText("Reviewed CLI context:");
+    await expect(dialog.locator("#review-lines")).toContainText("claude usage exchange");
+    await noViolations(page);
+    await dialog.locator("#review-confirm").click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#toast")).toHaveText("Refreshed usage reading for claude-a.");
+
+    await codexRow.locator('[data-account-action="reauth"]').click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("#review-lines")).toContainText("Reviewed CLI context:");
+    await expect(dialog.locator("#review-lines")).toContainText("codex login");
+    await noViolations(page);
+    await dialog.locator("#review-confirm").click();
+
+    const reauthBox = dialog.locator("#review-reauth");
+    await expect(reauthBox).toBeVisible();
+    await expect(reauthBox).toContainText("running");
+    await expect(reauthBox.locator("a.open-link")).toHaveAttribute(
+      "href",
+      new RegExp("^https://auth\\.example\\.com/sign-in/"),
+    );
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-accounts-reauth`);
+
+    await reauthBox.locator("[data-reauth-cancel]").click();
+    await expect(reauthBox).toContainText("cancelled");
+    await expect(dialog.locator("#review-result")).toContainText("Cancelled provider sign-in for codex-a.");
+    await dialog.locator("#review-cancel").click();
+    await expect(dialog).toBeHidden();
+  });
+}
+
+test("accounts refresh and re-auth actions are hidden in non-person local sessions", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/person?value=false");
+  await page.goto(studio + "accounts");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator(".account-actions").first()).toBeHidden();
+});

@@ -603,3 +603,113 @@ func TestWorkEventsStreamAndActionsMatchContract(t *testing.T) {
 		t.Fatalf("remote interrupt confirm = %d %s", resp.StatusCode, raw)
 	}
 }
+
+func TestWorkDiffMatchesContractAndEnforcesSessionGuards(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+	srv := httptest.NewServer(c.API())
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/work/k-api/lanes/docs-page/diff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("work diff = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "laneDiffDoc")(raw, nil)
+	var doc studio.LaneDiffDoc
+	if err := json.Unmarshal(raw, &doc); err != nil || doc.Branch != "cb/docs-page" || len(doc.Files) != 3 || doc.PR.Number != 42 {
+		t.Fatalf("unexpected diff doc: %v %+v", err, doc)
+	}
+
+	c.SetPerson(false)
+	resp, _ = http.Get(srv.URL + "/work/k-api/lanes/docs-page/diff")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-person work diff = %d, want 403", resp.StatusCode)
+	}
+
+	c.SetChanges("remote")
+	resp, _ = http.Get(srv.URL + "/work/k-api/lanes/docs-page/diff")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("remote work diff = %d, want 200", resp.StatusCode)
+	}
+}
+
+func TestAccountsRefreshQuotaAndReauthLifecycle(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+	srv := httptest.NewServer(c.API())
+	defer srv.Close()
+	postJSON := func(path, body, form string) (*http.Response, []byte) {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Keepgoing-Form", form)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, b
+	}
+
+	resp, raw := postJSON("/accounts/prepare", `{"action":"refresh_quota","account":"acct-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("prepare refresh_quota = %d %s", resp.StatusCode, raw)
+	}
+	var prep studio.ChangeReply
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil || len(prep.Preview.Lines) == 0 || !strings.Contains(prep.Preview.Lines[0][0].T, "Reviewed CLI context:") {
+		t.Fatalf("expected reviewed CLI context preview, got %s", raw)
+	}
+	resp, raw = postJSON("/accounts/confirm", `{"action":"refresh_quota"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"done"`) {
+		t.Fatalf("confirm refresh_quota = %d %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = postJSON("/accounts/prepare", `{"action":"reauth","account":"acct-3"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("prepare reauth = %d %s", resp.StatusCode, raw)
+	}
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil || prep.Preview.AttemptID == "" {
+		t.Fatalf("expected attemptId in reauth preview, got %s", raw)
+	}
+	resp, raw = postJSON("/accounts/confirm", `{"action":"reauth"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("confirm reauth = %d %s", resp.StatusCode, raw)
+	}
+	var started studio.ChangeReply
+	if err := json.Unmarshal(raw, &started); err != nil || started.Connect == nil || started.Connect.State != "running" {
+		t.Fatalf("expected running connect state, got %s", raw)
+	}
+	valid(t, "accountConnect")(json.Marshal(started.Connect))
+
+	statusBody := `{"account":"acct-3","attemptId":"` + started.Connect.ID + `"}`
+	resp, raw = postJSON("/accounts/reauth/status", statusBody, "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"running"`) {
+		t.Fatalf("reauth status = %d %s", resp.StatusCode, raw)
+	}
+	resp, raw = postJSON("/accounts/reauth/cancel", statusBody, "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"cancelled"`) {
+		t.Fatalf("reauth cancel = %d %s", resp.StatusCode, raw)
+	}
+
+	resp, _ = postJSON("/accounts/prepare", `{"action":"refresh_quota","account":"acct-missing"}`, "form-session-1")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown account = %d, want 404", resp.StatusCode)
+	}
+
+	c.SetPerson(false)
+	resp, _ = postJSON("/accounts/prepare", `{"action":"reauth","account":"acct-3"}`, "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-person reauth = %d, want 403", resp.StatusCode)
+	}
+	c.SetPerson(true)
+	c.SetChanges("remote")
+	resp, _ = postJSON("/accounts/prepare", `{"action":"refresh_quota","account":"acct-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("remote refresh_quota = %d, want 403", resp.StatusCode)
+	}
+}

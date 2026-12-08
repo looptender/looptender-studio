@@ -636,6 +636,10 @@
         },
         "expiresAt": {
           "$ref": "#/$defs/time"
+        },
+        "attemptId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$"
         }
       }
     },
@@ -686,8 +690,67 @@
         },
         "result": {
           "$ref": "#/$defs/result"
+        },
+        "connect": {
+          "$ref": "#/$defs/accountConnect"
         }
       }
+    },
+    "accountConnect": {
+      "type": "object",
+      "required": [
+        "id",
+        "accountId",
+        "provider",
+        "state",
+        "expiresAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        },
+        "connectedAccountId": {
+          "type": "string"
+        },
+        "authorizationUrl": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "accountReauthAttemptRequest": {
+      "type": "object",
+      "required": [
+        "account",
+        "attemptId"
+      ],
+      "properties": {
+        "account": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+        },
+        "attemptId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$"
+        }
+      },
+      "additionalProperties": false
     },
     "burn": {
       "type": "object",
@@ -2215,6 +2278,300 @@
         },
         "options": {
           "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "laneHeader": {
+      "type": "object",
+      "required": [
+        "provider",
+        "providerName",
+        "quotaState",
+        "reserveStatus",
+        "windows"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "accountLabel": {
+          "type": "string"
+        },
+        "quotaState": {
+          "type": "string"
+        },
+        "quotaText": {
+          "type": "string"
+        },
+        "freshness": {
+          "type": "string"
+        },
+        "observedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "reservePercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "reserveStatus": {
+          "enum": [
+            "ok",
+            "near_reserve",
+            "at_reserve",
+            "not_set",
+            "unknown"
+          ]
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/window"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "lanePRChecks": {
+      "type": "object",
+      "required": [
+        "summary",
+        "passed",
+        "failed",
+        "running",
+        "unknown",
+        "total"
+      ],
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "completeness": {
+          "type": "string"
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "running": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "lanePR": {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "url": {
+          "type": "string"
+        },
+        "prState": {
+          "type": "string"
+        },
+        "draft": {
+          "type": "boolean"
+        },
+        "mergeable": {
+          "type": "string"
+        },
+        "mergeState": {
+          "type": "string"
+        },
+        "reviewDecision": {
+          "type": "string"
+        },
+        "freshness": {
+          "type": "string"
+        },
+        "observedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "checks": {
+          "$ref": "#/$defs/lanePRChecks"
+        }
+      },
+      "additionalProperties": false
+    },
+    "laneDiffFile": {
+      "type": "object",
+      "required": [
+        "path",
+        "status",
+        "additions",
+        "deletions"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "additions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deletions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "binary": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "laneDiffDoc": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "loop",
+        "lane",
+        "header",
+        "branch",
+        "base",
+        "baseResolved",
+        "ahead",
+        "behind",
+        "dirty",
+        "stagedFiles",
+        "unstagedFiles",
+        "untrackedFiles",
+        "files",
+        "diff",
+        "diffBytes",
+        "diffLines",
+        "truncated",
+        "pr"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "loop": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "lane": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+        },
+        "header": {
+          "$ref": "#/$defs/laneHeader"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "detached": {
+          "type": "boolean"
+        },
+        "base": {
+          "type": "string"
+        },
+        "baseResolved": {
+          "type": "boolean"
+        },
+        "ahead": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "behind": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "stagedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unstagedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "untrackedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/laneDiffFile"
+          }
+        },
+        "omittedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "filesTruncated": {
+          "type": "boolean"
+        },
+        "diff": {
+          "type": "string"
+        },
+        "diffBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "diffLines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "diffError": {
+          "type": "string"
+        },
+        "pr": {
+          "$ref": "#/$defs/lanePR"
         }
       },
       "additionalProperties": false

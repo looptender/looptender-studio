@@ -71,6 +71,12 @@
 {{range .Facts}}<div><dt>{{.Label}}</dt><dd{{if .Class}} class="{{.Class}}"{{end}}>{{.Value}}</dd></div>{{end}}
 </dl>
 {{if .Native}}
+<section class="wd-header" data-work-header aria-label="Lane route and quota" hidden></section>
+<div class="wt-tabs" role="tablist" aria-label="Lane views">
+<button type="button" class="wt-tab" id="wt-tab-transcript" role="tab" aria-selected="true" aria-controls="wt-panel-transcript" data-wt-tab="transcript">Transcript</button>
+<button type="button" class="wt-tab" id="wt-tab-diff" role="tab" aria-selected="false" aria-controls="wt-panel-diff" tabindex="-1" data-wt-tab="diff">Diff &amp; PR<span class="wt-tab-count" data-wd-file-count hidden></span></button>
+</div>
+<div id="wt-panel-transcript" class="wt-panel" role="tabpanel" aria-labelledby="wt-tab-transcript" data-wt-panel="transcript">
 <section class="work-transcript" data-work-transcript data-loop="{{.LoopKey}}" data-lane="{{.LaneID}}" aria-label="Lane transcript">
 <div class="wt-head">
 <h3>Transcript</h3>
@@ -100,9 +106,40 @@
 {{if .Error}}<p class="muted">{{.Error}}</p>{{else}}<pre class="report-text" tabindex="0">{{.Text}}</pre>{{end}}
 </section>
 {{end}}{{else if .ReportHref}}<p><a class="open-link mono" href="{{.ReportHref}}" data-nav>Open report.md</a></p>{{else}}<p class="muted">No report.md yet.</p>{{end}}
-<h3>Pull request</h3>
-<p class="muted mono small">{{.PullText}}</p>
 <p class="ld-note">{{.Transcript}}</p>
+</div>
+<div id="wt-panel-diff" class="wt-panel" role="tabpanel" aria-labelledby="wt-tab-diff" data-wt-panel="diff" hidden>
+<section class="work-diff" data-work-diff data-loop="{{.LoopKey}}" data-lane="{{.LaneID}}" aria-label="Diff and pull request">
+<div class="wd-bar">
+<div class="wd-git-summary" data-wd-git>Loading diff…</div>
+<button type="button" class="btn quiet small" data-wd-refresh>Refresh</button>
+</div>
+<p class="wd-error" data-wd-error role="alert" hidden></p>
+<div class="wd-section">
+<h3>Pull request &amp; checks</h3>
+<div class="wd-pr" data-wd-pr><p class="muted small">{{.PullText}}</p></div>
+</div>
+<div class="wd-section">
+<div class="wd-section-head">
+<h3>Changed files</h3>
+<span class="wd-meta" data-wd-files-meta></span>
+</div>
+<ul class="wd-files" data-wd-files></ul>
+<p class="muted small" data-wd-files-empty hidden>No changed files against base.</p>
+<p class="wd-notice" data-wd-files-truncated hidden></p>
+</div>
+<div class="wd-section">
+<div class="wd-section-head">
+<h3>Unified diff</h3>
+<span class="wd-meta" data-wd-diff-meta>read-only</span>
+</div>
+<p class="wd-notice" data-wd-truncated role="status" hidden></p>
+<pre class="wd-diff-pre" data-wd-diff tabindex="0" aria-label="Read-only unified diff"></pre>
+<p class="muted small" data-wd-diff-empty hidden>No diff output to show.</p>
+</div>
+<p class="ld-note">Read-only view. Open in {{.HarnessName}} for editing or commits.</p>
+</section>
+</div>
 {{else}}
 <h3>Transcript</h3>
 <p class="muted">{{.Transcript}}</p>

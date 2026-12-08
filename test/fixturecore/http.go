@@ -57,6 +57,8 @@ func (c *Core) API() http.Handler {
 					respond(w)(c.WorkLane(r.Context(), parts[1], parts[3]))
 				case len(parts) == 5 && parts[4] == "report":
 					respond(w)(c.WorkReport(r.Context(), parts[1], parts[3]))
+				case len(parts) == 5 && parts[4] == "diff":
+					respond(w)(c.WorkDiff(r.Context(), parts[1], parts[3]))
 				case len(parts) == 5 && parts[4] == "events":
 					after, _ := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("after")), 10, 64)
 					limit, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
@@ -111,9 +113,10 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	parts := strings.Split(path, "/")
 	isLoop := len(parts) == 3 && parts[0] == "loops" && (parts[2] == "prepare" || parts[2] == "confirm")
 	isAccounts := len(parts) == 2 && parts[0] == "accounts" && (parts[1] == "prepare" || parts[1] == "confirm")
+	isAccountReauth := len(parts) == 3 && parts[0] == "accounts" && parts[1] == "reauth" && (parts[2] == "status" || parts[2] == "cancel")
 	isWorkNew := len(parts) == 3 && parts[0] == "work" && parts[1] == "new" && (parts[2] == "prepare" || parts[2] == "confirm")
 	isWorkLane := len(parts) == 5 && parts[0] == "work" && parts[2] == "lanes" && (parts[4] == "prepare" || parts[4] == "confirm")
-	if !isLoop && !isAccounts && !isWorkNew && !isWorkLane {
+	if !isLoop && !isAccounts && !isAccountReauth && !isWorkNew && !isWorkLane {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
@@ -154,6 +157,10 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 			return
 		}
 		respond(w)(c.ConfirmWorkNew(r.Context(), session, body, form))
+		return
+	}
+	if isAccountReauth {
+		respond(w)(c.AccountReauthAttempt(r.Context(), session, body, form, parts[2] == "cancel"))
 		return
 	}
 	if isAccounts {
@@ -233,6 +240,24 @@ func (c *Core) Controls() http.Handler {
 				}
 			}
 			if _, err := c.AppendWorkEvent(loop, lane, ev); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+		case "work-diff":
+			loop := r.URL.Query().Get("loop")
+			lane := r.URL.Query().Get("lane")
+			var doc studio.LaneDiffDoc
+			body, _ := io.ReadAll(io.LimitReader(r.Body, 512<<10))
+			if err := json.Unmarshal(body, &doc); err != nil {
+				http.Error(w, "Invalid diff JSON.", http.StatusBadRequest)
+				return
+			}
+			if err := c.SetWorkDiff(loop, lane, doc); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+		case "reauth-complete":
+			if err := c.CompleteReauth(r.URL.Query().Get("attempt")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}

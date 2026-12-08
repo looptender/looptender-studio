@@ -50,6 +50,8 @@ func TestWorkLaneDetailShowsTheReportOnlyOnRequest(t *testing.T) {
 	for _, want := range []string{
 		"example-api › lane", "prompt.md", "copied at start · sha256 ",
 		"Turn 1 ended · handoff", "Open report.md", "Not looked up yet.",
+		`data-work-header`, `data-wt-tab="transcript"`, `data-wt-tab="diff"`,
+		`data-work-diff`, `data-wd-diff`, `data-wd-pr`, `data-wd-files`,
 		`data-work-transcript`, `data-loop="k-api"`, `data-lane="usage-reading"`,
 		`data-wt-form`, `data-wt-interrupt`,
 		"Supervision only · open in Claude Code (native IDE / CLI) for code editing or terminal.",

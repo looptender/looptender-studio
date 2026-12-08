@@ -123,6 +123,7 @@ function swapBoard(html, force = false) {
     if (details) details.open = true;
   }
   workChatSync();
+  workDiffSync();
   if (focusKey) {
     const again = board.querySelector(focusKey);
     if (again) again.focus();
@@ -301,6 +302,11 @@ const review = {
   workFormHeader: "",
   workRemote: false,
   mode: "confirm",
+  sessionForm: "",
+  reauthTimer: null,
+  reauthAccount: "",
+  reauthAttemptID: "",
+  reauthGen: 0,
 };
 
 const reviewActionTitles = {
@@ -315,9 +321,39 @@ function reviewParts() {
   return {
     title: document.getElementById("review-title"),
     lines: document.getElementById("review-lines"),
+    reauth: document.getElementById("review-reauth"),
     result: document.getElementById("review-result"),
     confirm: document.getElementById("review-confirm"),
   };
+}
+
+function safeHTTPSURL(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" ? u.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function stopReauthPolling() {
+  review.reauthGen += 1;
+  if (review.reauthTimer) {
+    clearTimeout(review.reauthTimer);
+    review.reauthTimer = null;
+  }
+  review.reauthAccount = "";
+  review.reauthAttemptID = "";
+}
+
+function clearReauthBox() {
+  stopReauthPolling();
+  const box = document.getElementById("review-reauth");
+  if (box) {
+    box.hidden = true;
+    box.replaceChildren();
+  }
 }
 
 function showLines(lines) {
@@ -408,6 +444,7 @@ async function prepare() {
     return;
   }
   const parts = reviewParts();
+  clearReauthBox();
   review.preview = null;
   review.mode = "confirm";
   parts.title.textContent =
@@ -430,6 +467,7 @@ async function prepare() {
       return;
     }
     const info = await infoResponse.json();
+    review.sessionForm = info.form || "";
     if (info.changes === "off" || !info.form) {
       showLines([]);
       showResult({ outcome: "refused", text: "This panel is read-only." });
@@ -493,6 +531,11 @@ async function confirmChange() {
       review.preview.form,
     );
     review.preview = null;
+    if (review.scope === "accounts" && review.action === "reauth" && reply.connect) {
+      const account = (review.payload && review.payload.account) || reply.connect.accountId || "";
+      startReauthStatus(account, reply.connect, reply.result);
+      return;
+    }
     const result = reply.result || (reply.outcome ? reply : {
       outcome: "error",
       text: "Looptender gave no result.",
@@ -673,6 +716,7 @@ document.addEventListener("DOMContentLoaded", () => {
   applyTheme(storedTheme());
   detectMode();
   review.dialog = document.getElementById("review");
+  review.dialog.addEventListener("close", clearReauthBox);
   for (const button of document.querySelectorAll("[data-theme-toggle]")) {
     button.addEventListener("click", cycleTheme);
   }
@@ -684,6 +728,18 @@ document.addEventListener("DOMContentLoaded", () => {
     .addEventListener("click", confirmChange);
   const board = document.getElementById("board");
   board.addEventListener("click", (event) => {
+    const wtTab = event.target.closest("button[data-wt-tab]");
+    if (wtTab) {
+      workDiffSetTab(wtTab.dataset.wtTab);
+      return;
+    }
+    const wdRefresh = event.target.closest("button[data-wd-refresh]");
+    if (wdRefresh) {
+      if (workDiff.loop && workDiff.lane) {
+        workDiffFetch(workDiff.loop, workDiff.lane, workDiff.gen);
+      }
+      return;
+    }
     const wtDecision = event.target.closest("button[data-wt-decision]");
     if (wtDecision) {
       const section = wtDecision.closest("[data-work-transcript]");
@@ -751,6 +807,18 @@ document.addEventListener("DOMContentLoaded", () => {
           { account: accountButton.dataset.accountId, reservePercent },
           `Change personal usage reserve for ${accountButton.dataset.accountLabel || accountButton.dataset.accountId}`,
         );
+        return;
+      }
+      if (action === "refresh_quota") {
+        const account = accountButton.dataset.accountId;
+        const label = accountButton.dataset.accountLabel || account;
+        openAccountReview(action, { account }, `Refresh quota for ${label}`);
+        return;
+      }
+      if (action === "reauth") {
+        const account = accountButton.dataset.accountId;
+        const label = accountButton.dataset.accountLabel || account;
+        openAccountReview(action, { account }, `Re-authenticate ${label}`);
         return;
       }
     }
@@ -900,6 +968,25 @@ document.addEventListener("DOMContentLoaded", () => {
     },
     true,
   );
+  board.addEventListener("keydown", (event) => {
+    const tab = event.target.closest('[role="tab"][data-wt-tab]');
+    if (!tab) return;
+    const list = tab.closest('[role="tablist"]');
+    if (!list) return;
+    const tabs = [...list.querySelectorAll('[role="tab"][data-wt-tab]')];
+    const index = tabs.indexOf(tab);
+    if (index < 0) return;
+    let next = -1;
+    if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tabs.length - 1;
+    if (next >= 0) {
+      event.preventDefault();
+      workDiffSetTab(tabs[next].dataset.wtTab);
+      tabs[next].focus();
+    }
+  });
   board.addEventListener("dragend", clearDragState);
   shownPage.at = location.pathname + location.search;
   window.addEventListener("popstate", () => {
@@ -927,6 +1014,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   connect();
   workChatSync();
+  workDiffSync();
 });
 
 const askKey = "looptender-ask-conversation";
@@ -2455,6 +2543,7 @@ function openWorkActionReview(loop, lane, payload) {
 
 async function workActionPrepare() {
   const parts = reviewParts();
+  clearReauthBox();
   review.preview = null;
   review.workReply = null;
   review.mode = "confirm";
@@ -2594,5 +2683,642 @@ async function workActionConfirm() {
       outcome: "uncertain",
       text: "Looptender did not answer; check the transcript before trying again.",
     });
+  }
+}
+
+
+const reauthTerminalStates = new Set([
+  "completed",
+  "connected",
+  "succeeded",
+  "done",
+  "cancelled",
+  "canceled",
+  "failed",
+  "expired",
+  "refused",
+]);
+
+function renderReauthConnect(connect, account) {
+  const parts = reviewParts();
+  const box = parts.reauth;
+  if (!box) return;
+  const state = String((connect && connect.state) || "pending");
+  const isTerminal = reauthTerminalStates.has(state);
+  const isSuccess = state === "completed" || state === "connected" || state === "succeeded" || state === "done";
+  const head = document.createElement("div");
+  head.className = "reauth-head";
+  const label = document.createElement("span");
+  label.className = "reauth-label";
+  label.textContent = "Provider sign-in";
+  const chip = document.createElement("span");
+  chip.className = isSuccess
+    ? "chip good"
+    : state === "failed" || state === "expired"
+      ? "chip warn"
+      : isTerminal
+        ? "chip"
+        : "chip info";
+  chip.textContent = state.replace(/_/g, " ");
+  head.append(label, chip);
+  const nodes = [head];
+  if (connect && connect.reason) {
+    const reason = document.createElement("p");
+    reason.className = "reauth-reason";
+    reason.textContent = connect.reason;
+    nodes.push(reason);
+  }
+  const authURL = safeHTTPSURL(connect && connect.authorizationUrl);
+  if (authURL && !isTerminal) {
+    const linkWrap = document.createElement("p");
+    linkWrap.className = "reauth-link-wrap";
+    const link = document.createElement("a");
+    link.className = "open-link";
+    link.href = authURL;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "Open provider sign-in page →";
+    linkWrap.append(link);
+    nodes.push(linkWrap);
+  }
+  if (!isTerminal && account && connect && connect.id) {
+    const actions = document.createElement("div");
+    actions.className = "reauth-actions";
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "btn quiet small";
+    cancelBtn.dataset.reauthCancel = "true";
+    cancelBtn.textContent = "Cancel sign-in";
+    cancelBtn.addEventListener("click", () => {
+      cancelBtn.disabled = true;
+      cancelReauthAttempt(account, connect.id);
+    });
+    actions.append(cancelBtn);
+    nodes.push(actions);
+  }
+  box.replaceChildren(...nodes);
+  box.hidden = false;
+  parts.confirm.hidden = true;
+}
+
+function startReauthStatus(account, connect, result) {
+  stopReauthPolling();
+  const parts = reviewParts();
+  review.reauthAccount = account;
+  review.reauthAttemptID = (connect && connect.id) || "";
+  const gen = review.reauthGen;
+  if (result && result.text) {
+    parts.result.dataset.outcome = result.outcome || "done";
+    parts.result.textContent = formatResultText(result);
+  }
+  renderReauthConnect(connect, account);
+  const state = String((connect && connect.state) || "pending");
+  if (!reauthTerminalStates.has(state) && account && review.reauthAttemptID) {
+    scheduleReauthPoll(account, review.reauthAttemptID, gen);
+  } else if (state === "completed" || state === "connected" || state === "succeeded" || state === "done") {
+    refreshBoard();
+  }
+}
+
+function scheduleReauthPoll(account, attemptId, gen) {
+  review.reauthTimer = setTimeout(async () => {
+    if (gen !== review.reauthGen || !review.dialog || !review.dialog.open) return;
+    try {
+      const reply = await post(
+        "accounts/reauth/status",
+        { account, attemptId },
+        review.sessionForm,
+      );
+      if (gen !== review.reauthGen || !review.dialog || !review.dialog.open) return;
+      if (reply.connect) {
+        renderReauthConnect(reply.connect, account);
+        const state = String(reply.connect.state || "");
+        if (reauthTerminalStates.has(state)) {
+          if (reply.result) {
+            showResult(reply.result);
+          }
+          if (state === "completed" || state === "connected" || state === "succeeded" || state === "done") {
+            showMessage((reply.result && reply.result.text) || "Account re-authenticated.");
+            await refreshBoard();
+          }
+          return;
+        }
+        scheduleReauthPoll(account, attemptId, gen);
+        return;
+      }
+      if (reply.result) {
+        showResult(reply.result);
+      }
+    } catch {
+      if (gen === review.reauthGen && review.dialog && review.dialog.open) {
+        scheduleReauthPoll(account, attemptId, gen);
+      }
+    }
+  }, 1500);
+}
+
+async function cancelReauthAttempt(account, attemptId) {
+  stopReauthPolling();
+  try {
+    const reply = await post(
+      "accounts/reauth/cancel",
+      { account, attemptId },
+      review.sessionForm,
+    );
+    if (reply.connect) {
+      renderReauthConnect(reply.connect, account);
+    }
+    const result = reply.result || { outcome: "done", text: "Sign-in cancelled." };
+    showResult(result);
+    showMessage(result.text);
+  } catch {
+    showResult({ outcome: "error", text: "Could not cancel provider sign-in." });
+  }
+}
+
+const workDiff = {
+  loop: "",
+  lane: "",
+  gen: 0,
+  tab: "transcript",
+  loaded: false,
+  loading: false,
+  error: "",
+  doc: null,
+};
+
+function workDiffReset() {
+  workDiff.gen += 1;
+  workDiff.loop = "";
+  workDiff.lane = "";
+  workDiff.tab = "transcript";
+  workDiff.loaded = false;
+  workDiff.loading = false;
+  workDiff.error = "";
+  workDiff.doc = null;
+}
+
+function workDiffApplyTabDOM() {
+  const detail = document.querySelector(".work-detail[data-work-loop]");
+  if (!detail) return;
+  const active = workDiff.tab === "diff" ? "diff" : "transcript";
+  for (const tab of detail.querySelectorAll('[role="tab"][data-wt-tab]')) {
+    const selected = tab.dataset.wtTab === active;
+    tab.setAttribute("aria-selected", selected ? "true" : "false");
+    tab.tabIndex = selected ? 0 : -1;
+  }
+  for (const panel of detail.querySelectorAll('[role="tabpanel"][data-wt-panel]')) {
+    panel.hidden = panel.dataset.wtPanel !== active;
+  }
+}
+
+function workDiffSetTab(tab) {
+  workDiff.tab = tab === "diff" ? "diff" : "transcript";
+  workDiffApplyTabDOM();
+  if (workDiff.tab === "diff" && !workDiff.loaded && !workDiff.loading && workDiff.loop && workDiff.lane) {
+    workDiffFetch(workDiff.loop, workDiff.lane, workDiff.gen);
+  }
+}
+
+function workDiffSync() {
+  const container = document.querySelector("[data-work-diff]");
+  if (!container) {
+    if (workDiff.loop || workDiff.lane) {
+      workDiffReset();
+    }
+    return;
+  }
+  const loop = container.dataset.loop || "";
+  const lane = container.dataset.lane || "";
+  if (!loop || !lane) return;
+  if (workDiff.loop === loop && workDiff.lane === lane) {
+    workDiffApplyTabDOM();
+    workDiffRender();
+    return;
+  }
+  workDiffReset();
+  workDiff.loop = loop;
+  workDiff.lane = lane;
+  workDiffApplyTabDOM();
+  workDiffRender();
+  workDiffFetch(loop, lane, workDiff.gen);
+}
+
+async function workDiffFetch(loop, lane, gen = workDiff.gen) {
+  workDiff.loading = true;
+  workDiff.error = "";
+  workDiffRender();
+  try {
+    const response = await fetch(workChatEventsURL(loop, lane, "diff"), {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (gen !== workDiff.gen) return;
+    if (!response.ok) {
+      const reply = await readReply(response);
+      workDiff.loading = false;
+      workDiff.loaded = true;
+      workDiff.error = formatResultText(reply.result);
+      workDiffRender();
+      return;
+    }
+    const doc = await response.json();
+    if (gen !== workDiff.gen) return;
+    workDiff.doc = doc;
+    workDiff.loading = false;
+    workDiff.loaded = true;
+    workDiff.error = "";
+    workDiffRender();
+  } catch {
+    if (gen !== workDiff.gen) return;
+    workDiff.loading = false;
+    workDiff.loaded = true;
+    workDiff.error = "Could not load lane diff.";
+    workDiffRender();
+  }
+}
+
+function workDiffReserveLabel(header) {
+  const status = String((header && header.reserveStatus) || "not_set");
+  const pct = header && typeof header.reservePercent === "number" ? header.reservePercent : 0;
+  switch (status) {
+    case "at_reserve":
+      return { text: `${pct}% reserve · at reserve`, cls: "chip warn" };
+    case "near_reserve":
+      return { text: `${pct}% reserve · near reserve`, cls: "chip attn" };
+    case "ok":
+      return { text: `${pct}% reserve · ok`, cls: "chip good" };
+    case "unknown":
+      return { text: pct > 0 ? `${pct}% reserve · unknown` : "reserve unknown", cls: "chip" };
+    default:
+      return { text: "no reserve set", cls: "chip" };
+  }
+}
+
+function workDiffRenderHeader(doc) {
+  const el = document.querySelector("[data-work-header]");
+  if (!el) return;
+  if (!doc || !doc.header) {
+    el.hidden = true;
+    el.replaceChildren();
+    return;
+  }
+  const h = doc.header;
+  const top = document.createElement("div");
+  top.className = "wd-header-top";
+  const routeParts = [];
+  if (h.providerName || h.provider) routeParts.push(h.providerName || h.provider);
+  if (h.accountLabel) routeParts.push(h.accountLabel);
+  if (h.model) routeParts.push(h.effort ? `${h.model} (${h.effort})` : h.model);
+  else if (h.route) routeParts.push(h.route);
+
+  const routeSpan = document.createElement("span");
+  routeSpan.className = "wd-header-route";
+  routeSpan.textContent = routeParts.join(" · ") || "Route unavailable";
+  top.append(routeSpan);
+
+  const reserve = workDiffReserveLabel(h);
+  const reserveChip = document.createElement("span");
+  reserveChip.className = reserve.cls;
+  reserveChip.dataset.wdReserveStatus = h.reserveStatus || "not_set";
+  reserveChip.textContent = reserve.text;
+  top.append(reserveChip);
+
+  const quotaRow = document.createElement("div");
+  quotaRow.className = "wd-header-quota";
+  if (h.quotaState === "reported" && Array.isArray(h.windows) && h.windows.length > 0) {
+    const parts = [];
+    for (const w of h.windows) {
+      if (w.usedPercent == null) continue;
+      let seg = `${w.name} ${Math.round(w.usedPercent)}%`;
+      if (w.burn && w.burn.state === "projected" && w.burn.percentPerHour != null) {
+        const rate = w.burn.percentPerHour > 0 && w.burn.percentPerHour < 1
+          ? w.burn.percentPerHour.toFixed(1)
+          : String(Math.round(w.burn.percentPerHour));
+        seg += ` (${rate}%/h)`;
+      }
+      parts.push(seg);
+    }
+    quotaRow.textContent = parts.length ? parts.join(" · ") : "Quota reported";
+  } else {
+    quotaRow.className = "wd-header-quota muted";
+    quotaRow.textContent = h.quotaText || "Quota not reported";
+  }
+
+  el.replaceChildren(top, quotaRow);
+  el.hidden = false;
+}
+
+function workDiffFileStatusBadge(status) {
+  switch (status) {
+    case "added":
+      return { code: "A", cls: "wd-fstat add" };
+    case "deleted":
+      return { code: "D", cls: "wd-fstat del" };
+    case "untracked":
+      return { code: "?", cls: "wd-fstat add" };
+    case "renamed":
+      return { code: "R", cls: "wd-fstat" };
+    case "copied":
+      return { code: "C", cls: "wd-fstat" };
+    case "unmerged":
+      return { code: "U", cls: "wd-fstat del" };
+    default:
+      return { code: "M", cls: "wd-fstat" };
+  }
+}
+
+function workDiffRenderPR(container, pr) {
+  if (!container) return;
+  if (!pr || !pr.status || pr.status === "not_tracked") {
+    const p = document.createElement("p");
+    p.className = "muted small";
+    p.textContent = "No tracked pull request cached for this loop.";
+    container.replaceChildren(p);
+    return;
+  }
+  const card = document.createElement("div");
+  card.className = "wd-pr-card";
+  const top = document.createElement("div");
+  top.className = "wd-pr-top";
+
+  const prURL = safeHTTPSURL(pr.url);
+  if (prURL && pr.number) {
+    const link = document.createElement("a");
+    link.className = "open-link mono";
+    link.href = prURL;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = pr.repo ? `${pr.repo}#${pr.number}` : `PR #${pr.number}`;
+    top.append(link);
+  } else {
+    const label = document.createElement("span");
+    label.className = "mono";
+    label.textContent = pr.number ? `PR #${pr.number}` : pr.status.replace(/_/g, " ");
+    top.append(label);
+  }
+
+  const stateChip = document.createElement("span");
+  const stateText = pr.draft ? "Draft" : pr.prState || pr.status.replace(/_/g, " ");
+  stateChip.className =
+    stateText === "OPEN" || pr.status === "ready" || pr.status === "open"
+      ? "chip good"
+      : stateText === "MERGED"
+        ? "chip info"
+        : "chip";
+  stateChip.textContent = stateText;
+  top.append(stateChip);
+
+  if (pr.reviewDecision) {
+    const rev = document.createElement("span");
+    rev.className = pr.reviewDecision === "APPROVED" ? "chip good" : "chip";
+    rev.textContent = pr.reviewDecision.toLowerCase().replace(/_/g, " ");
+    top.append(rev);
+  }
+  card.append(top);
+
+  if (pr.checks) {
+    const c = pr.checks;
+    const checksRow = document.createElement("div");
+    checksRow.className = "wd-checks";
+    const summaryChip = document.createElement("span");
+    summaryChip.className =
+      c.failed > 0
+        ? "chip warn"
+        : c.running > 0
+          ? "chip attn"
+          : c.passed > 0 && c.failed === 0
+            ? "chip good"
+            : "chip";
+    summaryChip.textContent = c.summary ? c.summary.replace(/_/g, " ") : "checks";
+    checksRow.append(summaryChip);
+
+    const counts = [];
+    if (c.total > 0) counts.push(`${c.passed}/${c.total} passed`);
+    if (c.failed > 0) counts.push(`${c.failed} failed`);
+    if (c.running > 0) counts.push(`${c.running} running`);
+    if (c.unknown > 0) counts.push(`${c.unknown} unknown`);
+    if (counts.length) {
+      const countsSpan = document.createElement("span");
+      countsSpan.className = "wd-meta";
+      countsSpan.textContent = counts.join(" · ");
+      checksRow.append(countsSpan);
+    }
+    card.append(checksRow);
+  }
+
+  if (pr.freshness || pr.mergeState) {
+    const foot = document.createElement("p");
+    foot.className = "wd-meta wd-pr-foot";
+    const bits = [];
+    if (pr.mergeState) bits.push(`merge: ${pr.mergeState.toLowerCase().replace(/_/g, " ")}`);
+    if (pr.freshness) bits.push(`cached (${pr.freshness})`);
+    foot.textContent = bits.join(" · ");
+    card.append(foot);
+  }
+  container.replaceChildren(card);
+}
+
+function workDiffRenderLines(pre, text) {
+  const frag = document.createDocumentFragment();
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (i === lines.length - 1 && line === "") continue;
+    const span = document.createElement("span");
+    let cls = "wd-line";
+    if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff --git") || line.startsWith("index ")) {
+      cls += " wd-meta-line";
+    } else if (line.startsWith("@@")) {
+      cls += " wd-hunk";
+    } else if (line.startsWith("+")) {
+      cls += " wd-add";
+    } else if (line.startsWith("-")) {
+      cls += " wd-del";
+    }
+    span.className = cls;
+    span.textContent = `${line}\n`;
+    frag.append(span);
+  }
+  pre.replaceChildren(frag);
+}
+
+function workDiffRender() {
+  const container = document.querySelector("[data-work-diff]");
+  if (!container) return;
+  const gitEl = container.querySelector("[data-wd-git]");
+  const errEl = container.querySelector("[data-wd-error]");
+  const prEl = container.querySelector("[data-wd-pr]");
+  const filesEl = container.querySelector("[data-wd-files]");
+  const filesMeta = container.querySelector("[data-wd-files-meta]");
+  const filesEmpty = container.querySelector("[data-wd-files-empty]");
+  const filesTrunc = container.querySelector("[data-wd-files-truncated]");
+  const diffMeta = container.querySelector("[data-wd-diff-meta]");
+  const truncEl = container.querySelector("[data-wd-truncated]");
+  const diffEl = container.querySelector("[data-wd-diff]");
+  const diffEmpty = container.querySelector("[data-wd-diff-empty]");
+  const countBadge = document.querySelector("[data-wd-file-count]");
+  const refreshBtn = container.querySelector("[data-wd-refresh]");
+
+  if (refreshBtn) refreshBtn.disabled = workDiff.loading;
+
+  if (workDiff.loading && !workDiff.doc) {
+    if (gitEl) gitEl.textContent = "Loading diff…";
+    if (errEl) errEl.hidden = true;
+    return;
+  }
+  if (workDiff.error && !workDiff.doc) {
+    workDiffRenderHeader(null);
+    if (gitEl) gitEl.textContent = "Diff unavailable";
+    if (errEl) {
+      errEl.textContent = workDiff.error;
+      errEl.hidden = false;
+    }
+    if (filesEl) filesEl.replaceChildren();
+    if (diffEl) {
+      diffEl.replaceChildren();
+      diffEl.hidden = true;
+    }
+    return;
+  }
+  const doc = workDiff.doc;
+  if (!doc) return;
+
+  workDiffRenderHeader(doc);
+
+  const fileCount = Array.isArray(doc.files) ? doc.files.length : 0;
+  if (countBadge) {
+    countBadge.textContent = String(fileCount + (doc.omittedFiles || 0));
+    countBadge.hidden = fileCount === 0 && !doc.omittedFiles;
+  }
+
+  if (gitEl) {
+    const bits = [];
+    const branchSpan = document.createElement("span");
+    branchSpan.className = "mono wd-branch";
+    branchSpan.textContent = doc.detached ? `${doc.branch || "HEAD"} (detached)` : doc.branch || "—";
+    bits.push(branchSpan);
+
+    if (doc.base) {
+      const baseSpan = document.createElement("span");
+      baseSpan.className = "wd-meta";
+      baseSpan.textContent = doc.baseResolved ? `← ${doc.base}` : `← ${doc.base} (unresolved)`;
+      bits.push(baseSpan);
+    }
+
+    const abChip = document.createElement("span");
+    abChip.className = "chip";
+    abChip.textContent = `${doc.ahead || 0} ahead · ${doc.behind || 0} behind`;
+    bits.push(abChip);
+
+    const dirtyChip = document.createElement("span");
+    dirtyChip.className = doc.dirty ? "chip attn" : "chip good";
+    if (doc.dirty) {
+      const parts = [];
+      if (doc.stagedFiles) parts.push(`${doc.stagedFiles} staged`);
+      if (doc.unstagedFiles) parts.push(`${doc.unstagedFiles} unstaged`);
+      if (doc.untrackedFiles) parts.push(`${doc.untrackedFiles} untracked`);
+      dirtyChip.textContent = parts.length ? `dirty · ${parts.join(", ")}` : "dirty";
+    } else {
+      dirtyChip.textContent = "clean";
+    }
+    bits.push(dirtyChip);
+    gitEl.replaceChildren(...bits);
+  }
+
+  if (errEl) {
+    const errText = workDiff.error || doc.diffError || "";
+    errEl.textContent = errText;
+    errEl.hidden = !errText;
+  }
+
+  workDiffRenderPR(prEl, doc.pr);
+
+  if (filesEl) {
+    const files = Array.isArray(doc.files) ? doc.files : [];
+    const totalAdds = files.reduce((n, f) => n + (f.additions || 0), 0);
+    const totalDels = files.reduce((n, f) => n + (f.deletions || 0), 0);
+    if (filesMeta) {
+      filesMeta.textContent = files.length
+        ? `${files.length} ${files.length === 1 ? "file" : "files"} · +${totalAdds} -${totalDels}`
+        : "";
+    }
+    if (files.length === 0) {
+      filesEl.replaceChildren();
+      if (filesEmpty) filesEmpty.hidden = false;
+    } else {
+      if (filesEmpty) filesEmpty.hidden = true;
+      filesEl.replaceChildren(
+        ...files.map((f) => {
+          const li = document.createElement("li");
+          li.className = "wd-file-row";
+          const st = workDiffFileStatusBadge(f.status);
+          const badge = document.createElement("span");
+          badge.className = st.cls;
+          badge.textContent = st.code;
+          badge.title = f.status || "modified";
+          const path = document.createElement("span");
+          path.className = "wd-file-path mono";
+          path.textContent = f.path || "";
+          const stats = document.createElement("span");
+          stats.className = "wd-file-stats mono";
+          if (f.binary) {
+            const bin = document.createElement("span");
+            bin.className = "muted";
+            bin.textContent = "binary";
+            stats.append(bin);
+          } else {
+            const add = document.createElement("span");
+            add.className = "wd-stat-add";
+            add.textContent = `+${f.additions || 0}`;
+            const del = document.createElement("span");
+            del.className = "wd-stat-del";
+            del.textContent = `-${f.deletions || 0}`;
+            stats.append(add, document.createTextNode(" "), del);
+          }
+          li.append(badge, path, stats);
+          return li;
+        }),
+      );
+    }
+    if (filesTrunc) {
+      if (doc.filesTruncated || doc.omittedFiles > 0) {
+        filesTrunc.textContent = doc.omittedFiles > 0
+          ? `File list truncated (${doc.omittedFiles} more files omitted).`
+          : "File list truncated.";
+        filesTrunc.hidden = false;
+      } else {
+        filesTrunc.hidden = true;
+      }
+    }
+  }
+
+  if (diffMeta) {
+    const parts = [];
+    if (doc.diffLines > 0) parts.push(`${doc.diffLines} ${doc.diffLines === 1 ? "line" : "lines"}`);
+    if (doc.diffBytes > 0) parts.push(`${doc.diffBytes} B`);
+    parts.push("read-only");
+    diffMeta.textContent = parts.join(" · ");
+  }
+
+  if (truncEl) {
+    if (doc.truncated) {
+      truncEl.textContent = "Diff truncated to fit the bounded read-only view (max 256 KiB / 2,000 lines).";
+      truncEl.hidden = false;
+    } else {
+      truncEl.hidden = true;
+    }
+  }
+
+  if (diffEl) {
+    if (doc.diff) {
+      workDiffRenderLines(diffEl, doc.diff);
+      diffEl.hidden = false;
+      if (diffEmpty) diffEmpty.hidden = true;
+    } else {
+      diffEl.replaceChildren();
+      diffEl.hidden = true;
+      if (diffEmpty) diffEmpty.hidden = false;
+    }
   }
 }

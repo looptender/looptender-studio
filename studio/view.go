@@ -70,6 +70,7 @@ type AccountView struct {
 	Label          string
 	Provider       string
 	RefreshWarning string
+	NeedsReauth    bool
 	Windows        []Cell
 	Resets         Cell
 	Burn           Cell
@@ -398,6 +399,7 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 			v.RefreshWarning = reason
 		}
 	}
+	v.NeedsReauth = a.ID != "" && (a.FailedRefreshAt != nil || a.FailedRefreshText != "" || a.Freshness == "stale" || a.Freshness == "expired")
 	if a.State != "reported" {
 		for _, name := range windowNames {
 			v.Windows = append(v.Windows, labelled(name, withEmptyBar(muted)))
