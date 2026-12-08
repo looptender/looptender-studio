@@ -1862,6 +1862,7 @@ body[data-mode="remote"] .ask-prepare-card,
 body[data-mode="remote"] .work-new-open,
 body[data-mode="remote"] .work-new-dialog,
 body[data-person="false"] .work-new-open,
+body[data-person="false"] .wc-open-btn,
 body[data-mode="remote"] .accounts-routing,
 body[data-mode="remote"] .account-actions,
 body[data-person="false"] .account-actions,
@@ -3713,4 +3714,122 @@ table.accounts tbody tr.drag-over > * {
 .wd-line.wd-meta-line {
   color: var(--muted);
   font-weight: 600;
+}
+
+.wc-reserve-banner {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--attn-line);
+  border-radius: var(--radius-panel);
+  background: var(--attn-soft);
+  color: var(--fg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.wc-reserve-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.wc-reserve-icon {
+  color: var(--attn);
+  flex: none;
+  margin-top: 1px;
+  display: inline-flex;
+}
+
+.wc-reserve-text {
+  margin: 0;
+  font: 500 13px/1.45 var(--sans);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.wc-reserve-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wc-strip {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.wc-strip-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.wc-boundary-text {
+  font: 400 12.5px/1.4 var(--sans);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.work-checkpoint-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  padding: 18px 20px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  color: var(--fg);
+  overflow-y: auto;
+}
+
+.work-checkpoint-dialog::backdrop {
+  background: rgba(13, 16, 20, 0.52);
+}
+
+.wc-spawn-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font: 500 13px/1.4 var(--sans);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.wc-spawn-check input {
+  margin-top: 2px;
+}
+
+.wc-review-summary {
+  margin: 0;
+  font: 600 14px/1.4 var(--sans);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.wc-review-passkey {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-panel);
+  background: var(--good-soft);
+  color: var(--accent-ink);
+  font: 500 12.5px/1.4 var(--sans);
 }

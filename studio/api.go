@@ -364,13 +364,25 @@ type LaneFile struct {
 	Digest string `json:"digest,omitempty"`
 }
 
+type LaneCheckpointMeta struct {
+	AtTurnBoundary    bool       `json:"atTurnBoundary"`
+	BoundaryReason    string     `json:"boundaryReason,omitempty"`
+	SuggestCheckpoint bool       `json:"suggestCheckpoint,omitempty"`
+	SuggestReason     string     `json:"suggestReason,omitempty"`
+	ReserveStatus     string     `json:"reserveStatus,omitempty"`
+	ReservePercent    int        `json:"reservePercent,omitempty"`
+	LastCheckpointID  string     `json:"lastCheckpointId,omitempty"`
+	LastCheckpointAt  *time.Time `json:"lastCheckpointAt,omitempty"`
+}
+
 type LaneDoc struct {
-	SchemaVersion int       `json:"schemaVersion"`
-	ReadAt        time.Time `json:"readAt"`
-	Loop          string    `json:"loop"`
-	Lane          WorkLane  `json:"lane"`
-	Brief         LaneFile  `json:"brief"`
-	Report        LaneFile  `json:"report"`
+	SchemaVersion int                 `json:"schemaVersion"`
+	ReadAt        time.Time           `json:"readAt"`
+	Loop          string              `json:"loop"`
+	Lane          WorkLane            `json:"lane"`
+	Brief         LaneFile            `json:"brief"`
+	Report        LaneFile            `json:"report"`
+	Checkpoint    *LaneCheckpointMeta `json:"checkpoint,omitempty"`
 }
 
 type LaneReport struct {
@@ -549,20 +561,22 @@ type WorkActionReply struct {
 }
 
 type LaneHeader struct {
-	Provider       string     `json:"provider"`
-	ProviderName   string     `json:"providerName"`
-	Route          string     `json:"route,omitempty"`
-	Model          string     `json:"model,omitempty"`
-	Effort         string     `json:"effort,omitempty"`
-	AccountID      string     `json:"accountId,omitempty"`
-	AccountLabel   string     `json:"accountLabel,omitempty"`
-	QuotaState     string     `json:"quotaState"`
-	QuotaText      string     `json:"quotaText,omitempty"`
-	Freshness      string     `json:"freshness,omitempty"`
-	ObservedAt     *time.Time `json:"observedAt,omitempty"`
-	ReservePercent int        `json:"reservePercent,omitempty"`
-	ReserveStatus  string     `json:"reserveStatus"`
-	Windows        []Window   `json:"windows"`
+	Provider          string     `json:"provider"`
+	ProviderName      string     `json:"providerName"`
+	Route             string     `json:"route,omitempty"`
+	Model             string     `json:"model,omitempty"`
+	Effort            string     `json:"effort,omitempty"`
+	AccountID         string     `json:"accountId,omitempty"`
+	AccountLabel      string     `json:"accountLabel,omitempty"`
+	QuotaState        string     `json:"quotaState"`
+	QuotaText         string     `json:"quotaText,omitempty"`
+	Freshness         string     `json:"freshness,omitempty"`
+	ObservedAt        *time.Time `json:"observedAt,omitempty"`
+	ReservePercent    int        `json:"reservePercent,omitempty"`
+	ReserveStatus     string     `json:"reserveStatus"`
+	SuggestCheckpoint bool       `json:"suggestCheckpoint,omitempty"`
+	SuggestReason     string     `json:"suggestReason,omitempty"`
+	Windows           []Window   `json:"windows"`
 }
 
 type LanePRChecks struct {
@@ -623,4 +637,123 @@ type LaneDiffDoc struct {
 	Truncated      bool           `json:"truncated"`
 	DiffError      string         `json:"diffError,omitempty"`
 	PR             LanePR         `json:"pr"`
+}
+
+type WorkCheckpointTurnBoundary struct {
+	Clean              bool   `json:"clean"`
+	Reason             string `json:"reason,omitempty"`
+	Message            string `json:"message,omitempty"`
+	LastEventSeq       int64  `json:"lastEventSeq"`
+	LastTurnStopReason string `json:"lastTurnStopReason,omitempty"`
+	EventCount         int    `json:"eventCount"`
+}
+
+type WorkCheckpointRouteSummary struct {
+	Route        string `json:"route"`
+	Source       string `json:"source,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	ProviderName string `json:"providerName,omitempty"`
+	Model        string `json:"model,omitempty"`
+	Effort       string `json:"effort,omitempty"`
+	AccountID    string `json:"accountId,omitempty"`
+	AccountLabel string `json:"accountLabel,omitempty"`
+}
+
+type WorkCheckpointEventSummary struct {
+	Seq     int64     `json:"seq"`
+	At      time.Time `json:"at"`
+	Kind    string    `json:"kind"`
+	Summary string    `json:"summary"`
+}
+
+type WorkCheckpointDiffSummary struct {
+	Available      bool           `json:"available"`
+	Branch         string         `json:"branch,omitempty"`
+	Base           string         `json:"base,omitempty"`
+	Ahead          int            `json:"ahead"`
+	Behind         int            `json:"behind"`
+	Dirty          bool           `json:"dirty"`
+	StagedFiles    int            `json:"stagedFiles"`
+	UnstagedFiles  int            `json:"unstagedFiles"`
+	UntrackedFiles int            `json:"untrackedFiles"`
+	Additions      int            `json:"additions"`
+	Deletions      int            `json:"deletions"`
+	Files          []LaneDiffFile `json:"files"`
+	OmittedFiles   int            `json:"omittedFiles,omitempty"`
+	Error          string         `json:"error,omitempty"`
+}
+
+type WorkCheckpointCortexPointer struct {
+	Configured bool   `json:"configured"`
+	Project    string `json:"project,omitempty"`
+	IndexFile  string `json:"indexFile,omitempty"`
+	RecallHint string `json:"recallHint,omitempty"`
+}
+
+type WorkCheckpointPacket struct {
+	Version      int                          `json:"version"`
+	ID           string                       `json:"id"`
+	CreatedAt    time.Time                    `json:"createdAt"`
+	Loop         string                       `json:"loop"`
+	Lane         string                       `json:"lane"`
+	Source       WorkCheckpointRouteSummary   `json:"source"`
+	Destination  WorkCheckpointRouteSummary   `json:"destination"`
+	Note         string                       `json:"note,omitempty"`
+	TurnBoundary WorkCheckpointTurnBoundary   `json:"turnBoundary"`
+	RecentEvents []WorkCheckpointEventSummary `json:"recentEvents"`
+	Diff         WorkCheckpointDiffSummary    `json:"diff"`
+	Cortex       WorkCheckpointCortexPointer  `json:"cortex"`
+	CarryOver    []string                     `json:"carryOver"`
+	SummaryText  string                       `json:"summaryText"`
+	Digest       string                       `json:"digest"`
+}
+
+type WorkCheckpointPrepareRequest struct {
+	Route           string `json:"route"`
+	Note            string `json:"note,omitempty"`
+	SpawnSuccessor  bool   `json:"spawnSuccessor,omitempty"`
+	SuccessorID     string `json:"successorId,omitempty"`
+	SuccessorBranch string `json:"successorBranch,omitempty"`
+}
+
+type WorkCheckpointConfirmRequest struct {
+	Form       string          `json:"form"`
+	Challenge  string          `json:"challenge,omitempty"`
+	Credential json.RawMessage `json:"credential,omitempty"`
+}
+
+type WorkCheckpointPreview struct {
+	Action          string               `json:"action"`
+	Loop            string               `json:"loop"`
+	Lane            string               `json:"lane"`
+	Elevated        bool                 `json:"elevated"`
+	Summary         string               `json:"summary"`
+	Digest          string               `json:"digest"`
+	Form            string               `json:"form"`
+	ExpiresAt       time.Time            `json:"expiresAt"`
+	SpawnSuccessor  bool                 `json:"spawnSuccessor,omitempty"`
+	SuccessorID     string               `json:"successorId,omitempty"`
+	SuccessorBranch string               `json:"successorBranch,omitempty"`
+	Packet          WorkCheckpointPacket `json:"packet"`
+}
+
+type WorkCheckpointResult struct {
+	Outcome       string    `json:"outcome"`
+	Text          string    `json:"text"`
+	Retry         bool      `json:"retry,omitempty"`
+	CheckpointID  string    `json:"checkpointId,omitempty"`
+	Digest        string    `json:"digest,omitempty"`
+	Seq           int64     `json:"seq,omitempty"`
+	Status        string    `json:"status,omitempty"`
+	SuccessorLane *WorkLane `json:"successorLane,omitempty"`
+}
+
+type WorkCheckpointReply struct {
+	SchemaVersion int                    `json:"schemaVersion"`
+	Preview       *WorkCheckpointPreview `json:"preview,omitempty"`
+	Result        *WorkCheckpointResult  `json:"result,omitempty"`
+	Form          string                 `json:"form,omitempty"`
+	Passkey       bool                   `json:"passkey,omitempty"`
+	Challenge     string                 `json:"challenge,omitempty"`
+	Options       any                    `json:"options,omitempty"`
 }

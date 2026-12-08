@@ -119,6 +119,60 @@
 </div>
 </div>
 </dialog>
+<dialog id="work-checkpoint-dialog" class="work-checkpoint-dialog" aria-labelledby="wc-dialog-title">
+<form id="wc-form" class="work-new-form">
+<div class="work-new-head">
+<h2 id="wc-dialog-title">Checkpoint &amp; handoff</h2>
+<button type="button" class="icon-btn" id="wc-close" aria-label="Close Checkpoint and handoff">{{template "icon" "close"}}</button>
+</div>
+<p class="work-new-lead" id="wc-lead">Record a bounded checkpoint at this turn boundary and prepare handoff details. Nothing changes until you review and confirm.</p>
+<div class="work-new-field">
+<label for="wc-route">Destination route</label>
+<input id="wc-route" name="route" type="text" required list="wc-route-list" placeholder="e.g. codex-gpt-5.3" autocomplete="off">
+<datalist id="wc-route-list">
+<option value="claude-sonnet-high"></option>
+<option value="claude-opus-high"></option>
+<option value="codex-gpt-5.3"></option>
+<option value="gemini-4-neon-medium"></option>
+</datalist>
+</div>
+<div class="work-new-field">
+<label for="wc-note">Handoff note <span class="work-new-opt">(optional)</span></label>
+<textarea id="wc-note" name="note" rows="3" maxlength="1024" placeholder="Short context note for the next route…"></textarea>
+</div>
+<label class="wc-spawn-check"><input type="checkbox" id="wc-spawn" name="spawnSuccessor"><span>Start a bounded successor lane on the destination route</span></label>
+<div id="wc-successor-fields" class="work-new-row" hidden>
+<div class="work-new-field">
+<label for="wc-successor-id">Successor lane ID <span class="work-new-opt">(optional)</span></label>
+<input id="wc-successor-id" name="successorId" type="text" pattern="[a-z0-9][a-z0-9-]{0,39}" placeholder="Derived from checkpoint" autocomplete="off">
+</div>
+<div class="work-new-field">
+<label for="wc-successor-branch">Successor branch <span class="work-new-opt">(optional)</span></label>
+<input id="wc-successor-branch" name="successorBranch" type="text" placeholder="lt/successor-id" autocomplete="off">
+</div>
+</div>
+<p id="wc-error" class="review-result" role="alert"></p>
+<div class="dialog-actions">
+<button type="button" class="btn" id="wc-cancel">Cancel</button>
+<button type="submit" class="btn primary" id="wc-prepare">Review checkpoint…</button>
+</div>
+</form>
+<div id="wc-review" class="work-new-review" hidden>
+<div class="work-new-head">
+<h2 id="wc-review-title" tabindex="-1">Review checkpoint &amp; handoff</h2>
+<button type="button" class="icon-btn" id="wc-review-close" aria-label="Close checkpoint review">{{template "icon" "close"}}</button>
+</div>
+<p id="wc-review-summary" class="wc-review-summary"></p>
+<dl id="wc-review-facts" class="work-new-facts"></dl>
+<ul id="wc-review-lines" class="review-lines"></ul>
+<p id="wc-review-passkey" class="wc-review-passkey" hidden>Remote step-up: fresh passkey verification is required.</p>
+<p id="wc-review-result" class="review-result" role="status"></p>
+<div class="dialog-actions">
+<button type="button" class="btn" id="wc-back">Back</button>
+<button type="button" class="btn primary" id="wc-confirm">Confirm checkpoint</button>
+</div>
+</div>
+</dialog>
 {{end}}
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>

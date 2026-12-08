@@ -1364,3 +1364,155 @@ test("accounts refresh and re-auth actions are hidden in non-person local sessio
   await expect(page.locator("[data-live-state]").first()).toHaveText("live");
   await expect(page.locator(".account-actions").first()).toBeHidden();
 });
+
+test("work lane checkpoint disables mid-turn and completes local prepare/confirm with reserve banner", async ({ page, request }) => {
+  await open(page, request, "work?loop=k-api&lane=docs-page");
+  const strip = page.locator("[data-wc-strip]");
+  await expect(strip).toBeVisible();
+  await expect(strip).toHaveAttribute("data-at-boundary", "false");
+  await expect(strip.locator("[data-wc-open]")).toBeDisabled();
+  await expect(strip.locator("[data-wc-boundary-text]")).toContainText("Resolve it before checkpointing.");
+  await expect(page.locator("[data-wc-reserve-banner]")).toBeHidden();
+
+  await open(page, request, "work?loop=k-api&lane=usage-reading");
+  const banner = page.locator("[data-wc-reserve-banner]");
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText("15% personal reserve");
+  await expect(banner.locator("[data-wc-open]")).toBeEnabled();
+
+  await banner.locator("[data-wc-open]").click();
+  const dialog = page.locator("#work-checkpoint-dialog");
+  await expect(dialog).toBeVisible();
+  await dialog.locator("#wc-route").fill("codex-gpt-5.3");
+  await dialog.locator("#wc-note").fill('<img src=x onerror="window.__xss=1"> carry over');
+  await dialog.locator("#wc-prepare").click();
+
+  await expect(dialog.locator("#wc-review")).toBeVisible();
+  await expect(dialog.locator("#wc-review-summary")).toContainText("codex-gpt-5.3");
+  await expect(dialog.locator("#wc-review-facts")).toContainText("codex-gpt-5.3 · gpt-5.3-codex (high) · account codex-a");
+  await expect(dialog.locator("#wc-review-facts")).toContainText("chk-");
+  await expect(dialog.locator("#wc-review-facts")).toContainText("cb/usage-reading ← origin/main");
+  await expect(dialog.locator("#wc-review-facts")).toContainText("example-app (MEMORY.md)");
+  await expect(dialog.locator("#wc-review-lines")).toContainText('<img src=x onerror="window.__xss=1"> carry over');
+  await expect(dialog.locator("#wc-review-lines img")).toHaveCount(0);
+  expect(await page.evaluate(() => Boolean(window.__xss))).toBe(false);
+
+  await dialog.locator("#wc-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#toast")).toContainText("Recorded checkpoint chk-");
+  await expect(page.locator("[data-wc-boundary-text]")).toContainText("Last checkpoint chk-");
+
+  await banner.locator("[data-wc-reserve-dismiss]").click();
+  await expect(banner).toBeHidden();
+});
+
+test("work lane checkpoint enforces remote passkey step-up with X-Looptender-Form", async ({ page, request }) => {
+  await page.addInitScript(() => {
+    window.__chkPasskeyCalls = 0;
+    window.__chkPasskeyFail = false;
+    const enc = (str) => new TextEncoder().encode(str).buffer;
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: {
+        get: async () => {
+          window.__chkPasskeyCalls += 1;
+          if (window.__chkPasskeyFail) {
+            throw new Error("Passkey verification was cancelled.");
+          }
+          return {
+            id: "pk-chk-1",
+            rawId: enc("pk-chk-1"),
+            type: "public-key",
+            response: {
+              clientDataJSON: enc('{"type":"webauthn.get"}'),
+              authenticatorData: enc("authdata"),
+              signature: enc("sig"),
+            },
+          };
+        },
+      },
+    });
+  });
+
+  await request.post("/fixture/reset");
+  await request.post("/fixture/changes?value=remote");
+  await page.goto(studio + "work?loop=k-api&lane=usage-reading");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-mode-chip]:visible").first()).toHaveText("Remote");
+
+  const seenHeaders = [];
+  page.on("request", (req) => {
+    if (req.url().includes("/checkpoint/")) {
+      seenHeaders.push({
+        url: req.url(),
+        remoteForm: req.headers()["x-looptender-form"] || "",
+        localForm: req.headers()["x-keepgoing-form"] || "",
+      });
+    }
+  });
+
+  await page.locator("[data-wc-strip] [data-wc-open]").click();
+  const dialog = page.locator("#work-checkpoint-dialog");
+  await expect(dialog).toBeVisible();
+  await dialog.locator("#wc-route").fill("claude-opus-high");
+  await dialog.locator("#wc-spawn").check();
+  await dialog.locator("#wc-prepare").click();
+
+  await expect(dialog.locator("#wc-review")).toBeVisible();
+  await expect(dialog.locator("#wc-review-passkey")).toBeVisible();
+  await expect(dialog.locator("#wc-confirm")).toHaveText("Confirm with passkey");
+
+  await page.evaluate(() => {
+    window.__chkPasskeyFail = true;
+  });
+  await dialog.locator("#wc-confirm").click();
+  await expect(dialog.locator("#wc-review-result")).toContainText("Nothing was changed.");
+  await expect(dialog.locator("#wc-confirm")).toHaveText("Review again");
+
+  await page.evaluate(() => {
+    window.__chkPasskeyFail = false;
+  });
+  await dialog.locator("#wc-confirm").click();
+  await expect(dialog.locator("#wc-confirm")).toHaveText("Confirm with passkey");
+  await dialog.locator("#wc-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#toast")).toContainText("started successor lane");
+  expect(await page.evaluate(() => window.__chkPasskeyCalls)).toBe(2);
+  expect(seenHeaders.length).toBeGreaterThanOrEqual(2);
+  for (const h of seenHeaders) {
+    expect(h.remoteForm).not.toBe("");
+    expect(h.localForm).toBe("");
+  }
+});
+
+for (const scheme of ["light", "dark"]) {
+  test(`work lane checkpoint banner and modal have zero axe violations and zero horizontal overflow in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const sizes = isPhone(testInfo)
+      ? [{ width: 390, height: 844 }]
+      : [{ width: 1440, height: 900 }, { width: 1280, height: 800 }];
+
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      await open(page, request, "work?loop=k-api&lane=usage-reading");
+      await expect(page.locator("[data-wc-reserve-banner]")).toBeVisible();
+      await expect(page.locator("[data-wc-strip]")).toBeVisible();
+      await noViolations(page);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      );
+      expect(overflow).toBe(false);
+    }
+
+    await page.setViewportSize(sizes[0]);
+    await page.locator("[data-wc-strip] [data-wc-open]").click();
+    const dialog = page.locator("#work-checkpoint-dialog");
+    await expect(dialog).toBeVisible();
+    await noViolations(page);
+    await dialog.locator("#wc-route").fill("codex-gpt-5.3");
+    await dialog.locator("#wc-prepare").click();
+    await expect(dialog.locator("#wc-review")).toBeVisible();
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-work-checkpoint-review`);
+  });
+}

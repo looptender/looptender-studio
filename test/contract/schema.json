@@ -1366,6 +1366,9 @@
         },
         "report": {
           "$ref": "#/$defs/laneFile"
+        },
+        "checkpoint": {
+          "$ref": "#/$defs/laneCheckpointMeta"
         }
       }
     },
@@ -2339,6 +2342,12 @@
             "unknown"
           ]
         },
+        "suggestCheckpoint": {
+          "type": "boolean"
+        },
+        "suggestReason": {
+          "type": "string"
+        },
         "windows": {
           "type": "array",
           "items": {
@@ -2572,6 +2581,475 @@
         },
         "pr": {
           "$ref": "#/$defs/lanePR"
+        }
+      },
+      "additionalProperties": false
+    },
+    "laneCheckpointMeta": {
+      "type": "object",
+      "required": [
+        "atTurnBoundary"
+      ],
+      "properties": {
+        "atTurnBoundary": {
+          "type": "boolean"
+        },
+        "boundaryReason": {
+          "type": "string"
+        },
+        "suggestCheckpoint": {
+          "type": "boolean"
+        },
+        "suggestReason": {
+          "type": "string"
+        },
+        "reserveStatus": {
+          "enum": [
+            "ok",
+            "near_reserve",
+            "at_reserve",
+            "not_set",
+            "unknown"
+          ]
+        },
+        "reservePercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "lastCheckpointId": {
+          "type": "string"
+        },
+        "lastCheckpointAt": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointTurnBoundary": {
+      "type": "object",
+      "required": [
+        "clean",
+        "lastEventSeq",
+        "eventCount"
+      ],
+      "properties": {
+        "clean": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "lastEventSeq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastTurnStopReason": {
+          "type": "string"
+        },
+        "eventCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointRouteSummary": {
+      "type": "object",
+      "required": [
+        "route"
+      ],
+      "properties": {
+        "route": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "accountLabel": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointEventSummary": {
+      "type": "object",
+      "required": [
+        "seq",
+        "at",
+        "kind",
+        "summary"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointDiffSummary": {
+      "type": "object",
+      "required": [
+        "available",
+        "ahead",
+        "behind",
+        "dirty",
+        "stagedFiles",
+        "unstagedFiles",
+        "untrackedFiles",
+        "additions",
+        "deletions",
+        "files"
+      ],
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "ahead": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "behind": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "stagedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unstagedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "untrackedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "additions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deletions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/laneDiffFile"
+          }
+        },
+        "omittedFiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointCortexPointer": {
+      "type": "object",
+      "required": [
+        "configured"
+      ],
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "project": {
+          "type": "string"
+        },
+        "indexFile": {
+          "type": "string"
+        },
+        "recallHint": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointPacket": {
+      "type": "object",
+      "required": [
+        "version",
+        "id",
+        "createdAt",
+        "loop",
+        "lane",
+        "source",
+        "destination",
+        "turnBoundary",
+        "recentEvents",
+        "diff",
+        "cortex",
+        "carryOver",
+        "summaryText",
+        "digest"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "type": "string"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/time"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "lane": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/workCheckpointRouteSummary"
+        },
+        "destination": {
+          "$ref": "#/$defs/workCheckpointRouteSummary"
+        },
+        "note": {
+          "type": "string"
+        },
+        "turnBoundary": {
+          "$ref": "#/$defs/workCheckpointTurnBoundary"
+        },
+        "recentEvents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workCheckpointEventSummary"
+          }
+        },
+        "diff": {
+          "$ref": "#/$defs/workCheckpointDiffSummary"
+        },
+        "cortex": {
+          "$ref": "#/$defs/workCheckpointCortexPointer"
+        },
+        "carryOver": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "summaryText": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointPrepareRequest": {
+      "type": "object",
+      "required": [
+        "route"
+      ],
+      "properties": {
+        "route": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "spawnSuccessor": {
+          "type": "boolean"
+        },
+        "successorId": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+        },
+        "successorBranch": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointConfirmRequest": {
+      "type": "object",
+      "required": [
+        "form"
+      ],
+      "properties": {
+        "form": {
+          "type": "string"
+        },
+        "challenge": {
+          "type": "string"
+        },
+        "credential": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointPreview": {
+      "type": "object",
+      "required": [
+        "action",
+        "loop",
+        "lane",
+        "elevated",
+        "summary",
+        "digest",
+        "form",
+        "expiresAt",
+        "packet"
+      ],
+      "properties": {
+        "action": {
+          "const": "checkpoint"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "lane": {
+          "type": "string"
+        },
+        "elevated": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "form": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        },
+        "spawnSuccessor": {
+          "type": "boolean"
+        },
+        "successorId": {
+          "type": "string"
+        },
+        "successorBranch": {
+          "type": "string"
+        },
+        "packet": {
+          "$ref": "#/$defs/workCheckpointPacket"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointResult": {
+      "type": "object",
+      "required": [
+        "outcome",
+        "text"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "done",
+            "refused",
+            "review_again",
+            "uncertain",
+            "failed"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "retry": {
+          "type": "boolean"
+        },
+        "checkpointId": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "status": {
+          "enum": [
+            "recorded",
+            "handed_off",
+            "uncertain"
+          ]
+        },
+        "successorLane": {
+          "$ref": "#/$defs/workLane"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCheckpointReply": {
+      "type": "object",
+      "required": [
+        "schemaVersion"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "preview": {
+          "$ref": "#/$defs/workCheckpointPreview"
+        },
+        "result": {
+          "$ref": "#/$defs/workCheckpointResult"
+        },
+        "form": {
+          "type": "string"
+        },
+        "passkey": {
+          "type": "boolean"
+        },
+        "challenge": {
+          "type": "string"
+        },
+        "options": {
+          "type": "object"
         }
       },
       "additionalProperties": false
