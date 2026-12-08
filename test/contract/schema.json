@@ -79,7 +79,8 @@
           "enum": [
             "off",
             "controls",
-            "all"
+            "all",
+            "remote"
           ]
         },
         "person": {
@@ -1822,6 +1823,398 @@
         },
         "result": {
           "$ref": "#/$defs/workNewResult"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workAction": {
+      "enum": [
+        "approve",
+        "deny",
+        "interrupt",
+        "reply",
+        "queue"
+      ]
+    },
+    "workRisk": {
+      "enum": [
+        "standard",
+        "elevated"
+      ]
+    },
+    "workPermissionOption": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workEvent": {
+      "type": "object",
+      "required": [
+        "version",
+        "seq",
+        "at",
+        "provider",
+        "kind"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "turn.started",
+            "turn.ended",
+            "message.user",
+            "message.assistant.delta",
+            "message.assistant",
+            "tool.call",
+            "tool.result",
+            "permission.requested",
+            "permission.resolved",
+            "question.requested",
+            "question.resolved",
+            "raw.fallback"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "toolCallId": {
+          "type": "string"
+        },
+        "toolName": {
+          "type": "string"
+        },
+        "toolKind": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "payload": {
+          "type": "string"
+        },
+        "isError": {
+          "type": "boolean"
+        },
+        "stopReason": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "risk": {
+          "$ref": "#/$defs/workRisk"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workPermissionOption"
+          }
+        },
+        "digest": {
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "approve",
+            "deny"
+          ]
+        },
+        "optionId": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "raw": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workPendingItem": {
+      "type": "object",
+      "required": [
+        "requestId",
+        "kind",
+        "seq",
+        "at",
+        "summary",
+        "risk",
+        "digest"
+      ],
+      "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "permission.requested",
+            "question.requested"
+          ]
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        },
+        "toolCallId": {
+          "type": "string"
+        },
+        "toolName": {
+          "type": "string"
+        },
+        "toolKind": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "risk": {
+          "$ref": "#/$defs/workRisk"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workPermissionOption"
+          }
+        },
+        "digest": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "laneEventsDoc": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "loop",
+        "lane",
+        "eventsVersion",
+        "events",
+        "lastSeq",
+        "hasMore",
+        "pending"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "loop": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "lane": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+        },
+        "eventsVersion": {
+          "const": 1
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workEvent"
+          }
+        },
+        "lastSeq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hasMore": {
+          "type": "boolean"
+        },
+        "pending": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workPendingItem"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "workActionPrepareRequest": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/workAction"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "optionId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workActionConfirmRequest": {
+      "type": "object",
+      "required": [
+        "action",
+        "form"
+      ],
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/workAction"
+        },
+        "form": {
+          "type": "string"
+        },
+        "challenge": {
+          "type": "string"
+        },
+        "credential": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workActionPreview": {
+      "type": "object",
+      "required": [
+        "action",
+        "loop",
+        "lane",
+        "summary",
+        "digest",
+        "form",
+        "expiresAt"
+      ],
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/workAction"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "lane": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "optionId": {
+          "type": "string"
+        },
+        "risk": {
+          "$ref": "#/$defs/workRisk"
+        },
+        "elevated": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "form": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workActionResult": {
+      "type": "object",
+      "required": [
+        "outcome",
+        "text"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "done",
+            "refused",
+            "review_again",
+            "uncertain",
+            "failed"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "retry": {
+          "type": "boolean"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "workActionReply": {
+      "type": "object",
+      "properties": {
+        "preview": {
+          "$ref": "#/$defs/workActionPreview"
+        },
+        "result": {
+          "$ref": "#/$defs/workActionResult"
+        },
+        "form": {
+          "type": "string"
+        },
+        "passkey": {
+          "type": "boolean"
+        },
+        "challenge": {
+          "type": "string"
+        },
+        "options": {
+          "type": "object"
         }
       },
       "additionalProperties": false

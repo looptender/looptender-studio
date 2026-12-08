@@ -138,7 +138,9 @@ test("work lists coordinators with their lanes and opens a lane read-only", asyn
   await expect(detail.locator(".report-text")).toHaveCount(0);
   await detail.locator("a.open-link", { hasText: "Open report.md" }).click();
   await expect(detail.locator(".report-text")).toContainText("Opened example-app pull request 42");
-  await expect(detail.locator("button, [data-action]")).toHaveCount(0);
+  await expect(detail.locator("[data-action]")).toHaveCount(0);
+  await expect(detail.locator("[data-work-transcript]")).toBeVisible();
+  await expect(detail).toContainText("Supervision only · open in Claude Code");
   if (isPhone(testInfo)) {
     await expect(page.locator('.work-table td[data-label="Route"]').first()).toBeHidden();
   } else {
@@ -999,3 +1001,214 @@ test("work new lane button is hidden in non-person local sessions", async ({ pag
   await expect(page.locator("[data-live-state]").first()).toHaveText("live");
   await expect(page.locator("[data-work-new-open]")).toBeHidden();
 });
+
+test("work lane streams transcript, expands tool and raw drawers, and avoids duplicate seqs", async ({ page, request }) => {
+  await open(page, request, "work?loop=k-api&lane=docs-page");
+  const section = page.locator("[data-work-transcript]");
+  await expect(section).toBeVisible();
+  await expect(section.locator("[data-wt-live]")).toHaveText("live");
+
+  await expect(section.locator(".wt-user")).toContainText("Write the fictional docs page for example-app.");
+  await expect(section.locator(".wt-assistant")).toContainText(
+    "Reading the existing docs layout and checking navigation links.",
+  );
+
+  const tool = section.locator("details.wt-tool").first();
+  await expect(tool).not.toHaveAttribute("open", "");
+  await expect(tool.locator("summary")).toContainText("read docs/index.md");
+  await tool.locator("summary").click();
+  await expect(tool).toHaveAttribute("open", "");
+  await expect(tool).toContainText("Read 48 lines from docs/index.md");
+  await expect(tool.locator("pre").first()).toContainText('"path":"docs/index.md"');
+
+  const raw = section.locator("details.wt-raw").first();
+  await expect(raw).not.toHaveAttribute("open", "");
+  await expect(raw.locator("summary")).toContainText("Raw fallback");
+  await raw.locator("summary").click();
+  await expect(raw).toHaveAttribute("open", "");
+  await expect(raw.locator("pre")).toContainText("vendor.trace");
+
+  await request.post("/fixture/work-event?loop=k-api&lane=docs-page", {
+    data: { kind: "message.assistant", text: "Streamed update from live SSE." },
+  });
+  await expect(section.locator(".wt-assistant", { hasText: "Streamed update from live SSE." })).toHaveCount(1);
+
+  const seqs = await section.locator("[data-wt-log] > li[data-seq]").evaluateAll((els) =>
+    els.map((el) => el.dataset.seq),
+  );
+  expect(new Set(seqs).size).toBe(seqs.length);
+});
+
+test("work lane transcript renders untrusted payloads as text with zero XSS", async ({ page, request }) => {
+  await open(page, request, "work?loop=k-api&lane=docs-page");
+  const payload = '<img src=x onerror="window.__workXss=1"><script>window.__workXss=2</script>';
+  await request.post("/fixture/work-event?loop=k-api&lane=docs-page", {
+    data: { kind: "message.assistant", text: payload },
+  });
+  await request.post("/fixture/work-event?loop=k-api&lane=docs-page", {
+    data: { kind: "tool.call", toolCallId: "tc-xss", toolName: "shell", summary: payload, payload },
+  });
+  await request.post("/fixture/work-event?loop=k-api&lane=docs-page", {
+    data: { kind: "raw.fallback", reason: payload, raw: payload },
+  });
+  await request.post("/fixture/work-event?loop=k-api&lane=docs-page", {
+    data: { kind: "permission.requested", requestId: "perm-xss", summary: payload, risk: "elevated" },
+  });
+
+  const section = page.locator("[data-work-transcript]");
+  await expect(section.locator('[data-wt-pending-card="perm-xss"] .wt-pending-summary')).toHaveText(payload);
+  await expect(section.locator(".wt-assistant", { hasText: payload })).toHaveCount(1);
+  await expect(section.locator("script, img")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__workXss)).toBeUndefined();
+});
+
+test("work lane approve, deny, reply, queue and interrupt go through prepare and confirm", async ({ page, request }) => {
+  await open(page, request, "work?loop=k-api&lane=docs-page");
+  const section = page.locator("[data-work-transcript]");
+  const permCard = section.locator('[data-wt-pending-card="perm-1"]');
+  await expect(permCard).toBeVisible();
+  await expect(permCard).toContainText("Elevated risk");
+
+  await permCard.locator('input[type="radio"][value="allow_session"]').check();
+  await permCard.getByRole("button", { name: "Approve…" }).click();
+  const dialog = page.locator("#review");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator(".review-elevated")).toContainText("Elevated risk");
+  await expect(dialog.locator("#review-lines")).toContainText("Option: allow_session");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#toast")).toHaveText("Recorded approve.");
+  await expect(permCard).toHaveCount(0);
+  await expect(section.locator(".wt-status", { hasText: "Approved · allow_session · local" })).toBeVisible();
+
+  const qCard = section.locator('[data-wt-pending-card="q-1"]');
+  await expect(qCard).toBeVisible();
+  await qCard.getByRole("button", { name: "Deny…" }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(qCard).toHaveCount(0);
+
+  await section.locator("[data-wt-input]").fill("Focus on the CLI examples next.");
+  await section.getByRole("button", { name: "Reply…" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#review-lines")).toContainText("Focus on the CLI examples next.");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(section.locator("[data-wt-input]")).toHaveValue("");
+  await expect(section.locator(".wt-user", { hasText: "Focus on the CLI examples next." })).toBeVisible();
+
+  await section.locator("[data-wt-input]").fill("Then verify links.");
+  await section.getByRole("button", { name: "Queue…" }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(section.locator(".wt-user", { hasText: "Then verify links." })).toBeVisible();
+
+  await section.getByRole("button", { name: "Interrupt…" }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(section.locator(".wt-status", { hasText: "Turn ended · interrupted" })).toBeVisible();
+
+  await request.post("/fixture/person?value=false");
+  await section.locator("[data-wt-input]").fill("Should be refused.");
+  await section.getByRole("button", { name: "Reply…" }).click();
+  await expect(dialog.locator("#review-result")).toContainText("person");
+  await expect(dialog.locator("#review-confirm")).toBeHidden();
+  await dialog.locator("#review-cancel").click();
+});
+
+test("work lane remote Tailscale passkey step-up requires assertion for approve and not interrupt", async ({ page, request }) => {
+  await page.addInitScript(() => {
+    window.__passkeyCalls = 0;
+    window.__passkeyShouldFail = false;
+    const enc = (str) => new TextEncoder().encode(str).buffer;
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: {
+        get: async () => {
+          window.__passkeyCalls += 1;
+          if (window.__passkeyShouldFail) {
+            throw new Error("Passkey verification was cancelled.");
+          }
+          return {
+            id: "pk-fixture-1",
+            rawId: enc("pk-fixture-1"),
+            type: "public-key",
+            response: {
+              clientDataJSON: enc('{"type":"webauthn.get"}'),
+              authenticatorData: enc("authdata"),
+              signature: enc("sig"),
+            },
+          };
+        },
+      },
+    });
+  });
+
+  await request.post("/fixture/reset");
+  await request.post("/fixture/changes?value=remote");
+  await page.goto(studio + "work?loop=k-api&lane=docs-page");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-mode-chip]:visible").first()).toHaveText("Remote");
+
+  const section = page.locator("[data-work-transcript]");
+  const permCard = section.locator('[data-wt-pending-card="perm-1"]');
+  const dialog = page.locator("#review");
+
+  await page.evaluate(() => {
+    window.__passkeyShouldFail = true;
+  });
+  await permCard.getByRole("button", { name: "Approve…" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#review-lines")).toContainText("fresh passkey verification is required");
+  await expect(dialog.locator("#review-confirm")).toHaveText("Confirm with passkey");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog.locator("#review-result")).toContainText("Nothing was changed.");
+  await expect(permCard).toBeVisible();
+
+  await page.evaluate(() => {
+    window.__passkeyShouldFail = false;
+  });
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog.locator("#review-confirm")).toHaveText("Confirm with passkey");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#toast")).toHaveText("Recorded approve.");
+  await expect(permCard).toHaveCount(0);
+  expect(await page.evaluate(() => window.__passkeyCalls)).toBe(2);
+
+  await section.getByRole("button", { name: "Interrupt…" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#review-confirm")).toHaveText("Interrupt");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => window.__passkeyCalls)).toBe(2);
+});
+
+for (const scheme of ["light", "dark"]) {
+  test(`work lane transcript has zero axe violations and zero horizontal overflow in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const sizes = isPhone(testInfo)
+      ? [{ width: 390, height: 844 }, { width: 320, height: 568 }]
+      : [{ width: 1440, height: 900 }, { width: 1280, height: 800 }];
+
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      await open(page, request, "work?loop=k-api&lane=docs-page");
+      await expect(page.locator('[data-wt-pending-card="perm-1"]')).toBeVisible();
+      await noViolations(page);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      );
+      expect(overflow).toBe(false);
+    }
+
+    await page.setViewportSize(sizes[0]);
+    await page.locator('[data-wt-pending-card="perm-1"]').getByRole("button", { name: "Approve…" }).click();
+    await expect(page.locator("#review-confirm")).toBeEnabled();
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-work-lane-chat`);
+  });
+}

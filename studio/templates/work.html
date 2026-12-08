@@ -46,7 +46,7 @@
 </tbody>
 </table>
 </div>
-<p class="hint-line work-foot">Usage and pull requests are not reported yet; a dash means no reading. Transcripts stay in their harness.</p>
+<p class="hint-line work-foot">Usage and pull requests are not reported yet; a dash means no reading. Open a native lane for its transcript and approvals.</p>
 {{else}}
 <p class="calm-line">{{.Empty}}</p>
 {{end}}
@@ -58,7 +58,7 @@
 {{define "work-lane"}}
 <div class="loop-layer">
 <a class="scrim" href="{{.Close}}" data-nav tabindex="-1" aria-hidden="true"></a>
-<aside class="loop-detail work-detail" aria-labelledby="loop-title">
+<aside class="loop-detail work-detail" aria-labelledby="loop-title"{{if .Native}} data-work-loop="{{.LoopKey}}" data-work-lane="{{.LaneID}}"{{end}}>
 <div class="ld-head">
 <div>
 <p class="crumb">{{.LoopName}} › lane</p>
@@ -71,6 +71,24 @@
 {{range .Facts}}<div><dt>{{.Label}}</dt><dd{{if .Class}} class="{{.Class}}"{{end}}>{{.Value}}</dd></div>{{end}}
 </dl>
 {{if .Native}}
+<section class="work-transcript" data-work-transcript data-loop="{{.LoopKey}}" data-lane="{{.LaneID}}" aria-label="Lane transcript">
+<div class="wt-head">
+<h3>Transcript</h3>
+<span class="wt-live" data-wt-live data-state="off" role="status">connecting</span>
+</div>
+<div class="wt-pending" data-wt-pending aria-label="Pending approvals and questions" hidden></div>
+<ol class="wt-log" data-wt-log aria-label="Transcript events" aria-live="polite"></ol>
+<p class="wt-empty muted" data-wt-empty>Loading transcript…</p>
+<form class="wt-compose" data-wt-form aria-label="Reply or steer lane">
+<label class="visually-hidden" for="wt-input">Reply or steer message</label>
+<input id="wt-input" class="wt-input" data-wt-input type="text" maxlength="32000" placeholder="Reply or queue next message…" autocomplete="off">
+<div class="wt-actions">
+<button type="submit" class="btn primary small" data-wt-submit="reply">Reply…</button>
+<button type="button" class="btn small" data-wt-submit="queue">Queue…</button>
+<button type="button" class="btn quiet small" data-wt-interrupt>Interrupt…</button>
+</div>
+</form>
+</section>
 <h3>Brief</h3>
 {{with .Brief}}<p class="brief-file">{{template "icon" "file"}}<span class="mono">{{.File}}</span><span class="sub">{{.Meta}}</span></p>{{end}}
 {{if .BriefError}}<p class="muted">{{.BriefError}}</p>{{end}}
@@ -84,10 +102,12 @@
 {{end}}{{else if .ReportHref}}<p><a class="open-link mono" href="{{.ReportHref}}" data-nav>Open report.md</a></p>{{else}}<p class="muted">No report.md yet.</p>{{end}}
 <h3>Pull request</h3>
 <p class="muted mono small">{{.PullText}}</p>
-{{end}}
+<p class="ld-note">{{.Transcript}}</p>
+{{else}}
 <h3>Transcript</h3>
 <p class="muted">{{.Transcript}}</p>
 <p class="ld-note">Read-only. Nothing here changes a lane.</p>
+{{end}}
 </aside>
 </div>
 {{end}}

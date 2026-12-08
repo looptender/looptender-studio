@@ -47,7 +47,13 @@ func TestWorkFiltersKeepTheirCoordinators(t *testing.T) {
 func TestWorkLaneDetailShowsTheReportOnlyOnRequest(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	body := get(t, h, "/work?loop=k-api&lane=usage-reading").Body.String()
-	for _, want := range []string{"example-api › lane", "prompt.md", "copied at start · sha256 ", "Turn 1 ended · handoff", "Open report.md", "Not looked up yet.", "Studio shows no transcript. Open it in Claude Code.", "Read-only."} {
+	for _, want := range []string{
+		"example-api › lane", "prompt.md", "copied at start · sha256 ",
+		"Turn 1 ended · handoff", "Open report.md", "Not looked up yet.",
+		`data-work-transcript`, `data-loop="k-api"`, `data-lane="usage-reading"`,
+		`data-wt-form`, `data-wt-interrupt`,
+		"Supervision only · open in Claude Code (native IDE / CLI) for code editing or terminal.",
+	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("lane detail lacks %q", want)
 		}
@@ -62,7 +68,7 @@ func TestWorkLaneDetailShowsTheReportOnlyOnRequest(t *testing.T) {
 	if body := get(t, h, "/work?loop=k-api&lane=docs-page").Body.String(); !strings.Contains(body, "No report.md yet.") || strings.Contains(body, "Open report.md") {
 		t.Error("a lane without report.md offers one")
 	}
-	if body := get(t, h, "/work?loop=k-api&lane=bb-3").Body.String(); !strings.Contains(body, "stay in BB") || strings.Contains(body, "prompt.md") {
+	if body := get(t, h, "/work?loop=k-api&lane=bb-3").Body.String(); !strings.Contains(body, "stay in BB") || strings.Contains(body, "prompt.md") || strings.Contains(body, "data-work-transcript") {
 		t.Error("BB lane detail")
 	}
 	if body := get(t, h, "/work?loop=k-site").Body.String(); !strings.Contains(body, "Pause, stop or resume in Overview") || strings.Contains(body, "data-action") {

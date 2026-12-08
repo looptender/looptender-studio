@@ -476,3 +476,130 @@ func TestWorkNewPrepareConfirmAndStrongerRoute(t *testing.T) {
 		t.Fatalf("non-person work/new/prepare = %d, want 403", resp.StatusCode)
 	}
 }
+
+func TestWorkEventsStreamAndActionsMatchContract(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+	srv := httptest.NewServer(c.API())
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/work/k-api/lanes/docs-page/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("events = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "laneEventsDoc")(raw, nil)
+	var doc studio.LaneEventsDoc
+	if err := json.Unmarshal(raw, &doc); err != nil || len(doc.Events) == 0 || len(doc.Pending) != 2 {
+		t.Fatalf("unexpected events doc: %v %+v", err, doc)
+	}
+
+	sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	sreq, _ := http.NewRequestWithContext(sctx, http.MethodGet, srv.URL+"/work/k-api/lanes/docs-page/events/stream?after=0", nil)
+	sresp, err := http.DefaultClient.Do(sreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := bufio.NewScanner(sresp.Body)
+	sc.Buffer(make([]byte, 0, 1<<16), 1<<20)
+	sawEvent := false
+	for sc.Scan() {
+		line := sc.Text()
+		if line == "event: worklog" {
+			sawEvent = true
+		}
+		if data, ok := strings.CutPrefix(line, "data: "); ok && sawEvent {
+			valid(t, "laneEventsDoc")(json.RawMessage(data), nil)
+			break
+		}
+	}
+	sresp.Body.Close()
+	if !sawEvent {
+		t.Fatal("expected initial worklog SSE frame")
+	}
+
+	postJSON := func(path, body, headerName, headerVal string) (*http.Response, []byte) {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(headerName, headerVal)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return r, b
+	}
+
+	base := "/work/k-api/lanes/docs-page"
+	resp, raw = postJSON(base+"/prepare", `{"action":"approve","requestId":"perm-1","optionId":"allow_once"}`, "X-Keepgoing-Form", "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("local approve prepare = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "workActionReply")(raw, nil)
+	var prep studio.WorkActionReply
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil || !prep.Preview.Elevated {
+		t.Fatalf("want elevated preview, got %s", raw)
+	}
+
+	resp, raw = postJSON(base+"/confirm", `{"action":"approve","form":"`+prep.Form+`"}`, "X-Keepgoing-Form", "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("local approve confirm = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "workActionReply")(raw, nil)
+	if !strings.Contains(string(raw), `"outcome":"done"`) {
+		t.Fatalf("want done, got %s", raw)
+	}
+
+	resp, raw = postJSON(base+"/confirm", `{"action":"approve","form":"`+prep.Form+`"}`, "X-Keepgoing-Form", "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"review_again"`) {
+		t.Fatalf("replay should return review_again, got %d %s", resp.StatusCode, raw)
+	}
+
+	c.SetPerson(false)
+	resp, _ = postJSON(base+"/prepare", `{"action":"reply","text":"hello"}`, "X-Keepgoing-Form", "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-person reply = %d, want 403", resp.StatusCode)
+	}
+	resp, _ = postJSON(base+"/prepare", `{"action":"interrupt"}`, "X-Keepgoing-Form", "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("non-person interrupt = %d, want 200", resp.StatusCode)
+	}
+
+	c.SetPerson(true)
+	c.SetChanges("remote")
+	resp, raw = postJSON(base+"/prepare", `{"action":"reply","text":"remote steer"}`, "X-Looptender-Form", "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("remote reply prepare = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "workActionReply")(raw, nil)
+	var rprep studio.WorkActionReply
+	if err := json.Unmarshal(raw, &rprep); err != nil || !rprep.Passkey || rprep.Challenge == "" {
+		t.Fatalf("remote reply must require passkey: %s", raw)
+	}
+	resp, _ = postJSON(base+"/confirm", `{"action":"reply","form":"`+rprep.Form+`","challenge":"`+rprep.Challenge+`"}`, "X-Looptender-Form", "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("remote reply without passkey credential = %d, want 403", resp.StatusCode)
+	}
+	resp, raw = postJSON(base+"/prepare", `{"action":"reply","text":"remote steer"}`, "X-Looptender-Form", "form-session-1")
+	_ = json.Unmarshal(raw, &rprep)
+	cred := `{"id":"pk1","rawId":"cGsx","type":"public-key","response":{"clientDataJSON":"Y2Q","authenticatorData":"YWQ","signature":"c2ln"}}`
+	resp, raw = postJSON(base+"/confirm", `{"action":"reply","form":"`+rprep.Form+`","challenge":"`+rprep.Challenge+`","credential":`+cred+`}`, "X-Looptender-Form", "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"done"`) {
+		t.Fatalf("remote reply with passkey = %d %s", resp.StatusCode, raw)
+	}
+	resp, raw = postJSON(base+"/prepare", `{"action":"interrupt"}`, "X-Looptender-Form", "form-session-1")
+	var iprep studio.WorkActionReply
+	_ = json.Unmarshal(raw, &iprep)
+	if iprep.Passkey {
+		t.Fatalf("remote interrupt must not require passkey")
+	}
+	resp, raw = postJSON(base+"/confirm", `{"action":"interrupt","form":"`+iprep.Form+`"}`, "X-Looptender-Form", "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"done"`) {
+		t.Fatalf("remote interrupt confirm = %d %s", resp.StatusCode, raw)
+	}
+}

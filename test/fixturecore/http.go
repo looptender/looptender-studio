@@ -1,13 +1,17 @@
 package fixturecore
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/looptender/looptender-studio/studio"
 )
 
 const session = "fixture-session"
@@ -53,6 +57,12 @@ func (c *Core) API() http.Handler {
 					respond(w)(c.WorkLane(r.Context(), parts[1], parts[3]))
 				case len(parts) == 5 && parts[4] == "report":
 					respond(w)(c.WorkReport(r.Context(), parts[1], parts[3]))
+				case len(parts) == 5 && parts[4] == "events":
+					after, _ := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("after")), 10, 64)
+					limit, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
+					respond(w)(c.WorkEvents(r.Context(), parts[1], parts[3], after, limit))
+				case len(parts) == 6 && parts[4] == "events" && parts[5] == "stream":
+					c.workEventsStream(w, r, parts[1], parts[3])
 				default:
 					http.NotFound(w, r)
 				}
@@ -102,11 +112,15 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isLoop := len(parts) == 3 && parts[0] == "loops" && (parts[2] == "prepare" || parts[2] == "confirm")
 	isAccounts := len(parts) == 2 && parts[0] == "accounts" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isWorkNew := len(parts) == 3 && parts[0] == "work" && parts[1] == "new" && (parts[2] == "prepare" || parts[2] == "confirm")
-	if !isLoop && !isAccounts && !isWorkNew {
+	isWorkLane := len(parts) == 5 && parts[0] == "work" && parts[2] == "lanes" && (parts[4] == "prepare" || parts[4] == "confirm")
+	if !isLoop && !isAccounts && !isWorkNew && !isWorkLane {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
 	form := r.Header.Get("X-Keepgoing-Form")
+	if form == "" && isWorkLane {
+		form = r.Header.Get("X-Looptender-Form")
+	}
 	if form == "" {
 		http.Error(w, "Missing form value.", http.StatusForbidden)
 		return
@@ -118,10 +132,20 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	limit := int64(4096)
 	if isWorkNew && parts[2] == "prepare" {
 		limit = 72 << 10
+	} else if isWorkLane {
+		limit = 36 << 10
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, limit))
 	if err != nil {
 		http.Error(w, "Could not read the body.", http.StatusBadRequest)
+		return
+	}
+	if isWorkLane {
+		if parts[4] == "prepare" {
+			respond(w)(c.PrepareWorkAction(r.Context(), session, parts[1], parts[3], body, form))
+			return
+		}
+		respond(w)(c.ConfirmWorkAction(r.Context(), session, parts[1], parts[3], body, form))
 		return
 	}
 	if isWorkNew {
@@ -194,6 +218,21 @@ func (c *Core) Controls() http.Handler {
 			c.SetChanges(r.URL.Query().Get("value"))
 		case "touch":
 			if err := c.Touch(r.URL.Query().Get("key")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+		case "work-event":
+			loop := r.URL.Query().Get("loop")
+			lane := r.URL.Query().Get("lane")
+			var ev studio.WorkEvent
+			body, _ := io.ReadAll(io.LimitReader(r.Body, 36<<10))
+			if len(bytes.TrimSpace(body)) > 0 {
+				if err := json.Unmarshal(body, &ev); err != nil {
+					http.Error(w, "Invalid event JSON.", http.StatusBadRequest)
+					return
+				}
+			}
+			if _, err := c.AppendWorkEvent(loop, lane, ev); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
