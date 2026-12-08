@@ -379,7 +379,7 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 		`data-account-action="refresh_quota"`,
 		`aria-label="Refresh quota for claude-a"`,
 		`data-account-action="reauth"`,
-		`aria-label="Re-authenticate codex-a"`,
+		`aria-label="Re-auth codex-a"`,
 		`aria-label="Move claude-a up" disabled`,
 		`aria-label="Move Grok Build down" disabled`,
 	} {
