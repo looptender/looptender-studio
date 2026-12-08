@@ -476,6 +476,12 @@
         "observedAt": {
           "$ref": "#/$defs/time"
         },
+        "failedRefreshAt": {
+          "$ref": "#/$defs/time"
+        },
+        "failedRefreshText": {
+          "type": "string"
+        },
         "windows": {
           "type": "array",
           "items": {

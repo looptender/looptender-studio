@@ -264,6 +264,36 @@ func TestWindowBarFlagsARunOutBeforeReset(t *testing.T) {
 	}
 }
 
+func TestEndedWindowIsMutedInsteadOfLiveLimit(t *testing.T) {
+	w := window("5h", 100, -6*24*time.Hour, &Burn{State: "exhausted"})
+	w.Ended = true
+	if b := windowBar(w); b.Class != "ended" || b.Width != 100 {
+		t.Errorf("ended window bar = %+v, want ended class", b)
+	}
+	if c := windowCell(w); c.Class != "muted ended" || !c.Ended || c.Value != "100%" {
+		t.Errorf("ended window cell = %+v, want muted ended", c)
+	}
+	a := account(w)
+	v := buildAccount(a, []string{"5h"}, testNow, &noteSet{})
+	if v.RunsOut.Value != dash {
+		t.Errorf("ended window runs out = %+v, want dash", v.RunsOut)
+	}
+	card := usageCard(a)
+	if card.Bar.Class != "ended" || !card.Parts[0].Ended {
+		t.Errorf("ended usage card = %+v, want ended bar and part", card)
+	}
+}
+
+func TestAccountSurfacesFailedRefreshOnRow(t *testing.T) {
+	a := account(window("5h", 100, -time.Hour, nil))
+	a.FailedRefreshAt = ptr(testNow.Add(-2 * time.Hour))
+	a.FailedRefreshText = "Login expired."
+	v := buildAccount(a, []string{"5h"}, testNow, &noteSet{})
+	if v.RefreshWarning != "Login expired. · 2h ago" {
+		t.Errorf("refresh warning = %q, want Login expired. · 2h ago", v.RefreshWarning)
+	}
+}
+
 func TestBoardNamesProvidersAndFoldsFinishedLanes(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 	snap := Snapshot{SchemaVersion: 1, ReadAt: now, Complete: true,

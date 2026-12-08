@@ -501,7 +501,7 @@ for (const scheme of ["light", "dark"]) {
     await expect(page.locator("table.accounts tbody tr").nth(0)).toHaveAttribute("data-account", "claude-b");
     await expect(page.locator("table.accounts tbody tr").nth(1)).toHaveAttribute("data-account", "claude-a");
 
-    await page.locator('tr[data-account="codex-a"]').dragTo(page.locator('tr[data-account="claude-b"]'));
+    await page.locator('tr[data-account="codex-a"] .drag-handle').dragTo(page.locator('tr[data-account="claude-b"]'));
     await expect(page.locator("#review")).toBeVisible();
     await page.locator("#review-confirm").click();
     await expect(page.locator("#review")).toBeHidden();
@@ -589,4 +589,180 @@ test("failing controls refuse non-person routing changes and read-only changes",
   await page.locator('button[role="switch"][data-account-action="set_default_route_order"]').click();
   await expect(page.locator("#review-result")).toContainText("--allow-changes");
   await page.locator("#review-cancel").click();
+});
+
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 1440, height: 900 },
+]) {
+  test(`no horizontal overflow at ${viewport.width}x${viewport.height} across all views`, async ({ page, request }, testInfo) => {
+    test.skip(isPhone(testInfo), "desktop laptop viewport check");
+    await page.setViewportSize(viewport);
+    for (const [name, path] of [
+      ["overview", ""],
+      ["work", "work"],
+      ["accounts", "accounts"],
+      ["memory", "memory?q=route+order"],
+      ["skills", "skills"],
+      ["skills-ask", "skills#ask"],
+    ]) {
+      await open(page, request, path);
+      if (name === "overview" || name === "skills-ask") {
+        await expect(page.locator("#ask")).toBeVisible();
+      }
+      const metrics = await page.evaluate(() => {
+        const doc = document.documentElement;
+        const main = document.getElementById("board");
+        const scrolls = [...document.querySelectorAll(".scroll")]
+          .filter((el) => el.getBoundingClientRect().width > 0)
+          .map((el) => ({
+            label: el.getAttribute("aria-label") || "",
+            scrollWidth: el.scrollWidth,
+            clientWidth: el.clientWidth,
+          }));
+        return {
+          docScroll: doc.scrollWidth,
+          docClient: doc.clientWidth,
+          mainScroll: main.scrollWidth,
+          mainClient: main.clientWidth,
+          scrolls,
+        };
+      });
+      expect(metrics.docScroll, `${name} document horizontal overflow`).toBeLessThanOrEqual(metrics.docClient);
+      expect(metrics.mainScroll, `${name} main horizontal overflow`).toBeLessThanOrEqual(metrics.mainClient);
+      for (const s of metrics.scrolls) {
+        expect(s.scrollWidth, `${name} ${s.label} table horizontal overflow`).toBeLessThanOrEqual(s.clientWidth);
+      }
+    }
+  });
+}
+
+test("pointer-dragging the reserve slider adjusts reserve without dragging the table row", async ({ page, request }, testInfo) => {
+  test.skip(isPhone(testInfo), "desktop pointer drag check");
+  await open(page, request, "accounts");
+  const row = page.locator('tr[data-account="claude-a"]');
+  const slider = row.locator("[data-reserve-slider]");
+  await expect(row).not.toHaveAttribute("draggable", "true");
+  await expect(row.locator(".drag-handle")).toHaveAttribute("draggable", "true");
+  const before = Number(await slider.inputValue());
+  const box = await slider.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.85, box.y + box.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const after = Number(await slider.inputValue());
+  expect(after).toBeGreaterThan(before);
+  await expect(row).not.toHaveClass(/dragging/);
+  await expect(page.locator("#review")).toBeHidden();
+  await expect(row.locator('[data-account-action="set_account_reserve"]')).toBeVisible();
+});
+
+test("confirmation modal surfaces refusal reason, detail and lines instead of bare refused", async ({ page, request }) => {
+  let step = 0;
+  await page.route(/\/api\/v2\/loops\/k-site\/prepare$/, (route) => {
+    step += 1;
+    if (step === 1) {
+      return route.fulfill({
+        json: {
+          schemaVersion: 2,
+          result: {
+            outcome: "refused",
+            text: "refused",
+            reason: "Only a person can resume this loop from a local terminal.",
+          },
+        },
+      });
+    }
+    if (step === 2) {
+      return route.fulfill({
+        json: {
+          schemaVersion: 2,
+          result: {
+            outcome: "refused",
+            text: "Refused.",
+            detail: "Start the panel with --allow-changes to modify loops.",
+          },
+        },
+      });
+    }
+    if (step === 3) {
+      return route.fulfill({
+        json: {
+          schemaVersion: 2,
+          result: {
+            outcome: "refused",
+            text: "refused",
+            lines: ["Loop is held on another device.", "Resume it from the primary device."],
+          },
+        },
+      });
+    }
+    return route.fulfill({
+      status: 403,
+      contentType: "application/json",
+      body: JSON.stringify({
+        outcome: "refused",
+        reason: "Session expired; reload the page and try again.",
+      }),
+    });
+  });
+
+  await open(page, request);
+  const trigger = page.locator('li.need[data-key="k-site"] button[data-action="resume"]');
+
+  await trigger.click();
+  await expect(page.locator("#review-result")).toHaveText(
+    "Only a person can resume this loop from a local terminal.",
+  );
+  await page.locator("#review-cancel").click();
+
+  await trigger.click();
+  await expect(page.locator("#review-result")).toHaveText(
+    "Start the panel with --allow-changes to modify loops.",
+  );
+  await page.locator("#review-cancel").click();
+
+  await trigger.click();
+  await expect(page.locator("#review-result")).toHaveText(
+    "Loop is held on another device.\nResume it from the primary device.",
+  );
+  await page.locator("#review-cancel").click();
+
+  await trigger.click();
+  await expect(page.locator("#review-result")).toHaveText(
+    "Session expired; reload the page and try again.",
+  );
+  await page.locator("#review-cancel").click();
+});
+
+test("ask settings 403 surfaces the refusal reason instead of claiming no accounts exist", async ({ page, request }) => {
+  await page.route(/\/api\/v2\/$/, (route) =>
+    route.fulfill({
+      json: {
+        schemaVersion: 2,
+        changes: "controls",
+        person: false,
+        presence: false,
+        form: "f",
+        ask: { state: "off" },
+      },
+    }),
+  );
+  await page.route(/\/api\/v2\/ask\/settings$/, (route) =>
+    route.fulfill({
+      status: 403,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: "Only a person's local session can view or change Ask settings.",
+      }),
+    }),
+  );
+  await open(page, request, "accounts#ask");
+  await expect(page.locator("#ask-setup")).toBeVisible();
+  await expect(page.locator("#ask-setup-note")).toHaveText(
+    "Only a person's local session can view or change Ask settings.",
+  );
+  await expect(page.locator("#ask-setup-note")).not.toContainText("No account Ask can answer on");
+  await expect(page.locator("#ask-save")).toBeDisabled();
 });

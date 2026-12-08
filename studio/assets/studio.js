@@ -210,17 +210,49 @@ function formatPart(part) {
   return part.t || "";
 }
 
+function parseReplyBody(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 async function readReply(response) {
+  const raw = (await response.text()).trim();
+  const data = parseReplyBody(raw);
   if (!response.ok) {
-    const text = (await response.text()).trim();
+    if (data && data.result && typeof data.result === "object") {
+      return data;
+    }
+    const outcome =
+      (data && data.outcome) || (response.status === 403 ? "refused" : "error");
+    const hasDetail = Boolean(
+      data &&
+        (data.reason ||
+          data.detail ||
+          (Array.isArray(data.lines) && data.lines.length > 0)),
+    );
+    const text =
+      (data && (data.text || data.error || data.message)) ||
+      (data ? "" : raw);
     return {
       result: {
-        outcome: "error",
-        text: text || `The request was refused (HTTP ${response.status}).`,
+        outcome,
+        text: text || (hasDetail ? "" : `The request was refused (HTTP ${response.status}).`),
+        reason: (data && data.reason) || "",
+        detail: (data && data.detail) || "",
+        lines: data && Array.isArray(data.lines) ? data.lines : undefined,
       },
     };
   }
-  return response.json();
+  return (
+    data || {
+      result: { outcome: "error", text: "Looptender gave an empty reply." },
+    }
+  );
 }
 
 async function post(path, payload, form) {
@@ -276,11 +308,60 @@ function showLines(lines) {
   );
 }
 
+function isBareOutcomeText(text, outcome) {
+  const normalized = text.toLowerCase().replace(/[.!:\s]+$/g, "");
+  if (!normalized) return true;
+  const normalizedOutcome = String(outcome || "")
+    .toLowerCase()
+    .replace(/_/g, " ");
+  return (
+    normalized === normalizedOutcome ||
+    normalized === "refused" ||
+    normalized === "failed" ||
+    normalized === "error"
+  );
+}
+
+function formatResultText(result) {
+  const outcome = (result && result.outcome) || "error";
+  const text = String((result && result.text) || "").trim();
+  const detail = String(
+    (result && (result.reason || result.detail || result.message || result.error)) || "",
+  ).trim();
+  const lines = Array.isArray(result && result.lines)
+    ? result.lines
+        .map((line) =>
+          (Array.isArray(line) ? line.map(formatPart).join("") : String(line || "")).trim(),
+        )
+        .filter(Boolean)
+    : [];
+  const parts = [];
+  if (text && !isBareOutcomeText(text, outcome)) {
+    parts.push(text);
+  }
+  if (detail && !parts.some((p) => p.includes(detail))) {
+    parts.push(detail);
+  }
+  for (const line of lines) {
+    if (!parts.some((p) => p.includes(line))) {
+      parts.push(line);
+    }
+  }
+  if (parts.length > 0) {
+    return parts.join("\n");
+  }
+  if (outcome === "refused") {
+    return "The change was refused.";
+  }
+  return text || "Looptender did not complete the change.";
+}
+
 function showResult(result) {
   const parts = reviewParts();
-  parts.result.dataset.outcome = result.outcome;
-  parts.result.textContent = result.text;
-  if (result.retry || result.outcome === "review_again") {
+  const normalized = result && typeof result === "object" ? result : { outcome: "error" };
+  parts.result.dataset.outcome = normalized.outcome || "error";
+  parts.result.textContent = formatResultText(normalized);
+  if (normalized.retry || normalized.outcome === "review_again") {
     review.mode = "prepare";
     parts.confirm.textContent = "Review again";
     parts.confirm.hidden = false;
@@ -346,7 +427,7 @@ async function prepare() {
       return;
     }
     showLines([]);
-    showResult(reply.result);
+    showResult(reply.result || reply);
   } catch {
     showLines([]);
     showResult({ outcome: "error", text: "Looptender did not answer." });
@@ -371,10 +452,10 @@ async function confirmChange() {
       review.preview.form,
     );
     review.preview = null;
-    const result = reply.result || {
+    const result = reply.result || (reply.outcome ? reply : {
       outcome: "error",
       text: "Looptender gave no result.",
-    };
+    });
     if (finished.has(result.outcome)) {
       review.dialog.close();
       showMessage(result.text);
@@ -471,6 +552,8 @@ function clearDragState() {
   draggedAccountID = "";
   for (const row of document.querySelectorAll("#board table.accounts tbody tr")) {
     row.classList.remove("dragging", "drag-over");
+    row.draggable = false;
+    delete row.dataset.dragArmed;
   }
 }
 
@@ -547,12 +630,26 @@ document.addEventListener("DOMContentLoaded", () => {
     if (output) output.textContent = `${slider.value}%`;
     if (save) save.hidden = Number(slider.value) === Number(slider.dataset.saved);
   });
+  board.addEventListener("pointerdown", (event) => {
+    const handle = event.target.closest(".drag-handle");
+    if (!handle || document.body.dataset.mode === "remote") return;
+    const row = handle.closest("table.accounts tbody tr[data-account-id]");
+    if (row) {
+      row.dataset.dragArmed = "true";
+      row.draggable = true;
+    }
+  });
+  document.addEventListener("pointerup", () => {
+    if (!draggedAccountID) clearDragState();
+  });
   board.addEventListener("dragstart", (event) => {
     const row = event.target.closest("table.accounts tbody tr[data-account-id]");
+    const handle = event.target.closest(".drag-handle");
     if (
       document.body.dataset.mode === "remote" ||
       !row ||
-      event.target.closest("input, button")
+      (!handle && row.dataset.dragArmed !== "true") ||
+      event.target.closest("input, button, a, label")
     ) {
       event.preventDefault();
       return;
@@ -563,6 +660,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", draggedAccountID);
+      if (typeof event.dataTransfer.setDragImage === "function") {
+        event.dataTransfer.setDragImage(row, 16, 16);
+      }
     }
   });
   board.addEventListener("dragover", (event) => {
@@ -636,7 +736,7 @@ const askOutcomes = {
   stopped: "Stopped.",
   unavailable: "Ask could not use this route.",
 };
-const ask = { info: null, settings: null, conv: "", source: null, pending: false };
+const ask = { info: null, settings: null, settingsError: "", conv: "", source: null, pending: false };
 
 function askEl(id) {
   return document.getElementById(id);
@@ -685,11 +785,17 @@ async function askFetch(path, body) {
     options.body = JSON.stringify(body);
   }
   const response = await fetch(new URL(path, api), options);
-  let data = null;
-  try {
-    data = await response.json();
-  } catch {}
-  return { ok: response.ok, status: response.status, data };
+  const raw = (await response.text()).trim();
+  const data = parseReplyBody(raw);
+  const error =
+    (data &&
+      (data.error ||
+        data.reason ||
+        data.detail ||
+        data.message ||
+        (data.result && formatResultText(data.result)))) ||
+    (!response.ok && !data ? raw : "");
+  return { ok: response.ok, status: response.status, data, error };
 }
 
 function askSetState(text, live) {
@@ -735,7 +841,20 @@ async function askRefresh() {
 
 async function askLoadSettings() {
   const reply = await askFetch("ask/settings").catch(() => null);
-  if (!reply || !reply.ok) return;
+  if (!reply || !reply.ok) {
+    ask.settings = null;
+    if (reply && !reply.ok) {
+      ask.settingsError =
+        reply.error ||
+        (reply.status === 403
+          ? "Ask settings require a person's local session."
+          : `Could not load Ask settings (HTTP ${reply.status}).`);
+    } else {
+      ask.settingsError = "Could not load Ask settings.";
+    }
+    return;
+  }
+  ask.settingsError = "";
   ask.settings = reply.data;
   const privacy = askEl("ask-privacy");
   const first = ask.settings.config.routes[0];
@@ -786,7 +905,20 @@ async function askOpenSettings(open) {
   }
   await askLoadSettings();
   const s = ask.settings;
-  if (!s) return;
+  if (!s) {
+    if (ask.settingsError) {
+      askEl("ask-account").replaceChildren();
+      askEl("ask-model").replaceChildren();
+      askEl("ask-larger").replaceChildren();
+      askEl("ask-setup-note").textContent = ask.settingsError;
+      askEl("ask-save").disabled = true;
+      askEl("ask-turn-off").hidden = true;
+      askEl("ask-setup-result").textContent = "";
+      setup.hidden = false;
+      button.setAttribute("aria-expanded", "true");
+    }
+    return;
+  }
   const account = askEl("ask-account");
   account.replaceChildren();
   const chosen = (s.config.routes[0] && s.config.routes[0].account) || (s.suggested && s.suggested.account) || "";

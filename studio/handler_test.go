@@ -344,7 +344,8 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 		`role="switch"`,
 		`aria-checked="false"`,
 		`data-account-action="set_default_route_order"`,
-		`data-account-id="acct-1" draggable="true"`,
+		`data-account-id="acct-1"`,
+		`class="drag-handle" draggable="true"`,
 		`min="0" max="50" step="5" value="15"`,
 		`aria-label="Personal usage reserve for claude-a"`,
 		`aria-label="Move claude-a up" disabled`,
@@ -353,6 +354,9 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("/accounts lacks %q", want)
 		}
+	}
+	if strings.Contains(body, `data-account-id="acct-1" draggable="true"`) {
+		t.Errorf("/accounts row must not be draggable")
 	}
 	prepRaw, err := core.PrepareAccount(context.Background(), "s", json.RawMessage(`{"action":"set_default_route_order","enabled":true}`), "form-session-1")
 	if err != nil {

@@ -31,6 +31,7 @@ type Cell struct {
 	Class string
 	Note  *Note
 	Bar   *Bar
+	Ended bool
 }
 
 type Bar struct {
@@ -68,6 +69,7 @@ type AccountView struct {
 	ID             string
 	Label          string
 	Provider       string
+	RefreshWarning string
 	Windows        []Cell
 	Resets         Cell
 	Burn           Cell
@@ -276,9 +278,13 @@ func usageCard(a Account) UsageCard {
 	}
 	c.Reading = len(c.Parts) > 0
 	if len(a.Windows) > 0 && a.Windows[0].UsedPercent != nil {
-		c.Bar = Bar{Width: barWidth(*a.Windows[0].UsedPercent), Class: "good"}
-		if a.Warning != "" {
-			c.Bar.Class = "attn"
+		if a.Windows[0].Ended {
+			c.Bar = Bar{Width: barWidth(*a.Windows[0].UsedPercent), Class: "ended"}
+		} else {
+			c.Bar = Bar{Width: barWidth(*a.Windows[0].UsedPercent), Class: "good"}
+			if a.Warning != "" {
+				c.Bar.Class = "attn"
+			}
 		}
 	}
 	return c
@@ -291,6 +297,9 @@ func barWidth(p float64) int {
 func windowBar(w Window) *Bar {
 	if w.UsedPercent == nil {
 		return &Bar{}
+	}
+	if w.Ended {
+		return &Bar{Width: barWidth(*w.UsedPercent), Class: "ended"}
 	}
 	b := &Bar{Width: barWidth(*w.UsedPercent), Class: "good"}
 	switch {
@@ -310,7 +319,7 @@ func highestRate(a Account) (Window, bool) {
 	var best Window
 	found := false
 	for _, w := range a.Windows {
-		if projected(w) && (!found || *w.Burn.PercentPerHour > *best.Burn.PercentPerHour) {
+		if !w.Ended && projected(w) && (!found || *w.Burn.PercentPerHour > *best.Burn.PercentPerHour) {
 			best, found = w, true
 		}
 	}
@@ -321,7 +330,7 @@ func runsOutFirst(a Account) (Window, bool) {
 	var best Window
 	found := false
 	for _, w := range a.Windows {
-		if !projected(w) || w.Burn.ExhaustsAt == nil || w.Burn.BeforeReset == nil || !*w.Burn.BeforeReset {
+		if w.Ended || !projected(w) || w.Burn.ExhaustsAt == nil || w.Burn.BeforeReset == nil || !*w.Burn.BeforeReset {
 			continue
 		}
 		if !found || earlier(w.Burn.ExhaustsAt, best.Burn.ExhaustsAt) {
@@ -381,6 +390,14 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 	if strings.EqualFold(v.Provider, a.Label) {
 		v.Provider = ""
 	}
+	if a.FailedRefreshAt != nil || a.FailedRefreshText != "" {
+		reason := firstNonEmpty(a.FailedRefreshText, "Last refresh failed.")
+		if a.FailedRefreshAt != nil {
+			v.RefreshWarning = reason + " · " + age(now, *a.FailedRefreshAt) + " ago"
+		} else {
+			v.RefreshWarning = reason
+		}
+	}
 	if a.State != "reported" {
 		for _, name := range windowNames {
 			v.Windows = append(v.Windows, labelled(name, withEmptyBar(muted)))
@@ -439,7 +456,11 @@ func windowCell(w Window) Cell {
 	if w.UsedPercent == nil {
 		return muted
 	}
-	c := Cell{Value: pctText(*w.UsedPercent)}
+	c := Cell{Value: pctText(*w.UsedPercent), Ended: w.Ended}
+	if w.Ended {
+		c.Class = "muted ended"
+		return c
+	}
 	switch {
 	case *w.UsedPercent >= 100:
 		c.Class = "limit"
@@ -459,7 +480,7 @@ func burnCells(a Account, now time.Time, notes *noteSet) (Cell, Cell) {
 		burn = Cell{Value: dash, Class: "muted", Note: notes.note("Not enough readings yet to measure a rate.")}
 	}
 	for _, w := range a.Windows {
-		if w.Burn != nil && w.Burn.State == "exhausted" {
+		if !w.Ended && w.Burn != nil && w.Burn.State == "exhausted" {
 			return burn, Cell{Value: "used up", Class: "limit", Note: notes.note("The "+w.Name+" window is used up.", w.Burn.Text)}
 		}
 	}
@@ -474,7 +495,7 @@ func burnCells(a Account, now time.Time, notes *noteSet) (Cell, Cell) {
 
 func burnState(a Account, state string) bool {
 	for _, w := range a.Windows {
-		if w.Burn != nil && w.Burn.State == state {
+		if !w.Ended && w.Burn != nil && w.Burn.State == state {
 			return true
 		}
 	}
