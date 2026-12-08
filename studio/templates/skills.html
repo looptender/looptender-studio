@@ -3,38 +3,93 @@
 <div class="wrap wide">
 <header class="page-head">
 <div><h1>Skills</h1><p class="page-sub">{{if $s.Available}}{{$s.Summary}}{{else}}skill inventory{{end}}</p></div>
-<div class="head-tools"><span class="chip">read-only</span>{{template "ask-button"}}</div>
+<div class="head-tools"><span class="chip">{{template "icon" "lock"}}read-only</span>{{template "ask-button"}}</div>
 </header>
 {{if $s.Error}}<p class="calm-line">{{$s.Error}}</p>{{else}}
-<p class="hint-line skills-hint">Where each skill sits, from each harness's skill folders. Being in a folder does not prove a harness loads it. Digests tell copies apart; skill text is never shown.</p>
-{{if $s.Incomplete}}<p class="partial-line"><span class="strong">Partial read</span> · some folders could not be read completely.</p>{{end}}
+{{if $s.Incomplete}}
+<div class="partial-banner" role="status">
+<span class="partial-icon">{{template "icon" "warn"}}</span>
+<div class="partial-body"><span class="partial-title">Partial read</span><span class="partial-desc">Some harness folders could not be read completely. Shown counts reflect only readable folders.</span></div>
+</div>
+{{end}}
+<div class="skills-toolbar">
+<form class="search skills-search" role="search" action="skills" method="get" data-skills-search-form>
+{{if $s.Filter}}<input type="hidden" name="filter" value="{{$s.Filter}}">{{end}}
+<label for="skills-q" class="visually-hidden">Search skills</label>
+{{template "icon" "search"}}
+<input id="skills-q" name="q" type="search" value="{{$s.Query}}" placeholder="Filter by skill name, harness or description…" autocomplete="off" data-skills-search>
+<span class="chip mono" data-skills-count>{{$s.ShownCount}} of {{$s.TotalCount}}</span>
+</form>
+<nav class="filters skills-filters" aria-label="Filter skills">
+{{range $s.Filters}}<a class="chip{{if .Current}} info{{end}}" href="{{.Href}}" data-nav{{if .Current}} aria-current="true"{{end}}>{{.Label}} <b>{{.Count}}</b></a>{{end}}
+</nav>
+</div>
 {{if $s.Groups}}
+<div class="skills-grid">
+<section class="skills-master" aria-label="Skill list">
 <ul class="skill-list">
 {{range $s.Groups}}
-<li class="skill" data-skill="{{.Name}}">
-<details>
-<summary>
+<li class="skill" data-skill="{{.Name}}" data-search="{{.SearchText}}">
+<a class="skill-row{{if .Selected}} selected{{end}}" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}>
+<span class="skill-row-top">
 <span class="skill-head"><span class="skill-name{{if .Unnamed}} muted{{end}}">{{.Name}}</span>{{range .Tags}}<span class="chip {{.Class}}">{{.Value}}</span>{{end}}</span>
+<span class="skill-count mono">{{.CopyCount}}{{if eq .CopyCount 1}} copy{{else}} copies{{end}}</span>
+</span>
 {{if .Description}}<span class="skill-desc">{{.Description}}</span>{{end}}
 <span class="skill-where">{{range $i, $w := .Where}}{{if $i}} · {{end}}<span class="nowrap">{{$w}}</span>{{end}}</span>
-</summary>
-<table class="grid skill-copies">
-<caption class="visually-hidden">Copies of {{.Name}}</caption>
-<thead><tr><th scope="col">Where</th><th scope="col">Digest</th><th scope="col">State</th></tr></thead>
-<tbody>
-{{range .Copies}}<tr>
-<th scope="row">{{.Where}}{{with .Path}}<span class="sub mono">{{.}}</span>{{end}}{{with .Description}}<span class="sub copy-desc">{{.}}</span>{{end}}</th>
-<td class="mono" data-label="Digest">{{.Digest}}</td>
-<td class="{{.State.Class}}" data-label="State">{{.State.Value}}</td>
-</tr>{{end}}
-</tbody>
-</table>
-</details>
+</a>
 </li>
 {{end}}
 </ul>
+<p class="calm-line skills-no-match" data-skills-empty hidden>No skills match your filter.</p>
 {{if $s.Omitted}}<p class="footnote">{{$s.Omitted}} more not listed.</p>{{end}}
-{{else}}<p class="calm-line">No skills found in the harness folders.</p>{{end}}
+</section>
+<aside class="skills-detail" aria-labelledby="skill-detail-title">
+{{with $s.Selected}}
+<div class="skill-detail-head">
+<h2 id="skill-detail-title" class="record-title{{if .Unnamed}} muted{{end}}" tabindex="-1">{{.Name}}</h2>
+{{if .Tags}}<p class="chips">{{range .Tags}}<span class="chip {{.Class}}">{{.Value}}</span>{{end}}</p>{{end}}
+<p class="skill-detail-meta mono">{{.CopyCount}}{{if eq .CopyCount 1}} copy{{else}} copies{{end}} · {{.HarnessCount}}{{if eq .HarnessCount 1}} harness{{else}} harnesses{{end}}{{if gt .DistinctDigests 0}} · {{.DistinctDigests}}{{if eq .DistinctDigests 1}} digest{{else}} digests{{end}}{{end}}</p>
+</div>
+<h3>Description</h3>
+{{if .Description}}<p class="skill-detail-desc">{{.Description}}</p>{{else}}<p class="muted skill-detail-desc">No description declared.</p>{{end}}
+<h3>Digest comparison</h3>
+<p class="digest-summary {{.DigestClass}}">{{.DigestSummary}}</p>
+<h3>Copies by harness and scope</h3>
+<div class="skill-harness-groups">
+{{range .ByHarness}}
+<div class="skill-harness-group">
+<div class="skill-harness-head"><span class="skill-harness-name">{{.Harness}}</span><span class="mono muted">{{.Count}}{{if eq .Count 1}} copy{{else}} copies{{end}}</span></div>
+<ul class="skill-copy-list">
+{{range .Copies}}
+<li class="skill-copy-item">
+<div class="skill-copy-top">
+<span class="skill-copy-scope">{{.ScopeLabel}}</span>
+<span class="skill-copy-where visually-hidden">{{.Where}}</span>
+<span class="skill-copy-state {{.State.Class}}">{{.State.Value}}</span>
+</div>
+<div class="skill-copy-digest-row">
+<span class="mono skill-digest">{{.Digest}}</span>
+{{if .DigestVariant}}<span class="chip {{.DigestClass}}">{{.DigestVariant}}</span>{{end}}
+</div>
+{{with .Path}}<p class="sub mono skill-copy-path">{{.}}</p>{{end}}
+{{with .Description}}<p class="skill-copy-desc">{{.}}</p>{{end}}
+</li>
+{{end}}
+</ul>
+</div>
+{{end}}
+</div>
+<p class="ld-note">Read-only. Digests compare SKILL.md bytes only; raw skill text is never shown. Being in a folder does not prove a harness loads it.</p>
+{{else}}
+<h2 id="skill-detail-title" class="record-title">Skill detail</h2>
+<p class="muted">Select a skill to inspect its full description, harness copies and digest comparison.</p>
+{{end}}
+</aside>
+</div>
+{{else}}
+<p class="calm-line">{{if or $s.Filter $s.Query}}No skills match this filter. <a class="open-link" href="skills" data-nav>Show all skills</a>{{else}}No skills found in the harness folders.{{end}}</p>
+{{end}}
 {{end}}
 </div>
 {{end}}

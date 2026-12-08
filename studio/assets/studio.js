@@ -5,7 +5,7 @@ const themes = ["system", "light", "dark"];
 const themeNames = { system: "System", light: "Light", dark: "Dark" };
 const api = new URL("../api/v2/", document.baseURI);
 const finished = new Set(["done", "succeeded"]);
-const navigable = new Set(["overview", "work"]);
+const navigable = new Set(["overview", "work", "skills"]);
 const remoteLoopActions = new Set(["pause", "stop", "resume"]);
 
 function applyTheme(theme) {
@@ -53,6 +53,12 @@ function liveQuery(url) {
       if (value) params.set(name, value);
     }
   }
+  if (view() === "skills") {
+    for (const name of ["filter", "q", "skill"]) {
+      const value = search.get(name);
+      if (value) params.set(name, value);
+    }
+  }
   return params.toString();
 }
 
@@ -73,13 +79,13 @@ function applyMeta(meta) {
   }
 }
 
-function swapBoard(html) {
+function swapBoard(html, force = false) {
   const board = document.getElementById("board");
   const next = document.createElement("template");
   next.innerHTML = html;
   const meta = next.content.getElementById("board-meta");
   applyMeta(meta);
-  if (board.dataset.live !== "true") {
+  if (!force && board.dataset.live !== "true") {
     const old = document.getElementById("board-meta");
     if (old && meta) old.replaceWith(meta);
     return;
@@ -171,14 +177,16 @@ async function navigate(href, push) {
     location.href = target.href;
     return;
   }
-  swapBoard(await response.text());
+  swapBoard(await response.text(), true);
   if (push) history.pushState(null, "", target.pathname + target.search);
   shownPage.at = target.pathname + target.search;
-  connect();
+  if (view() !== "skills") {
+    connect();
+  }
   const title = document.getElementById("loop-title");
   if (title) {
     title.focus();
-  } else {
+  } else if (view() !== "skills") {
     const key = closing;
     const link = key
       ? document.querySelector(`a.loop-link[href="?loop=${CSS.escape(key)}"]`)
@@ -557,6 +565,28 @@ function clearDragState() {
   }
 }
 
+function filterSkillsLive(board, rawQuery) {
+  const needle = String(rawQuery || "").trim().toLowerCase();
+  const items = [...board.querySelectorAll(".skill-list li.skill")];
+  let shown = 0;
+  for (const item of items) {
+    const haystack = (item.dataset.search || item.textContent || "").toLowerCase();
+    const match = !needle || haystack.includes(needle);
+    item.hidden = !match;
+    if (match) shown += 1;
+  }
+  const badge = board.querySelector("[data-skills-count]");
+  if (badge) {
+    const totalMatch = badge.textContent.match(/of\s+(\d+)/);
+    const total = totalMatch ? totalMatch[1] : String(items.length);
+    badge.textContent = `${shown} of ${total}`;
+  }
+  const empty = board.querySelector("[data-skills-empty]");
+  if (empty) {
+    empty.hidden = shown > 0;
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   applyTheme(storedTheme());
   detectMode();
@@ -621,6 +651,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
   board.addEventListener("input", (event) => {
+    const skillInput = event.target.closest("[data-skills-search]");
+    if (skillInput) {
+      filterSkillsLive(board, skillInput.value);
+      return;
+    }
     const slider = event.target.closest("[data-reserve-slider]");
     if (!slider) return;
     const control = slider.closest(".reserve-control");
@@ -629,6 +664,17 @@ document.addEventListener("DOMContentLoaded", () => {
     const save = control.querySelector('[data-account-action="set_account_reserve"]');
     if (output) output.textContent = `${slider.value}%`;
     if (save) save.hidden = Number(slider.value) === Number(slider.dataset.saved);
+  });
+  board.addEventListener("submit", (event) => {
+    const form = event.target.closest("[data-skills-search-form]");
+    if (!form || view() !== "skills") return;
+    event.preventDefault();
+    const params = new URLSearchParams(new FormData(form));
+    for (const [k, v] of [...params.entries()]) {
+      if (!String(v).trim()) params.delete(k);
+    }
+    const qs = params.toString();
+    navigate(qs ? `skills?${qs}` : "skills", true);
   });
   board.addEventListener("pointerdown", (event) => {
     const handle = event.target.closest(".drag-handle");

@@ -466,13 +466,37 @@ for (const scheme of ["light", "dark"]) {
     const deploy = page.locator('.skill[data-skill="deploy"]');
     await expect(deploy.locator(".chip")).toHaveText(["copies differ"]);
     await expect(deploy.locator(".skill-where")).toHaveText("Claude Code · you · Agents · you");
-    await deploy.locator("summary").click();
-    await expect(deploy.locator(".skill-copies td.mono")).toHaveText(["sha256:3f2a9c0d41be", "sha256:91c4e07a2d55"]);
+    await deploy.locator("a.skill-row").click();
+    const detail = page.locator(".skills-detail");
+    await expect(detail.locator("#skill-detail-title")).toHaveText("deploy");
+    await expect(detail.locator(".skill-detail-desc")).toHaveText("Ship the example app to its staging host and check the health page.");
+    await expect(detail.locator(".digest-summary")).toHaveText("2 distinct digests across 2 copies");
+    await expect(detail.locator(".skill-harness-name")).toHaveText(["Claude Code", "Agents"]);
+    await expect(detail.locator(".skill-digest")).toHaveText(["sha256:3f2a9c0d41be", "sha256:91c4e07a2d55"]);
     await expect(page.locator('.skill[data-skill="old-release"] .chip.warn')).toHaveText("1 broken link");
     await expect(page.locator("main")).not.toContainText("~/.");
-    await expect(page.locator("main button, main form")).toHaveCount(0);
+    await expect(page.locator("main [data-action], main [data-account-action], main form[method='post']")).toHaveCount(0);
     await noViolations(page);
     await shoot(page, testInfo, `${scheme}-skills`);
+
+    await page.locator('.skill[data-skill="review"] a.skill-row').click();
+    await expect(detail.locator("#skill-detail-title")).toHaveText("review");
+    await expect(detail.locator(".digest-summary")).toHaveText("All 2 copies share the same digest");
+    await expect(detail.locator(".skill-copy-digest-row .chip")).toHaveText(["matches", "matches"]);
+
+    await page.locator(".skills-filters a", { hasText: "Differing copies" }).click();
+    await expect(page).toHaveURL(/skills\?filter=differing$/);
+    await expect(page.locator(".skill .skill-name")).toHaveText(["deploy"]);
+
+    await page.locator(".skills-filters a", { hasText: "Multiple copies" }).click();
+    await expect(page).toHaveURL(/skills\?filter=multiple$/);
+    await expect(page.locator(".skill .skill-name")).toHaveText(["deploy", "review"]);
+
+    await page.locator(".skills-filters a", { hasText: "All" }).click();
+    await expect(page).toHaveURL(/\/skills$/);
+    await expect(page.locator(".skill .skill-name")).toHaveCount(4);
+    await page.locator("#skills-q").fill("changelog");
+    await expect(page.locator(".skill:visible .skill-name")).toHaveText(["changelog-entry"]);
   });
 }
 

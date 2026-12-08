@@ -336,6 +336,34 @@ func TestSkillsPageShowsNoPathsAndLiesInTheNav(t *testing.T) {
 	}
 }
 
+func TestSkillsFiltersSearchAndDetailSelection(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	differing := get(t, h, "/skills?filter=differing").Body.String()
+	if !strings.Contains(differing, `data-skill="deploy"`) || strings.Contains(differing, `data-skill="changelog-entry"`) {
+		t.Errorf("differing filter did not isolate differing skills")
+	}
+	if !strings.Contains(differing, "2 distinct digests across 2 copies") {
+		t.Errorf("differing detail lacks digest comparison summary")
+	}
+	multiple := get(t, h, "/skills?filter=multiple").Body.String()
+	for _, want := range []string{`data-skill="deploy"`, `data-skill="review"`} {
+		if !strings.Contains(multiple, want) {
+			t.Errorf("multiple filter lacks %q", want)
+		}
+	}
+	if strings.Contains(multiple, `data-skill="changelog-entry"`) {
+		t.Errorf("multiple filter included single-copy skill")
+	}
+	searched := get(t, h, "/skills?q=changelog").Body.String()
+	if !strings.Contains(searched, `data-skill="changelog-entry"`) || strings.Contains(searched, `data-skill="deploy"`) {
+		t.Errorf("search query did not filter skills")
+	}
+	selected := get(t, h, "/skills?skill=review").Body.String()
+	if !strings.Contains(selected, "All 2 copies share the same digest") || !strings.Contains(selected, "sha256:b81f60c2e7a3") {
+		t.Errorf("selected skill detail lacks matching digest summary")
+	}
+}
+
 func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 	core := fixturecore.New(nil)
 	h := studio.New(core)

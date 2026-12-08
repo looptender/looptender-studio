@@ -34,7 +34,7 @@
 </div>
 </nav>
 <noscript><p class="noscript">Live updates and actions need JavaScript.</p></noscript>
-<main id="board" tabindex="-1" data-live="{{.Live}}">{{template "live" .}}{{if eq .View "memory"}}{{template "memory" .}}{{end}}{{if eq .View "skills"}}{{template "skills" .}}{{end}}</main>
+<main id="board" tabindex="-1" data-live="{{.Live}}">{{template "live" .}}{{if eq .View "memory"}}{{template "memory" .}}{{end}}</main>
 {{template "ask" .}}
 <dialog id="review" aria-labelledby="review-title">
 <h2 id="review-title">Review</h2>
@@ -50,7 +50,7 @@
 </html>
 {{end}}
 
-{{define "live"}}<div id="board-meta" hidden data-needs="{{.NeedsNow}}" data-due="{{.DueNow}}" data-work="{{.WorkNow}}" data-read="{{.Board.ReadAge}}"></div>{{if eq .View "overview"}}{{template "overview" .}}{{else if eq .View "work"}}{{template "work" .}}{{else if eq .View "accounts"}}{{template "accounts" .}}{{end}}{{end}}
+{{define "live"}}<div id="board-meta" hidden data-needs="{{.NeedsNow}}" data-due="{{.DueNow}}" data-work="{{.WorkNow}}" data-read="{{.Board.ReadAge}}"></div>{{if eq .View "overview"}}{{template "overview" .}}{{else if eq .View "work"}}{{template "work" .}}{{else if eq .View "accounts"}}{{template "accounts" .}}{{else if and (eq .View "skills") .Skills}}{{template "skills" .}}{{end}}{{end}}
 
 {{define "ask"}}
 <aside id="ask" class="ask" aria-labelledby="ask-title">
