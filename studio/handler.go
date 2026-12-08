@@ -119,6 +119,7 @@ type pageRequest struct {
 	loop     string
 	memory   memoryQuery
 	work     workQuery
+	skills   skillsQuery
 	metaOnly bool
 }
 
@@ -136,6 +137,9 @@ func requestFor(view string, r *http.Request) pageRequest {
 	}
 	if view == "work" {
 		req.work = parseWorkQuery(q)
+	}
+	if view == "skills" {
+		req.skills = parseSkillsQuery(q)
 	}
 	return req
 }
@@ -195,7 +199,7 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 		p.Work = buildWork(ctx, h.backend, snap, err, req.work, h.now())
 	}
 	if req.view == "skills" && !req.metaOnly {
-		p.Skills = buildSkills(ctx, h.backend)
+		p.Skills = buildSkills(ctx, h.backend, req.skills)
 	}
 	if req.view == "memory" && !req.metaOnly {
 		p.Memory = buildMemory(ctx, h.backend, req.memory, h.now())
