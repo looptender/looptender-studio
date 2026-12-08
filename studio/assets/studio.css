@@ -236,7 +236,7 @@ main {
 .wrap {
   max-width: 1040px;
   margin: 0 auto;
-  padding: 32px 32px 56px;
+  padding: 28px clamp(16px, 2.2vw, 32px) 56px;
   display: flex;
   flex-direction: column;
   gap: 30px;
@@ -551,6 +551,11 @@ h2:focus-visible {
   font-weight: 600;
 }
 
+.usage-parts b.muted {
+  color: var(--muted);
+  font-weight: 400;
+}
+
 .bar {
   display: block;
   width: 100%;
@@ -572,6 +577,11 @@ h2:focus-visible {
 
 .bar.limit .bar-fill {
   fill: var(--warn);
+}
+
+.bar.ended .bar-fill {
+  fill: var(--border-ui);
+  opacity: 0.45;
 }
 
 .scroll {
@@ -621,12 +631,15 @@ h2:focus-visible {
 
 .loops th.name {
   font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .loops td.route {
   font: 400 12px/1.4 var(--mono);
   color: var(--muted);
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .loop-link {
@@ -691,9 +704,9 @@ h2:focus-visible {
 .cadence {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   height: 14px;
-  margin-left: 6px;
+  margin-left: 4px;
 }
 
 .cadence i {
@@ -754,13 +767,24 @@ td.limit,
 
 .win-cell {
   display: inline-grid;
-  grid-template-columns: 76px 3.5em;
+  grid-template-columns: 44px 3em;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
 }
 
 .win-cell .bar {
   margin: 0;
+}
+
+.win.ended .win-value {
+  color: var(--muted);
+}
+
+.win-ended {
+  grid-column: 1 / -1;
+  font: 400 10.5px/1.1 var(--mono);
+  color: var(--muted);
+  text-align: right;
 }
 
 .footnote {
@@ -1398,6 +1422,7 @@ dialog h2 {
   border: 1px solid var(--rule);
   border-radius: var(--radius-panel);
   background: var(--bg-quiet);
+  white-space: pre-line;
 }
 
 .review-result[data-outcome="refused"],
@@ -1440,7 +1465,12 @@ dialog h2 {
 
 @media (min-width: 1180px) {
   body[data-view="overview"] {
-    grid-template-columns: 220px minmax(0, 1fr) 380px;
+    grid-template-columns: clamp(192px, 15.5vw, 220px) minmax(0, 1fr) clamp(320px, 26vw, 380px);
+  }
+
+  body[data-view="overview"] .wrap {
+    padding-left: clamp(16px, 1.8vw, 28px);
+    padding-right: clamp(16px, 1.8vw, 28px);
   }
 
   body[data-view="overview"] .ask,
@@ -1457,8 +1487,8 @@ dialog h2 {
 
   body[data-view="overview"] .grid th,
   body[data-view="overview"] .grid td {
-    padding-left: 10px;
-    padding-right: 10px;
+    padding: 9px 7px;
+    font-size: 13.5px;
   }
 
   body[data-view="overview"] .ask-close,
@@ -1475,7 +1505,7 @@ dialog h2 {
   }
 
   .loop-detail {
-    width: 380px;
+    width: clamp(320px, 26vw, 380px);
     z-index: 5;
     box-shadow: none;
   }
@@ -1921,6 +1951,7 @@ body[data-mode="remote"] .ld-route-pin button {
 
 .work-table td[data-label="Report"] {
   text-align: left;
+  white-space: normal;
 }
 
 .work-table .lane .loop-link {
@@ -2029,7 +2060,12 @@ body[data-mode="remote"] .ld-route-pin button {
 
 @media (min-width: 1180px) {
   body[data-view="work"] {
-    grid-template-columns: 220px minmax(0, 1fr) 380px;
+    grid-template-columns: clamp(192px, 15.5vw, 220px) minmax(0, 1fr) clamp(320px, 26vw, 380px);
+  }
+
+  body[data-view="work"] .wrap {
+    padding-left: clamp(16px, 1.8vw, 28px);
+    padding-right: clamp(16px, 1.8vw, 28px);
   }
 
   body[data-view="work"] .ask,
@@ -2046,8 +2082,15 @@ body[data-mode="remote"] .ld-route-pin button {
 
   body[data-view="work"] .grid th,
   body[data-view="work"] .grid td {
-    padding-left: 10px;
-    padding-right: 10px;
+    padding: 8px 6px;
+    font-size: 13px;
+  }
+
+  body[data-view="work"] .work-table thead th:first-child,
+  body[data-view="work"] .work-table td.state,
+  body[data-view="work"] .work-table td.route .nowrap {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   body[data-view="work"] .ask-close,
@@ -2289,13 +2332,64 @@ body[data-mode="remote"] .ld-route-pin button {
   color: var(--fg);
 }
 
+@media (min-width: 761px) {
+  table.accounts th,
+  table.accounts td {
+    padding: 9px 7px;
+    font-size: 13.5px;
+  }
+
+  table.accounts thead th {
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+  }
+
+  table.accounts tbody th {
+    white-space: normal;
+  }
+
+  table.accounts td[data-label="Runs out"],
+  table.accounts td[data-label="Read"] {
+    white-space: normal;
+  }
+}
+
+.account-ident {
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: middle;
+  line-height: 1.25;
+}
+
+.refresh-warn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 4px;
+}
+
+.refresh-warn .chip {
+  font-size: 10.5px;
+  padding: 0 5px;
+}
+
+.refresh-reason {
+  font: 400 11.5px/1.3 var(--sans);
+  color: var(--warn);
+}
+
 .drag-handle {
-  display: inline-block;
-  margin-right: 8px;
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  min-height: 24px;
+  margin-right: 4px;
   color: var(--muted);
   cursor: grab;
   user-select: none;
   letter-spacing: -2px;
+  vertical-align: middle;
 }
 
 table.accounts tbody tr.dragging {
@@ -2309,46 +2403,45 @@ table.accounts tbody tr.drag-over > * {
 .reserve-control {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-width: 150px;
+  gap: 5px;
 }
 
 .reserve-slider {
-  width: 84px;
+  width: 56px;
   accent-color: var(--button-bg);
   cursor: pointer;
 }
 
 .reserve-value {
-  font: 500 12px/1 var(--mono);
-  min-width: 34px;
+  font: 500 11.5px/1 var(--mono);
+  min-width: 28px;
   text-align: right;
   color: var(--fg);
 }
 
 .reserve-save {
-  min-height: 28px;
-  padding: 4px 8px;
-  font-size: 12px;
+  min-height: 24px;
+  padding: 2px 6px;
+  font-size: 11.5px;
 }
 
 .order-controls {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .order-rank {
-  font: 500 12px/1 var(--mono);
+  font: 500 11.5px/1 var(--mono);
   color: var(--muted);
-  min-width: 22px;
+  min-width: 18px;
 }
 
 .order-btn {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   padding: 0;
-  font: 600 13px/1 var(--mono);
+  font: 600 12px/1 var(--mono);
 }
 
 .order-btn:disabled {
