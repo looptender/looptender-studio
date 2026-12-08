@@ -20,12 +20,14 @@ type Backend interface {
 }
 
 type Info struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	Build         string `json:"build,omitempty"`
-	Changes       string `json:"changes"`
-	Person        bool   `json:"person"`
-	Presence      bool   `json:"presence"`
-	Form          string `json:"form,omitempty"`
+	SchemaVersion        int    `json:"schemaVersion"`
+	Build                string `json:"build,omitempty"`
+	Changes              string `json:"changes"`
+	Person               bool   `json:"person"`
+	Presence             bool   `json:"presence"`
+	Form                 string `json:"form,omitempty"`
+	NonPersonReason      string `json:"nonPersonReason,omitempty"`
+	AskUnavailableReason string `json:"askUnavailableReason,omitempty"`
 }
 
 type Snapshot struct {
@@ -362,4 +364,65 @@ type LaneReport struct {
 	Bytes         int64     `json:"bytes"`
 	Truncated     bool      `json:"truncated"`
 	Text          string    `json:"text"`
+}
+
+type WorkNewPrepareRequest struct {
+	Kind   string `json:"kind,omitempty"`
+	Parent string `json:"parent"`
+	ID     string `json:"id,omitempty"`
+	Repo   string `json:"repo"`
+	Base   string `json:"base,omitempty"`
+	Branch string `json:"branch"`
+	Route  string `json:"route,omitempty"`
+	Brief  string `json:"brief"`
+}
+
+type WorkNewConfirmRequest struct {
+	Action               string `json:"action,omitempty"`
+	ConfirmStrongerRoute bool   `json:"confirmStrongerRoute,omitempty"`
+}
+
+type WorkCaps struct {
+	Running   int `json:"running"`
+	MaxActive int `json:"maxActive"`
+	Today     int `json:"today"`
+	MaxPerDay int `json:"maxPerDay"`
+}
+
+type WorkNewPreview struct {
+	Action               string       `json:"action"`
+	Key                  string       `json:"key"`
+	Title                string       `json:"title"`
+	Lines                [][]TextPart `json:"lines"`
+	Confirm              string       `json:"confirm"`
+	Form                 string       `json:"form"`
+	ExpiresAt            time.Time    `json:"expiresAt"`
+	Kind                 string       `json:"kind"`
+	Parent               string       `json:"parent"`
+	ParentName           string       `json:"parentName"`
+	ID                   string       `json:"id"`
+	Route                string       `json:"route"`
+	RouteModel           string       `json:"routeModel,omitempty"`
+	RouteEffort          string       `json:"routeEffort,omitempty"`
+	RouteSource          string       `json:"routeSource"`
+	Branch               string       `json:"branch"`
+	Base                 string       `json:"base"`
+	BriefDigest          string       `json:"briefDigest"`
+	Caps                 WorkCaps     `json:"caps"`
+	StrongerRoute        bool         `json:"strongerRoute"`
+	StrongerRouteWarning string       `json:"strongerRouteWarning,omitempty"`
+	Warnings             []string     `json:"warnings,omitempty"`
+}
+
+type WorkNewResult struct {
+	Outcome string    `json:"outcome"`
+	Text    string    `json:"text"`
+	Retry   bool      `json:"retry,omitempty"`
+	Lane    *WorkLane `json:"lane,omitempty"`
+}
+
+type WorkNewReply struct {
+	SchemaVersion int             `json:"schemaVersion"`
+	Preview       *WorkNewPreview `json:"preview,omitempty"`
+	Result        *WorkNewResult  `json:"result,omitempty"`
 }

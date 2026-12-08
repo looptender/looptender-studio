@@ -284,6 +284,11 @@ const review = {
   loop: "",
   title: "",
   payload: null,
+  preparePath: "",
+  confirmPath: "",
+  prepareBody: null,
+  confirmBody: null,
+  onConfirmed: null,
   preview: null,
   mode: "confirm",
 };
@@ -417,13 +422,17 @@ async function prepare() {
       return;
     }
     const preparePath =
-      review.scope === "accounts"
-        ? "accounts/prepare"
-        : `loops/${encodeURIComponent(review.key)}/prepare`;
+      review.scope === "proposal"
+        ? review.preparePath
+        : review.scope === "accounts"
+          ? "accounts/prepare"
+          : `loops/${encodeURIComponent(review.key)}/prepare`;
     const prepareBody =
-      review.scope === "accounts"
-        ? { action: review.action, ...(review.payload || {}) }
-        : { action: review.action };
+      review.scope === "proposal"
+        ? review.prepareBody
+        : review.scope === "accounts"
+          ? { action: review.action, ...(review.payload || {}) }
+          : { action: review.action };
     const reply = await post(preparePath, prepareBody, info.form);
     if (reply.preview) {
       review.preview = reply.preview;
@@ -451,12 +460,18 @@ async function confirmChange() {
   parts.confirm.disabled = true;
   try {
     const confirmPath =
-      review.scope === "accounts"
-        ? "accounts/confirm"
-        : `loops/${encodeURIComponent(review.key)}/confirm`;
+      review.scope === "proposal"
+        ? review.confirmPath
+        : review.scope === "accounts"
+          ? "accounts/confirm"
+          : `loops/${encodeURIComponent(review.key)}/confirm`;
+    const confirmBody =
+      review.scope === "proposal"
+        ? review.confirmBody
+        : { action: review.action };
     const reply = await post(
       confirmPath,
-      { action: review.action },
+      confirmBody,
       review.preview.form,
     );
     review.preview = null;
@@ -465,7 +480,10 @@ async function confirmChange() {
       text: "Looptender gave no result.",
     });
     if (finished.has(result.outcome)) {
+      const done = review.onConfirmed;
+      review.onConfirmed = null;
       review.dialog.close();
+      if (typeof done === "function") done(result);
       showMessage(result.text);
       await refreshBoard();
       return;
@@ -494,6 +512,11 @@ function openReview(button) {
   review.loop = button.dataset.loop || "";
   review.title = "";
   review.payload = null;
+  review.preparePath = "";
+  review.confirmPath = "";
+  review.prepareBody = null;
+  review.confirmBody = null;
+  review.onConfirmed = null;
   review.dialog.showModal();
   prepare();
 }
@@ -506,10 +529,17 @@ async function detectMode() {
     });
     if (!response.ok) return;
     const info = await response.json();
-    if (info.changes !== "remote") return;
-    document.body.dataset.mode = "remote";
-    for (const chip of document.querySelectorAll("[data-mode-chip]")) {
-      chip.hidden = false;
+    if (info.changes === "remote") {
+      document.body.dataset.mode = "remote";
+      for (const chip of document.querySelectorAll("[data-mode-chip]")) {
+        chip.hidden = false;
+      }
+      return;
+    }
+    if (!info.person || info.changes === "off") {
+      document.body.dataset.person = "false";
+    } else {
+      delete document.body.dataset.person;
     }
   } catch {}
 }
@@ -522,6 +552,40 @@ function openAccountReview(action, payload, title) {
   review.loop = "";
   review.title = title;
   review.payload = payload;
+  review.preparePath = "";
+  review.confirmPath = "";
+  review.prepareBody = null;
+  review.confirmBody = null;
+  review.onConfirmed = null;
+  review.dialog.showModal();
+  prepare();
+}
+
+function apiRelPath(path) {
+  const value = String(path || "");
+  return value.startsWith("api/v2/") ? value.slice(7) : value;
+}
+
+function openProposalReview(exID, proposal, card) {
+  if (document.body.dataset.mode === "remote") return;
+  if (!validAskProposal(proposal)) return;
+  review.scope = "proposal";
+  review.key = proposal.key || "";
+  review.action = proposal.action;
+  review.loop = proposal.target || "";
+  review.title = proposal.title;
+  review.payload = null;
+  review.preparePath = apiRelPath(proposal.preparePath);
+  review.confirmPath = apiRelPath(proposal.confirmPath);
+  review.prepareBody = proposal.prepareBody;
+  review.confirmBody = proposal.confirmBody;
+  review.onConfirmed = (result) => {
+    const note = (result && result.text) || "Confirmed on this device.";
+    if (exID) ask.confirmed.set(exID, note);
+    const liveCard = (exID && document.querySelector(`[data-ask-proposal="${CSS.escape(exID)}"]`)) || card;
+    if (!liveCard) return;
+    markAskProposalConfirmed(liveCard, note);
+  };
   review.dialog.showModal();
   prepare();
 }
@@ -602,6 +666,11 @@ document.addEventListener("DOMContentLoaded", () => {
     .addEventListener("click", confirmChange);
   const board = document.getElementById("board");
   board.addEventListener("click", (event) => {
+    const newLaneButton = event.target.closest("button[data-work-new-open]");
+    if (newLaneButton) {
+      openWorkNewDialog();
+      return;
+    }
     const button = event.target.closest("button[data-action]");
     if (button) {
       openReview(button);
@@ -748,9 +817,11 @@ document.addEventListener("DOMContentLoaded", () => {
     navigate(location.href, false);
   });
   document.addEventListener("keydown", (event) => {
+    const workDialog = document.getElementById("work-new-dialog");
     if (
       event.key === "Escape" &&
       !review.dialog.open &&
+      !(workDialog && workDialog.open) &&
       !document.querySelector(":popover-open") &&
       closeOverlay()
     ) {
@@ -782,7 +853,72 @@ const askOutcomes = {
   stopped: "Stopped.",
   unavailable: "Ask could not use this route.",
 };
-const ask = { info: null, settings: null, settingsError: "", conv: "", source: null, pending: false };
+const ask = { info: null, settings: null, settingsError: "", conv: "", source: null, pending: false, proposals: new Map(), confirmed: new Map() };
+const askPreparePathPattern = /^api\/v2\/(loops\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)\/prepare$/;
+const askConfirmPathPattern = /^api\/v2\/(loops\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)\/confirm$/;
+const askAllowedKinds = new Set(["loop", "account"]);
+
+function validAskProposal(p) {
+  if (!p || typeof p !== "object" || Array.isArray(p)) return false;
+  if (!askAllowedKinds.has(p.kind)) return false;
+  if (typeof p.action !== "string" || !p.action) return false;
+  if (typeof p.title !== "string" || !p.title) return false;
+  if (typeof p.preparePath !== "string" || !askPreparePathPattern.test(p.preparePath)) return false;
+  if (typeof p.confirmPath !== "string" || !askConfirmPathPattern.test(p.confirmPath)) return false;
+  if (!p.prepareBody || typeof p.prepareBody !== "object" || Array.isArray(p.prepareBody)) return false;
+  if (!p.confirmBody || typeof p.confirmBody !== "object" || Array.isArray(p.confirmBody)) return false;
+  return true;
+}
+
+function markAskProposalConfirmed(card, note) {
+  card.dataset.confirmed = "true";
+  const chip = card.querySelector(".ask-prepare-chip");
+  if (chip) {
+    chip.textContent = "Confirmed";
+    chip.className = "chip good ask-prepare-chip";
+  }
+  const summary = card.querySelector(".ask-prepare-summary");
+  if (summary && note) {
+    summary.textContent = note;
+  }
+  const button = card.querySelector("[data-ask-review]");
+  if (button) {
+    button.textContent = "Confirmed";
+    button.disabled = true;
+  }
+}
+
+function askProposalCard(exID, proposal) {
+  const card = document.createElement("div");
+  card.className = "ask-prepare-card";
+  card.dataset.askProposal = exID;
+  const head = document.createElement("div");
+  head.className = "ask-prepare-head";
+  const title = document.createElement("p");
+  title.className = "ask-prepare-title";
+  title.textContent = proposal.title;
+  const chip = document.createElement("span");
+  chip.className = "chip attn ask-prepare-chip";
+  chip.textContent = "Review required";
+  head.append(title, chip);
+  const summary = document.createElement("p");
+  summary.className = "ask-prepare-summary";
+  summary.textContent = proposal.summary || "Not changed yet · review and confirm on this device.";
+  const actions = document.createElement("div");
+  actions.className = "ask-prepare-actions";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn primary small";
+  button.dataset.askReview = exID;
+  button.textContent = "Review & confirm";
+  actions.append(button);
+  card.append(head, summary, actions);
+  ask.proposals.set(exID, proposal);
+  if (ask.confirmed.has(exID)) {
+    markAskProposalConfirmed(card, ask.confirmed.get(exID));
+  }
+  return card;
+}
 
 function askEl(id) {
   return document.getElementById(id);
@@ -1088,6 +1224,9 @@ function askTurnNode(ex) {
     a.textContent = text;
   }
   item.append(a);
+  if (ex.outcome === "answered" && ex.answer && validAskProposal(ex.answer.prepare)) {
+    item.append(askProposalCard(ex.id, ex.answer.prepare));
+  }
   if (ex.outcome === "answered" && ex.answer) {
     const sources = document.createElement("ul");
     sources.className = "ask-sources";
@@ -1204,6 +1343,15 @@ function askInit() {
     if (ask.conv) askFetch(`ask/${encodeURIComponent(ask.conv)}/stop`, {});
   });
   askEl("ask-log").addEventListener("click", (event) => {
+    const reviewButton = event.target.closest("button[data-ask-review]");
+    if (reviewButton && !reviewButton.disabled) {
+      const exID = reviewButton.dataset.askReview;
+      const proposal = ask.proposals.get(exID);
+      if (proposal) {
+        openProposalReview(exID, proposal, reviewButton.closest("[data-ask-proposal]"));
+      }
+      return;
+    }
     const button = event.target.closest("button[data-larger]");
     if (button && ask.conv && !ask.pending) askSend({ conversation: ask.conv, larger: button.dataset.larger });
   });
@@ -1244,3 +1392,319 @@ function askInit() {
 }
 
 document.addEventListener("DOMContentLoaded", askInit);
+
+const workNew = {
+  dialog: null,
+  preview: null,
+  lastPayload: null,
+  mode: "confirm",
+};
+
+function workNewEl(id) {
+  return document.getElementById(id);
+}
+
+function workNewShowStep(step) {
+  const form = workNewEl("work-new-form");
+  const reviewPane = workNewEl("work-new-review");
+  if (!form || !reviewPane) return;
+  const isReview = step === "review";
+  form.hidden = isReview;
+  reviewPane.hidden = !isReview;
+}
+
+function workNewSetError(el, result) {
+  if (!el) return;
+  if (!result) {
+    el.textContent = "";
+    delete el.dataset.outcome;
+    return;
+  }
+  el.dataset.outcome = result.outcome || "error";
+  el.textContent = formatResultText(result);
+}
+
+async function workNewPopulateParents() {
+  const select = workNewEl("work-new-parent");
+  if (!select) return;
+  let options = [];
+  try {
+    const response = await fetch(new URL("snapshot", api), {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (response.ok) {
+      const snap = await response.json();
+      options = (snap.loops || [])
+        .filter((l) => !l.archived)
+        .map((l) => {
+          const hint = [l.model || l.providerName || l.provider, l.phrase || l.state]
+            .filter(Boolean)
+            .join(" · ");
+          return { key: l.key, label: hint ? `${l.name} · ${hint}` : l.name };
+        });
+    }
+  } catch {}
+  if (options.length === 0) {
+    options = [...document.querySelectorAll("#board .work-table tr.coord[data-key]")].map((row) => ({
+      key: row.dataset.key,
+      label: row.querySelector("a.loop-link")?.textContent || row.dataset.key,
+    }));
+  }
+  const current = select.value;
+  select.replaceChildren(
+    ...options.map((item) => {
+      const opt = document.createElement("option");
+      opt.value = item.key;
+      opt.textContent = item.label;
+      return opt;
+    }),
+  );
+  if (current && options.some((o) => o.key === current)) {
+    select.value = current;
+  }
+}
+
+async function openWorkNewDialog() {
+  if (document.body.dataset.mode === "remote" || document.body.dataset.person === "false") return;
+  const dialog = workNewEl("work-new-dialog");
+  if (!dialog) return;
+  workNew.dialog = dialog;
+  workNew.preview = null;
+  workNew.mode = "confirm";
+  workNewSetError(workNewEl("work-new-error"), null);
+  workNewSetError(workNewEl("work-new-review-result"), null);
+  workNewShowStep("form");
+  await workNewPopulateParents();
+  if (!dialog.open) dialog.showModal();
+  const parent = workNewEl("work-new-parent");
+  if (parent) parent.focus();
+}
+
+function workNewPayloadFromForm() {
+  const parent = (workNewEl("work-new-parent").value || "").trim();
+  const repo = (workNewEl("work-new-repo").value || "").trim();
+  const branch = (workNewEl("work-new-branch").value || "").trim();
+  const base = (workNewEl("work-new-base").value || "").trim();
+  const id = (workNewEl("work-new-id").value || "").trim();
+  const routeMode = workNewEl("work-new-route-mode").value;
+  const route =
+    routeMode === "custom"
+      ? (workNewEl("work-new-route-custom").value || "").trim()
+      : routeMode;
+  const brief = workNewEl("work-new-brief").value || "";
+  const payload = { kind: "lane", parent, repo, branch, brief };
+  if (base) payload.base = base;
+  if (id) payload.id = id;
+  if (route) payload.route = route;
+  return payload;
+}
+
+function workNewRenderFacts(preview) {
+  const facts = workNewEl("work-new-review-facts");
+  if (!facts) return;
+  const routeDesc = [
+    preview.route,
+    preview.routeModel && preview.routeEffort
+      ? `${preview.routeModel} (${preview.routeEffort})`
+      : preview.routeModel,
+    preview.routeSource ? `from ${preview.routeSource}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const caps = preview.caps
+    ? `${preview.caps.running} of ${preview.caps.maxActive} running · ${preview.caps.today} of ${preview.caps.maxPerDay} today`
+    : "—";
+  const entries = [
+    ["Coordinator", preview.parentName || preview.parent],
+    ["Lane", preview.id],
+    ["Route", routeDesc || "—"],
+    ["Branch", `${preview.branch} ← ${preview.base}`],
+    ["Caps", caps],
+    ["Brief digest", preview.briefDigest || "—"],
+  ];
+  facts.replaceChildren(
+    ...entries.map(([label, value]) => {
+      const wrap = document.createElement("div");
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      if (label === "Brief digest" || label === "Branch" || label === "Lane") {
+        dd.className = "mono";
+      }
+      dd.textContent = value;
+      wrap.append(dt, dd);
+      return wrap;
+    }),
+  );
+}
+
+function workNewRenderPreview(preview) {
+  workNew.preview = preview;
+  workNew.mode = "confirm";
+  workNewEl("work-new-review-title").textContent = preview.title || "Review lane launch";
+  workNewRenderFacts(preview);
+  const list = workNewEl("work-new-review-lines");
+  list.replaceChildren(
+    ...(preview.lines || []).map((line) => {
+      const li = document.createElement("li");
+      li.textContent = line.map(formatPart).join("");
+      return li;
+    }),
+  );
+  const strongerBox = workNewEl("work-new-stronger");
+  const strongerText = workNewEl("work-new-stronger-text");
+  const strongerCheck = workNewEl("work-new-stronger-confirm");
+  const confirmButton = workNewEl("work-new-confirm");
+  workNewSetError(workNewEl("work-new-review-result"), null);
+  confirmButton.hidden = false;
+  confirmButton.textContent = preview.confirm || "Confirm on this device";
+  if (preview.strongerRoute) {
+    strongerText.textContent =
+      preview.strongerRouteWarning ||
+      (Array.isArray(preview.warnings) && preview.warnings[0]) ||
+      "Selected lane route is stronger than the coordinator loop. Explicit confirmation is required.";
+    strongerCheck.checked = false;
+    strongerBox.hidden = false;
+    confirmButton.disabled = true;
+  } else {
+    strongerText.textContent = "";
+    strongerCheck.checked = false;
+    strongerBox.hidden = true;
+    confirmButton.disabled = false;
+  }
+  workNewShowStep("review");
+  workNewEl("work-new-review-title").focus();
+}
+
+async function workNewPrepare(payload) {
+  const errorEl = workNewEl("work-new-error");
+  const submitButton = workNewEl("work-new-prepare");
+  workNewSetError(errorEl, null);
+  workNewSetError(workNewEl("work-new-review-result"), null);
+  submitButton.disabled = true;
+  try {
+    const infoResponse = await fetch(api, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!infoResponse.ok) {
+      workNewSetError(errorEl, (await readReply(infoResponse)).result);
+      workNewShowStep("form");
+      return;
+    }
+    const info = await infoResponse.json();
+    if (info.changes === "remote" || info.changes === "off" || !info.person || !info.form) {
+      workNewSetError(errorEl, {
+        outcome: "refused",
+        text: info.nonPersonReason || "Starting a lane requires a person's own local Studio session on this device.",
+      });
+      workNewShowStep("form");
+      return;
+    }
+    workNew.lastPayload = payload;
+    const reply = await post("work/new/prepare", payload, info.form);
+    if (reply.preview) {
+      workNewRenderPreview(reply.preview);
+      return;
+    }
+    workNewSetError(errorEl, reply.result || reply);
+    workNewShowStep("form");
+  } catch {
+    workNewSetError(errorEl, { outcome: "error", text: "Looptender did not answer." });
+    workNewShowStep("form");
+  } finally {
+    submitButton.disabled = false;
+  }
+}
+
+async function workNewConfirm() {
+  const confirmButton = workNewEl("work-new-confirm");
+  const resultEl = workNewEl("work-new-review-result");
+  if (workNew.mode === "prepare" || !workNew.preview) {
+    if (workNew.lastPayload) {
+      await workNewPrepare(workNew.lastPayload);
+    }
+    return;
+  }
+  const stronger = Boolean(workNew.preview.strongerRoute);
+  const checked = Boolean(workNewEl("work-new-stronger-confirm").checked);
+  if (stronger && !checked) {
+    workNewSetError(resultEl, {
+      outcome: "refused",
+      text: "Confirm the stronger-route warning before starting this lane.",
+    });
+    return;
+  }
+  confirmButton.disabled = true;
+  try {
+    const reply = await post(
+      "work/new/confirm",
+      { action: "launch_lane", confirmStrongerRoute: stronger ? checked : false },
+      workNew.preview.form,
+    );
+    workNew.preview = null;
+    const result = reply.result || (reply.outcome ? reply : {
+      outcome: "error",
+      text: "Looptender gave no result.",
+    });
+    if (finished.has(result.outcome)) {
+      workNewEl("work-new-form").reset();
+      workNewEl("work-new-route-custom-wrap").hidden = true;
+      workNewEl("work-new-dialog").close();
+      showMessage(result.text);
+      await refreshBoard();
+      return;
+    }
+    workNewSetError(resultEl, result);
+    if (result.retry || result.outcome === "review_again") {
+      workNew.mode = "prepare";
+      confirmButton.textContent = "Review again";
+      confirmButton.hidden = false;
+      confirmButton.disabled = false;
+    } else {
+      confirmButton.hidden = true;
+    }
+  } catch {
+    workNewSetError(resultEl, {
+      outcome: "uncertain",
+      text: "Looptender did not answer; check Work before trying again.",
+    });
+    confirmButton.hidden = true;
+  }
+}
+
+function workNewInit() {
+  const dialog = workNewEl("work-new-dialog");
+  if (!dialog) return;
+  workNew.dialog = dialog;
+  const closeDialog = () => dialog.close();
+  workNewEl("work-new-close").addEventListener("click", closeDialog);
+  workNewEl("work-new-cancel").addEventListener("click", closeDialog);
+  workNewEl("work-new-review-close").addEventListener("click", closeDialog);
+  workNewEl("work-new-back").addEventListener("click", () => {
+    workNew.preview = null;
+    workNewSetError(workNewEl("work-new-review-result"), null);
+    workNewShowStep("form");
+  });
+  workNewEl("work-new-route-mode").addEventListener("change", (event) => {
+    const custom = event.target.value === "custom";
+    const wrap = workNewEl("work-new-route-custom-wrap");
+    const input = workNewEl("work-new-route-custom");
+    wrap.hidden = !custom;
+    input.required = custom;
+    if (custom) input.focus();
+  });
+  workNewEl("work-new-stronger-confirm").addEventListener("change", (event) => {
+    if (workNew.preview && workNew.preview.strongerRoute && workNew.mode === "confirm") {
+      workNewEl("work-new-confirm").disabled = !event.target.checked;
+    }
+  });
+  workNewEl("work-new-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await workNewPrepare(workNewPayloadFromForm());
+  });
+  workNewEl("work-new-confirm").addEventListener("click", workNewConfirm);
+}
+
+document.addEventListener("DOMContentLoaded", workNewInit);

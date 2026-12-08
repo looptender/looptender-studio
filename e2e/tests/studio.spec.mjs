@@ -450,6 +450,11 @@ test("a remote session shows Remote, hides Ask and sends actions to the passkey 
   await expect(page.locator(".loop-detail .route-mode-chip")).toHaveText("Follows default route order");
   await expect(page.locator('.loop-detail .ld-route-pin button[data-action="own"]')).toBeHidden();
 
+  await open(page, request, "work");
+  await expect(page.locator("[data-mode-chip]:visible")).toHaveText("Remote");
+  await expect(page.locator("[data-work-new-open]")).toBeHidden();
+  await noViolations(page);
+
   await open(page, request);
   await expect(page.locator("[data-mode-chip]:visible")).toHaveText("Remote");
   await page.locator('li.need[data-key="k-site"] button[data-action="resume"]').click();
@@ -789,4 +794,208 @@ test("ask settings 403 surfaces the refusal reason instead of claiming no accoun
   );
   await expect(page.locator("#ask-setup-note")).not.toContainText("No account Ask can answer on");
   await expect(page.locator("#ask-save")).toBeDisabled();
+});
+
+for (const scheme of ["light", "dark"]) {
+  test(`ask confirm cards review and confirm loop and account proposals without auto-executing in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const conv = "0123456789abcdef";
+    let calls = 0;
+    const exchanges = [];
+    const loopProposal = {
+      kind: "loop",
+      action: "pause",
+      key: "k-api",
+      target: "example-api",
+      title: "Pause example-api",
+      summary: "Not paused yet · review and confirm on this device.",
+      preparePath: "api/v2/loops/k-api/prepare",
+      confirmPath: "api/v2/loops/k-api/confirm",
+      prepareBody: { action: "pause" },
+      confirmBody: { action: "pause" },
+    };
+    const accountProposal = {
+      kind: "account",
+      action: "set_account_reserve",
+      account: "acct-1",
+      reservePercent: 30,
+      target: "claude-a",
+      title: "Set personal reserve on claude-a to 30%",
+      summary: "Not changed yet · review and confirm on this device.",
+      preparePath: "api/v2/accounts/prepare",
+      confirmPath: "api/v2/accounts/confirm",
+      prepareBody: { action: "set_account_reserve", account: "acct-1", reservePercent: 30 },
+      confirmBody: { action: "set_account_reserve" },
+      requiresAllowChanges: true,
+    };
+    await page.route(/\/api\/v2\/$/, (route) =>
+      route.fulfill({
+        json: {
+          schemaVersion: 2,
+          changes: "all",
+          person: true,
+          presence: false,
+          form: "form-session-1",
+          ask: { state: "ready", route: "Haiku 5.5 · Example B" },
+        },
+      }),
+    );
+    await page.route(/\/api\/v2\/ask\/settings$/, (route) =>
+      route.fulfill({
+        json: {
+          config: {
+            version: 1,
+            routes: [{ account: "acct-b", model: "claude-haiku-5-5", effort: "low" }],
+            caps: { toolCalls: 8, seconds: 120, perDay: 60 },
+            retention: { days: 30, conversations: 500, dontKeep: false },
+          },
+          choices: [{ account: "acct-b", label: "Example B", provider: "claude-code", supported: true, models: ["claude-haiku-5-5"] }],
+          status: {},
+        },
+      }),
+    );
+    await page.route(/\/api\/v2\/ask$/, (route) => {
+      if (route.request().method() === "POST") {
+        calls += 1;
+        const id = `ex-${calls}`;
+        const proposal = calls === 1 ? loopProposal : accountProposal;
+        const text = calls === 1 ? "I prepared a pause review for example-api." : "I prepared a personal reserve review for claude-a.";
+        exchanges.push({
+          id,
+          question: route.request().postDataJSON().question,
+          outcome: "answered",
+          routeIndex: 0,
+          route: { account: "acct-b", label: "Example B", provider: "claude-code", model: "claude-haiku-5-5", effort: "low" },
+          answer: {
+            parts: [{ t: text }],
+            sources: [{ call: "call_1", label: "snapshot", readAt: "2026-12-07T09:00:00Z" }],
+            prepare: proposal,
+          },
+        });
+        return route.fulfill({ status: 202, json: { conversation: conv, exchange: id } });
+      }
+      return route.fulfill({ json: { state: "ready", byAccount: [], today: calls, perDay: 60 } });
+    });
+    await page.route(new RegExp(`/api/v2/ask/${conv}/events$`), (route) =>
+      route.fulfill({
+        headers: { "Content-Type": "text/event-stream" },
+        body: `event: conversation\ndata: ${JSON.stringify({ id: conv, exchanges })}\n\n`,
+      }),
+    );
+
+    await open(page, request);
+    if (isPhone(testInfo)) {
+      await page.locator(".side-nav a.nav-ask").click();
+    }
+    await expect(page.locator("#ask-input")).toBeEnabled();
+    await page.locator("#ask-input").fill("Pause example-api");
+    await page.locator("#ask-send").click();
+
+    const loopCard = page.locator('[data-ask-proposal="ex-1"]');
+    await expect(loopCard).toBeVisible();
+    await expect(loopCard.locator(".ask-prepare-title")).toHaveText("Pause example-api");
+    await expect(page.locator('tr.loop[data-key="k-api"] td.state')).toContainText("Supervising");
+    await noViolations(page);
+
+    await loopCard.locator("[data-ask-review]").click();
+    await expect(page.locator("#review")).toBeVisible();
+    await expect(page.locator("#review-title")).toHaveText("Pause example-api");
+    await page.locator("#review-confirm").click();
+    await expect(page.locator("#review")).toBeHidden();
+    await expect(page.locator("#toast")).toHaveText("Paused example-api.");
+    await expect(loopCard).toHaveAttribute("data-confirmed", "true");
+    await expect(loopCard.locator("[data-ask-review]")).toBeDisabled();
+    await expect(page.locator('tr.loop[data-key="k-api"] td.state')).toContainText("Paused");
+
+    await page.locator("#ask-input").fill("Set claude-a reserve to 30%");
+    await page.locator("#ask-send").click();
+    const acctCard = page.locator('[data-ask-proposal="ex-2"]');
+    await expect(acctCard).toBeVisible();
+    await acctCard.locator("[data-ask-review]").click();
+    await expect(page.locator("#review")).toBeVisible();
+    await expect(page.locator("#review-title")).toContainText("Change personal usage reserve for claude-a");
+    await page.locator("#review-confirm").click();
+    await expect(page.locator("#review")).toBeHidden();
+    await expect(page.locator("#toast")).toHaveText("Personal reserve for claude-a set to 30%.");
+    await expect(acctCard).toHaveAttribute("data-confirmed", "true");
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-ask-confirm-card`);
+  });
+}
+
+for (const scheme of ["light", "dark"]) {
+  test(`work new lane form prepares, surfaces stronger-route warning, and confirms in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request, "work");
+    const openBtn = page.locator("[data-work-new-open]");
+    await expect(openBtn).toBeVisible();
+    await openBtn.click();
+
+    const dialog = page.locator("#work-new-dialog");
+    await expect(dialog).toBeVisible();
+    await noViolations(page);
+
+    await page.locator("#work-new-parent").selectOption("k-paused");
+    await page.locator("#work-new-repo").fill("/workspace/example-paused");
+    await page.locator("#work-new-branch").fill("cb/held-check");
+    await page.locator("#work-new-brief").fill("Check held refusal.");
+    await page.locator("#work-new-prepare").click();
+    await expect(page.locator("#work-new-error")).toContainText("paused");
+    await expect(page.locator("#work-new-brief")).toHaveValue("Check held refusal.");
+
+    await page.locator("#work-new-parent").selectOption("k-api");
+    await page.locator("#work-new-repo").fill("/workspace/example-api");
+    await page.locator("#work-new-branch").fill("cb/docs-polish");
+    await page.locator("#work-new-id").fill("docs-polish");
+    await page.locator("#work-new-route-mode").selectOption("");
+    await page.locator("#work-new-brief").fill("Polish the API docs and run go test.");
+    await page.locator("#work-new-prepare").click();
+
+    await expect(page.locator("#work-new-review")).toBeVisible();
+    await expect(page.locator("#work-new-review-title")).toHaveText("Start lane docs-polish under example-api?");
+    await expect(page.locator("#work-new-stronger")).toBeHidden();
+    await expect(page.locator("#work-new-confirm")).toBeEnabled();
+    await noViolations(page);
+    await page.locator("#work-new-confirm").click();
+
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#toast")).toHaveText("Started lane docs-polish under example-api.");
+    await expect(page.locator('tr.lane[data-lane="docs-polish"]')).toBeVisible();
+
+    await openBtn.click();
+    await page.locator("#work-new-parent").selectOption("k-docs");
+    await page.locator("#work-new-repo").fill("/workspace/example-docs");
+    await page.locator("#work-new-branch").fill("cb/opus-review");
+    await page.locator("#work-new-id").fill("opus-review");
+    await page.locator("#work-new-route-mode").selectOption("custom");
+    await page.locator("#work-new-route-custom").fill("claude-opus-high");
+    await page.locator("#work-new-brief").fill("Audit docs architecture on a stronger model.");
+    await page.locator("#work-new-prepare").click();
+
+    await expect(page.locator("#work-new-review")).toBeVisible();
+    const stronger = page.locator("#work-new-stronger");
+    await expect(stronger).toBeVisible();
+    await expect(stronger).toContainText("stronger model");
+    const confirmBtn = page.locator("#work-new-confirm");
+    await expect(confirmBtn).toHaveText("Confirm stronger route on this device");
+    await expect(confirmBtn).toBeDisabled();
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-work-new-stronger-review`);
+
+    await page.locator("#work-new-stronger-confirm").check();
+    await expect(confirmBtn).toBeEnabled();
+    await confirmBtn.click();
+
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#toast")).toHaveText("Started lane opus-review under example-docs.");
+    await expect(page.locator('tr.lane[data-lane="opus-review"]')).toBeVisible();
+  });
+}
+
+test("work new lane button is hidden in non-person local sessions", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/person?value=false");
+  await page.goto(studio + "work");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-work-new-open]")).toBeHidden();
 });

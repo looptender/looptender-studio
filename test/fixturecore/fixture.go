@@ -34,6 +34,7 @@ type pending struct {
 	reserveBefore int
 	reserveAfter  int
 	defaultBefore bool
+	workNew       *pendingWorkNew
 }
 
 type Core struct {

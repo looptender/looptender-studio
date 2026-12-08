@@ -91,6 +91,9 @@
         "form": {
           "type": "string"
         },
+        "nonPersonReason": {
+          "type": "string"
+        },
         "ask": {
           "type": "object",
           "required": [
@@ -111,6 +114,9 @@
             }
           },
           "additionalProperties": false
+        },
+        "askUnavailableReason": {
+          "type": "string"
         }
       }
     },
@@ -1511,6 +1517,314 @@
           "minimum": 0
         }
       }
+    },
+    "askProposal": {
+      "type": "object",
+      "description": "Core-validated, non-executing action proposal attached to an Ask answer.",
+      "required": [
+        "kind",
+        "action",
+        "target",
+        "title",
+        "summary",
+        "preparePath",
+        "confirmPath",
+        "prepareBody",
+        "confirmBody"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "loop",
+            "account"
+          ]
+        },
+        "action": {
+          "enum": [
+            "pause",
+            "stop",
+            "resume",
+            "follow_standard",
+            "own",
+            "set_account_reserve",
+            "set_default_route_order"
+          ]
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "account": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "reservePercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50,
+          "multipleOf": 5
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "target": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "preparePath": {
+          "type": "string",
+          "pattern": "^api/v2/(loops/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)/prepare$"
+        },
+        "confirmPath": {
+          "type": "string",
+          "pattern": "^api/v2/(loops/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)/confirm$"
+        },
+        "prepareBody": {
+          "type": "object"
+        },
+        "confirmBody": {
+          "type": "object"
+        },
+        "requiresAllowChanges": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workCaps": {
+      "type": "object",
+      "required": [
+        "running",
+        "maxActive",
+        "today",
+        "maxPerDay"
+      ],
+      "properties": {
+        "running": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxActive": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "today": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxPerDay": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewPrepareRequest": {
+      "type": "object",
+      "required": [
+        "parent",
+        "repo",
+        "branch",
+        "brief"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "lane",
+            "coordinator"
+          ]
+        },
+        "parent": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewConfirmRequest": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "const": "launch_lane"
+        },
+        "confirmStrongerRoute": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewPreview": {
+      "type": "object",
+      "required": [
+        "action",
+        "key",
+        "title",
+        "lines",
+        "confirm",
+        "form",
+        "expiresAt",
+        "kind",
+        "parent",
+        "parentName",
+        "id",
+        "route",
+        "routeSource",
+        "branch",
+        "base",
+        "briefDigest",
+        "caps",
+        "strongerRoute"
+      ],
+      "properties": {
+        "action": {
+          "const": "launch_lane"
+        },
+        "key": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "confirm": {
+          "type": "string"
+        },
+        "form": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        },
+        "kind": {
+          "const": "lane"
+        },
+        "parent": {
+          "type": "string"
+        },
+        "parentName": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+        },
+        "route": {
+          "type": "string"
+        },
+        "routeModel": {
+          "type": "string"
+        },
+        "routeEffort": {
+          "type": "string"
+        },
+        "routeSource": {
+          "enum": [
+            "standard",
+            "loop"
+          ]
+        },
+        "branch": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "briefDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "caps": {
+          "$ref": "#/$defs/workCaps"
+        },
+        "strongerRoute": {
+          "type": "boolean"
+        },
+        "strongerRouteWarning": {
+          "type": "string"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewResult": {
+      "type": "object",
+      "required": [
+        "outcome",
+        "text"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "done",
+            "refused",
+            "review_again",
+            "uncertain",
+            "failed"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "retry": {
+          "type": "boolean"
+        },
+        "lane": {
+          "$ref": "#/$defs/workLane"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewReply": {
+      "type": "object",
+      "required": [
+        "schemaVersion"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "preview": {
+          "$ref": "#/$defs/workNewPreview"
+        },
+        "result": {
+          "$ref": "#/$defs/workNewResult"
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

@@ -578,9 +578,11 @@ button:focus-visible,
 .note:focus-visible,
 .hint:focus-visible,
 .scroll:focus-visible,
+.ask-body:focus-visible,
 summary:focus-visible,
 input:focus-visible,
 select:focus-visible,
+textarea:focus-visible,
 h2:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -1522,6 +1524,7 @@ dialog h2 {
 .review-lines {
   margin: 0;
   padding-left: 1.1rem;
+  overflow-wrap: anywhere;
 }
 
 .review-lines li + li {
@@ -1855,6 +1858,10 @@ dialog h2 {
 
 body[data-mode="remote"] .ask,
 body[data-mode="remote"] .nav-ask,
+body[data-mode="remote"] .ask-prepare-card,
+body[data-mode="remote"] .work-new-open,
+body[data-mode="remote"] .work-new-dialog,
+body[data-person="false"] .work-new-open,
 body[data-mode="remote"] .accounts-routing,
 body[data-mode="remote"] .drag-handle,
 body[data-mode="remote"] .reserve-slider,
@@ -2001,6 +2008,212 @@ body[data-mode="remote"] .ld-route-pin button {
   margin: 8px 0 0;
   padding: 0;
   list-style: none;
+}
+
+.ask-prepare-card {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 12px 13px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-panel);
+  background: var(--bg-quiet);
+}
+
+.ask-prepare-card[data-confirmed="true"] {
+  border-color: var(--rule);
+  background: var(--surface);
+}
+
+.ask-prepare-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 6px 10px;
+}
+
+.ask-prepare-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--fg);
+}
+
+.ask-prepare-summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.ask-prepare-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.work-new-dialog {
+  width: min(38rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+}
+
+.work-new-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: var(--space-2);
+}
+
+.work-new-head h2 {
+  margin: 0;
+}
+
+.work-new-lead {
+  margin: 0 0 var(--space-4);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.work-new-form {
+  display: grid;
+  gap: 12px;
+}
+
+.work-new-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.work-new-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.work-new-field label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.work-new-opt {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.work-new-field input,
+.work-new-field select,
+.work-new-field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border-ui);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 14px/1.4 var(--sans);
+}
+
+.work-new-field input,
+.work-new-field select {
+  min-height: 36px;
+}
+
+.work-new-field textarea {
+  resize: vertical;
+  min-height: 92px;
+}
+
+.work-new-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin: 0 0 var(--space-4);
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--bg-quiet);
+  font-size: 13px;
+}
+
+.work-new-facts div {
+  min-width: 0;
+}
+
+.work-new-facts dt {
+  font: 500 11px/1.2 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.work-new-facts dd {
+  margin: 3px 0 0;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.work-new-stronger {
+  display: grid;
+  gap: 8px;
+  margin: var(--space-4) 0 0;
+  padding: 12px 14px;
+  border: 1px solid var(--attn-line);
+  border-radius: var(--radius-panel);
+  background: var(--attn-soft);
+  color: var(--attn);
+}
+
+.work-new-stronger-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.work-new-stronger-head .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.work-new-stronger-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--fg);
+}
+
+.work-new-stronger-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.work-new-stronger-check input {
+  margin-top: 2px;
+  accent-color: var(--button-bg);
+}
+
+@media (max-width: 640px) {
+  .work-new-row,
+  .work-new-facts {
+    grid-template-columns: 1fr;
+  }
 }
 
 .ask-meta {
