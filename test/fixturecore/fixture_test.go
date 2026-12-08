@@ -713,3 +713,93 @@ func TestAccountsRefreshQuotaAndReauthLifecycle(t *testing.T) {
 		t.Fatalf("remote refresh_quota = %d, want 403", resp.StatusCode)
 	}
 }
+
+func TestWorkCheckpointMatchesContractAndEnforcesGuards(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+	srv := httptest.NewServer(c.API())
+	defer srv.Close()
+
+	postJSON := func(path, body, header, form string) (*http.Response, []byte) {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if form != "" {
+			req.Header.Set(header, form)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, b
+	}
+
+	rawLane, err := c.WorkLane(context.Background(), "k-api", "usage-reading")
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid(t, "laneDoc")(rawLane, nil)
+
+	resp, raw := postJSON("/work/k-api/lanes/docs-page/checkpoint/prepare", `{"route":"codex-gpt-5.3"}`, "X-Keepgoing-Form", "form-session-1")
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("mid-turn checkpoint prepare = %d %s, want 409", resp.StatusCode, raw)
+	}
+	valid(t, "workCheckpointReply")(raw, nil)
+
+	resp, _ = postJSON("/work/k-api/lanes/usage-reading/checkpoint/prepare", `{"route":"unknown-route"}`, "X-Keepgoing-Form", "form-session-1")
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown route checkpoint prepare = %d, want 400", resp.StatusCode)
+	}
+
+	resp, raw = postJSON("/work/k-api/lanes/usage-reading/checkpoint/prepare", `{"route":"codex-gpt-5.3","note":"Carry over tests"}`, "X-Keepgoing-Form", "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("local checkpoint prepare = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "workCheckpointReply")(raw, nil)
+	var prep studio.WorkCheckpointReply
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil || prep.Passkey {
+		t.Fatalf("unexpected local prepare reply: %s", raw)
+	}
+
+	resp, raw = postJSON("/work/k-api/lanes/usage-reading/checkpoint/confirm", `{"form":"`+prep.Form+`"}`, "X-Keepgoing-Form", "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("local checkpoint confirm = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "workCheckpointReply")(raw, nil)
+	if !strings.Contains(string(raw), `"outcome":"done"`) {
+		t.Fatalf("expected done outcome, got %s", raw)
+	}
+
+	c.SetChanges("remote")
+	resp, raw = postJSON("/work/k-api/lanes/usage-reading/checkpoint/prepare", `{"route":"claude-opus-high","spawnSuccessor":true}`, "X-Looptender-Form", "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("remote checkpoint prepare = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "workCheckpointReply")(raw, nil)
+	var remPrep studio.WorkCheckpointReply
+	if err := json.Unmarshal(raw, &remPrep); err != nil || !remPrep.Passkey || remPrep.Challenge == "" || remPrep.Preview == nil || !remPrep.Preview.SpawnSuccessor {
+		t.Fatalf("expected remote passkey step-up reply, got %s", raw)
+	}
+
+	resp, _ = postJSON("/work/k-api/lanes/usage-reading/checkpoint/confirm", `{"form":"`+remPrep.Form+`"}`, "X-Looptender-Form", "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("remote confirm without passkey = %d, want 403", resp.StatusCode)
+	}
+
+	resp, raw = postJSON("/work/k-api/lanes/usage-reading/checkpoint/prepare", `{"route":"claude-opus-high","spawnSuccessor":true}`, "X-Looptender-Form", "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("remote checkpoint re-prepare = %d %s", resp.StatusCode, raw)
+	}
+	if err := json.Unmarshal(raw, &remPrep); err != nil {
+		t.Fatal(err)
+	}
+	confirmBody := `{"form":"` + remPrep.Form + `","challenge":"` + remPrep.Challenge + `","credential":{"id":"pk-1"}}`
+	resp, raw = postJSON("/work/k-api/lanes/usage-reading/checkpoint/confirm", confirmBody, "X-Looptender-Form", "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("remote checkpoint confirm with passkey = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "workCheckpointReply")(raw, nil)
+	if !strings.Contains(string(raw), `"status":"handed_off"`) {
+		t.Fatalf("expected handed_off status, got %s", raw)
+	}
+}

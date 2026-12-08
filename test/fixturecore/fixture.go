@@ -19,6 +19,7 @@ const Build = "v0.5.0-fixture"
 type Refusal struct {
 	Status int
 	Text   string
+	JSON   bool
 }
 
 func (r *Refusal) Error() string { return r.Text }
@@ -39,26 +40,28 @@ type pending struct {
 }
 
 type Core struct {
-	mu                sync.Mutex
-	now               func() time.Time
-	person            bool
-	changes           string
-	defaultRouteOrder bool
-	accountsRevision  int
-	form              string
-	nextForm          int
-	loops             []studio.Loop
-	needs             []studio.Need
-	accounts          []studio.Account
-	lanes             map[string][]fixtureLane
-	workEvents        map[string][]studio.WorkEvent
-	workDiffs         map[string]studio.LaneDiffDoc
-	workActionForms   map[string]pendingWorkAction
-	workSubscribers   map[string]map[chan struct{}]struct{}
-	reauthAttempts    map[string]*studio.AccountConnect
-	revisions         map[string]int
-	pending           map[string]pending
-	subscribers       map[chan json.RawMessage]struct{}
+	mu                  sync.Mutex
+	now                 func() time.Time
+	person              bool
+	changes             string
+	defaultRouteOrder   bool
+	accountsRevision    int
+	form                string
+	nextForm            int
+	loops               []studio.Loop
+	needs               []studio.Need
+	accounts            []studio.Account
+	lanes               map[string][]fixtureLane
+	workEvents          map[string][]studio.WorkEvent
+	workDiffs           map[string]studio.LaneDiffDoc
+	workActionForms     map[string]pendingWorkAction
+	workCheckpointForms map[string]pendingWorkCheckpoint
+	workCheckpoints     map[string][]recordedWorkCheckpoint
+	workSubscribers     map[string]map[chan struct{}]struct{}
+	reauthAttempts      map[string]*studio.AccountConnect
+	revisions           map[string]int
+	pending             map[string]pending
+	subscribers         map[chan json.RawMessage]struct{}
 }
 
 func New(now func() time.Time) *Core {
@@ -200,6 +203,8 @@ func (c *Core) Reset() {
 	c.workEvents = initialWorkEvents(now)
 	c.workDiffs = initialWorkDiffs(now, c.accounts)
 	c.workActionForms = map[string]pendingWorkAction{}
+	c.workCheckpointForms = map[string]pendingWorkCheckpoint{}
+	c.workCheckpoints = map[string][]recordedWorkCheckpoint{}
 	c.reauthAttempts = map[string]*studio.AccountConnect{}
 	c.mu.Unlock()
 	c.broadcast()

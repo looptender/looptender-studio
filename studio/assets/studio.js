@@ -124,6 +124,7 @@ function swapBoard(html, force = false) {
   }
   workChatSync();
   workDiffSync();
+  workCheckpointSync();
   if (focusKey) {
     const again = board.querySelector(focusKey);
     if (again) again.focus();
@@ -1015,6 +1016,7 @@ document.addEventListener("DOMContentLoaded", () => {
   connect();
   workChatSync();
   workDiffSync();
+  workCheckpointSync();
 });
 
 const askKey = "looptender-ask-conversation";
@@ -3007,6 +3009,7 @@ function workDiffRenderHeader(doc) {
 
   el.replaceChildren(top, quotaRow);
   el.hidden = false;
+  workCheckpointSyncReserve(doc.loop, doc.lane, h);
 }
 
 function workDiffFileStatusBadge(status) {
@@ -3322,3 +3325,446 @@ function workDiffRender() {
     }
   }
 }
+
+const workCheckpoint = {
+  loop: "",
+  lane: "",
+  preview: null,
+  reply: null,
+  formHeader: "",
+  remote: false,
+  mode: "confirm",
+  dismissedBanners: new Set(),
+};
+
+function wcEl(id) {
+  return document.getElementById(id);
+}
+
+function workCheckpointKey(loop, lane) {
+  return `${loop}/${lane}`;
+}
+
+function workCheckpointSync() {
+  const banner = document.querySelector("[data-wc-reserve-banner]");
+  if (!banner) return;
+  const key = workCheckpointKey(banner.dataset.loop || "", banner.dataset.lane || "");
+  if (workCheckpoint.dismissedBanners.has(key)) {
+    banner.hidden = true;
+  }
+}
+
+function workCheckpointSyncReserve(loop, lane, header) {
+  const banner = document.querySelector("[data-wc-reserve-banner]");
+  if (!banner || !header) return;
+  if (banner.dataset.loop !== loop || banner.dataset.lane !== lane) return;
+  const key = workCheckpointKey(loop, lane);
+  if (workCheckpoint.dismissedBanners.has(key)) {
+    banner.hidden = true;
+    return;
+  }
+  const textEl = banner.querySelector("[data-wc-reserve-text]");
+  if (header.suggestCheckpoint) {
+    if (textEl) {
+      textEl.textContent =
+        header.suggestReason ||
+        "Account usage has reached its personal reserve. You may checkpoint at a turn boundary to continue on another route.";
+    }
+    banner.hidden = false;
+  } else {
+    banner.hidden = true;
+  }
+}
+
+function workCheckpointShowStep(step) {
+  const form = wcEl("wc-form");
+  const rev = wcEl("wc-review");
+  if (!form || !rev) return;
+  form.hidden = step !== "form";
+  rev.hidden = step !== "review";
+}
+
+function workCheckpointFormatRoute(r) {
+  if (!r) return "—";
+  const parts = [];
+  if (r.route) parts.push(r.route);
+  if (r.model) {
+    parts.push(r.effort ? `${r.model} (${r.effort})` : r.model);
+  }
+  if (r.accountLabel) parts.push(`account ${r.accountLabel}`);
+  if (r.source) parts.push(r.source);
+  return parts.join(" · ") || "—";
+}
+
+function workCheckpointOpenDialog(loop, lane) {
+  const dialog = wcEl("work-checkpoint-dialog");
+  const form = wcEl("wc-form");
+  if (!dialog || !form) return;
+  workCheckpoint.loop = loop;
+  workCheckpoint.lane = lane;
+  workCheckpoint.preview = null;
+  workCheckpoint.reply = null;
+  workCheckpoint.formHeader = "";
+  workCheckpoint.remote = document.body.dataset.mode === "remote";
+  workCheckpoint.mode = "confirm";
+  form.reset();
+  const succFields = wcEl("wc-successor-fields");
+  if (succFields) succFields.hidden = true;
+  const errEl = wcEl("wc-error");
+  if (errEl) {
+    errEl.textContent = "";
+    delete errEl.dataset.outcome;
+  }
+  const resEl = wcEl("wc-review-result");
+  if (resEl) {
+    resEl.textContent = "";
+    delete resEl.dataset.outcome;
+  }
+  const prepBtn = wcEl("wc-prepare");
+  if (prepBtn) {
+    prepBtn.disabled = false;
+    prepBtn.textContent = "Review checkpoint…";
+  }
+  workCheckpointShowStep("form");
+  dialog.showModal();
+  const routeInput = wcEl("wc-route");
+  if (routeInput) routeInput.focus();
+}
+
+function workCheckpointPayloadFromForm() {
+  const route = ((wcEl("wc-route") && wcEl("wc-route").value) || "").trim();
+  const note = ((wcEl("wc-note") && wcEl("wc-note").value) || "").trim();
+  const spawnSuccessor = Boolean(wcEl("wc-spawn") && wcEl("wc-spawn").checked);
+  const payload = { route };
+  if (note) payload.note = note;
+  if (spawnSuccessor) {
+    payload.spawnSuccessor = true;
+    const succID = ((wcEl("wc-successor-id") && wcEl("wc-successor-id").value) || "").trim();
+    const succBranch = ((wcEl("wc-successor-branch") && wcEl("wc-successor-branch").value) || "").trim();
+    if (succID) payload.successorId = succID;
+    if (succBranch) payload.successorBranch = succBranch;
+  }
+  return payload;
+}
+
+function workCheckpointRenderPreview(reply) {
+  const preview = reply.preview;
+  const pkt = preview.packet || {};
+  const summaryEl = wcEl("wc-review-summary");
+  if (summaryEl) {
+    summaryEl.textContent = preview.summary || `Checkpoint ${preview.lane}`;
+  }
+  const facts = wcEl("wc-review-facts");
+  if (facts) {
+    const rows = [
+      ["Target route", workCheckpointFormatRoute(pkt.destination)],
+      ["Source route", workCheckpointFormatRoute(pkt.source)],
+      [
+        "Artifact",
+        `${pkt.id || "checkpoint"}${preview.digest ? ` · ${preview.digest.slice(0, 19)}…` : ""}`,
+      ],
+    ];
+    if (pkt.turnBoundary) {
+      const tb = pkt.turnBoundary;
+      const tbParts = [`seq ${tb.lastEventSeq || 0}`, `${tb.eventCount || 0} events`];
+      if (tb.lastTurnStopReason) tbParts.push(tb.lastTurnStopReason);
+      rows.push(["Turn boundary", tbParts.join(" · ")]);
+    }
+    if (pkt.diff) {
+      const d = pkt.diff;
+      if (d.available) {
+        const filesTotal = (Array.isArray(d.files) ? d.files.length : 0) + (d.omittedFiles || 0);
+        rows.push([
+          "Git status",
+          `${d.branch || "—"} ← ${d.base || "—"} · ${d.ahead || 0} ahead, ${d.behind || 0} behind · ${d.dirty ? "dirty" : "clean"} · ${filesTotal} files (+${d.additions || 0} -${d.deletions || 0})`,
+        ]);
+      } else {
+        rows.push(["Git status", `Unavailable (${d.error || "worktree unavailable"})`]);
+      }
+    }
+    if (pkt.cortex) {
+      rows.push([
+        "Cortex memory",
+        pkt.cortex.configured
+          ? `${pkt.cortex.project || "configured"} (${pkt.cortex.indexFile || "MEMORY.md"})`
+          : "Not configured",
+      ]);
+    }
+    if (preview.spawnSuccessor) {
+      rows.push([
+        "Successor lane",
+        `${preview.successorId || "—"} (${preview.successorBranch || "—"})`,
+      ]);
+    }
+    const nodes = [];
+    for (const [label, value] of rows) {
+      const wrap = document.createElement("div");
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+      wrap.append(dt, dd);
+      nodes.push(wrap);
+    }
+    facts.replaceChildren(...nodes);
+  }
+
+  const linesEl = wcEl("wc-review-lines");
+  if (linesEl) {
+    const items = [];
+    const carry = Array.isArray(pkt.carryOver) ? pkt.carryOver : [];
+    for (const line of carry) {
+      const li = document.createElement("li");
+      li.textContent = line;
+      items.push(li);
+    }
+    if (items.length === 0) {
+      const li = document.createElement("li");
+      li.textContent = "Bounded checkpoint artifact will be recorded for this lane.";
+      items.push(li);
+    }
+    linesEl.replaceChildren(...items);
+  }
+
+  const isRemote = workCheckpoint.remote || document.body.dataset.mode === "remote";
+  const needPasskey = Boolean(reply.passkey || isRemote);
+  const pkEl = wcEl("wc-review-passkey");
+  if (pkEl) {
+    pkEl.hidden = !needPasskey;
+  }
+  const confirmBtn = wcEl("wc-confirm");
+  if (confirmBtn) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = needPasskey ? "Confirm with passkey" : "Confirm checkpoint";
+  }
+  const resEl = wcEl("wc-review-result");
+  if (resEl) {
+    resEl.textContent = "";
+    delete resEl.dataset.outcome;
+  }
+}
+
+async function workCheckpointPrepare() {
+  const errEl = wcEl("wc-error");
+  const prepBtn = wcEl("wc-prepare");
+  const resEl = wcEl("wc-review-result");
+  const confirmBtn = wcEl("wc-confirm");
+  const onReview = wcEl("wc-review") && !wcEl("wc-review").hidden;
+  if (errEl) {
+    errEl.textContent = "";
+    delete errEl.dataset.outcome;
+  }
+  if (prepBtn) {
+    prepBtn.disabled = true;
+    prepBtn.textContent = "Reviewing…";
+  }
+  if (onReview && confirmBtn) {
+    confirmBtn.disabled = true;
+  }
+  try {
+    const infoResponse = await fetch(api, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!infoResponse.ok) {
+      const fail = (await readReply(infoResponse)).result;
+      const target = onReview ? resEl : errEl;
+      if (target) {
+        target.dataset.outcome = fail.outcome || "refused";
+        target.textContent = formatResultText(fail);
+      }
+      return;
+    }
+    const info = await infoResponse.json();
+    const isRemote = info.changes === "remote" || document.body.dataset.mode === "remote";
+    if (info.changes === "off" || (!isRemote && !info.form)) {
+      const target = onReview ? resEl : errEl;
+      if (target) {
+        target.dataset.outcome = "refused";
+        target.textContent = "This panel is read-only.";
+      }
+      return;
+    }
+    workCheckpoint.remote = isRemote;
+    workCheckpoint.formHeader = info.form || "";
+    const payload = workCheckpointPayloadFromForm();
+    const path = `work/${encodeURIComponent(workCheckpoint.loop)}/lanes/${encodeURIComponent(workCheckpoint.lane)}/checkpoint/prepare`;
+    const reply = await postWorkAction(path, payload, workCheckpoint.formHeader, isRemote);
+    if (reply.preview) {
+      workCheckpoint.preview = reply.preview;
+      workCheckpoint.reply = reply;
+      workCheckpoint.mode = "confirm";
+      workCheckpointRenderPreview(reply);
+      workCheckpointShowStep("review");
+      const title = wcEl("wc-review-title");
+      if (title) title.focus();
+      return;
+    }
+    const result = reply.result || { outcome: "refused", text: "Checkpoint review was refused." };
+    const target = onReview ? resEl : errEl;
+    if (target) {
+      target.dataset.outcome = result.outcome || "refused";
+      target.textContent = formatResultText(result);
+    }
+  } catch {
+    const target = onReview ? resEl : errEl;
+    if (target) {
+      target.dataset.outcome = "error";
+      target.textContent = "Looptender did not answer.";
+    }
+  } finally {
+    if (prepBtn) {
+      prepBtn.disabled = false;
+      prepBtn.textContent = "Review checkpoint…";
+    }
+  }
+}
+
+async function workCheckpointConfirm() {
+  if (workCheckpoint.mode === "prepare" || !workCheckpoint.preview || !workCheckpoint.reply) {
+    await workCheckpointPrepare();
+    return;
+  }
+  const preview = workCheckpoint.preview;
+  const prepReply = workCheckpoint.reply;
+  const confirmBtn = wcEl("wc-confirm");
+  const resEl = wcEl("wc-review-result");
+  const dialog = wcEl("work-checkpoint-dialog");
+  const isRemote = workCheckpoint.remote || document.body.dataset.mode === "remote";
+  const body = { form: prepReply.form || preview.form };
+  if (confirmBtn) confirmBtn.disabled = true;
+
+  if (isRemote || prepReply.passkey) {
+    if (!prepReply.passkey || !prepReply.options) {
+      if (resEl) {
+        resEl.dataset.outcome = "refused";
+        resEl.textContent = "Remote checkpoint requires passkey verification. Nothing was changed.";
+      }
+      workCheckpoint.mode = "prepare";
+      if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = "Review again";
+      }
+      return;
+    }
+    if (resEl) {
+      delete resEl.dataset.outcome;
+      resEl.textContent = "Waiting for your passkey…";
+    }
+    try {
+      const credential = await webauthnAssert(prepReply.options);
+      body.challenge = prepReply.challenge;
+      body.credential = credential;
+    } catch (err) {
+      if (resEl) {
+        resEl.dataset.outcome = "refused";
+        resEl.textContent = `${err && err.message ? `${err.message} ` : ""}Nothing was changed.`;
+      }
+      workCheckpoint.mode = "prepare";
+      if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = "Review again";
+      }
+      return;
+    }
+  }
+
+  try {
+    const path = `work/${encodeURIComponent(workCheckpoint.loop)}/lanes/${encodeURIComponent(workCheckpoint.lane)}/checkpoint/confirm`;
+    const reply = await postWorkAction(path, body, workCheckpoint.formHeader, isRemote);
+    workCheckpoint.preview = null;
+    workCheckpoint.reply = null;
+    const result =
+      reply.result ||
+      (reply.outcome
+        ? reply
+        : { outcome: "error", text: "Looptender gave no result." });
+    if (result.outcome === "done" || result.outcome === "uncertain") {
+      if (dialog) dialog.close();
+      showMessage(result.text);
+      await refreshBoard();
+      if (workDiff.loop === workCheckpoint.loop && workDiff.lane === workCheckpoint.lane) {
+        workDiffFetch(workCheckpoint.loop, workCheckpoint.lane, workDiff.gen);
+      }
+      return;
+    }
+    if (resEl) {
+      resEl.dataset.outcome = result.outcome || "refused";
+      resEl.textContent = formatResultText(result);
+    }
+    if (result.retry || result.outcome === "review_again") {
+      workCheckpoint.mode = "prepare";
+      if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = "Review again";
+      }
+    }
+  } catch {
+    if (resEl) {
+      resEl.dataset.outcome = "uncertain";
+      resEl.textContent = "Looptender did not answer; check lane status before trying again.";
+    }
+  }
+}
+
+function workCheckpointInit() {
+  const dialog = wcEl("work-checkpoint-dialog");
+  const form = wcEl("wc-form");
+  if (!dialog || !form) return;
+  const closeDialog = () => {
+    if (dialog.open) dialog.close();
+  };
+  const closeBtn = wcEl("wc-close");
+  const cancelBtn = wcEl("wc-cancel");
+  const revClose = wcEl("wc-review-close");
+  const backBtn = wcEl("wc-back");
+  const confirmBtn = wcEl("wc-confirm");
+  const spawnCheck = wcEl("wc-spawn");
+  const succFields = wcEl("wc-successor-fields");
+  if (closeBtn) closeBtn.addEventListener("click", closeDialog);
+  if (cancelBtn) cancelBtn.addEventListener("click", closeDialog);
+  if (revClose) revClose.addEventListener("click", closeDialog);
+  if (backBtn) {
+    backBtn.addEventListener("click", () => {
+      workCheckpointShowStep("form");
+      const routeInput = wcEl("wc-route");
+      if (routeInput) routeInput.focus();
+    });
+  }
+  if (spawnCheck && succFields) {
+    spawnCheck.addEventListener("change", () => {
+      succFields.hidden = !spawnCheck.checked;
+    });
+  }
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    workCheckpointPrepare();
+  });
+  if (confirmBtn) {
+    confirmBtn.addEventListener("click", () => {
+      workCheckpointConfirm();
+    });
+  }
+  document.addEventListener("click", (event) => {
+    const dismiss = event.target.closest("[data-wc-reserve-dismiss]");
+    if (dismiss) {
+      const banner = dismiss.closest("[data-wc-reserve-banner]");
+      if (banner) {
+        workCheckpoint.dismissedBanners.add(
+          workCheckpointKey(banner.dataset.loop || "", banner.dataset.lane || ""),
+        );
+        banner.hidden = true;
+      }
+      return;
+    }
+    const openBtn = event.target.closest("[data-wc-open]");
+    if (openBtn && !openBtn.disabled) {
+      const detail = openBtn.closest(".work-detail[data-work-loop]");
+      if (detail) {
+        workCheckpointOpenDialog(detail.dataset.workLoop || "", detail.dataset.workLane || "");
+      }
+    }
+  });
+}
+
+document.addEventListener("DOMContentLoaded", workCheckpointInit);

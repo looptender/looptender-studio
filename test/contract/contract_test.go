@@ -42,6 +42,22 @@ func TestValidateAcceptsTheContractExample(t *testing.T) {
 	if err := s.Validate("accountConnect", []byte(reauthConnect)); err != nil {
 		t.Fatalf("valid accountConnect refused: %v", err)
 	}
+	chkMeta := `{"atTurnBoundary":true,"suggestCheckpoint":true,"suggestReason":"Account usage has reached its 15% personal reserve.","reserveStatus":"at_reserve","reservePercent":15,"lastCheckpointId":"chk-123456","lastCheckpointAt":"2026-12-08T09:05:00Z"}`
+	if err := s.Validate("laneCheckpointMeta", []byte(chkMeta)); err != nil {
+		t.Fatalf("valid laneCheckpointMeta refused: %v", err)
+	}
+	chkPrep := `{"route":"codex-gpt-5.3","note":"Carry over docs checks","spawnSuccessor":true,"successorId":"docs-page-c-123456","successorBranch":"lt/docs-page-c-123456"}`
+	if err := s.Validate("workCheckpointPrepareRequest", []byte(chkPrep)); err != nil {
+		t.Fatalf("valid workCheckpointPrepareRequest refused: %v", err)
+	}
+	chkConfirm := `{"form":"f1","challenge":"c1","credential":{"id":"pk-1"}}`
+	if err := s.Validate("workCheckpointConfirmRequest", []byte(chkConfirm)); err != nil {
+		t.Fatalf("valid workCheckpointConfirmRequest refused: %v", err)
+	}
+	chkReply := `{"schemaVersion":2,"preview":{"action":"checkpoint","loop":"k-api","lane":"usage-reading","elevated":true,"summary":"Checkpoint usage-reading and hand off to codex-gpt-5.3","digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","form":"f1","expiresAt":"2026-12-08T09:10:00Z","packet":{"version":1,"id":"chk-123456","createdAt":"2026-12-08T09:08:00Z","loop":"k-api","lane":"usage-reading","source":{"route":"claude-sonnet-high"},"destination":{"route":"codex-gpt-5.3"},"turnBoundary":{"clean":true,"lastEventSeq":6,"eventCount":6},"recentEvents":[{"seq":6,"at":"2026-12-08T09:00:00Z","kind":"turn.ended","summary":"Turn ended (end_turn)"}],"diff":{"available":true,"branch":"cb/usage-reading","base":"origin/main","ahead":1,"behind":0,"dirty":false,"stagedFiles":0,"unstagedFiles":0,"untrackedFiles":0,"additions":18,"deletions":4,"files":[]},"cortex":{"configured":true,"project":"example-app","indexFile":"MEMORY.md"},"carryOver":["Destination route: codex-gpt-5.3."],"summaryText":"# Checkpoint chk-123456","digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}},"form":"f1","passkey":true,"challenge":"c1","options":{"publicKey":{}}}`
+	if err := s.Validate("workCheckpointReply", []byte(chkReply)); err != nil {
+		t.Fatalf("valid workCheckpointReply refused: %v", err)
+	}
 }
 
 func TestValidateReportsEachKindOfMistake(t *testing.T) {
@@ -68,6 +84,8 @@ func TestValidateReportsEachKindOfMistake(t *testing.T) {
 		{"bad work event kind", "workEvent", `{"version":1,"seq":1,"at":"2026-12-08T09:00:00Z","provider":"acp","kind":"unknown.kind"}`, "is not one of"},
 		{"bad lane reserveStatus", "laneHeader", `{"provider":"codex","providerName":"Codex","quotaState":"reported","reserveStatus":"broken","windows":[]}`, "is not one of"},
 		{"bad reauth attemptId", "accountReauthAttemptRequest", `{"account":"acct-3","attemptId":"not-hex"}`, "does not match"},
+		{"bad checkpoint successorId", "workCheckpointPrepareRequest", `{"route":"codex-gpt-5.3","successorId":"../evil"}`, "does not match"},
+		{"bad checkpoint outcome", "workCheckpointResult", `{"outcome":"auto_handoff","text":"bad"}`, "is not one of"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

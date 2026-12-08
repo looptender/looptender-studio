@@ -80,18 +80,32 @@ func (c *Core) findLane(loop, id string) (fixtureLane, bool) {
 var errNoLane = &Refusal{Status: http.StatusNotFound, Text: "No such lane."}
 
 func (c *Core) WorkLane(_ context.Context, loop, id string) (json.RawMessage, error) {
-	f, ok := c.findLane(loop, id)
+	c.mu.Lock()
+	var f fixtureLane
+	ok := false
+	for _, item := range c.lanes[loop] {
+		if item.lane.ID == id {
+			f = item
+			ok = true
+			break
+		}
+	}
 	if !ok {
+		c.mu.Unlock()
 		return nil, errNoLane
 	}
+	meta := c.laneCheckpointMetaLocked(loop, f)
+	now := c.now().UTC().Truncate(time.Second)
+	c.mu.Unlock()
 	sum := sha256.Sum256([]byte(f.brief))
 	doc := studio.LaneDoc{
 		SchemaVersion: studio.SchemaVersion,
-		ReadAt:        c.now().UTC().Truncate(time.Second),
+		ReadAt:        now,
 		Loop:          loop,
 		Lane:          f.lane,
 		Brief:         studio.LaneFile{State: "available", File: "prompt.md", Bytes: int64(len(f.brief)), Digest: "sha256:" + hex.EncodeToString(sum[:])},
 		Report:        studio.LaneFile{State: "missing", File: "report.md"},
+		Checkpoint:    meta,
 	}
 	if f.report != "" {
 		doc.Report = studio.LaneFile{State: "available", File: "report.md", Bytes: int64(len(f.report))}

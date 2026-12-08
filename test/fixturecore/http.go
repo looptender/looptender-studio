@@ -99,6 +99,12 @@ func writeJSON(w http.ResponseWriter, raw json.RawMessage, err error) {
 	if err != nil {
 		var refusal *Refusal
 		if errors.As(err, &refusal) {
+			if refusal.JSON {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(refusal.Status)
+				_, _ = w.Write([]byte(refusal.Text))
+				return
+			}
 			http.Error(w, refusal.Text, refusal.Status)
 			return
 		}
@@ -116,12 +122,13 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isAccountReauth := len(parts) == 3 && parts[0] == "accounts" && parts[1] == "reauth" && (parts[2] == "status" || parts[2] == "cancel")
 	isWorkNew := len(parts) == 3 && parts[0] == "work" && parts[1] == "new" && (parts[2] == "prepare" || parts[2] == "confirm")
 	isWorkLane := len(parts) == 5 && parts[0] == "work" && parts[2] == "lanes" && (parts[4] == "prepare" || parts[4] == "confirm")
-	if !isLoop && !isAccounts && !isAccountReauth && !isWorkNew && !isWorkLane {
+	isWorkCheckpoint := len(parts) == 6 && parts[0] == "work" && parts[2] == "lanes" && parts[4] == "checkpoint" && (parts[5] == "prepare" || parts[5] == "confirm")
+	if !isLoop && !isAccounts && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
 	form := r.Header.Get("X-Keepgoing-Form")
-	if form == "" && isWorkLane {
+	if form == "" && (isWorkLane || isWorkCheckpoint) {
 		form = r.Header.Get("X-Looptender-Form")
 	}
 	if form == "" {
@@ -137,10 +144,20 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 		limit = 72 << 10
 	} else if isWorkLane {
 		limit = 36 << 10
+	} else if isWorkCheckpoint {
+		limit = 8 << 10
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, limit))
 	if err != nil {
 		http.Error(w, "Could not read the body.", http.StatusBadRequest)
+		return
+	}
+	if isWorkCheckpoint {
+		if parts[5] == "prepare" {
+			respond(w)(c.PrepareWorkCheckpoint(r.Context(), session, parts[1], parts[3], body, form))
+			return
+		}
+		respond(w)(c.ConfirmWorkCheckpoint(r.Context(), session, parts[1], parts[3], body, form))
 		return
 	}
 	if isWorkLane {

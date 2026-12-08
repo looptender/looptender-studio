@@ -72,6 +72,23 @@
 </dl>
 {{if .Native}}
 <section class="wd-header" data-work-header aria-label="Lane route and quota" hidden></section>
+<section class="wc-reserve-banner" data-wc-reserve-banner data-loop="{{.LoopKey}}" data-lane="{{.LaneID}}" role="status" aria-label="Personal usage reserve notice"{{if or (not .Checkpoint) (not .Checkpoint.SuggestCheckpoint)}} hidden{{end}}>
+<div class="wc-reserve-body">
+<span class="wc-reserve-icon" aria-hidden="true">{{template "icon" "warn"}}</span>
+<p class="wc-reserve-text" data-wc-reserve-text>{{with .Checkpoint}}{{.SuggestReason}}{{end}}</p>
+</div>
+<div class="wc-reserve-actions">
+<button type="button" class="btn small wc-open-btn" data-wc-open data-wc-from-banner="true"{{with .Checkpoint}}{{if not .AtTurnBoundary}} disabled{{end}}{{else}} disabled{{end}}>Checkpoint &amp; handoff…</button>
+<button type="button" class="btn quiet small" data-wc-reserve-dismiss aria-label="Dismiss reserve notice">Dismiss</button>
+</div>
+</section>
+<section class="wc-strip" data-wc-strip data-loop="{{.LoopKey}}" data-lane="{{.LaneID}}" data-at-boundary="{{with .Checkpoint}}{{.AtTurnBoundary}}{{else}}false{{end}}" aria-label="Turn-boundary checkpoint and handoff">
+<div class="wc-strip-info">
+<span class="chip{{with .Checkpoint}}{{if .AtTurnBoundary}} good{{else}} attn{{end}}{{end}}" data-wc-boundary-chip>{{with .Checkpoint}}{{.BoundaryLabel}}{{else}}Turn boundary unavailable{{end}}</span>
+<span class="wc-boundary-text" data-wc-boundary-text>{{with .Checkpoint}}{{.BoundaryText}}{{if .LastCheckpointID}} Last checkpoint {{.LastCheckpointID}}{{if .LastCheckpointAge}} ({{.LastCheckpointAge}} ago){{end}}.{{end}}{{else}}Checkpoint metadata is not available for this lane.{{end}}</span>
+</div>
+<button type="button" class="btn small wc-open-btn" data-wc-open{{with .Checkpoint}}{{if not .AtTurnBoundary}} disabled{{end}}{{else}} disabled{{end}}>Checkpoint &amp; handoff…</button>
+</section>
 <div class="wt-tabs" role="tablist" aria-label="Lane views">
 <button type="button" class="wt-tab" id="wt-tab-transcript" role="tab" aria-selected="true" aria-controls="wt-panel-transcript" data-wt-tab="transcript">Transcript</button>
 <button type="button" class="wt-tab" id="wt-tab-diff" role="tab" aria-selected="false" aria-controls="wt-panel-diff" tabindex="-1" data-wt-tab="diff">Diff &amp; PR<span class="wt-tab-count" data-wd-file-count hidden></span></button>

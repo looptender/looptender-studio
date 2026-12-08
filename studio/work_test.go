@@ -98,3 +98,42 @@ func TestWorkOnAnOlderCoreSaysSo(t *testing.T) {
 		t.Fatal("test backend must not serve work")
 	}
 }
+
+func TestWorkLaneCheckpointStatusAndReserveBanner(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+
+	readyBody := get(t, h, "/work?loop=k-api&lane=usage-reading").Body.String()
+	for _, want := range []string{
+		`data-wc-reserve-banner`,
+		`Account usage has reached its 15% personal reserve.`,
+		`data-wc-reserve-dismiss`,
+		`data-wc-strip`,
+		`data-at-boundary="true"`,
+		`Turn boundary ready`,
+		`At a clean turn boundary.`,
+		`id="work-checkpoint-dialog"`,
+		`Checkpoint &amp; handoff…`,
+	} {
+		if !strings.Contains(readyBody, want) {
+			t.Errorf("turn-boundary lane detail lacks %q", want)
+		}
+	}
+	if strings.Contains(readyBody, `data-wc-reserve-banner data-loop="k-api" data-lane="usage-reading" role="status" aria-label="Personal usage reserve notice" hidden`) {
+		t.Error("reserve banner must be visible when suggestCheckpoint is true")
+	}
+
+	inFlightBody := get(t, h, "/work?loop=k-api&lane=docs-page").Body.String()
+	for _, want := range []string{
+		`data-at-boundary="false"`,
+		`Request waiting`,
+		`A permission or question request is waiting. Resolve it before checkpointing.`,
+		`data-wc-open disabled`,
+	} {
+		if !strings.Contains(inFlightBody, want) {
+			t.Errorf("mid-turn lane detail lacks %q", want)
+		}
+	}
+	if strings.Contains(strings.ToLower(inFlightBody), "interrupt it first") {
+		t.Error("turn-boundary explanation must never suggest interrupting a live turn")
+	}
+}

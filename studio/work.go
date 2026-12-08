@@ -117,7 +117,21 @@ type WorkLaneDetail struct {
 	Report      *ReportView
 	PullText    string
 	Transcript  string
+	Checkpoint  *LaneCheckpointView
 	Close       string
+}
+
+type LaneCheckpointView struct {
+	AtTurnBoundary    bool
+	BoundaryReason    string
+	BoundaryLabel     string
+	BoundaryText      string
+	SuggestCheckpoint bool
+	SuggestReason     string
+	ReserveStatus     string
+	ReservePercent    int
+	LastCheckpointID  string
+	LastCheckpointAge string
 }
 
 type BriefView struct {
@@ -473,6 +487,9 @@ func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery
 		return d
 	}
 	d.Brief = briefView(doc.Brief)
+	if doc.Checkpoint != nil {
+		d.Checkpoint = checkpointView(doc.Checkpoint, now)
+	}
 	if doc.Report.State == "available" {
 		d.ReportHref = workHref(q.filter, l.Key, ln.ID, true)
 	}
@@ -499,6 +516,64 @@ func settledLine(ln WorkLane, now time.Time) TurnLine {
 		}
 	}
 	return t
+}
+
+func checkpointView(meta *LaneCheckpointMeta, now time.Time) *LaneCheckpointView {
+	v := &LaneCheckpointView{
+		AtTurnBoundary:    meta.AtTurnBoundary,
+		BoundaryReason:    meta.BoundaryReason,
+		BoundaryLabel:     checkpointBoundaryLabel(meta.AtTurnBoundary, meta.BoundaryReason),
+		BoundaryText:      checkpointBoundaryText(meta.AtTurnBoundary, meta.BoundaryReason),
+		SuggestCheckpoint: meta.SuggestCheckpoint,
+		SuggestReason:     meta.SuggestReason,
+		ReserveStatus:     meta.ReserveStatus,
+		ReservePercent:    meta.ReservePercent,
+		LastCheckpointID:  meta.LastCheckpointID,
+	}
+	if meta.LastCheckpointAt != nil {
+		v.LastCheckpointAge = age(now, *meta.LastCheckpointAt)
+	}
+	return v
+}
+
+func checkpointBoundaryLabel(clean bool, reason string) string {
+	if clean {
+		return "Turn boundary ready"
+	}
+	switch reason {
+	case "mid_turn", "mid_tool_call":
+		return "Turn in flight"
+	case "pending_request":
+		return "Request waiting"
+	case "declined_lane":
+		return "Handoff unavailable"
+	case "unknown_state":
+		return "State unknown"
+	default:
+		return "Not at turn boundary"
+	}
+}
+
+func checkpointBoundaryText(clean bool, reason string) string {
+	if clean {
+		return "At a clean turn boundary."
+	}
+	switch reason {
+	case "mid_turn":
+		return "A turn is in flight. Wait for the current turn to finish before checkpointing."
+	case "mid_tool_call":
+		return "A tool call is in progress. Wait for the current turn to finish before checkpointing."
+	case "pending_request":
+		return "A permission or question request is waiting. Resolve it before checkpointing."
+	case "unknown_state":
+		return "Lane state is unknown. Checkpoint is unavailable until the lane state is known."
+	case "declined_lane":
+		return "This lane ended with a provider refusal or account restriction and cannot be handed off."
+	case "event_log_unreadable":
+		return "The lane event log could not be read."
+	default:
+		return "Checkpoint is available only at a clean turn boundary."
+	}
 }
 
 func briefView(f LaneFile) *BriefView {
