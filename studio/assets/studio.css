@@ -3323,6 +3323,34 @@ table.accounts tbody tr.drag-over > * {
   margin-top: 6px;
 }
 
+@media (max-width: 760px) {
+  table.accounts tbody th[scope="row"] {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  table.accounts tbody th[scope="row"] .account-ident {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  table.accounts tbody th[scope="row"] .account-actions {
+    margin-top: 0;
+    margin-left: auto;
+  }
+
+  table.accounts tbody th[scope="row"] .refresh-warn {
+    flex-basis: 100%;
+    margin-top: 2px;
+  }
+}
+
 .account-action-btn {
   min-height: 24px;
   padding: 2px 7px;
