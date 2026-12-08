@@ -112,12 +112,17 @@ function swapBoard(html, force = false) {
       focusKey = `a[data-nav][href="${CSS.escape(active.getAttribute("href"))}"]`;
     }
   }
+  const wtInput = board.querySelector("[data-wt-input]");
+  if (wtInput) {
+    workChat.draftText = wtInput.value;
+  }
   clearDragState();
   board.innerHTML = html;
   for (const id of open) {
     const details = document.getElementById(id);
     if (details) details.open = true;
   }
+  workChatSync();
   if (focusKey) {
     const again = board.querySelector(focusKey);
     if (again) again.focus();
@@ -290,6 +295,11 @@ const review = {
   confirmBody: null,
   onConfirmed: null,
   preview: null,
+  workLoop: "",
+  workLane: "",
+  workReply: null,
+  workFormHeader: "",
+  workRemote: false,
   mode: "confirm",
 };
 
@@ -393,6 +403,10 @@ function showMessage(text) {
 }
 
 async function prepare() {
+  if (review.scope === "work_action") {
+    await workActionPrepare();
+    return;
+  }
   const parts = reviewParts();
   review.preview = null;
   review.mode = "confirm";
@@ -452,6 +466,10 @@ async function prepare() {
 }
 
 async function confirmChange() {
+  if (review.scope === "work_action") {
+    await workActionConfirm();
+    return;
+  }
   const parts = reviewParts();
   if (review.mode === "prepare" || !review.preview) {
     await prepare();
@@ -666,6 +684,41 @@ document.addEventListener("DOMContentLoaded", () => {
     .addEventListener("click", confirmChange);
   const board = document.getElementById("board");
   board.addEventListener("click", (event) => {
+    const wtDecision = event.target.closest("button[data-wt-decision]");
+    if (wtDecision) {
+      const section = wtDecision.closest("[data-work-transcript]");
+      if (!section) return;
+      const requestId = wtDecision.dataset.requestId || "";
+      const action = wtDecision.dataset.wtDecision;
+      const card = wtDecision.closest("[data-wt-pending-card]");
+      const checked = card ? card.querySelector('input[type="radio"]:checked') : null;
+      const optionId = checked ? checked.value : workChat.selectedOptions.get(requestId) || "";
+      const payload = { action, requestId };
+      if (optionId) payload.optionId = optionId;
+      openWorkActionReview(section.dataset.loop, section.dataset.lane, payload);
+      return;
+    }
+    const wtQueue = event.target.closest('button[data-wt-submit="queue"]');
+    if (wtQueue) {
+      const section = wtQueue.closest("[data-work-transcript]");
+      if (!section) return;
+      const input = section.querySelector("[data-wt-input]");
+      const text = input ? input.value.trim() : "";
+      if (!text) {
+        if (input) input.focus();
+        showMessage("Enter a message before queueing.");
+        return;
+      }
+      openWorkActionReview(section.dataset.loop, section.dataset.lane, { action: "queue", text });
+      return;
+    }
+    const wtInterrupt = event.target.closest("button[data-wt-interrupt]");
+    if (wtInterrupt) {
+      const section = wtInterrupt.closest("[data-work-transcript]");
+      if (!section) return;
+      openWorkActionReview(section.dataset.loop, section.dataset.lane, { action: "interrupt" });
+      return;
+    }
     const newLaneButton = event.target.closest("button[data-work-new-open]");
     if (newLaneButton) {
       openWorkNewDialog();
@@ -720,6 +773,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
   board.addEventListener("input", (event) => {
+    const wtInput = event.target.closest("[data-wt-input]");
+    if (wtInput) {
+      workChat.draftText = wtInput.value;
+      return;
+    }
     const skillInput = event.target.closest("[data-skills-search]");
     if (skillInput) {
       filterSkillsLive(board, skillInput.value);
@@ -735,6 +793,21 @@ document.addEventListener("DOMContentLoaded", () => {
     if (save) save.hidden = Number(slider.value) === Number(slider.dataset.saved);
   });
   board.addEventListener("submit", (event) => {
+    const wtForm = event.target.closest("[data-wt-form]");
+    if (wtForm) {
+      event.preventDefault();
+      const section = wtForm.closest("[data-work-transcript]");
+      if (!section) return;
+      const input = wtForm.querySelector("[data-wt-input]");
+      const text = input ? input.value.trim() : "";
+      if (!text) {
+        if (input) input.focus();
+        showMessage("Enter a message before replying.");
+        return;
+      }
+      openWorkActionReview(section.dataset.loop, section.dataset.lane, { action: "reply", text });
+      return;
+    }
     const form = event.target.closest("[data-skills-search-form]");
     if (!form || view() !== "skills") return;
     event.preventDefault();
@@ -809,6 +882,24 @@ document.addEventListener("DOMContentLoaded", () => {
       reorderAccountRows(sourceID, targetID);
     }
   });
+  board.addEventListener("change", (event) => {
+    const opt = event.target.closest("input[data-wt-option]");
+    if (opt && opt.checked && opt.dataset.requestId) {
+      workChat.selectedOptions.set(opt.dataset.requestId, opt.value);
+    }
+  });
+  board.addEventListener(
+    "toggle",
+    (event) => {
+      const details = event.target;
+      if (details && details.matches && details.matches("details[data-wt-detail]")) {
+        const key = details.dataset.wtDetail;
+        if (details.open) workChat.expandedKeys.add(key);
+        else workChat.expandedKeys.delete(key);
+      }
+    },
+    true,
+  );
   board.addEventListener("dragend", clearDragState);
   shownPage.at = location.pathname + location.search;
   window.addEventListener("popstate", () => {
@@ -835,6 +926,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
   connect();
+  workChatSync();
 });
 
 const askKey = "looptender-ask-conversation";
@@ -1708,3 +1800,799 @@ function workNewInit() {
 }
 
 document.addEventListener("DOMContentLoaded", workNewInit);
+
+const workChat = {
+  loop: "",
+  lane: "",
+  gen: 0,
+  source: null,
+  reconnectTimer: null,
+  reconnectDelay: 1000,
+  liveState: "off",
+  liveText: "connecting",
+  eventsBySeq: new Map(),
+  lastSeq: 0,
+  pending: [],
+  loaded: false,
+  errorText: "",
+  expandedKeys: new Set(),
+  selectedOptions: new Map(),
+  draftText: "",
+};
+
+const workActionTitles = {
+  approve: "Approve request",
+  deny: "Deny request",
+  reply: "Send reply",
+  queue: "Queue next message",
+  interrupt: "Interrupt turn",
+};
+
+const workActionConfirmLabels = {
+  approve: "Approve",
+  deny: "Deny",
+  reply: "Send reply",
+  queue: "Queue message",
+  interrupt: "Interrupt",
+};
+
+const workProviderLabels = {
+  acp: "ACP",
+  "claude-code": "Claude Code",
+  codex: "Codex",
+  antigravity: "Antigravity",
+  cursor: "Grok Build",
+  "grok-build": "Grok Build",
+};
+
+function b64uEncode(buf) {
+  const bytes = new Uint8Array(buf);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+function b64uDecode(str) {
+  const s = String(str || "");
+  const padded = s.replaceAll("-", "+").replaceAll("_", "/") + "===".slice((s.length + 3) % 4);
+  const binary = atob(padded);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function webauthnRequestOptions(opts) {
+  const src = opts && opts.publicKey ? opts.publicKey : {};
+  const pk = { ...src, challenge: b64uDecode(src.challenge) };
+  if (Array.isArray(src.allowCredentials)) {
+    pk.allowCredentials = src.allowCredentials.map((c) => ({
+      ...c,
+      id: b64uDecode(c.id),
+    }));
+  }
+  return { publicKey: pk };
+}
+
+function webauthnCredentialJSON(cred) {
+  const r = cred.response || {};
+  const out = {
+    id: cred.id,
+    rawId: b64uEncode(cred.rawId),
+    type: cred.type,
+    response: {
+      clientDataJSON: b64uEncode(r.clientDataJSON),
+    },
+  };
+  if (r.authenticatorData) out.response.authenticatorData = b64uEncode(r.authenticatorData);
+  if (r.signature) out.response.signature = b64uEncode(r.signature);
+  if (r.userHandle) out.response.userHandle = b64uEncode(r.userHandle);
+  return out;
+}
+
+async function webauthnAssert(options) {
+  if (!navigator.credentials || typeof navigator.credentials.get !== "function") {
+    throw new Error("This browser does not support passkeys.");
+  }
+  const cred = await navigator.credentials.get(webauthnRequestOptions(options));
+  if (!cred) {
+    throw new Error("Passkey verification was cancelled.");
+  }
+  return webauthnCredentialJSON(cred);
+}
+
+function workChatSetLive(state, text) {
+  workChat.liveState = state;
+  workChat.liveText = text;
+  const el = document.querySelector("[data-work-transcript] [data-wt-live]");
+  if (!el) return;
+  el.dataset.state = state;
+  el.textContent = text;
+}
+
+function workChatDisconnect() {
+  workChat.gen += 1;
+  if (workChat.source) {
+    workChat.source.close();
+    workChat.source = null;
+  }
+  if (workChat.reconnectTimer) {
+    clearTimeout(workChat.reconnectTimer);
+    workChat.reconnectTimer = null;
+  }
+  workChat.loop = "";
+  workChat.lane = "";
+  workChat.loaded = false;
+  workChat.errorText = "";
+  workChat.eventsBySeq.clear();
+  workChat.lastSeq = 0;
+  workChat.pending = [];
+  workChat.expandedKeys.clear();
+  workChat.selectedOptions.clear();
+  workChat.draftText = "";
+}
+
+function workChatIngest(doc) {
+  if (!doc || typeof doc !== "object") return false;
+  let changed = false;
+  if (Array.isArray(doc.events)) {
+    for (const ev of doc.events) {
+      if (!ev || typeof ev.seq !== "number") continue;
+      if (!workChat.eventsBySeq.has(ev.seq)) {
+        workChat.eventsBySeq.set(ev.seq, ev);
+        changed = true;
+      }
+      if (ev.seq > workChat.lastSeq) {
+        workChat.lastSeq = ev.seq;
+      }
+    }
+  }
+  if (typeof doc.lastSeq === "number" && doc.lastSeq > workChat.lastSeq) {
+    workChat.lastSeq = doc.lastSeq;
+  }
+  if (Array.isArray(doc.pending)) {
+    workChat.pending = doc.pending;
+    changed = true;
+  }
+  workChat.loaded = true;
+  workChat.errorText = "";
+  return changed;
+}
+
+function workChatEventsURL(loop, lane, suffix) {
+  return new URL(
+    `work/${encodeURIComponent(loop)}/lanes/${encodeURIComponent(lane)}/${suffix}`,
+    api,
+  );
+}
+
+async function workChatFetchOnce(loop, lane, gen = workChat.gen) {
+  try {
+    const suffix = workChat.lastSeq > 0 ? `events?after=${workChat.lastSeq}` : "events";
+    const response = await fetch(workChatEventsURL(loop, lane, suffix), {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (gen !== workChat.gen) return false;
+    if (!response.ok) {
+      workChat.loaded = true;
+      workChat.errorText = "Could not load transcript events.";
+      workChatRender();
+      return false;
+    }
+    const doc = await response.json();
+    if (gen !== workChat.gen) return false;
+    workChatIngest(doc);
+    workChatRender();
+    return true;
+  } catch {
+    if (gen !== workChat.gen) return false;
+    workChat.loaded = true;
+    workChat.errorText = "Could not reach Looptender for transcript events.";
+    workChatRender();
+    return false;
+  }
+}
+
+function workChatConnectStream(loop, lane, gen) {
+  if (gen !== workChat.gen) return;
+  if (workChat.source) {
+    workChat.source.close();
+    workChat.source = null;
+  }
+  if (workChat.reconnectTimer) {
+    clearTimeout(workChat.reconnectTimer);
+    workChat.reconnectTimer = null;
+  }
+  const suffix = workChat.lastSeq > 0 ? `events/stream?after=${workChat.lastSeq}` : "events/stream";
+  const source = new EventSource(workChatEventsURL(loop, lane, suffix), {
+    withCredentials: true,
+  });
+  workChat.source = source;
+  source.addEventListener("open", () => {
+    if (gen !== workChat.gen) return;
+    workChat.reconnectDelay = 1000;
+    workChatSetLive("live", "live");
+  });
+  source.addEventListener("worklog", (event) => {
+    if (gen !== workChat.gen) return;
+    workChatSetLive("live", "live");
+    const doc = parseReplyBody(event.data);
+    if (doc && workChatIngest(doc)) {
+      workChatRender();
+    }
+  });
+  source.addEventListener("error", () => {
+    if (gen !== workChat.gen || workChat.source !== source) return;
+    workChatSetLive("off", "reconnecting");
+    if (source.readyState === EventSource.CLOSED) {
+      workChat.reconnectTimer = setTimeout(() => {
+        if (gen === workChat.gen) {
+          workChatConnectStream(loop, lane, gen);
+        }
+      }, workChat.reconnectDelay);
+      workChat.reconnectDelay = Math.min(workChat.reconnectDelay * 2, 30000);
+    }
+  });
+}
+
+async function workChatStart(loop, lane) {
+  workChatDisconnect();
+  workChat.loop = loop;
+  workChat.lane = lane;
+  const gen = workChat.gen;
+  workChatSetLive("off", "connecting");
+  workChatRender();
+  await workChatFetchOnce(loop, lane, gen);
+  if (gen !== workChat.gen) return;
+  workChatConnectStream(loop, lane, gen);
+}
+
+function workChatSync() {
+  const section = document.querySelector("[data-work-transcript]");
+  if (!section) {
+    if (workChat.loop || workChat.lane) {
+      workChatDisconnect();
+    }
+    return;
+  }
+  const loop = section.dataset.loop || "";
+  const lane = section.dataset.lane || "";
+  if (!loop || !lane) return;
+  if (workChat.loop === loop && workChat.lane === lane) {
+    const input = section.querySelector("[data-wt-input]");
+    if (input && !input.value && workChat.draftText) {
+      input.value = workChat.draftText;
+    }
+    workChatSetLive(workChat.liveState, workChat.liveText);
+    workChatRender();
+    return;
+  }
+  workChatStart(loop, lane);
+}
+
+function workChatBuildEntries(events) {
+  const sorted = [...events].sort((a, b) => a.seq - b.seq);
+  const entries = [];
+  const toolByCallId = new Map();
+  let pendingDelta = null;
+
+  const flushDelta = () => {
+    if (pendingDelta) {
+      entries.push(pendingDelta);
+      pendingDelta = null;
+    }
+  };
+
+  for (const ev of sorted) {
+    if (ev.kind === "message.assistant.delta") {
+      if (pendingDelta && pendingDelta.provider === ev.provider && pendingDelta.turnId === ev.turnId) {
+        pendingDelta.text += ev.text || "";
+        pendingDelta.at = ev.at || pendingDelta.at;
+      } else {
+        flushDelta();
+        pendingDelta = {
+          kind: "message.assistant",
+          seq: ev.seq,
+          at: ev.at,
+          provider: ev.provider,
+          turnId: ev.turnId || "",
+          text: ev.text || "",
+        };
+      }
+      continue;
+    }
+    flushDelta();
+    if (ev.kind === "tool.call") {
+      const entry = { kind: "tool", seq: ev.seq, call: ev, result: null };
+      entries.push(entry);
+      if (ev.toolCallId) {
+        toolByCallId.set(ev.toolCallId, entry);
+      }
+      continue;
+    }
+    if (ev.kind === "tool.result") {
+      if (ev.toolCallId && toolByCallId.has(ev.toolCallId)) {
+        toolByCallId.get(ev.toolCallId).result = ev;
+      } else {
+        entries.push({ kind: "tool", seq: ev.seq, call: null, result: ev });
+      }
+      continue;
+    }
+    if (ev.kind === "turn.started") {
+      continue;
+    }
+    entries.push(ev);
+  }
+  flushDelta();
+  return entries;
+}
+
+function workChatRenderPending(container) {
+  if (!container) return;
+  if (!workChat.pending.length) {
+    container.hidden = true;
+    container.replaceChildren();
+    return;
+  }
+  container.hidden = false;
+  const nodes = workChat.pending.map((item) => {
+    const elevated = item.risk === "elevated";
+    const card = document.createElement("div");
+    card.className = elevated ? "wt-pending-card elevated" : "wt-pending-card";
+    card.dataset.wtPendingCard = item.requestId;
+
+    const head = document.createElement("div");
+    head.className = "wt-pending-head";
+
+    const title = document.createElement("span");
+    title.className = "wt-pending-kind";
+    title.textContent = item.kind === "question.requested" ? "Question" : "Permission required";
+    head.append(title);
+
+    const badge = document.createElement("span");
+    badge.className = elevated ? "chip warn" : "chip";
+    badge.textContent = elevated ? "Elevated risk" : "Standard";
+    head.append(badge);
+
+    if (item.toolName) {
+      const tool = document.createElement("span");
+      tool.className = "wt-pending-tool mono";
+      tool.textContent = item.toolName;
+      head.append(tool);
+    }
+    card.append(head);
+
+    const summary = document.createElement("p");
+    summary.className = "wt-pending-summary";
+    summary.textContent = item.summary || "Confirmation requested.";
+    card.append(summary);
+
+    if (Array.isArray(item.options) && item.options.length > 0) {
+      const fieldset = document.createElement("fieldset");
+      fieldset.className = "wt-options";
+      const legend = document.createElement("legend");
+      legend.className = "visually-hidden";
+      legend.textContent = "Options";
+      fieldset.append(legend);
+      const saved = workChat.selectedOptions.get(item.requestId) || item.options[0].id;
+      for (const opt of item.options) {
+        const label = document.createElement("label");
+        label.className = "wt-option";
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = `wt-opt-${item.requestId}`;
+        radio.value = opt.id;
+        radio.checked = opt.id === saved;
+        radio.dataset.wtOption = "true";
+        radio.dataset.requestId = item.requestId;
+        const text = document.createElement("span");
+        text.textContent = opt.name || opt.id;
+        label.append(radio, text);
+        fieldset.append(label);
+      }
+      card.append(fieldset);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "wt-pending-actions";
+
+    const approve = document.createElement("button");
+    approve.type = "button";
+    approve.className = "btn primary small";
+    approve.dataset.wtDecision = "approve";
+    approve.dataset.requestId = item.requestId;
+    approve.textContent = "Approve…";
+
+    const deny = document.createElement("button");
+    deny.type = "button";
+    deny.className = "btn small";
+    deny.dataset.wtDecision = "deny";
+    deny.dataset.requestId = item.requestId;
+    deny.textContent = "Deny…";
+
+    actions.append(approve, deny);
+    card.append(actions);
+    return card;
+  });
+  container.replaceChildren(...nodes);
+}
+
+function workChatEntryNode(entry) {
+  const li = document.createElement("li");
+  li.dataset.seq = String(entry.seq);
+
+  if (entry.kind === "message.user") {
+    li.className = "wt-item wt-user";
+    const meta = document.createElement("div");
+    meta.className = "wt-meta";
+    const who = document.createElement("span");
+    who.className = "wt-who";
+    who.textContent = entry.by === "remote" ? "You · remote" : "You";
+    meta.append(who);
+    if (entry.at) {
+      const time = document.createElement("span");
+      time.className = "wt-time";
+      time.textContent = clockText(entry.at);
+      meta.append(time);
+    }
+    const body = document.createElement("p");
+    body.className = "wt-text";
+    body.textContent = entry.text || "";
+    li.append(meta, body);
+    return li;
+  }
+
+  if (entry.kind === "message.assistant") {
+    li.className = "wt-item wt-assistant";
+    const meta = document.createElement("div");
+    meta.className = "wt-meta";
+    const who = document.createElement("span");
+    who.className = "wt-who";
+    who.textContent = workProviderLabels[entry.provider] || entry.provider || "Assistant";
+    meta.append(who);
+    if (entry.at) {
+      const time = document.createElement("span");
+      time.className = "wt-time";
+      time.textContent = clockText(entry.at);
+      meta.append(time);
+    }
+    const body = document.createElement("p");
+    body.className = "wt-text";
+    body.textContent = entry.text || "";
+    li.append(meta, body);
+    return li;
+  }
+
+  if (entry.kind === "tool") {
+    li.className = "wt-item wt-tool-item";
+    const detailKey = `tool-${entry.seq}`;
+    const details = document.createElement("details");
+    details.className = "wt-tool";
+    details.dataset.wtDetail = detailKey;
+    if (workChat.expandedKeys.has(detailKey)) {
+      details.open = true;
+    }
+    const summary = document.createElement("summary");
+    summary.className = "wt-tool-summary";
+    const call = entry.call;
+    const res = entry.result;
+    const label = document.createElement("span");
+    label.className = "wt-tool-line";
+    const name = (call && (call.toolName || call.toolKind)) || (res && res.toolName) || "tool";
+    const oneLine = (call && call.summary) || (res && res.summary) || name;
+    label.textContent = oneLine;
+    summary.append(label);
+
+    const status = document.createElement("span");
+    if (res && res.isError) {
+      status.className = "chip warn";
+      status.textContent = res.status || "error";
+    } else if (res) {
+      status.className = "chip";
+      status.textContent = res.status || "done";
+    } else {
+      status.className = "chip info";
+      status.textContent = (call && call.status) || "running";
+    }
+    summary.append(status);
+    details.append(summary);
+
+    const body = document.createElement("div");
+    body.className = "wt-tool-body";
+    if (call && call.payload) {
+      const pre = document.createElement("pre");
+      pre.className = "wt-pre";
+      pre.textContent = call.payload;
+      body.append(pre);
+    }
+    if (res && res.summary) {
+      const resLine = document.createElement("p");
+      resLine.className = "wt-tool-res";
+      resLine.textContent = res.summary;
+      body.append(resLine);
+    }
+    if (res && res.payload) {
+      const pre = document.createElement("pre");
+      pre.className = "wt-pre";
+      pre.textContent = res.payload;
+      body.append(pre);
+    }
+    if (!body.childNodes.length) {
+      const empty = document.createElement("p");
+      empty.className = "wt-tool-res muted";
+      empty.textContent = name;
+      body.append(empty);
+    }
+    details.append(body);
+    li.append(details);
+    return li;
+  }
+
+  if (entry.kind === "raw.fallback") {
+    li.className = "wt-item wt-raw-item";
+    const detailKey = `raw-${entry.seq}`;
+    const details = document.createElement("details");
+    details.className = "wt-raw";
+    details.dataset.wtDetail = detailKey;
+    if (workChat.expandedKeys.has(detailKey)) {
+      details.open = true;
+    }
+    const summary = document.createElement("summary");
+    summary.className = "wt-raw-summary";
+    const label = document.createElement("span");
+    label.textContent = entry.reason ? `Raw fallback · ${entry.reason}` : "Raw fallback";
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.textContent = "raw";
+    summary.append(label, chip);
+    details.append(summary);
+
+    const pre = document.createElement("pre");
+    pre.className = "wt-pre";
+    pre.textContent = entry.raw || "";
+    details.append(pre);
+    li.append(details);
+    return li;
+  }
+
+  if (entry.kind === "permission.resolved" || entry.kind === "question.resolved") {
+    li.className = "wt-item wt-status";
+    const decision = entry.decision === "approve" ? "Approved" : "Denied";
+    const parts = [decision];
+    if (entry.optionId) parts.push(entry.optionId);
+    if (entry.by) parts.push(entry.by);
+    if (entry.at) parts.push(clockText(entry.at));
+    li.textContent = parts.join(" · ");
+    return li;
+  }
+
+  if (entry.kind === "permission.requested" || entry.kind === "question.requested") {
+    li.className = "wt-item wt-status";
+    const prefix = entry.kind === "question.requested" ? "Asked" : "Requested permission";
+    li.textContent = `${prefix}: ${entry.summary || entry.toolName || ""}`;
+    return li;
+  }
+
+  if (entry.kind === "turn.ended") {
+    li.className = "wt-item wt-status";
+    const parts = ["Turn ended"];
+    if (entry.stopReason) parts.push(entry.stopReason);
+    if (entry.at) parts.push(clockText(entry.at));
+    li.textContent = parts.join(" · ");
+    return li;
+  }
+
+  li.className = "wt-item wt-status";
+  li.textContent = entry.summary || entry.text || entry.kind;
+  return li;
+}
+
+function workChatRender() {
+  const section = document.querySelector("[data-work-transcript]");
+  if (!section) return;
+  workChatRenderPending(section.querySelector("[data-wt-pending]"));
+  const log = section.querySelector("[data-wt-log]");
+  const empty = section.querySelector("[data-wt-empty]");
+  if (!log || !empty) return;
+  const entries = workChatBuildEntries(workChat.eventsBySeq.values());
+  if (!workChat.loaded) {
+    log.replaceChildren();
+    empty.hidden = false;
+    empty.textContent = "Loading transcript…";
+    return;
+  }
+  if (workChat.errorText && entries.length === 0) {
+    log.replaceChildren();
+    empty.hidden = false;
+    empty.textContent = workChat.errorText;
+    return;
+  }
+  if (entries.length === 0) {
+    log.replaceChildren();
+    empty.hidden = false;
+    empty.textContent = "No transcript events recorded yet.";
+    return;
+  }
+  empty.hidden = true;
+  log.replaceChildren(...entries.map(workChatEntryNode));
+}
+
+async function postWorkAction(path, payload, form, remote) {
+  const headers = { "Content-Type": "application/json" };
+  if (form) {
+    headers[remote ? "X-Looptender-Form" : "X-Keepgoing-Form"] = form;
+  }
+  const response = await fetch(new URL(path, api), {
+    method: "POST",
+    credentials: "same-origin",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  return readReply(response);
+}
+
+function openWorkActionReview(loop, lane, payload) {
+  review.scope = "work_action";
+  review.key = loop;
+  review.action = payload.action;
+  review.loop = lane;
+  review.title = `${workActionTitles[payload.action] || payload.action} · ${lane}`;
+  review.payload = payload;
+  review.workLoop = loop;
+  review.workLane = lane;
+  review.workReply = null;
+  review.workFormHeader = "";
+  review.workRemote = false;
+  review.preview = null;
+  review.onConfirmed = null;
+  review.dialog.showModal();
+  workActionPrepare();
+}
+
+async function workActionPrepare() {
+  const parts = reviewParts();
+  review.preview = null;
+  review.workReply = null;
+  review.mode = "confirm";
+  parts.title.textContent = review.title || "Review lane action";
+  parts.result.textContent = "";
+  delete parts.result.dataset.outcome;
+  showLines([[{ t: "Reviewing…" }]]);
+  parts.confirm.hidden = false;
+  parts.confirm.disabled = true;
+  parts.confirm.textContent = "Confirm";
+  try {
+    const infoResponse = await fetch(api, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!infoResponse.ok) {
+      showLines([]);
+      showResult((await readReply(infoResponse)).result);
+      return;
+    }
+    const info = await infoResponse.json();
+    if (info.changes === "off") {
+      showLines([]);
+      showResult({ outcome: "refused", text: "This panel is read-only." });
+      return;
+    }
+    const isRemote = info.changes === "remote";
+    if (!isRemote && !info.form) {
+      showLines([]);
+      showResult({ outcome: "refused", text: "This panel is read-only." });
+      return;
+    }
+    review.workRemote = isRemote;
+    review.workFormHeader = info.form || "";
+    const path = `work/${encodeURIComponent(review.workLoop)}/lanes/${encodeURIComponent(review.workLane)}/prepare`;
+    const reply = await postWorkAction(path, review.payload, review.workFormHeader, isRemote);
+    if (reply.preview) {
+      review.preview = reply.preview;
+      review.workReply = reply;
+      parts.title.textContent = `${workActionTitles[reply.preview.action] || reply.preview.action} · ${reply.preview.lane}`;
+      const list = parts.lines;
+      const items = [];
+      if (reply.preview.elevated) {
+        const warnLi = document.createElement("li");
+        warnLi.className = "review-elevated";
+        warnLi.textContent = "Elevated risk · verify this action carefully before confirming.";
+        items.push(warnLi);
+      }
+      const sumLi = document.createElement("li");
+      sumLi.textContent = reply.preview.summary || reply.preview.action;
+      items.push(sumLi);
+      if (reply.preview.optionId) {
+        const optLi = document.createElement("li");
+        optLi.textContent = `Option: ${reply.preview.optionId}`;
+        items.push(optLi);
+      }
+      if (reply.preview.digest) {
+        const digLi = document.createElement("li");
+        digLi.className = "mono small";
+        digLi.textContent = `Digest: ${reply.preview.digest.slice(0, 12)}…`;
+        items.push(digLi);
+      }
+      if (reply.passkey) {
+        const pkLi = document.createElement("li");
+        pkLi.textContent = "Remote step-up: fresh passkey verification is required.";
+        items.push(pkLi);
+      }
+      list.replaceChildren(...items);
+      parts.confirm.textContent = reply.passkey
+        ? "Confirm with passkey"
+        : workActionConfirmLabels[reply.preview.action] || "Confirm";
+      parts.confirm.disabled = false;
+      parts.confirm.focus();
+      return;
+    }
+    showLines([]);
+    showResult(reply.result || reply);
+  } catch {
+    showLines([]);
+    showResult({ outcome: "error", text: "Looptender did not answer." });
+  }
+}
+
+async function workActionConfirm() {
+  const parts = reviewParts();
+  if (review.mode === "prepare" || !review.preview || !review.workReply) {
+    await workActionPrepare();
+    return;
+  }
+  const preview = review.preview;
+  const prepReply = review.workReply;
+  const body = {
+    action: preview.action,
+    form: prepReply.form || preview.form,
+  };
+  parts.confirm.disabled = true;
+  if (prepReply.passkey) {
+    parts.result.textContent = "Waiting for your passkey…";
+    delete parts.result.dataset.outcome;
+    try {
+      const credential = await webauthnAssert(prepReply.options);
+      body.challenge = prepReply.challenge;
+      body.credential = credential;
+    } catch (err) {
+      showResult({
+        outcome: "refused",
+        text: (err && err.message ? `${err.message} ` : "") + "Nothing was changed.",
+        retry: true,
+      });
+      return;
+    }
+  }
+  try {
+    const path = `work/${encodeURIComponent(review.workLoop)}/lanes/${encodeURIComponent(review.workLane)}/confirm`;
+    const reply = await postWorkAction(path, body, review.workFormHeader, review.workRemote);
+    review.preview = null;
+    review.workReply = null;
+    const result =
+      reply.result ||
+      (reply.outcome
+        ? reply
+        : { outcome: "error", text: "Looptender gave no result." });
+    if (finished.has(result.outcome)) {
+      review.dialog.close();
+      if (preview.action === "reply" || preview.action === "queue") {
+        workChat.draftText = "";
+        const input = document.querySelector("[data-work-transcript] [data-wt-input]");
+        if (input) input.value = "";
+      }
+      showMessage(result.text);
+      await workChatFetchOnce(review.workLoop, review.workLane);
+      return;
+    }
+    showResult(result);
+  } catch {
+    showResult({
+      outcome: "uncertain",
+      text: "Looptender did not answer; check the transcript before trying again.",
+    });
+  }
+}

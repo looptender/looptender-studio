@@ -50,6 +50,9 @@ type Core struct {
 	needs             []studio.Need
 	accounts          []studio.Account
 	lanes             map[string][]fixtureLane
+	workEvents        map[string][]studio.WorkEvent
+	workActionForms   map[string]pendingWorkAction
+	workSubscribers   map[string]map[chan struct{}]struct{}
 	revisions         map[string]int
 	pending           map[string]pending
 	subscribers       map[chan json.RawMessage]struct{}
@@ -59,7 +62,7 @@ func New(now func() time.Time) *Core {
 	if now == nil {
 		now = time.Now
 	}
-	c := &Core{now: now, subscribers: map[chan json.RawMessage]struct{}{}}
+	c := &Core{now: now, subscribers: map[chan json.RawMessage]struct{}{}, workSubscribers: map[string]map[chan struct{}]struct{}{}}
 	c.Reset()
 	return c
 }
@@ -189,6 +192,8 @@ func (c *Core) Reset() {
 		{Key: "k-held", Loop: "example-held", Kind: "waiting", Waiting: "held", By: "person", Reason: "Held by a person.", Since: at(now.Add(-10 * time.Minute)), Actions: []string{"resume", "stop"}},
 	}
 	c.lanes = fixtureLanes(now)
+	c.workEvents = initialWorkEvents(now)
+	c.workActionForms = map[string]pendingWorkAction{}
 	c.mu.Unlock()
 	c.broadcast()
 }

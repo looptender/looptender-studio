@@ -426,3 +426,106 @@ type WorkNewReply struct {
 	Preview       *WorkNewPreview `json:"preview,omitempty"`
 	Result        *WorkNewResult  `json:"result,omitempty"`
 }
+
+type WorkPermissionOption struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+type WorkEvent struct {
+	Version    int                    `json:"version"`
+	Seq        int64                  `json:"seq"`
+	At         time.Time              `json:"at"`
+	Provider   string                 `json:"provider"`
+	TurnID     string                 `json:"turnId,omitempty"`
+	Kind       string                 `json:"kind"`
+	Text       string                 `json:"text,omitempty"`
+	ToolCallID string                 `json:"toolCallId,omitempty"`
+	ToolName   string                 `json:"toolName,omitempty"`
+	ToolKind   string                 `json:"toolKind,omitempty"`
+	Status     string                 `json:"status,omitempty"`
+	Summary    string                 `json:"summary,omitempty"`
+	Payload    string                 `json:"payload,omitempty"`
+	IsError    bool                   `json:"isError,omitempty"`
+	StopReason string                 `json:"stopReason,omitempty"`
+	RequestID  string                 `json:"requestId,omitempty"`
+	Risk       string                 `json:"risk,omitempty"`
+	Options    []WorkPermissionOption `json:"options,omitempty"`
+	Digest     string                 `json:"digest,omitempty"`
+	Decision   string                 `json:"decision,omitempty"`
+	OptionID   string                 `json:"optionId,omitempty"`
+	By         string                 `json:"by,omitempty"`
+	Reason     string                 `json:"reason,omitempty"`
+	Raw        string                 `json:"raw,omitempty"`
+}
+
+type WorkPendingItem struct {
+	RequestID  string                 `json:"requestId"`
+	Kind       string                 `json:"kind"`
+	Seq        int64                  `json:"seq"`
+	At         time.Time              `json:"at"`
+	ToolCallID string                 `json:"toolCallId,omitempty"`
+	ToolName   string                 `json:"toolName,omitempty"`
+	ToolKind   string                 `json:"toolKind,omitempty"`
+	Summary    string                 `json:"summary"`
+	Risk       string                 `json:"risk"`
+	Options    []WorkPermissionOption `json:"options,omitempty"`
+	Digest     string                 `json:"digest"`
+}
+
+type LaneEventsDoc struct {
+	SchemaVersion int               `json:"schemaVersion"`
+	ReadAt        time.Time         `json:"readAt"`
+	Loop          string            `json:"loop"`
+	Lane          string            `json:"lane"`
+	EventsVersion int               `json:"eventsVersion"`
+	Events        []WorkEvent       `json:"events"`
+	LastSeq       int64             `json:"lastSeq"`
+	HasMore       bool              `json:"hasMore"`
+	Pending       []WorkPendingItem `json:"pending"`
+}
+
+type WorkActionPrepareRequest struct {
+	Action    string `json:"action"`
+	RequestID string `json:"requestId,omitempty"`
+	OptionID  string `json:"optionId,omitempty"`
+	Text      string `json:"text,omitempty"`
+}
+
+type WorkActionConfirmRequest struct {
+	Action     string          `json:"action"`
+	Form       string          `json:"form"`
+	Challenge  string          `json:"challenge,omitempty"`
+	Credential json.RawMessage `json:"credential,omitempty"`
+}
+
+type WorkActionPreview struct {
+	Action    string    `json:"action"`
+	Loop      string    `json:"loop"`
+	Lane      string    `json:"lane"`
+	RequestID string    `json:"requestId,omitempty"`
+	OptionID  string    `json:"optionId,omitempty"`
+	Risk      string    `json:"risk,omitempty"`
+	Elevated  bool      `json:"elevated,omitempty"`
+	Summary   string    `json:"summary"`
+	Digest    string    `json:"digest"`
+	Form      string    `json:"form"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+type WorkActionResult struct {
+	Outcome string `json:"outcome"`
+	Text    string `json:"text"`
+	Retry   bool   `json:"retry,omitempty"`
+	Seq     int64  `json:"seq,omitempty"`
+}
+
+type WorkActionReply struct {
+	Preview   *WorkActionPreview `json:"preview,omitempty"`
+	Result    *WorkActionResult  `json:"result,omitempty"`
+	Form      string             `json:"form,omitempty"`
+	Passkey   bool               `json:"passkey,omitempty"`
+	Challenge string             `json:"challenge,omitempty"`
+	Options   any                `json:"options,omitempty"`
+}

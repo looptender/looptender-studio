@@ -100,21 +100,24 @@ type WorkCoordinatorDetail struct {
 }
 
 type WorkLaneDetail struct {
-	LoopName   string
-	Name       string
-	Native     bool
-	Harness    string
-	State      Cell
-	Facts      []Cell
-	Brief      *BriefView
-	BriefError string
-	Turns      []TurnLine
-	ReportHref string
-	ReportOpen bool
-	Report     *ReportView
-	PullText   string
-	Transcript string
-	Close      string
+	LoopKey     string
+	LoopName    string
+	LaneID      string
+	Name        string
+	Native      bool
+	Harness     string
+	HarnessName string
+	State       Cell
+	Facts       []Cell
+	Brief       *BriefView
+	BriefError  string
+	Turns       []TurnLine
+	ReportHref  string
+	ReportOpen  bool
+	Report      *ReportView
+	PullText    string
+	Transcript  string
+	Close       string
 }
 
 type BriefView struct {
@@ -428,12 +431,15 @@ func coordinatorDetail(l Loop, q workQuery, now time.Time) *WorkCoordinatorDetai
 
 func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery, now time.Time) *WorkLaneDetail {
 	d := &WorkLaneDetail{
-		LoopName: l.Name,
-		Name:     ln.Name,
-		Native:   ln.Kind == "native",
-		Harness:  laneHarness(ln),
-		State:    Cell{Value: workLanePhrase(ln), Class: workLaneClass(ln)},
-		Close:    workHref(q.filter, "", "", false),
+		LoopKey:     l.Key,
+		LoopName:    l.Name,
+		LaneID:      ln.ID,
+		Name:        ln.Name,
+		Native:      ln.Kind == "native",
+		Harness:     laneHarness(ln),
+		HarnessName: harnessName(ln.Harness),
+		State:       Cell{Value: workLanePhrase(ln), Class: workLaneClass(ln)},
+		Close:       workHref(q.filter, "", "", false),
 	}
 	started := dash
 	if ln.StartedAt != nil {
@@ -448,7 +454,7 @@ func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery
 		d.Transcript = "Its brief, reports and transcript stay in BB."
 		return d
 	}
-	d.Transcript = "Studio shows no transcript. Open it in " + harnessName(ln.Harness) + "."
+	d.Transcript = "Supervision only · open in " + d.HarnessName + " (native IDE / CLI) for code editing or terminal."
 	d.PullText = "Not looked up yet."
 	if ln.StartedAt != nil {
 		d.Turns = append(d.Turns, TurnLine{Text: "Started in its own worktree", Age: age(now, *ln.StartedAt)})

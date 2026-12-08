@@ -22,6 +22,14 @@ func TestValidateAcceptsTheContractExample(t *testing.T) {
 	if err := s.Validate("askProposal", []byte(acctProposal)); err != nil {
 		t.Fatalf("valid account askProposal refused: %v", err)
 	}
+	laneEvents := `{"schemaVersion":2,"readAt":"2026-12-08T09:00:00Z","loop":"k-api","lane":"docs-page","eventsVersion":1,"events":[{"version":1,"seq":1,"at":"2026-12-08T09:00:00Z","provider":"acp","kind":"message.assistant","text":"Ready."}],"lastSeq":1,"hasMore":false,"pending":[]}`
+	if err := s.Validate("laneEventsDoc", []byte(laneEvents)); err != nil {
+		t.Fatalf("valid laneEventsDoc refused: %v", err)
+	}
+	workReply := `{"preview":{"action":"approve","loop":"k-api","lane":"docs-page","requestId":"perm-1","optionId":"allow_once","risk":"elevated","elevated":true,"summary":"execute: go test","digest":"abc123","form":"f1","expiresAt":"2026-12-08T09:02:00Z"},"form":"f1","passkey":true,"challenge":"c1","options":{"publicKey":{}}}`
+	if err := s.Validate("workActionReply", []byte(workReply)); err != nil {
+		t.Fatalf("valid workActionReply refused: %v", err)
+	}
 }
 
 func TestValidateReportsEachKindOfMistake(t *testing.T) {
@@ -44,6 +52,8 @@ func TestValidateReportsEachKindOfMistake(t *testing.T) {
 		{"null for optional field", "loop", `{"key":"k","name":"n","state":"off","phrase":"Off","reason":"","needsYou":false,"supervisor":"none_recorded","can":[],"lanes":{"availability":"none","items":[],"omitted":0,"usage":"not_reported"},"inactive":false,"archived":false,"checkedAt":null}`, "loop.checkedAt: want string"},
 		{"bad ask proposal path", "askProposal", `{"kind":"loop","action":"pause","target":"example-api","title":"Pause","summary":"Review","preparePath":"../evil/prepare","confirmPath":"api/v2/loops/k1/confirm","prepareBody":{"action":"pause"},"confirmBody":{"action":"pause"}}`, "does not match"},
 		{"bad work new action", "workNewConfirmRequest", `{"action":"delete_lane"}`, "want launch_lane"},
+		{"bad work action", "workActionPrepareRequest", `{"action":"approve_all"}`, "is not one of"},
+		{"bad work event kind", "workEvent", `{"version":1,"seq":1,"at":"2026-12-08T09:00:00Z","provider":"acp","kind":"unknown.kind"}`, "is not one of"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
