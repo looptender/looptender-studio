@@ -1516,3 +1516,136 @@ for (const scheme of ["light", "dark"]) {
     await shoot(page, testInfo, `${scheme}-work-checkpoint-review`);
   });
 }
+
+for (const scheme of ["light", "dark"]) {
+  test(`memory index is multi-column, due badge matches rendered items, and long record detail scrolls cleanly in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const sizes = isPhone(testInfo)
+      ? [{ width: 390, height: 844 }]
+      : [{ width: 1440, height: 900 }, { width: 1280, height: 800 }];
+
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      await open(page, request, "memory?record=shared-owner-rules-record");
+
+      const dueItems = await page.locator("ul.due-list li.due").count();
+      await expect(page.locator("#h-due .count-badge")).toHaveText(String(dueItems));
+      await expect(page.locator('[data-badge="due"] [data-badge-count]')).toHaveText("1");
+
+      const layout = await page.evaluate(() => {
+        const decisions = document.querySelector(".mem-decisions")?.getBoundingClientRect();
+        const index = document.querySelector("ul.index")?.getBoundingClientRect();
+        const cards = [...document.querySelectorAll("ul.index .index-item")].slice(0, 3).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        });
+        const aside = document.querySelector("aside.mem-r");
+        const asideRect = aside?.getBoundingClientRect();
+        return {
+          decisionsBottom: decisions ? decisions.bottom : 0,
+          indexTop: index ? index.top : 0,
+          cards,
+          asideHeight: asideRect ? asideRect.height : 0,
+          asideScrollHeight: aside ? aside.scrollHeight : 0,
+          asideClientHeight: aside ? aside.clientHeight : 0,
+          asideScrollWidth: aside ? aside.scrollWidth : 0,
+          asideClientWidth: aside ? aside.clientWidth : 0,
+          docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+        };
+      });
+
+      expect(layout.docOverflow).toBe(false);
+      expect(layout.asideScrollWidth).toBeLessThanOrEqual(layout.asideClientWidth);
+      expect(layout.decisionsBottom).toBeLessThanOrEqual(layout.indexTop + 4);
+      expect(layout.cards.length).toBeGreaterThanOrEqual(3);
+
+      if (isPhone(testInfo)) {
+        expect(layout.cards[1].y).toBeGreaterThanOrEqual(layout.cards[0].y + layout.cards[0].height - 2);
+      } else {
+        expect(Math.abs(layout.cards[1].y - layout.cards[0].y)).toBeLessThan(4);
+        expect(layout.cards[1].x).toBeGreaterThan(layout.cards[0].x);
+        expect(layout.asideHeight).toBeLessThanOrEqual(size.height - 40);
+        expect(layout.asideScrollHeight).toBeGreaterThan(layout.asideClientHeight);
+        const scrolled = await page.evaluate(() => {
+          const aside = document.querySelector("aside.mem-r");
+          aside.scrollTop = 120;
+          return aside.scrollTop;
+        });
+        expect(scrolled).toBeGreaterThan(0);
+      }
+
+      const selectedCard = page.locator('.index-item[data-record="shared-owner-rules-record"]');
+      await expect(selectedCard).toHaveClass(/selected/);
+      await expect(selectedCard.locator("a.index-card")).toHaveAttribute("aria-current", "true");
+      expect(await page.locator("aside.mem-r .claim p").count()).toBeGreaterThanOrEqual(4);
+      await noViolations(page);
+    }
+
+    await page.setViewportSize(sizes[0]);
+    if (!isPhone(testInfo)) {
+      await page.evaluate(() => {
+        const aside = document.querySelector("aside.mem-r");
+        if (aside) aside.scrollTop = 0;
+      });
+    }
+    await shoot(page, testInfo, `${scheme}-memory-long-record`);
+  });
+}
+
+test("clicking a memory index card updates detail in place without reload or resetting scroll and supports popstate", async ({ page, request }, testInfo) => {
+  await page.setViewportSize(isPhone(testInfo) ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  await open(page, request, "memory");
+  await page.evaluate(() => {
+    window.__sameMemoryDoc = true;
+  });
+  const firstCard = page.locator('.index-item[data-record="shared-owner-rules-record"] a.index-card');
+  const secondCard = page.locator('.index-item[data-record="lane-handoff-pointer"] a.index-card');
+  await firstCard.scrollIntoViewIfNeeded();
+  await page.evaluate(() => {
+    if (window.scrollY < 200) window.scrollTo(0, 320);
+  });
+  const beforeScroll = await page.evaluate(() => window.scrollY);
+  expect(beforeScroll).toBeGreaterThan(0);
+
+  await firstCard.click();
+  await expect(page).toHaveURL(/memory\?record=shared-owner-rules-record$/);
+  await expect(page.locator("aside.mem-r #record-title")).toHaveText("Shared owner rules record");
+  await expect(page.locator('.index-item[data-record="shared-owner-rules-record"]')).toHaveClass(/selected/);
+  await expect(firstCard).toHaveAttribute("aria-current", "true");
+
+  expect(await page.evaluate(() => window.__sameMemoryDoc)).toBe(true);
+  const afterFirstScroll = await page.evaluate(() => window.scrollY);
+  expect(Math.abs(afterFirstScroll - beforeScroll)).toBeLessThanOrEqual(2);
+
+  if (!isPhone(testInfo)) {
+    await page.evaluate(() => {
+      document.querySelector("aside.mem-r").scrollTop = 120;
+    });
+  }
+
+  await secondCard.scrollIntoViewIfNeeded();
+  const beforeSecondScroll = await page.evaluate(() => window.scrollY);
+  expect(beforeSecondScroll).toBeGreaterThan(0);
+
+  await secondCard.click();
+  await expect(page).toHaveURL(/memory\?record=lane-handoff-pointer$/);
+  await expect(page.locator("aside.mem-r #record-title")).toHaveText("Lane handoff pointer convention");
+  await expect(page.locator('.index-item[data-record="lane-handoff-pointer"]')).toHaveClass(/selected/);
+  await expect(page.locator('.index-item[data-record="shared-owner-rules-record"]')).not.toHaveClass(/selected/);
+  expect(await page.evaluate(() => window.__sameMemoryDoc)).toBe(true);
+  expect(await page.evaluate(() => document.querySelector("aside.mem-r").scrollTop)).toBe(0);
+  const afterSecondScroll = await page.evaluate(() => window.scrollY);
+  expect(Math.abs(afterSecondScroll - beforeSecondScroll)).toBeLessThanOrEqual(2);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/memory\?record=shared-owner-rules-record$/);
+  await expect(page.locator("aside.mem-r #record-title")).toHaveText("Shared owner rules record");
+  await expect(page.locator('.index-item[data-record="shared-owner-rules-record"]')).toHaveClass(/selected/);
+  expect(await page.evaluate(() => window.__sameMemoryDoc)).toBe(true);
+
+  await page.goForward();
+  await expect(page).toHaveURL(/memory\?record=lane-handoff-pointer$/);
+  await expect(page.locator("aside.mem-r #record-title")).toHaveText("Lane handoff pointer convention");
+  await expect(page.locator('.index-item[data-record="lane-handoff-pointer"]')).toHaveClass(/selected/);
+  expect(await page.evaluate(() => window.__sameMemoryDoc)).toBe(true);
+});

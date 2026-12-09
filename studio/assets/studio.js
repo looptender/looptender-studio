@@ -148,6 +148,59 @@ function setLive(state, text) {
 
 const shownPage = { at: "" };
 
+let memoryRecordRequestSeq = 0;
+
+function syncMemorySelection(recordId) {
+  for (const item of document.querySelectorAll(".mem-l [data-record]")) {
+    const selected = Boolean(recordId) && item.dataset.record === recordId;
+    item.classList.toggle("selected", selected);
+    const link = item.querySelector("a[data-memory-record]");
+    if (link) {
+      if (selected) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
+    }
+  }
+}
+
+async function openMemoryRecord(href, push) {
+  const target = new URL(href, location.href);
+  const seq = ++memoryRecordRequestSeq;
+  const fragURL = new URL("memory/record", location.href);
+  fragURL.search = target.search;
+  if (!fragURL.searchParams.get("record") && fragURL.searchParams.get("q")) {
+    const first = document.querySelector(".results .result[data-record]")?.dataset.record;
+    if (first) fragURL.searchParams.set("record", first);
+  }
+  let response;
+  try {
+    response = await fetch(fragURL.toString(), { credentials: "same-origin" });
+  } catch {
+    location.href = target.href;
+    return;
+  }
+  if (seq !== memoryRecordRequestSeq) return;
+  if (!response.ok) {
+    location.href = target.href;
+    return;
+  }
+  const html = await response.text();
+  if (seq !== memoryRecordRequestSeq) return;
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  const nextAside = parsed.querySelector("aside.mem-r");
+  const currentAside = document.querySelector("aside.mem-r");
+  if (!nextAside || !currentAside) {
+    location.href = target.href;
+    return;
+  }
+  const imported = document.importNode(nextAside, true);
+  currentAside.replaceWith(imported);
+  imported.scrollTop = 0;
+  const recordId = imported.dataset.recordId || fragURL.searchParams.get("record") || "";
+  syncMemorySelection(recordId);
+  if (push) history.pushState(null, "", target.pathname + target.search);
+  shownPage.at = target.pathname + target.search;
+}
+
 const reconnect = { delay: 1000, max: 60000, source: null };
 
 function connect() {
@@ -828,6 +881,20 @@ document.addEventListener("DOMContentLoaded", () => {
       moveAccountOrder(moveButton.dataset.accountId, moveButton.dataset.move);
       return;
     }
+    const memLink = event.target.closest("a[data-memory-record]");
+    if (
+      memLink &&
+      view() === "memory" &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.button === 0
+    ) {
+      event.preventDefault();
+      openMemoryRecord(memLink.getAttribute("href"), true);
+      return;
+    }
     const link = event.target.closest("a[data-nav]");
     if (
       link &&
@@ -993,6 +1060,20 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("popstate", () => {
     const now = location.pathname + location.search;
     if (now === shownPage.at) return;
+    if (view() === "memory") {
+      const prev = new URL(shownPage.at, location.href);
+      const curr = new URL(location.href);
+      if (
+        prev.pathname === curr.pathname &&
+        prev.searchParams.get("project") === curr.searchParams.get("project") &&
+        prev.searchParams.get("q") === curr.searchParams.get("q")
+      ) {
+        openMemoryRecord(location.href, false);
+        return;
+      }
+      location.reload();
+      return;
+    }
     navigate(location.href, false);
   });
   document.addEventListener("keydown", (event) => {

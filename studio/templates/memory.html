@@ -27,7 +27,7 @@
 <div class="mem-grid">
 <div class="mem-l">
 <section aria-labelledby="h-due">
-<div class="section-head"><h2 id="h-due">Due <span class="count-badge{{if $m.DueNow}} attn{{end}}">{{$m.DueNow}}</span></h2><span class="hint-line">cortex due · resolve and defer ask you to confirm</span></div>
+<div class="section-head"><h2 id="h-due">Due <span class="count-badge{{if $m.DueNow}} attn{{end}}">{{len $m.Due}}</span></h2><span class="hint-line">cortex due · resolve and defer ask you to confirm</span></div>
 {{if $m.DueError}}<p class="error-line" role="alert">Can't read due items. <span class="sub">{{$m.DueError}}</span></p>
 {{else if $m.Due}}
 <ul class="due-list">
@@ -55,8 +55,8 @@
 {{else if $m.Results}}
 <ul class="results">
 {{range $m.Results}}
-<li class="result{{if .Selected}} selected{{end}}">
-<a href="{{.Href}}"{{if .Selected}} aria-current="true"{{end}}><span class="result-title">{{.Title}}</span>{{if ne .Status "current"}} <span class="chip">{{.Status}}</span>{{end}}</a>
+<li class="result{{if .Selected}} selected{{end}}" data-record="{{.ID}}">
+<a href="{{.Href}}" data-memory-record="{{.ID}}"{{if .Selected}} aria-current="true"{{end}}><span class="result-title">{{.Title}}</span>{{if ne .Status "current"}} <span class="chip">{{.Status}}</span>{{end}}</a>
 <p class="result-summary">{{.Summary}}</p>
 <p class="result-meta">{{.Meta}}</p>
 </li>
@@ -66,47 +66,55 @@
 </section>
 {{end}}
 
-<div class="mem-two">
-<section aria-labelledby="h-decisions">
-<h2 id="h-decisions">Recent decisions</h2>
+<section class="mem-decisions{{if not $m.Decisions}} empty{{end}}" aria-labelledby="h-decisions">
 {{if $m.Decisions}}
+<h2 id="h-decisions">Recent decisions</h2>
 <ul class="decisions">
-{{range $m.Decisions}}<li><span class="date">{{.Date}}</span><a href="{{.Href}}">{{.Title}}</a></li>{{end}}
+{{range $m.Decisions}}<li class="decision-item{{if .Selected}} selected{{end}}" data-record="{{.ID}}"><a class="decision-link" href="{{.Href}}" data-memory-record="{{.ID}}"{{if .Selected}} aria-current="true"{{end}}><span class="date">{{.Date}}</span><span class="decision-title">{{.Title}}</span></a></li>{{end}}
 </ul>
-{{else}}<p class="calm-line">No decisions recorded.</p>{{end}}
+{{else}}
+<div class="section-head compact"><h2 id="h-decisions">Recent decisions</h2><span class="hint-line">No decisions recorded.</span></div>
+{{end}}
 </section>
+
 <section aria-labelledby="h-index">
 <div class="section-head"><h2 id="h-index">Index</h2><span class="hint-line">{{$m.IndexFile}}</span></div>
 {{if $m.Index}}
 <ul class="index">
-{{range $m.Index}}<li><a href="{{.Href}}">{{.Title}}</a><p>{{.Line}}</p></li>{{end}}
+{{range $m.Index}}<li class="index-item{{if .Selected}} selected{{end}}" data-record="{{.ID}}"><a class="index-card" href="{{.Href}}" data-memory-record="{{.ID}}"{{if .Selected}} aria-current="true"{{end}}><span class="index-title">{{.Title}}</span>{{if .Line}}<span class="index-line">{{.Line}}</span>{{end}}</a></li>{{end}}
 </ul>
 {{else}}<p class="calm-line">The index is empty.</p>{{end}}
 </section>
 </div>
-</div>
 
-<aside class="mem-r" aria-labelledby="record-title">
+{{template "memory-record" .}}
+</div>
+{{end}}
+</div>
+{{end}}
+
+{{define "memory-record"}}
+{{$m := .Memory}}
+<aside class="mem-r" tabindex="0" aria-labelledby="record-title"{{with $m.Record}} data-record-id="{{.ID}}"{{end}}>
 {{if $m.Record}}{{with $m.Record}}
 <p class="chips"><span class="chip info">{{.Kind}}</span><span class="chip">{{.Status}}</span></p>
 <h2 id="record-title" class="record-title">{{.Title}}</h2>
 <h3>Claim</h3>
-<p class="claim">{{.Claim}}</p>
+<div class="claim">
+{{range .ClaimParagraphs}}<p>{{.}}</p>{{end}}
+</div>
 {{if .Words}}<h3>Owner's words</h3><blockquote class="words">“{{.Words}}”</blockquote>{{end}}
 <h3>Provenance</h3>
 <dl class="kv">{{range .Provenance}}<div><dt>{{.Label}}</dt><dd class="{{.Class}}">{{.Value}}</dd></div>{{end}}</dl>
 <h3>Supersession</h3>
 <dl class="kv">
-<div><dt>Supersedes</dt><dd>{{range .Supersedes}}<a class="mono" href="{{.Href}}">{{.Title}}</a>{{if .Line}}<span class="ref-line">{{.Line}}</span>{{end}}{{else}}nothing{{end}}</dd></div>
-<div><dt>Superseded by</dt><dd>{{range .SupersededBy}}<a class="mono" href="{{.Href}}">{{.Title}}</a>{{if .Line}}<span class="ref-line">{{.Line}}</span>{{end}}{{else}}nothing yet{{end}}</dd></div>
+<div><dt>Supersedes</dt><dd>{{range .Supersedes}}<a class="mono" href="{{.Href}}" data-memory-record="{{.ID}}">{{.Title}}</a>{{if .Line}}<span class="ref-line">{{.Line}}</span>{{end}}{{else}}nothing{{end}}</dd></div>
+<div><dt>Superseded by</dt><dd>{{range .SupersededBy}}<a class="mono" href="{{.Href}}" data-memory-record="{{.ID}}">{{.Title}}</a>{{if .Line}}<span class="ref-line">{{.Line}}</span>{{end}}{{else}}nothing yet{{end}}</dd></div>
 </dl>
-{{if .Related}}<h3>Related</h3><p class="chips">{{range .Related}}<a class="chip mono" href="{{.Href}}">{{.Title}}</a>{{end}}</p>{{end}}
+{{if .Related}}<h3>Related</h3><p class="chips">{{range .Related}}<a class="chip mono" href="{{.Href}}" data-memory-record="{{.ID}}">{{.Title}}</a>{{end}}</p>{{end}}
 {{end}}{{else}}
 <h2 id="record-title" class="record-title">Record</h2>
 <p class="muted">{{if $m.RecordError}}{{$m.RecordError}}{{else}}Search, or pick a decision or an index entry, to see its claim, provenance and supersession.{{end}}</p>
 {{end}}
 </aside>
-</div>
-{{end}}
-</div>
 {{end}}

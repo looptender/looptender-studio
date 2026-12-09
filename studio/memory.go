@@ -44,6 +44,7 @@ type StoreTabView struct {
 }
 
 type ResultView struct {
+	ID       string
 	Href     string
 	Title    string
 	Summary  string
@@ -62,23 +63,26 @@ type DueView struct {
 }
 
 type LinkView struct {
-	Href  string
-	Title string
-	Date  string
-	Line  string
+	ID       string
+	Href     string
+	Title    string
+	Date     string
+	Line     string
+	Selected bool
 }
 
 type RecordView struct {
-	ID           string
-	Kind         string
-	Status       string
-	Title        string
-	Claim        string
-	Words        string
-	Provenance   []Cell
-	Supersedes   []LinkView
-	SupersededBy []LinkView
-	Related      []LinkView
+	ID              string
+	Kind            string
+	Status          string
+	Title           string
+	Claim           string
+	ClaimParagraphs []string
+	Words           string
+	Provenance      []Cell
+	Supersedes      []LinkView
+	SupersededBy    []LinkView
+	Related         []LinkView
 }
 
 type memoryQuery struct {
@@ -213,7 +217,7 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *
 			})
 		}
 		for _, e := range idx.Entries {
-			v.Index = append(v.Index, LinkView{Href: memoryHref(v.Project, q.q, e.ID), Title: e.Title, Line: e.Line})
+			v.Index = append(v.Index, LinkView{ID: e.ID, Href: memoryHref(v.Project, q.q, e.ID), Title: e.Title, Line: e.Line})
 		}
 	}
 	var due MemoryDue
@@ -227,7 +231,7 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *
 	var decisions MemoryDecisions
 	if decodeInto(&decisions)(m.decisions(ctx)) == nil {
 		for _, d := range decisions.Items {
-			v.Decisions = append(v.Decisions, LinkView{Href: memoryHref(v.Project, q.q, d.ID), Title: d.Title, Date: dateText(d.DecidedAt)})
+			v.Decisions = append(v.Decisions, LinkView{ID: d.ID, Href: memoryHref(v.Project, q.q, d.ID), Title: d.Title, Date: dateText(d.DecidedAt)})
 		}
 	}
 	selected := q.record
@@ -242,6 +246,7 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *
 			}
 			for _, r := range recall.Results {
 				v.Results = append(v.Results, ResultView{
+					ID:       r.ID,
 					Href:     memoryHref(v.Project, q.q, r.ID),
 					Title:    r.Title,
 					Summary:  r.Summary,
@@ -253,9 +258,32 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *
 		}
 	}
 	if selected != "" {
+		for i := range v.Index {
+			v.Index[i].Selected = v.Index[i].ID == selected
+		}
+		for i := range v.Decisions {
+			v.Decisions[i].Selected = v.Decisions[i].ID == selected
+		}
 		var rec MemoryRecord
 		if err := decodeInto(&rec)(m.record(ctx, selected)); err != nil {
 			v.RecordError = "No record " + selected + "."
+		} else {
+			v.Record = recordView(rec, v.Project, q.q)
+		}
+	}
+	return v
+}
+
+func buildMemoryRecord(ctx context.Context, b Backend, q memoryQuery) *MemoryView {
+	m, ok := memoryOpsFor(b, q.project)
+	if !ok {
+		return &MemoryView{}
+	}
+	v := &MemoryView{Available: true, Project: q.project, Query: q.q}
+	if q.record != "" {
+		var rec MemoryRecord
+		if err := decodeInto(&rec)(m.record(ctx, q.record)); err != nil {
+			v.RecordError = "No record " + q.record + "."
 		} else {
 			v.Record = recordView(rec, v.Project, q.q)
 		}
@@ -276,21 +304,47 @@ func dueView(d DueItem, now time.Time) DueView {
 	return v
 }
 
+func splitParagraphs(text string) []string {
+	normalized := strings.ReplaceAll(text, "\r\n", "\n")
+	var out []string
+	var buf []string
+	flush := func() {
+		if len(buf) == 0 {
+			return
+		}
+		p := strings.TrimSpace(strings.Join(buf, "\n"))
+		if p != "" {
+			out = append(out, p)
+		}
+		buf = nil
+	}
+	for _, line := range strings.Split(normalized, "\n") {
+		if strings.TrimSpace(line) == "" {
+			flush()
+			continue
+		}
+		buf = append(buf, strings.TrimRight(line, " \t"))
+	}
+	flush()
+	return out
+}
+
 func recordView(r MemoryRecord, project, q string) *RecordView {
 	links := func(refs []RecordRef) []LinkView {
 		var out []LinkView
 		for _, x := range refs {
-			out = append(out, LinkView{Href: memoryHref(project, q, x.ID), Title: x.Title, Line: x.Summary})
+			out = append(out, LinkView{ID: x.ID, Href: memoryHref(project, q, x.ID), Title: x.Title, Line: x.Summary})
 		}
 		return out
 	}
 	return &RecordView{
-		ID:     r.ID,
-		Kind:   r.Kind,
-		Status: r.Status,
-		Title:  r.Title,
-		Claim:  r.Claim,
-		Words:  r.Words,
+		ID:              r.ID,
+		Kind:            r.Kind,
+		Status:          r.Status,
+		Title:           r.Title,
+		Claim:           r.Claim,
+		ClaimParagraphs: splitParagraphs(r.Claim),
+		Words:           r.Words,
 		Provenance: []Cell{
 			{Label: "Source", Value: r.Provenance.Source},
 			{Label: "Recorded", Value: r.Provenance.RecordedAt.UTC().Format("2006-01-02 15:04") + " UTC", Class: "mono"},

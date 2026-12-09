@@ -140,6 +140,137 @@ var memoryRecords = []memoryRecord{
 			},
 		},
 	},
+	{
+		summary: "Shared owner rules covering branches, commits, public fixtures and merge gates.",
+		line:    "reference 2026-12-08: shared owner rules for branches, public fixtures, merge gates and review replies",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "shared-owner-rules-record", Kind: "reference", Status: "current",
+			Title: "Shared owner rules record",
+			Claim: "Canonical rules live at /home/example/workspace/example-project/docs/governance/SHARED_OWNER_RULES_AND_CHECKLIST.md and apply to every lane working on this repository.\n\nBranch and commit hygiene:\n- Sign off every commit with the contributor identity and keep Conventional Commit titles.\n- Never force-push to main, never squash merge, and never include AI attribution trailers.\n- Keep runtime state outside the checkout and never commit personal filesystem paths.\n\nPull request and review discipline:\n- Every required check must pass on the current head commit against the current base branch.\n- Name each review finding in its own words, describe the exact fix and cite the commit SHA.\n- Pin merges to the checked head commit so nothing pushed in between lands unchecked.\n\nFixture and documentation boundaries:\n- Use fictional loops, thread identifiers, hostnames and example.com addresses everywhere.\n- Update README.md in the same pull request whenever user-facing behavior or setup changes.\n- Distinguish compilation checks, fixture execution and live acceptance explicitly in every report.\n\nEscalation and holds:\n- Stop and pause win over every other rule on the next supervision check.\n- Unknown errors never trigger failover and always hold for a person to inspect.\n- Refusals and policy blocks never cause a move to another model or account.",
+			Words: "keep every lane aligned to /home/example/workspace/example-project/docs/governance/SHARED_OWNER_RULES_AND_CHECKLIST.md\nnever guess on a hold",
+			Provenance: studio.Provenance{
+				Source: "owner rules ledger", RecordedAt: day("2026-12-08T09:30:00Z"), By: "coordinator",
+				File: "/home/example/workspace/example-project/docs/governance/SHARED_OWNER_RULES_AND_CHECKLIST.md", Digest: "sha256:88f1c9a0e4b7d2136c5e0f41b9a2d8c7",
+			},
+			Related: []studio.RecordRef{
+				ref("review-level-standard", "Review level is standard", ""),
+				ref("calm-by-default", "Calm by default", ""),
+			},
+		},
+	},
+	{
+		summary: "Coordinator handoffs report by pointer in at most five lines.",
+		line:    "reference 2026-11-18: lanes report by pointer with path, commit and checks run",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "lane-handoff-pointer", Kind: "reference", Status: "current",
+			Title: "Lane handoff pointer convention",
+			Claim: "Each lane reports with a pointer path, pull request link, head commit and checks actually run.",
+			Provenance: studio.Provenance{
+				Source: "project docs", RecordedAt: day("2026-11-18T11:00:00Z"), By: "coordinator",
+				File: "lane-handoff-pointer.md", Digest: "sha256:1b4e…90d2",
+			},
+		},
+	},
+	{
+		summary: "Pause and stop controls win over every supervision rule on the next check.",
+		line:    "reference 2026-11-19: stop and pause always win on the next check",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "pause-stop-precedence", Kind: "reference", Status: "current",
+			Title: "Pause and stop precedence",
+			Claim: "Stop and pause controls win over every other supervision rule on the next check.",
+			Provenance: studio.Provenance{
+				Source: "project docs", RecordedAt: day("2026-11-19T13:15:00Z"), By: "coordinator",
+				File: "pause-stop-precedence.md", Digest: "sha256:2c5f…81e3",
+			},
+		},
+	},
+	{
+		summary: "Structured signals only; unclassified failures become unknown and hold.",
+		line:    "reference 2026-11-21: structured error signals only; unknown holds for a person",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "structured-signals-only", Kind: "reference", Status: "current",
+			Title: "Structured error signals only",
+			Claim: "Limit and error detection reads only exit codes, JSON fields, HTTP status and provider status output.",
+			Provenance: studio.Provenance{
+				Source: "project docs", RecordedAt: day("2026-11-21T09:40:00Z"), By: "coordinator",
+				File: "structured-signals-only.md", Digest: "sha256:3d60…72f4",
+			},
+		},
+	},
+	{
+		summary: "Stacked pull requests merge from the bottom up after each retarget passes CI.",
+		line:    "reference 2026-11-22: merge stacked pull requests bottom-up after retargeted CI passes",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "stacked-pr-discipline", Kind: "reference", Status: "current",
+			Title: "Stacked pull request discipline",
+			Claim: "Merge stacked pull requests from the bottom up after waiting for the next branch to retarget and pass checks.",
+			Provenance: studio.Provenance{
+				Source: "project docs", RecordedAt: day("2026-11-22T15:20:00Z"), By: "coordinator",
+				File: "stacked-pr-discipline.md", Digest: "sha256:4e71…6305",
+			},
+		},
+	},
+	{
+		summary: "Loopback panels require explicit --allow-changes before mutating controls appear.",
+		line:    "reference 2026-11-23: mutating panel controls stay gated behind --allow-changes",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "panel-change-gate", Kind: "reference", Status: "current",
+			Title: "Panel change gate",
+			Claim: "Studio stays read-only until a person starts the panel with --allow-changes.",
+			Provenance: studio.Provenance{
+				Source: "project docs", RecordedAt: day("2026-11-23T10:05:00Z"), By: "coordinator",
+				File: "panel-change-gate.md", Digest: "sha256:5f82…5416",
+			},
+		},
+	},
+	{
+		summary: "Ask turns run headless with read-only tools and keep no provider session.",
+		line:    "reference 2026-11-24: Ask uses read-only tools with no retained provider session",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "ask-readonly-boundary", Kind: "reference", Status: "current",
+			Title: "Ask read-only boundary",
+			Claim: "Ask runs only when a person types a question locally, with built-in provider tools disabled.",
+			Provenance: studio.Provenance{
+				Source: "project docs", RecordedAt: day("2026-11-24T17:45:00Z"), By: "coordinator",
+				File: "ask-readonly-boundary.md", Digest: "sha256:6093…4527",
+			},
+		},
+	},
+	{
+		summary: "Owned schedules start disabled and activate only at a reviewed revision.",
+		line:    "reference 2026-11-25: owned schedules require a reviewed revision before enabling",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "owned-schedule-review", Kind: "reference", Status: "current",
+			Title: "Owned schedule review gate",
+			Claim: "Owned schedules are created disabled, spaced at least 15 minutes apart, and hold on unknown outcomes.",
+			Provenance: studio.Provenance{
+				Source: "project docs", RecordedAt: day("2026-11-25T12:10:00Z"), By: "coordinator",
+				File: "owned-schedule-review.md", Digest: "sha256:71a4…3638",
+			},
+		},
+	},
+	{
+		summary: "Fictional example.com addresses and synthetic IDs keep public fixtures safe.",
+		line:    "reference 2026-11-26: keep public fixtures free of real paths, tokens and transcripts",
+		indexed: true,
+		record: studio.MemoryRecord{
+			ID: "public-fixture-hygiene", Kind: "reference", Status: "current",
+			Title: "Public fixture hygiene",
+			Claim: "Use fictional loops, thread IDs, hostnames and example.com addresses across all tests and docs.",
+			Provenance: studio.Provenance{
+				Source: "project docs", RecordedAt: day("2026-11-26T08:50:00Z"), By: "coordinator",
+				File: "public-fixture-hygiene.md", Digest: "sha256:82b5…2749",
+			},
+		},
+	},
 }
 
 func memoryReply(v any) (json.RawMessage, error) {

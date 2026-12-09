@@ -87,6 +87,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.page(w, r, views[path])
 	case path == "/board":
 		h.board(w, r)
+	case path == "/memory/record":
+		h.memoryRecord(w, r)
 	case path == "/events":
 		h.events(w, r)
 	case strings.HasPrefix(path, "/assets/"):
@@ -234,6 +236,15 @@ func (h *handler) page(w http.ResponseWriter, r *http.Request, view string) {
 func (h *handler) board(w http.ResponseWriter, r *http.Request) {
 	snap, err := h.read(r.Context())
 	h.write(w, "live", h.build(r.Context(), requestFor(r.URL.Query().Get("view"), r), snap, err))
+}
+
+func (h *handler) memoryRecord(w http.ResponseWriter, r *http.Request) {
+	p := Page{
+		View:   "memory",
+		Title:  titles["memory"],
+		Memory: buildMemoryRecord(r.Context(), h.backend, parseMemoryQuery(r.URL.Query())),
+	}
+	h.write(w, "memory-record", p)
 }
 
 func (h *handler) write(w http.ResponseWriter, name string, p Page) {
