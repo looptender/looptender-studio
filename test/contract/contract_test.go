@@ -38,9 +38,17 @@ func TestValidateAcceptsTheContractExample(t *testing.T) {
 	if err := s.Validate("accountReauthAttemptRequest", []byte(reauthReq)); err != nil {
 		t.Fatalf("valid accountReauthAttemptRequest refused: %v", err)
 	}
-	reauthConnect := `{"id":"0123456789abcdef0123456789abcdef","accountId":"acct-3","provider":"codex","state":"running","expiresAt":"2026-12-08T09:10:00Z","authorizationUrl":"https://auth.example.com/login"}`
+	reauthConnect := `{"id":"0123456789abcdef0123456789abcdef","accountId":"acct-3","provider":"codex","state":"waiting","expiresAt":"2026-12-08T09:10:00Z","authorizationUrl":"https://auth.example.com/login","signInURL":"https://auth.example.com/login"}`
 	if err := s.Validate("accountConnect", []byte(reauthConnect)); err != nil {
 		t.Fatalf("valid accountConnect refused: %v", err)
+	}
+	refreshReq := `{"account":"acct-1"}`
+	if err := s.Validate("accountRefreshRequest", []byte(refreshReq)); err != nil {
+		t.Fatalf("valid accountRefreshRequest refused: %v", err)
+	}
+	s5Loop := `{"key":"k-1","name":"example-api","state":"supervising","phrase":"Supervising","reason":"Working.","needsYou":false,"supervisor":"answering","can":["pause","stop"],"lanes":{"availability":"none","items":[],"omitted":0,"usage":"not_reported"},"inactive":false,"archived":false,"ignored":false,"limits":[{"label":"Send allowance","phrase":"10 of 200 used","used":10,"max":200}],"buildFreshness":{"state":"fresh","text":"Current build","running":"v0.5.0","installed":"v0.5.0"},"assignments":{"availability":"available","coverage":"complete","revision":1,"text":"Tracked."},"repository":{"path":"~/work/example-app","url":"https://github.com/example-org/example-app"}}`
+	if err := s.Validate("loop", []byte(s5Loop)); err != nil {
+		t.Fatalf("valid S5 loop refused: %v", err)
 	}
 	chkMeta := `{"atTurnBoundary":true,"suggestCheckpoint":true,"suggestReason":"Account usage has reached its 15% personal reserve.","reserveStatus":"at_reserve","reservePercent":15,"lastCheckpointId":"chk-123456","lastCheckpointAt":"2026-12-08T09:05:00Z"}`
 	if err := s.Validate("laneCheckpointMeta", []byte(chkMeta)); err != nil {

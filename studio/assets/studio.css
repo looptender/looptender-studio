@@ -977,6 +977,10 @@ td.limit,
 
 .ld-state {
   margin: 4px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .ld-reason {
@@ -1081,8 +1085,106 @@ td.limit,
 
 .ld-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: 24px;
+}
+
+.ld-limits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ld-limit {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px var(--space-2);
+  padding: 7px 0;
+  border-top: 1px solid var(--line-soft);
+  font-size: 13.5px;
+}
+
+.ld-limit:first-child {
+  border-top: 0;
+}
+
+.ld-limit-label {
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.ld-limit-phrase {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ld-limit.limit .ld-limit-phrase {
+  color: var(--limit);
+  font-weight: 600;
+}
+
+.ld-limit.muted .ld-limit-phrase {
+  color: var(--muted);
+}
+
+.ld-limit-effect {
+  flex-basis: 100%;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.ld-meta-block {
+  display: grid;
+  gap: 6px;
+}
+
+.ld-meta-line {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 13.5px;
+}
+
+.ld-meta-mono {
+  font: 400 12px/1.4 var(--mono);
+  color: var(--muted);
+}
+
+.ld-meta-detail {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.ld-repo-path {
+  margin: 0;
+  font: 400 12.5px/1.45 var(--mono);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.ld-repo-paths {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  font: 400 12.5px/1.45 var(--mono);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.bulk-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .ask {
@@ -1627,6 +1729,13 @@ dialog h2 {
   color: var(--fg);
 }
 
+.review-summary {
+  margin: 0 0 var(--space-2);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--fg);
+}
+
 .review-lines {
   margin: 0;
   padding-left: 1.1rem;
@@ -1635,6 +1744,27 @@ dialog h2 {
 
 .review-lines li + li {
   margin-top: var(--space-1);
+}
+
+.review-details {
+  margin-top: var(--space-2);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.review-details summary {
+  cursor: pointer;
+  user-select: none;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.review-details summary:hover {
+  color: var(--fg);
+}
+
+.review-details .review-lines {
+  margin-top: var(--space-2);
 }
 
 .review-result:empty {
@@ -1975,6 +2105,16 @@ body[data-person="false"] .wc-open-btn,
 body[data-mode="remote"] .accounts-routing,
 body[data-mode="remote"] .account-actions,
 body[data-person="false"] .account-actions,
+body[data-changes="controls"] .account-actions,
+body[data-changes="off"] .account-actions,
+body[data-mode="remote"] .ghost-refresh,
+body[data-person="false"] .ghost-refresh,
+body[data-changes="controls"] .ghost-refresh,
+body[data-changes="off"] .ghost-refresh,
+body[data-mode="remote"] .ld-ignore-btn,
+body[data-person="false"] .ld-ignore-btn,
+body[data-changes="controls"] .ld-ignore-btn,
+body[data-changes="off"] .ld-ignore-btn,
 body[data-mode="remote"] .drag-handle,
 body[data-mode="remote"] .reserve-slider,
 body[data-mode="remote"] .reserve-save,
@@ -3424,6 +3564,66 @@ table.accounts tbody tr.drag-over > * {
   }
 }
 
+
+.read-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.ghost-refresh {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.45;
+  transition: opacity 140ms ease-out, color 140ms ease-out, background-color 140ms ease-out;
+}
+
+.ghost-refresh svg {
+  width: 14px;
+  height: 14px;
+}
+
+table.accounts tbody tr:hover .ghost-refresh,
+.ghost-refresh:hover:not(:disabled),
+.ghost-refresh:focus-visible,
+.ghost-refresh[data-refreshing="true"] {
+  opacity: 1;
+  color: var(--fg);
+}
+
+.ghost-refresh:hover:not(:disabled),
+.ghost-refresh:focus-visible {
+  background: var(--bg-quiet);
+}
+
+.ghost-refresh[data-refreshing="true"] svg {
+  animation: studio-spin 700ms linear infinite;
+}
+
+@keyframes studio-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (hover: none) {
+  .ghost-refresh {
+    opacity: 0.72;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ghost-refresh[data-refreshing="true"] svg {
+    animation: none;
+  }
+}
 
 .account-actions {
   display: inline-flex;

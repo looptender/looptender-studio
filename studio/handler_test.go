@@ -376,7 +376,7 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 		`class="drag-handle" draggable="true"`,
 		`min="0" max="50" step="5" value="15"`,
 		`aria-label="Personal usage reserve for claude-a"`,
-		`data-account-action="refresh_quota"`,
+		`data-account-refresh`,
 		`aria-label="Refresh quota for claude-a"`,
 		`data-account-action="reauth"`,
 		`aria-label="Re-auth codex-a"`,
@@ -386,6 +386,12 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("/accounts lacks %q", want)
 		}
+	}
+	if strings.Contains(body, `data-account-action="refresh_quota"`) {
+		t.Errorf("/accounts should not render modal refresh_quota button")
+	}
+	if strings.Contains(body, `aria-label="Re-auth antigravity-a"`) {
+		t.Errorf("/accounts must not render Re-auth for canReauth=false account")
 	}
 	if strings.Contains(body, `data-account-id="acct-1" draggable="true"`) {
 		t.Errorf("/accounts row must not be draggable")
@@ -412,9 +418,15 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 func TestLoopDetailRendersRoutePinControls(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	apiBody := get(t, h, "/?loop=k-api").Body.String()
-	for _, want := range []string{`data-route-mode="standard"`, "Follows default route order", `data-action="own"`, "Pin to own list…"} {
+	for _, want := range []string{`data-route-mode="standard"`, "Follows default route order", `data-action="own"`, "Pin to own list…", `data-action="pause" data-key="all"`, `data-action="stop" data-key="all"`, `data-loop-limits`, `data-loop-freshness`, `data-loop-assignments`, `data-loop-repository`, `https://github.com/example-org/example-app`, `~/work/example-app`, `data-action="ignore"`} {
 		if !strings.Contains(apiBody, want) {
 			t.Errorf("/?loop=k-api lacks %q", want)
+		}
+	}
+	archiveBody := get(t, h, "/?loop=k-2025").Body.String()
+	for _, want := range []string{`data-loop-ignored`, `data-action="unignore"`} {
+		if !strings.Contains(archiveBody, want) {
+			t.Errorf("/?loop=k-2025 lacks %q", want)
 		}
 	}
 	docsBody := get(t, h, "/?loop=k-docs").Body.String()

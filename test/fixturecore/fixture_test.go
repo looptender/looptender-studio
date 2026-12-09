@@ -656,13 +656,22 @@ func TestAccountsRefreshQuotaAndReauthLifecycle(t *testing.T) {
 		return resp, b
 	}
 
-	resp, raw := postJSON("/accounts/prepare", `{"action":"refresh_quota","account":"acct-1"}`, "form-session-1")
+	resp, raw := postJSON("/accounts/refresh", `{"account":"acct-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"done"`) {
+		t.Fatalf("direct refresh = %d %s", resp.StatusCode, raw)
+	}
+	resp, _ = postJSON("/accounts/refresh", `{"account":"acct-missing"}`, "form-session-1")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown direct refresh = %d, want 404", resp.StatusCode)
+	}
+
+	resp, raw = postJSON("/accounts/prepare", `{"action":"refresh_quota","account":"acct-1"}`, "form-session-1")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("prepare refresh_quota = %d %s", resp.StatusCode, raw)
 	}
 	var prep studio.ChangeReply
-	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil || len(prep.Preview.Lines) == 0 || !strings.Contains(prep.Preview.Lines[0][0].T, "Reviewed CLI context:") {
-		t.Fatalf("expected reviewed CLI context preview, got %s", raw)
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil || prep.Preview.Summary == "" || len(prep.Preview.Lines) == 0 || len(prep.Preview.Details) == 0 || !strings.Contains(prep.Preview.Lines[0][0].T, "Reviewed CLI context:") {
+		t.Fatalf("expected summary, reviewed CLI context and details preview, got %s", raw)
 	}
 	resp, raw = postJSON("/accounts/confirm", `{"action":"refresh_quota"}`, prep.Preview.Form)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"done"`) {
@@ -673,27 +682,32 @@ func TestAccountsRefreshQuotaAndReauthLifecycle(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("prepare reauth = %d %s", resp.StatusCode, raw)
 	}
-	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil || prep.Preview.AttemptID == "" {
-		t.Fatalf("expected attemptId in reauth preview, got %s", raw)
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil || prep.Preview.AttemptID == "" || prep.Preview.Summary == "" || len(prep.Preview.Details) == 0 {
+		t.Fatalf("expected attemptId, summary and details in reauth preview, got %s", raw)
 	}
 	resp, raw = postJSON("/accounts/confirm", `{"action":"reauth"}`, prep.Preview.Form)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("confirm reauth = %d %s", resp.StatusCode, raw)
 	}
 	var started studio.ChangeReply
-	if err := json.Unmarshal(raw, &started); err != nil || started.Connect == nil || started.Connect.State != "running" {
-		t.Fatalf("expected running connect state, got %s", raw)
+	if err := json.Unmarshal(raw, &started); err != nil || started.Connect == nil || started.Connect.State != "waiting" || started.Connect.SignInURL == "" {
+		t.Fatalf("expected waiting connect state with signInURL, got %s", raw)
 	}
 	valid(t, "accountConnect")(json.Marshal(started.Connect))
 
 	statusBody := `{"account":"acct-3","attemptId":"` + started.Connect.ID + `"}`
 	resp, raw = postJSON("/accounts/reauth/status", statusBody, "form-session-1")
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"running"`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"waiting"`) || !strings.Contains(string(raw), `"signInURL"`) {
 		t.Fatalf("reauth status = %d %s", resp.StatusCode, raw)
 	}
 	resp, raw = postJSON("/accounts/reauth/cancel", statusBody, "form-session-1")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"cancelled"`) {
 		t.Fatalf("reauth cancel = %d %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = postJSON("/accounts/prepare", `{"action":"reauth","account":"acct-5"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"refused"`) {
+		t.Fatalf("canReauth=false account reauth = %d %s", resp.StatusCode, raw)
 	}
 
 	resp, _ = postJSON("/accounts/prepare", `{"action":"refresh_quota","account":"acct-missing"}`, "form-session-1")
@@ -702,15 +716,84 @@ func TestAccountsRefreshQuotaAndReauthLifecycle(t *testing.T) {
 	}
 
 	c.SetPerson(false)
+	resp, _ = postJSON("/accounts/refresh", `{"account":"acct-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-person direct refresh = %d, want 403", resp.StatusCode)
+	}
 	resp, _ = postJSON("/accounts/prepare", `{"action":"reauth","account":"acct-3"}`, "form-session-1")
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("non-person reauth = %d, want 403", resp.StatusCode)
 	}
 	c.SetPerson(true)
 	c.SetChanges("remote")
+	resp, _ = postJSON("/accounts/refresh", `{"account":"acct-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("remote direct refresh = %d, want 403", resp.StatusCode)
+	}
 	resp, _ = postJSON("/accounts/prepare", `{"action":"refresh_quota","account":"acct-1"}`, "form-session-1")
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("remote refresh_quota = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestS5BulkControlsAndIgnoreLifecycle(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+	srv := httptest.NewServer(c.API())
+	defer srv.Close()
+	postJSON := func(path, body, form string) (*http.Response, []byte) {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Keepgoing-Form", form)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, b
+	}
+
+	resp, raw := postJSON("/loops/all/prepare", `{"action":"pause"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("prepare pause all = %d %s", resp.StatusCode, raw)
+	}
+	var prep studio.ChangeReply
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil || prep.Preview.Key != "all" {
+		t.Fatalf("expected bulk preview, got %s", raw)
+	}
+	resp, raw = postJSON("/loops/all/confirm", `{"action":"pause"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"done"`) {
+		t.Fatalf("confirm pause all = %d %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = postJSON("/loops/k-api/prepare", `{"action":"ignore"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("prepare ignore = %d %s", resp.StatusCode, raw)
+	}
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("expected ignore preview, got %s", raw)
+	}
+	resp, raw = postJSON("/loops/k-api/confirm", `{"action":"ignore"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"done"`) {
+		t.Fatalf("confirm ignore = %d %s", resp.StatusCode, raw)
+	}
+
+	c.SetChanges("controls")
+	resp, _ = postJSON("/loops/k-api/prepare", `{"action":"unignore"}`, "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("controls-only unignore = %d, want 403", resp.StatusCode)
+	}
+	c.SetChanges("all")
+	resp, raw = postJSON("/loops/k-api/prepare", `{"action":"unignore"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("prepare unignore = %d %s", resp.StatusCode, raw)
+	}
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("expected unignore preview, got %s", raw)
+	}
+	resp, raw = postJSON("/loops/k-api/confirm", `{"action":"unignore"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"done"`) {
+		t.Fatalf("confirm unignore = %d %s", resp.StatusCode, raw)
 	}
 }
 
