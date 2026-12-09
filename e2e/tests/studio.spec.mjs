@@ -1878,3 +1878,180 @@ for (const scheme of ["light", "dark"]) {
     }
   });
 }
+
+test("S3 routes screen renders standard routes, what-if preview with zero side effects, and local person edits", async ({ page, request }) => {
+  await open(page, request, "routes");
+  await expect(page.locator("h1")).toHaveText("Routes");
+  await expect(page.locator('.side-nav a[href="routes"]')).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("[data-routes-timing-chip]")).toHaveText("Timing switch on");
+  await expect(page.locator('[data-standard-rank="1"]')).toContainText("Claude Code · claude-opus-5-5");
+  await expect(page.locator('[data-route-loop="k-api"]')).toContainText("Following standard");
+  await expect(page.locator('[data-route-loop="k-docs"]')).toContainText("Own route list");
+
+  let postCountDuringPreview = 0;
+  const trackPost = (req) => {
+    if (req.method() === "POST" && req.url().includes("/routes")) {
+      postCountDuringPreview += 1;
+    }
+  };
+  page.on("request", trackPost);
+  await page.locator('[data-rp-limited] input[value="1"]').check();
+  await page.locator("[data-rp-run]").click();
+  await expect(page.locator("[data-rp-verdict]")).toContainText("Switches to rank #2");
+  expect(postCountDuringPreview).toBe(0);
+  page.off("request", trackPost);
+
+  const csrfHeaders = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().includes("/api/v2/routes/")) {
+      csrfHeaders.push(req.headers()["x-keepgoing-form"] || "");
+    }
+  });
+
+  await page.locator('[data-routes-timing-action="timing_off"]').click();
+  const dialog = page.locator("#review");
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#review-title")).toContainText("Turn device timing switch off");
+  await page.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("[data-routes-timing-chip]")).toHaveText("Timing switch off");
+
+  await page.locator('[data-standard-rank="1"] [data-route-toggle="off"]').click();
+  await expect(dialog).toBeVisible();
+  await page.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('[data-standard-rank="1"]')).toContainText("Off");
+
+  await page.locator('[data-loop-reserve-input="k-api"]').fill("25");
+  await page.locator('[data-loop-reserve-save="k-api"]').click();
+  await expect(dialog).toBeVisible();
+  await page.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('[data-route-loop="k-api"]')).toContainText("25% reserve");
+
+  expect(csrfHeaders.length).toBeGreaterThanOrEqual(6);
+  for (const h of csrfHeaders) {
+    expect(h).not.toBe("");
+  }
+});
+
+test("S3 routes hides write actions in remote, controls-only, and non-person sessions while keeping preview", async ({ page, request }) => {
+  for (const setup of [
+    "/fixture/changes?value=remote",
+    "/fixture/changes?value=controls",
+    "/fixture/person?value=false",
+  ]) {
+    await request.post("/fixture/reset");
+    await request.post(setup);
+    await page.goto(studio + "routes");
+    await expect(page.locator('[data-standard-rank="1"]')).toBeVisible();
+    await expect(page.locator("[data-routes-timing-action]")).toHaveCount(0);
+    await expect(page.locator("[data-route-move]")).toHaveCount(0);
+    await expect(page.locator("[data-route-toggle]")).toHaveCount(0);
+    await expect(page.locator("[data-loop-route-action]")).toHaveCount(0);
+    await expect(page.locator("[data-loop-allowance-save]")).toHaveCount(0);
+    await expect(page.locator("[data-loop-reserve-save]")).toHaveCount(0);
+    await page.locator('[data-rp-limited] input[value="1"]').check();
+    await page.locator("[data-rp-run]").click();
+    await expect(page.locator("[data-rp-verdict]")).toContainText("Switches to rank #2");
+  }
+});
+
+test("S4 approvals in Needs you wires grant presence note, prompt-free withdraw/reject, fail-closed presence, and remote hiding", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/approvals?state=pending");
+  await page.goto(studio);
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+
+  const enrollRow = page.locator('li.need.approval[data-approval-subkind="enroll"]');
+  const withdrawRow = page.locator('li.need.approval[data-approval-subkind="withdraw"]');
+  const handoffRow = page.locator('li.need.approval[data-approval-kind="handoff"]');
+  await expect(enrollRow).toBeVisible();
+  await expect(withdrawRow).toBeVisible();
+  await expect(handoffRow).toBeVisible();
+
+  const drawer = page.locator("[data-approvals-drawer]");
+  await expect(drawer).toBeVisible();
+  await drawer.locator("summary").click();
+  await expect(drawer).toContainText("OS user presence available");
+
+  const dialog = page.locator("#review");
+  await enrollRow.locator('button[data-approval-action="approve"]').click();
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#review-presence")).toBeVisible();
+  await expect(page.locator("#review-presence")).toContainText("Touch ID or your system password");
+  await page.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(enrollRow).toHaveCount(0);
+
+  await withdrawRow.locator('button[data-approval-action="approve"]').click();
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#review-presence")).toBeHidden();
+  await page.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(withdrawRow).toHaveCount(0);
+
+  await handoffRow.locator('button[data-approval-action="reject"]').click();
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#review-presence")).toBeHidden();
+  await page.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(handoffRow).toHaveCount(0);
+
+  await request.post("/fixture/reset");
+  await request.post("/fixture/approvals?state=pending");
+  await request.post("/fixture/presence?value=false");
+  await page.goto(studio);
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+
+  const enrollDisabled = page.locator('li.need.approval[data-approval-subkind="enroll"] button[data-approval-action="approve"]');
+  await expect(enrollDisabled).toBeDisabled();
+  await expect(page.locator('li.need.approval[data-approval-subkind="enroll"] [data-approval-note]')).toContainText("OS user-presence helper");
+  await expect(page.locator('li.need.approval[data-approval-subkind="enroll"] button[data-approval-action="reject"]')).toBeEnabled();
+  await expect(page.locator('li.need.approval[data-approval-subkind="withdraw"] button[data-approval-action="approve"]')).toBeEnabled();
+
+  for (const setup of [
+    "/fixture/changes?value=remote",
+    "/fixture/changes?value=controls",
+    "/fixture/person?value=false",
+  ]) {
+    await request.post("/fixture/reset");
+    await request.post("/fixture/approvals?state=pending");
+    await request.post(setup);
+    await page.goto(studio);
+    await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+    await expect(page.locator('li.need.approval')).toHaveCount(3);
+    await expect(page.locator('button[data-approval-action]')).toHaveCount(0);
+  }
+});
+
+for (const scheme of ["light", "dark"]) {
+  test(`S3 routes and S4 approvals have zero overflow and zero axe violations in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const sizes = isPhone(testInfo)
+      ? [{ width: 390, height: 844 }]
+      : [
+          { width: 1440, height: 900 },
+          { width: 1280, height: 800 },
+        ];
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      await open(page, request, "routes");
+      await expect(page.locator('[data-standard-rank="1"]')).toBeVisible();
+      await page.locator('[data-rp-limited] input[value="1"]').check();
+      await page.locator("[data-rp-run]").click();
+      await expect(page.locator("[data-rp-verdict]")).toBeVisible();
+      const routesOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(routesOverflow, `routes ${scheme} ${size.width}x${size.height} overflow`).toBeLessThanOrEqual(0);
+      await noViolations(page);
+
+      await request.post("/fixture/reset");
+      await request.post("/fixture/approvals?state=pending");
+      await page.goto(studio);
+      await expect(page.locator('li.need.approval[data-approval-subkind="enroll"]')).toBeVisible();
+      const approvalsOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(approvalsOverflow, `approvals ${scheme} ${size.width}x${size.height} overflow`).toBeLessThanOrEqual(0);
+      await noViolations(page);
+    }
+  });
+}

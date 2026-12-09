@@ -1,0 +1,137 @@
+{{define "routes"}}
+<div class="wrap">
+<header class="page-head">
+<div>
+<h1>Routes</h1>
+<p class="page-sub" data-routes-sub>Standard route order, switch thresholds, timing, and per-loop arrangements.</p>
+</div>
+<div class="page-head-actions">
+<button type="button" class="btn quiet" id="routes-refresh" data-routes-refresh>{{template "icon" "refresh"}}Refresh</button>
+{{template "ask-button"}}
+</div>
+</header>
+{{if .Routes.Error}}
+<p class="error-line" role="alert">{{.Routes.Error}}</p>
+{{end}}
+<div id="routes-root" class="routes-root" data-routes-root>
+<p class="settings-mode-note" data-routes-mode-note></p>
+
+<section class="routes-section" aria-labelledby="h-routes-timing">
+<div class="routes-timing-bar" data-routes-timing>
+<div class="routes-timing-copy">
+<h2 id="h-routes-timing" class="routes-timing-title">Device timing switch</h2>
+<div class="routes-timing-meta">
+<span class="chip {{.Routes.TimingClass}}" data-routes-timing-chip>{{.Routes.TimingLabel}}</span>
+<span class="muted" data-routes-timing-note>Controls automatic reserve-based route switching across loops on this device.</span>
+</div>
+</div>
+<div class="routes-timing-actions" data-routes-timing-actions></div>
+</div>
+</section>
+
+<section class="routes-section" aria-labelledby="h-routes-standard">
+<div class="section-head">
+<h2 id="h-routes-standard">Standard routes <span class="chip {{.Routes.StandardClass}}" data-routes-standard-chip>{{.Routes.StandardLabel}}</span></h2>
+<span class="muted" data-routes-followers>{{if .Routes.FollowersCount}}{{.Routes.FollowersCount}} following{{end}}</span>
+</div>
+{{if .Routes.StandardProblem}}<p class="error-line" role="alert">{{.Routes.StandardProblem}}</p>{{end}}
+<div data-routes-standard-body>
+{{if .Routes.StandardRoutes}}
+<div class="scroll" tabindex="0" role="region" aria-label="Standard routes">
+<table class="grid routes-table">
+<thead><tr><th scope="col">Rank</th><th scope="col">Route</th><th scope="col">Account</th><th scope="col">Switch at</th><th scope="col">State</th></tr></thead>
+<tbody>
+{{range .Routes.StandardRoutes}}
+<tr{{if .Disabled}} class="muted"{{end}}>
+<td class="num" data-label="Rank">#{{.Rank}}</td>
+<th scope="row" class="name">{{.Provider}} · {{.Model}}{{if .Effort}} <span class="muted">({{.Effort}})</span>{{end}}</th>
+<td data-label="Account">{{.AccountLabel}}</td>
+<td class="num" data-label="Switch at">{{.SwitchAt}}</td>
+<td data-label="State"><span class="chip {{if .Disabled}}muted{{else}}good{{end}}">{{if .Disabled}}Off{{else}}Active{{end}}</span></td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}
+<p class="calm-line">No standard routes configured.</p>
+{{end}}
+</div>
+</section>
+
+<section class="routes-section" aria-labelledby="h-routes-preview">
+<div class="section-head">
+<h2 id="h-routes-preview">What-if plan preview</h2>
+<span class="chip muted">Read-only · no side effects</span>
+</div>
+<div class="routes-preview-panel" data-routes-preview>
+<form class="routes-preview-form" data-routes-preview-form>
+<div class="routes-preview-controls">
+<div class="routes-field">
+<label for="rp-scope">Scope</label>
+<select id="rp-scope" name="scope" data-rp-scope>
+<option value="standard">Standard route order</option>
+{{range .Routes.Loops}}
+<option value="loop:{{.Key}}">Loop: {{.Name}}</option>
+{{end}}
+</select>
+</div>
+<div class="routes-field">
+<label for="rp-host">Host</label>
+<select id="rp-host" name="host" data-rp-host>
+<option value="chat">Chat</option>
+<option value="headless">Headless</option>
+</select>
+</div>
+<fieldset class="routes-limited-group">
+<legend>Simulate at limit</legend>
+<div class="routes-limited-chips" data-rp-limited>
+<label class="rp-rank-check"><input type="checkbox" value="1"><span>#1</span></label>
+<label class="rp-rank-check"><input type="checkbox" value="2"><span>#2</span></label>
+<label class="rp-rank-check"><input type="checkbox" value="3"><span>#3</span></label>
+</div>
+</fieldset>
+<div class="routes-preview-submit">
+<button type="submit" class="btn primary small" data-rp-run>Preview plan</button>
+</div>
+</div>
+</form>
+<div class="routes-preview-result" data-routes-preview-result aria-live="polite">
+<p class="calm-line">Choose a scope and simulate one or more limited ranks to preview failover without changing anything.</p>
+</div>
+</div>
+</section>
+
+<section class="routes-section" aria-labelledby="h-routes-loops">
+<div class="section-head">
+<h2 id="h-routes-loops">Per-loop arrangements</h2>
+</div>
+<div data-routes-loops-body>
+{{if .Routes.Loops}}
+<ul class="routes-loop-list">
+{{range .Routes.Loops}}
+<li class="routes-loop-row" data-route-loop="{{.Key}}">
+<div class="routes-loop-head">
+<div class="routes-loop-title">
+<span class="routes-loop-name">{{.Name}}</span>
+<span class="chip {{.ModeClass}}">{{.ModeLabel}}</span>
+<span class="chip muted">{{.HandoffLabel}}</span>
+</div>
+</div>
+<dl class="schedule-facts">
+<div><dt>First route</dt><dd>{{.FirstSummary}}</dd></div>
+<div><dt>Fallbacks</dt><dd>{{.FallbackCount}}</dd></div>
+<div><dt>Send allowance</dt><dd>{{.SendAllowance}}</dd></div>
+<div><dt>Timing</dt><dd>{{.TimingSummary}}</dd></div>
+</dl>
+</li>
+{{end}}
+</ul>
+{{else}}
+<p class="calm-line">No registered loops.</p>
+{{end}}
+</div>
+</section>
+</div>
+</div>
+{{end}}

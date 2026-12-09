@@ -40,13 +40,25 @@ type Bar struct {
 }
 
 type NeedView struct {
-	Key     string
-	Loop    string
-	Label   string
-	Class   string
-	Age     string
-	Reason  string
-	Actions []ActionView
+	Key              string
+	Loop             string
+	Kind             string
+	Label            string
+	Class            string
+	Age              string
+	Reason           string
+	ActionNote       string
+	Approval         bool
+	ApprovalKind     string
+	ApprovalSubkind  string
+	ApprovalID       string
+	Digest           string
+	Principal        string
+	Generation       uint64
+	Grants           bool
+	RequiresPresence bool
+	Expires          string
+	Actions          []ActionView
 }
 
 type ActionView struct {
@@ -406,11 +418,60 @@ var waitingLabels = map[string]string{
 }
 
 func buildNeed(n Need, now time.Time) NeedView {
+	if n.Kind == "handoff_approval" || n.Kind == "local_claim_approval" {
+		v := NeedView{
+			Key:              n.Key,
+			Loop:             n.Loop,
+			Kind:             n.Kind,
+			Class:            "attn approval",
+			Reason:           n.Reason,
+			ActionNote:       n.ActionNote,
+			Age:              dash,
+			Approval:         true,
+			ApprovalID:       n.ApprovalID,
+			Digest:           n.Digest,
+			Principal:        n.Principal,
+			Generation:       n.Generation,
+			Grants:           n.Grants,
+			RequiresPresence: n.RequiresPresence,
+		}
+		if n.Since != nil {
+			v.Age = age(now, *n.Since)
+		}
+		if n.ExpiresAt != nil {
+			v.Expires = until(now, *n.ExpiresAt)
+		}
+		if n.Kind == "handoff_approval" {
+			v.ApprovalKind = "handoff"
+			v.ApprovalSubkind = n.ApprovalKind
+			if n.ApprovalKind != "" {
+				v.Label = "handoff · " + words(n.ApprovalKind)
+			} else {
+				v.Label = "handoff approval"
+			}
+		} else {
+			v.ApprovalKind = "local_claim"
+			v.ApprovalSubkind = n.ApprovalAction
+			switch n.ApprovalAction {
+			case "enroll":
+				v.Label = "enrollment grant"
+			case "advance":
+				v.Label = "advance owner grant"
+			case "reenroll":
+				v.Label = "re-enrollment grant"
+			case "withdraw":
+				v.Label = "withdraw owner"
+			default:
+				v.Label = "local claim"
+			}
+		}
+		return v
+	}
 	label := waitingLabels[n.Waiting]
 	if label == "" {
 		label = words(n.Kind)
 	}
-	v := NeedView{Key: n.Key, Loop: n.Loop, Label: label, Class: "attn", Reason: n.Reason, Age: dash}
+	v := NeedView{Key: n.Key, Loop: n.Loop, Kind: n.Kind, Label: label, Class: "attn", Reason: n.Reason, Age: dash}
 	if n.Since != nil {
 		v.Age = age(now, *n.Since)
 	}

@@ -83,14 +83,24 @@ type Summary struct {
 }
 
 type Need struct {
-	Key     string     `json:"key"`
-	Loop    string     `json:"loop"`
-	Kind    string     `json:"kind"`
-	Waiting string     `json:"waiting,omitempty"`
-	By      string     `json:"by,omitempty"`
-	Reason  string     `json:"reason"`
-	Since   *time.Time `json:"since,omitempty"`
-	Actions []string   `json:"actions"`
+	Key              string     `json:"key"`
+	Loop             string     `json:"loop"`
+	Kind             string     `json:"kind"`
+	Waiting          string     `json:"waiting,omitempty"`
+	By               string     `json:"by,omitempty"`
+	Reason           string     `json:"reason"`
+	Since            *time.Time `json:"since,omitempty"`
+	Actions          []string   `json:"actions"`
+	ApprovalKind     string     `json:"approvalKind,omitempty"`
+	ApprovalID       string     `json:"approvalId,omitempty"`
+	ApprovalAction   string     `json:"approvalAction,omitempty"`
+	Digest           string     `json:"digest,omitempty"`
+	Principal        string     `json:"principal,omitempty"`
+	Generation       uint64     `json:"generation,omitempty"`
+	Grants           bool       `json:"grants,omitempty"`
+	RequiresPresence bool       `json:"requiresPresence,omitempty"`
+	ExpiresAt        *time.Time `json:"expiresAt,omitempty"`
+	ActionNote       string     `json:"actionNote,omitempty"`
 }
 
 type LoopLimit struct {
@@ -997,4 +1007,249 @@ type SettingsActionRequest struct {
 	Action  string `json:"action"`
 	Kind    string `json:"kind,omitempty"`
 	Enabled *bool  `json:"enabled,omitempty"`
+}
+
+type RoutesBackend interface {
+	Routes(ctx context.Context, identifiers bool) (json.RawMessage, error)
+}
+
+type RouteTimingChange struct {
+	At      *time.Time `json:"at,omitempty"`
+	By      string     `json:"by,omitempty"`
+	Action  string     `json:"action,omitempty"`
+	Summary string     `json:"summary,omitempty"`
+}
+
+type RouteTimingSwitch struct {
+	State   string              `json:"state"`
+	Off     bool                `json:"off"`
+	Can     []string            `json:"can"`
+	History []RouteTimingChange `json:"history"`
+}
+
+type StandardRoute struct {
+	Rank         int      `json:"rank"`
+	ID           string   `json:"id,omitempty"`
+	Provider     string   `json:"provider"`
+	ProviderName string   `json:"providerName"`
+	Model        string   `json:"model"`
+	Effort       string   `json:"effort,omitempty"`
+	Group        string   `json:"group,omitempty"`
+	Enter        string   `json:"enter"`
+	Account      string   `json:"account,omitempty"`
+	AccountLabel string   `json:"accountLabel,omitempty"`
+	ProbeModel   string   `json:"probeModel,omitempty"`
+	SwitchAt     *float64 `json:"switchAt,omitempty"`
+	Disabled     bool     `json:"disabled"`
+}
+
+type StandardRoutes struct {
+	State             string          `json:"state"`
+	Revision          string          `json:"revision,omitempty"`
+	Problem           string          `json:"problem,omitempty"`
+	DefaultRouteOrder bool            `json:"defaultRouteOrder"`
+	Routes            []StandardRoute `json:"routes"`
+	Followers         []string        `json:"followers"`
+	Can               []string        `json:"can"`
+	CanReason         string          `json:"canReason,omitempty"`
+}
+
+type LoopRouteRow struct {
+	Rank         int      `json:"rank"`
+	ID           string   `json:"id,omitempty"`
+	Provider     string   `json:"provider"`
+	ProviderName string   `json:"providerName"`
+	Model        string   `json:"model,omitempty"`
+	Effort       string   `json:"effort,omitempty"`
+	Group        string   `json:"group,omitempty"`
+	Enter        string   `json:"enter"`
+	Source       string   `json:"source"`
+	SwitchAt     *float64 `json:"switchAt,omitempty"`
+	Current      bool     `json:"current"`
+	NotInList    bool     `json:"notInList,omitempty"`
+	Disabled     bool     `json:"disabled"`
+	Healthy      bool     `json:"healthy"`
+}
+
+type LoopSendAllowance struct {
+	Configured bool  `json:"configured"`
+	Used       int64 `json:"used"`
+	Max        int64 `json:"max,omitempty"`
+	Remaining  int64 `json:"remaining,omitempty"`
+	Unreadable bool  `json:"unreadable,omitempty"`
+}
+
+type LoopTimingView struct {
+	Switch            string              `json:"switch"`
+	Own               string              `json:"own"`
+	Active            bool                `json:"active"`
+	ReservePercent    float64             `json:"reservePercent"`
+	Reserve           string              `json:"reserve"`
+	Changes           []RouteTimingChange `json:"changes"`
+	ChangesUnreadable bool                `json:"changesUnreadable,omitempty"`
+}
+
+type SkippedRoute struct {
+	ID     string `json:"id,omitempty"`
+	Reason string `json:"reason"`
+}
+
+type LoopRoutes struct {
+	Key                   string             `json:"key"`
+	Name                  string             `json:"name"`
+	Mode                  string             `json:"mode"`
+	Revision              string             `json:"revision,omitempty"`
+	Problem               string             `json:"problem,omitempty"`
+	ListUnreadable        bool               `json:"listUnreadable,omitempty"`
+	Handoff               string             `json:"handoff"`
+	AllowsNewConversation bool               `json:"allowsNewConversation"`
+	Current               string             `json:"current,omitempty"`
+	First                 *LoopRouteRow      `json:"first,omitempty"`
+	Routes                []LoopRouteRow     `json:"routes"`
+	Skipped               []SkippedRoute     `json:"skipped"`
+	Warnings              []string           `json:"warnings"`
+	SendAllowance         *LoopSendAllowance `json:"sendAllowance,omitempty"`
+	Timing                *LoopTimingView    `json:"timing,omitempty"`
+	Can                   []string           `json:"can"`
+	CanReason             string             `json:"canReason,omitempty"`
+}
+
+type RoutesDoc struct {
+	SchemaVersion int               `json:"schemaVersion"`
+	ReadAt        time.Time         `json:"readAt"`
+	Identifiers   bool              `json:"identifiers"`
+	TimingSwitch  RouteTimingSwitch `json:"timingSwitch"`
+	Standard      StandardRoutes    `json:"standard"`
+	Loops         []LoopRoutes      `json:"loops"`
+	Omitted       int               `json:"omitted"`
+}
+
+type RoutePlanRung struct {
+	ID            string   `json:"id,omitempty"`
+	Rank          int      `json:"rank"`
+	Primary       bool     `json:"primary"`
+	Provider      string   `json:"provider"`
+	AccountHandle string   `json:"accountHandle,omitempty"`
+	AccountLabel  string   `json:"accountLabel,omitempty"`
+	Group         string   `json:"group,omitempty"`
+	Model         string   `json:"model,omitempty"`
+	Effort        string   `json:"effort,omitempty"`
+	Takeover      string   `json:"takeover"`
+	Health        string   `json:"health"`
+	Disabled      bool     `json:"disabled,omitempty"`
+	SwitchAt      float64  `json:"switchAt,omitempty"`
+	UsedPercent   *float64 `json:"usedPercent,omitempty"`
+	Badge         string   `json:"badge"`
+	BadgeTone     string   `json:"badgeTone"`
+	BadgeLabel    string   `json:"badgeLabel"`
+	Reachable     bool     `json:"reachable"`
+	SkipReason    string   `json:"skipReason,omitempty"`
+}
+
+type RoutePlanArmed struct {
+	State       string     `json:"state"`
+	Label       string     `json:"label"`
+	ReadyCount  int        `json:"readyCount"`
+	TotalCount  int        `json:"totalCount"`
+	BackupCount int        `json:"backupCount"`
+	NeedsAction int        `json:"needsAction"`
+	Reason      string     `json:"reason"`
+	ResumesAt   *time.Time `json:"resumesAt,omitempty"`
+}
+
+type RoutePlanSimStep struct {
+	From     string `json:"from,omitempty"`
+	To       string `json:"to,omitempty"`
+	FromRank int    `json:"fromRank"`
+	ToRank   int    `json:"toRank"`
+	Action   string `json:"action"`
+	Reason   string `json:"reason"`
+	Label    string `json:"label"`
+}
+
+type RoutePlanSimulation struct {
+	LimitedRanks []int              `json:"limitedRanks"`
+	LimitedIDs   []string           `json:"limitedIds"`
+	Steps        []RoutePlanSimStep `json:"steps"`
+	Outcome      string             `json:"outcome"`
+	WinnerID     string             `json:"winnerId,omitempty"`
+	WinnerRank   int                `json:"winnerRank,omitempty"`
+	ReturnsAt    *time.Time         `json:"returnsAt,omitempty"`
+	Verdict      string             `json:"verdict"`
+	FixHint      string             `json:"fixHint,omitempty"`
+}
+
+type RoutePlanResult struct {
+	SchemaVersion int                  `json:"schemaVersion"`
+	Scope         string               `json:"scope"`
+	LoopKey       string               `json:"loopKey,omitempty"`
+	LoopName      string               `json:"loopName,omitempty"`
+	UsesStandard  bool                 `json:"usesStandard,omitempty"`
+	Revision      string               `json:"revision,omitempty"`
+	Triggers      string               `json:"triggers"`
+	Ladder        []RoutePlanRung      `json:"ladder"`
+	Armed         RoutePlanArmed       `json:"armed"`
+	Simulation    *RoutePlanSimulation `json:"simulation,omitempty"`
+}
+
+type RoutesPreviewDoc struct {
+	SchemaVersion int             `json:"schemaVersion"`
+	ReadAt        time.Time       `json:"readAt"`
+	Identifiers   bool            `json:"identifiers"`
+	Plan          RoutePlanResult `json:"plan"`
+}
+
+type RouteActionRequest struct {
+	Action           string             `json:"action"`
+	Loop             string             `json:"loop,omitempty"`
+	ID               string             `json:"id,omitempty"`
+	To               int                `json:"to,omitempty"`
+	Order            []string           `json:"order,omitempty"`
+	Disabled         []string           `json:"disabled,omitempty"`
+	SwitchAt         map[string]float64 `json:"switchAt,omitempty"`
+	ExpectedRevision string             `json:"expectedRevision,omitempty"`
+	Allowance        *int64             `json:"allowance,omitempty"`
+	Reserve          *int64             `json:"reserve,omitempty"`
+}
+
+type ApprovalItem struct {
+	Kind             string     `json:"kind"`
+	Subkind          string     `json:"subkind"`
+	ID               string     `json:"id,omitempty"`
+	Key              string     `json:"key,omitempty"`
+	Loop             string     `json:"loop"`
+	Digest           string     `json:"digest"`
+	Principal        string     `json:"principal,omitempty"`
+	Generation       uint64     `json:"generation,omitempty"`
+	Summary          string     `json:"summary"`
+	ActionNote       string     `json:"actionNote,omitempty"`
+	CreatedAt        *time.Time `json:"createdAt,omitempty"`
+	ExpiresAt        *time.Time `json:"expiresAt,omitempty"`
+	Grants           bool       `json:"grants"`
+	RequiresPresence bool       `json:"requiresPresence"`
+	Actions          []string   `json:"actions"`
+	TargetLoop       string     `json:"targetLoop,omitempty"`
+	TargetProvider   string     `json:"targetProvider,omitempty"`
+	TargetThread     string     `json:"targetThread,omitempty"`
+	RequestedBy      string     `json:"requestedBy,omitempty"`
+	ArchiveNote      string     `json:"archiveNote,omitempty"`
+}
+
+type ApprovalsDoc struct {
+	SchemaVersion     int            `json:"schemaVersion"`
+	ReadAt            time.Time      `json:"readAt"`
+	CanApprove        bool           `json:"canApprove"`
+	CanGrant          bool           `json:"canGrant"`
+	PresenceAvailable bool           `json:"presenceAvailable"`
+	PresenceReason    string         `json:"presenceReason,omitempty"`
+	Items             []ApprovalItem `json:"items"`
+	Omitted           int            `json:"omitted,omitempty"`
+}
+
+type ApprovalRequest struct {
+	Kind   string `json:"kind"`
+	Action string `json:"action"`
+	ID     string `json:"id,omitempty"`
+	Key    string `json:"key,omitempty"`
+	Digest string `json:"digest,omitempty"`
 }

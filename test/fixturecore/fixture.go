@@ -66,6 +66,16 @@ type Core struct {
 	notifyKinds         map[string]bool
 	settingsRevision    int
 	settingsForms       map[string]pendingSettings
+	timingOff           bool
+	timingHistory       []studio.RouteTimingChange
+	standardRoutes      []fixtureStandardRoute
+	routesRevision      int
+	loopRoutes          map[string]*fixtureLoopRouteConfig
+	routeForms          map[string]pendingRoute
+	presence            bool
+	presenceReason      string
+	approvals           []studio.ApprovalItem
+	approvalForms       map[string]pendingApproval
 	revisions           map[string]int
 	pending             map[string]pending
 	subscribers         map[chan json.RawMessage]struct{}
@@ -250,6 +260,16 @@ func (c *Core) Reset() {
 	c.notifyKinds = initialNotifyKinds()
 	c.settingsRevision = 0
 	c.settingsForms = map[string]pendingSettings{}
+	c.timingOff = false
+	c.timingHistory = []studio.RouteTimingChange{}
+	c.standardRoutes = initialStandardRoutes()
+	c.routesRevision = 0
+	c.loopRoutes = initialLoopRouteConfigs()
+	c.routeForms = map[string]pendingRoute{}
+	c.presence = true
+	c.presenceReason = ""
+	c.approvals = nil
+	c.approvalForms = map[string]pendingApproval{}
 	c.mu.Unlock()
 	c.broadcast()
 }
@@ -257,13 +277,15 @@ func (c *Core) Reset() {
 func (c *Core) snapshotLocked() studio.Snapshot {
 	hostCopy := c.host
 	hostCopy.Notices = slices.Clone(c.host.Notices)
+	needs := slices.Clone(c.needs)
+	needs = append(needs, c.approvalNeedsLocked()...)
 	s := studio.Snapshot{
 		SchemaVersion: studio.SchemaVersion,
 		ReadAt:        c.now().UTC().Truncate(time.Second),
 		Complete:      true,
 		Build:         Build,
 		Host:          &hostCopy,
-		NeedsYou:      slices.Clone(c.needs),
+		NeedsYou:      needs,
 		Loops:         slices.Clone(c.loops),
 		Accounts:      studio.AccountsPart{State: "available", Complete: true, DefaultRouteOrder: c.defaultRouteOrder, Items: slices.Clone(c.accounts)},
 		Work:          c.workLocked(),
@@ -285,14 +307,14 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 			}
 		}
 	}
-	s.Summary.NeedsYou = len(c.needs)
+	s.Summary.NeedsYou = len(needs)
 	return s
 }
 
 func (c *Core) Info(_ context.Context, _ string) (json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return json.Marshal(studio.Info{SchemaVersion: studio.SchemaVersion, Build: Build, Changes: c.changes, Person: c.person, Presence: false, Form: c.form})
+	return json.Marshal(studio.Info{SchemaVersion: studio.SchemaVersion, Build: Build, Changes: c.changes, Person: c.person, Presence: c.person && c.presence, Form: c.form})
 }
 
 func (c *Core) Snapshot(_ context.Context) (json.RawMessage, error) {

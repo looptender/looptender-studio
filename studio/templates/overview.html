@@ -11,16 +11,22 @@
 {{if .Board.Needs}}
 <ul class="need-list">
 {{range $n := .Board.Needs}}
-<li class="need {{$n.Class}}" data-key="{{$n.Key}}">
-<span class="need-icon">{{template "icon" "pause"}}</span>
+<li class="need {{$n.Class}}" data-key="{{$n.Key}}"{{if $n.Approval}} data-need-kind="{{$n.Kind}}" data-approval-kind="{{$n.ApprovalKind}}" data-approval-subkind="{{$n.ApprovalSubkind}}"{{if $n.ApprovalID}} data-approval-id="{{$n.ApprovalID}}"{{end}}{{if $n.Digest}} data-approval-digest="{{$n.Digest}}"{{end}} data-approval-grants="{{$n.Grants}}" data-requires-presence="{{$n.RequiresPresence}}"{{end}}>
+<span class="need-icon">{{if $n.Approval}}{{if $n.RequiresPresence}}{{template "icon" "lock"}}{{else}}{{template "icon" "check"}}{{end}}{{else}}{{template "icon" "pause"}}{{end}}</span>
 <div class="need-body">
-<div class="need-head"><span class="need-loop">{{$n.Loop}}</span><span class="chip attn">{{$n.Label}}</span>{{if ne $n.Age "—"}}<span class="age">{{$n.Age}}</span>{{end}}</div>
+<div class="need-head"><span class="need-loop">{{$n.Loop}}</span><span class="chip attn">{{$n.Label}}</span>{{if $n.RequiresPresence}}<span class="chip muted">Touch ID / password</span>{{end}}{{if ne $n.Age "—"}}<span class="age">{{$n.Age}}</span>{{end}}{{if $n.Expires}}<span class="age">expires in {{$n.Expires}}</span>{{end}}</div>
 <p class="reason">{{$n.Reason}}</p>
+{{if or $n.Principal $n.ActionNote}}<p class="need-note">{{if $n.Principal}}Principal <code>{{$n.Principal}}</code>{{if $n.Generation}} · gen {{$n.Generation}}{{end}}{{if $n.ActionNote}} · {{end}}{{end}}{{$n.ActionNote}}</p>{{end}}
+{{if $n.Approval}}<p class="need-presence-note" data-approval-note hidden></p>{{end}}
 </div>
-{{if $n.Actions}}<div class="actions">{{range $n.Actions}}{{if .Href}}<a class="btn" href="{{.Href}}" data-nav>{{.Label}}</a>{{else}}<button type="button" class="btn{{if .Primary}} primary{{end}}" data-action="{{.Action}}" data-key="{{$n.Key}}" data-loop="{{.Loop}}">{{.Label}}</button>{{end}}{{end}}</div>{{end}}
+{{if $n.Approval}}<div class="actions approval-actions" data-approval-actions></div>{{else if $n.Actions}}<div class="actions">{{range $n.Actions}}{{if .Href}}<a class="btn" href="{{.Href}}" data-nav>{{.Label}}</a>{{else}}<button type="button" class="btn{{if .Primary}} primary{{end}}" data-action="{{.Action}}" data-key="{{$n.Key}}" data-loop="{{.Loop}}">{{.Label}}</button>{{end}}{{end}}</div>{{end}}
 </li>
 {{end}}
 </ul>
+<details class="approvals-drawer" data-approvals-drawer hidden>
+<summary>Approval details <span class="muted" data-approvals-summary></span></summary>
+<div class="approvals-drawer-body" data-approvals-detail></div>
+</details>
 {{else}}
 <p class="calm-line">Nothing needs you.</p>
 {{end}}

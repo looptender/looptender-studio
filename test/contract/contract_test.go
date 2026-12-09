@@ -82,6 +82,26 @@ func TestValidateAcceptsTheContractExample(t *testing.T) {
 	if err := s.Validate("settingsActionRequest", []byte(settingsReq)); err != nil {
 		t.Fatalf("valid settingsActionRequest refused: %v", err)
 	}
+	routesDoc := `{"schemaVersion":2,"readAt":"2026-12-08T09:00:00Z","identifiers":false,"timingSwitch":{"state":"on","off":false,"can":["timing_off"],"history":[]},"standard":{"state":"ok","revision":"rev-1","defaultRouteOrder":false,"routes":[{"rank":1,"provider":"claude-code","providerName":"Claude Code","model":"claude-opus-5-5","effort":"high","enter":"same_conversation","accountLabel":"claude-a","switchAt":0.85,"disabled":false}],"followers":["k-api"],"can":["ladder","move","off","on"]},"loops":[{"key":"k-api","name":"example-api","mode":"standard","handoff":"on","allowsNewConversation":false,"routes":[],"skipped":[],"warnings":[],"sendAllowance":{"configured":true,"used":59,"max":200,"remaining":141},"can":["own","set_send_allowance"]}],"omitted":0}`
+	if err := s.Validate("routes", []byte(routesDoc)); err != nil {
+		t.Fatalf("valid routes refused: %v", err)
+	}
+	routesPreview := `{"schemaVersion":2,"readAt":"2026-12-08T09:00:00Z","identifiers":false,"plan":{"schemaVersion":1,"scope":"standard","ladder":[],"armed":{"state":"armed","label":"Armed"},"simulation":{"outcome":"switched","winnerRank":2,"verdict":"Switches to rank 2."}}}`
+	if err := s.Validate("routesPreview", []byte(routesPreview)); err != nil {
+		t.Fatalf("valid routesPreview refused: %v", err)
+	}
+	approvalsDoc := `{"schemaVersion":2,"readAt":"2026-12-08T09:00:00Z","canApprove":true,"canGrant":true,"presenceAvailable":true,"items":[{"kind":"local_claim","subkind":"enroll","key":"k-site","loop":"example-site","digest":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","principal":"owner-mac","generation":1,"summary":"Enroll owner-mac as local owner of example-site (generation 1).","grants":true,"requiresPresence":true,"actions":["approve","reject"]}],"omitted":0}`
+	if err := s.Validate("approvals", []byte(approvalsDoc)); err != nil {
+		t.Fatalf("valid approvals refused: %v", err)
+	}
+	approvalReq := `{"kind":"local_claim","action":"approve","key":"k-site","digest":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}`
+	if err := s.Validate("approvalRequest", []byte(approvalReq)); err != nil {
+		t.Fatalf("valid approvalRequest refused: %v", err)
+	}
+	approvalNeed := `{"key":"k-site","loop":"example-site","kind":"local_claim_approval","reason":"Enroll owner-mac as local owner of example-site (generation 1).","actions":["approve","reject"],"approvalKind":"local_claim","approvalAction":"enroll","digest":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","principal":"owner-mac","generation":1,"grants":true,"requiresPresence":true}`
+	if err := s.Validate("need", []byte(approvalNeed)); err != nil {
+		t.Fatalf("valid approval need refused: %v", err)
+	}
 }
 
 func TestValidateReportsEachKindOfMistake(t *testing.T) {
@@ -114,6 +134,9 @@ func TestValidateReportsEachKindOfMistake(t *testing.T) {
 		{"bad schedule revision", "scheduleActionRequest", `{"action":"enable","id":"morning-digest","revision":"bad"}`, "does not match"},
 		{"bad settings action", "settingsActionRequest", `{"action":"reset_all"}`, "is not one of"},
 		{"bad host level", "hostNotice", `{"level":"panic","session":"available","load":{"level":"ok"},"disk":{"level":"ok"},"notices":[]}`, "is not one of"},
+		{"bad route timing state", "routeTimingSwitch", `{"state":"broken","off":false,"can":[],"history":[]}`, "is not one of"},
+		{"bad approval kind", "approvalRequest", `{"kind":"sudo","action":"approve"}`, "is not one of"},
+		{"bad approval action", "approvalRequest", `{"kind":"handoff","action":"grant"}`, "is not one of"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

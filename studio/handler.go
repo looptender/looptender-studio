@@ -99,9 +99,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-var views = map[string]string{"/": "overview", "/work": "work", "/accounts": "accounts", "/memory": "memory", "/skills": "skills", "/schedules": "schedules", "/settings": "settings"}
+var views = map[string]string{"/": "overview", "/work": "work", "/accounts": "accounts", "/routes": "routes", "/memory": "memory", "/skills": "skills", "/schedules": "schedules", "/settings": "settings"}
 
-var titles = map[string]string{"overview": "Overview", "work": "Work", "accounts": "Accounts", "memory": "Memory", "skills": "Skills", "schedules": "Schedules", "settings": "Settings"}
+var titles = map[string]string{"overview": "Overview", "work": "Work", "accounts": "Accounts", "routes": "Routes", "memory": "Memory", "skills": "Skills", "schedules": "Schedules", "settings": "Settings"}
 
 type Page struct {
 	View      string
@@ -113,6 +113,7 @@ type Page struct {
 	Skills    *SkillsView
 	Schedules *SchedulesView
 	Settings  *SettingsView
+	Routes    *RoutesView
 	NeedsNow  int
 	WorkNow   int
 	DueNow    int
@@ -191,7 +192,7 @@ func decodeSnapshot(raw json.RawMessage) (Snapshot, error) {
 }
 
 func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err error) Page {
-	p := Page{View: req.view, Title: titles[req.view], Live: req.view != "memory" && req.view != "skills" && req.view != "schedules" && req.view != "settings"}
+	p := Page{View: req.view, Title: titles[req.view], Live: req.view != "memory" && req.view != "skills" && req.view != "schedules" && req.view != "settings" && req.view != "routes"}
 	if err != nil {
 		p.Board = Board{Error: err.Error()}
 	} else {
@@ -210,6 +211,9 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 	}
 	if req.view == "settings" && !req.metaOnly {
 		p.Settings = buildSettings(ctx, h.backend, snap)
+	}
+	if req.view == "routes" && !req.metaOnly {
+		p.Routes = buildRoutes(ctx, h.backend, h.now())
 	}
 	if req.view == "memory" && !req.metaOnly {
 		p.Memory = buildMemory(ctx, h.backend, req.memory, h.now())

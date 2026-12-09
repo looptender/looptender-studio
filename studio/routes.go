@@ -1,0 +1,195 @@
+package studio
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type RoutesView struct {
+	Available         bool
+	Error             string
+	Identifiers       bool
+	TimingState       string
+	TimingLabel       string
+	TimingClass       string
+	StandardState     string
+	StandardLabel     string
+	StandardClass     string
+	StandardProblem   string
+	DefaultRouteOrder bool
+	FollowersCount    int
+	StandardRoutes    []StandardRouteView
+	Loops             []LoopRoutesView
+	Omitted           int
+}
+
+type StandardRouteView struct {
+	Rank         int
+	Provider     string
+	Model        string
+	Effort       string
+	AccountLabel string
+	Enter        string
+	SwitchAt     string
+	Disabled     bool
+}
+
+type LoopRoutesView struct {
+	Key           string
+	Name          string
+	Mode          string
+	ModeLabel     string
+	ModeClass     string
+	HandoffLabel  string
+	FirstSummary  string
+	FallbackCount int
+	SendAllowance string
+	TimingSummary string
+}
+
+func buildRoutes(ctx context.Context, b Backend, _ time.Time) *RoutesView {
+	v := &RoutesView{}
+	rb, ok := b.(RoutesBackend)
+	if !ok {
+		v.Available = true
+		v.TimingLabel = "Checking…"
+		v.TimingClass = "muted"
+		v.StandardLabel = "Checking…"
+		v.StandardClass = "muted"
+		return v
+	}
+	raw, err := rb.Routes(ctx, false)
+	if err != nil {
+		v.Error = "Routes could not be read."
+		return v
+	}
+	var doc RoutesDoc
+	if json.Unmarshal(raw, &doc) != nil || doc.SchemaVersion < OldestSchemaVersion || doc.SchemaVersion > SchemaVersion {
+		v.Error = "Routes are in a form this Studio does not read."
+		return v
+	}
+	return buildRoutesFromDoc(doc)
+}
+
+func formatSwitchAt(v *float64) string {
+	if v == nil || *v <= 0 {
+		return dash
+	}
+	return strconv.Itoa(int(math.Round(*v*100))) + "%"
+}
+
+func formatRouteLabel(providerName, provider, model, effort string) string {
+	parts := nonEmpty(firstNonEmpty(providerName, provider), model)
+	out := strings.Join(parts, " · ")
+	if effort != "" {
+		if out != "" {
+			out += " (" + effort + ")"
+		} else {
+			out = effort
+		}
+	}
+	return firstNonEmpty(out, dash)
+}
+
+func buildRoutesFromDoc(doc RoutesDoc) *RoutesView {
+	v := &RoutesView{
+		Available:         true,
+		Identifiers:       doc.Identifiers,
+		TimingState:       doc.TimingSwitch.State,
+		StandardState:     doc.Standard.State,
+		StandardProblem:   doc.Standard.Problem,
+		DefaultRouteOrder: doc.Standard.DefaultRouteOrder,
+		FollowersCount:    len(doc.Standard.Followers),
+		Omitted:           doc.Omitted,
+	}
+	switch doc.TimingSwitch.State {
+	case "on":
+		v.TimingLabel = "Timing switch on"
+		v.TimingClass = "good"
+	case "off":
+		v.TimingLabel = "Timing switch off"
+		v.TimingClass = "muted"
+	default:
+		v.TimingLabel = "Timing switch unreadable"
+		v.TimingClass = "warn"
+	}
+	switch doc.Standard.State {
+	case "ok":
+		v.StandardLabel = "Configured"
+		v.StandardClass = "good"
+	case "missing":
+		v.StandardLabel = "Not configured"
+		v.StandardClass = "muted"
+	default:
+		v.StandardLabel = "Unreadable"
+		v.StandardClass = "warn"
+	}
+	for _, rt := range doc.Standard.Routes {
+		v.StandardRoutes = append(v.StandardRoutes, StandardRouteView{
+			Rank:         rt.Rank,
+			Provider:     firstNonEmpty(rt.ProviderName, rt.Provider),
+			Model:        rt.Model,
+			Effort:       rt.Effort,
+			AccountLabel: firstNonEmpty(rt.AccountLabel, dash),
+			Enter:        words(rt.Enter),
+			SwitchAt:     formatSwitchAt(rt.SwitchAt),
+			Disabled:     rt.Disabled,
+		})
+	}
+	for _, lp := range doc.Loops {
+		lv := LoopRoutesView{
+			Key:           lp.Key,
+			Name:          lp.Name,
+			Mode:          lp.Mode,
+			FallbackCount: len(lp.Routes),
+			SendAllowance: dash,
+			TimingSummary: dash,
+		}
+		switch lp.Mode {
+		case "standard":
+			lv.ModeLabel = "Following standard"
+			lv.ModeClass = "good"
+		case "own":
+			lv.ModeLabel = "Own route list"
+			lv.ModeClass = "attn"
+		default:
+			lv.ModeLabel = "No fallbacks"
+			lv.ModeClass = "muted"
+		}
+		if lp.Handoff == "on" {
+			lv.HandoffLabel = "Handoff on"
+		} else {
+			lv.HandoffLabel = "Handoff off"
+		}
+		if lp.First != nil {
+			lv.FirstSummary = formatRouteLabel(lp.First.ProviderName, lp.First.Provider, lp.First.Model, lp.First.Effort)
+		} else {
+			lv.FirstSummary = dash
+		}
+		if lp.SendAllowance != nil {
+			if lp.SendAllowance.Unreadable {
+				lv.SendAllowance = "Unreadable"
+			} else if lp.SendAllowance.Configured {
+				lv.SendAllowance = fmt.Sprintf("%d / %d used (%d left)", lp.SendAllowance.Used, lp.SendAllowance.Max, lp.SendAllowance.Remaining)
+			} else {
+				lv.SendAllowance = fmt.Sprintf("%d used (no limit)", lp.SendAllowance.Used)
+			}
+		}
+		if lp.Timing != nil {
+			if lp.Timing.Active {
+				lv.TimingSummary = fmt.Sprintf("Active · %s reserve", firstNonEmpty(lp.Timing.Reserve, "0%"))
+			} else if lp.Timing.Reserve != "" {
+				lv.TimingSummary = fmt.Sprintf("Off · %s reserve", lp.Timing.Reserve)
+			} else {
+				lv.TimingSummary = "Off"
+			}
+		}
+		v.Loops = append(v.Loops, lv)
+	}
+	return v
+}
