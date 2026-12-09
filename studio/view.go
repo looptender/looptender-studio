@@ -165,6 +165,7 @@ type Board struct {
 	Build             string
 	ReadAge           string
 	Partial           *Note
+	HostNotice        *HostNoticeView
 	Counts            string
 	Needs             []NeedView
 	Usage             []UsageCard
@@ -198,6 +199,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	if !snap.Complete {
 		b.Partial = notes.note("Part of this read did not complete; some rows may be missing or old.")
 	}
+	b.HostNotice = buildHostNoticeView(snap.Host)
 	accounts := map[string]Account{}
 	for _, a := range snap.Accounts.Items {
 		accounts[a.Label] = a

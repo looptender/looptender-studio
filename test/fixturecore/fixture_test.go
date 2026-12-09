@@ -886,3 +886,140 @@ func TestWorkCheckpointMatchesContractAndEnforcesGuards(t *testing.T) {
 		t.Fatalf("expected handed_off status, got %s", raw)
 	}
 }
+
+func TestSchedulesAndSettingsContractAndGuards(t *testing.T) {
+	c := New(nil)
+	ts := httptest.NewServer(c.API())
+	defer ts.Close()
+
+	getRaw := func(path string) (*http.Response, []byte) {
+		t.Helper()
+		resp, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp, raw
+	}
+	postJSON := func(path, body, form string) (*http.Response, []byte) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if form != "" {
+			req.Header.Set("X-Keepgoing-Form", form)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp, raw
+	}
+
+	resp, raw := getRaw("/schedules")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /schedules = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "schedulesDoc")(raw, nil)
+	if strings.Contains(string(raw), "~/work/example-app") {
+		t.Fatalf("GET /schedules leaked redacted workdir without identifiers=1: %s", raw)
+	}
+
+	resp, raw = getRaw("/schedules?identifiers=1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /schedules?identifiers=1 = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "schedulesDoc")(raw, nil)
+	if !strings.Contains(string(raw), "~/work/example-app") {
+		t.Fatalf("GET /schedules?identifiers=1 missing workdir: %s", raw)
+	}
+
+	resp, raw = postJSON("/schedules/prepare", `{"action":"enable","id":"nightly-audit","revision":"r1122334455667788"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /schedules/prepare = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "changeReply")(raw, nil)
+	var schedPrep studio.ChangeReply
+	if err := json.Unmarshal(raw, &schedPrep); err != nil || schedPrep.Preview == nil {
+		t.Fatalf("schedule prepare missing preview: %s", raw)
+	}
+	resp, raw = postJSON("/schedules/confirm", `{"action":"enable","id":"nightly-audit"}`, schedPrep.Preview.Form)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /schedules/confirm = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "changeReply")(raw, nil)
+	if !strings.Contains(string(raw), `"outcome":"done"`) {
+		t.Fatalf("schedule confirm = %s", raw)
+	}
+
+	resp, raw = getRaw("/settings")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /settings = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "settingsDoc")(raw, nil)
+	if !strings.Contains(string(raw), `"canEdit":true`) || !strings.Contains(string(raw), `"canRequest":true`) {
+		t.Fatalf("local settings missing canEdit/canRequest: %s", raw)
+	}
+
+	resp, raw = postJSON("/settings/prepare", `{"action":"set_quiet_notifications","enabled":true}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /settings/prepare = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "changeReply")(raw, nil)
+	var setPrep studio.ChangeReply
+	if err := json.Unmarshal(raw, &setPrep); err != nil || setPrep.Preview == nil {
+		t.Fatalf("settings prepare missing preview: %s", raw)
+	}
+	resp, raw = postJSON("/settings/confirm", `{"action":"set_quiet_notifications"}`, setPrep.Preview.Form)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /settings/confirm = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "changeReply")(raw, nil)
+	if !strings.Contains(string(raw), `"outcome":"done"`) {
+		t.Fatalf("settings confirm = %s", raw)
+	}
+
+	c.SetChanges("remote")
+	resp, raw = getRaw("/schedules?identifiers=1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("remote GET /schedules = %d", resp.StatusCode)
+	}
+	valid(t, "schedulesDoc")(raw, nil)
+	if strings.Contains(string(raw), `"identifiers":true`) || strings.Contains(string(raw), "~/work/example-app") {
+		t.Fatalf("remote schedules must force identifiers=false: %s", raw)
+	}
+	resp, raw = getRaw("/settings?identifiers=1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("remote GET /settings = %d", resp.StatusCode)
+	}
+	valid(t, "settingsDoc")(raw, nil)
+	if !strings.Contains(string(raw), `"remote":true`) || !strings.Contains(string(raw), `"canEdit":false`) || !strings.Contains(string(raw), `"canRequest":false`) {
+		t.Fatalf("remote settings must withhold editing and identifiers: %s", raw)
+	}
+	resp, _ = postJSON("/schedules/prepare", `{"action":"disable","id":"morning-digest"}`, "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("remote schedule prepare = %d, want 403", resp.StatusCode)
+	}
+	resp, _ = postJSON("/settings/prepare", `{"action":"set_browser_notifications","enabled":true}`, "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("remote settings prepare = %d, want 403", resp.StatusCode)
+	}
+
+	c.SetChanges("controls")
+	resp, _ = postJSON("/schedules/prepare", `{"action":"disable","id":"morning-digest"}`, "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("controls-only schedule prepare = %d, want 403", resp.StatusCode)
+	}
+	resp, _ = postJSON("/settings/prepare", `{"action":"set_browser_notifications","enabled":true}`, "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("controls-only settings prepare = %d, want 403", resp.StatusCode)
+	}
+}

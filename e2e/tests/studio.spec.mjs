@@ -200,6 +200,8 @@ for (const scheme of ["light", "dark"]) {
       ["accounts", "accounts"],
       ["memory", "memory?q=route+order"],
       ["skills", "skills"],
+      ["schedules", "schedules"],
+      ["settings", "settings"],
       ["ask", "memory#ask"],
     ]) {
       await open(page, request, path);
@@ -1739,3 +1741,140 @@ test("clicking a memory index card updates detail in place without reload or res
   await expect(page.locator('.index-item[data-record="lane-handoff-pointer"]')).toHaveClass(/selected/);
   expect(await page.evaluate(() => window.__sameMemoryDoc)).toBe(true);
 });
+
+test("schedules lists owned schedules, respects redaction, and enables/disables via review modal", async ({ page, request }) => {
+  await open(page, request, "schedules");
+  await expect(page.locator("h1")).toHaveText("Schedules");
+  await expect(page.locator('[data-schedules-list] .schedule-row')).toHaveCount(4);
+
+  const morning = page.locator('.schedule-row[data-schedule-id="morning-digest"]');
+  await expect(morning).toContainText("Morning digest");
+  await expect(morning).toContainText("0 9 * * 1-5 (UTC)");
+  await expect(morning).toContainText("Enabled");
+  await expect(morning).toContainText("example-docs");
+  await expect(morning).not.toContainText("~/work/example-app");
+
+  const hygiene = page.locator('.schedule-row[data-schedule-id="weekly-hygiene"]');
+  await expect(hygiene).toContainText("Held");
+  await expect(hygiene).toContainText("Previous occurrence ended with an unknown outcome.");
+
+  const nightly = page.locator('.schedule-row[data-schedule-id="nightly-audit"]');
+  await expect(nightly).toContainText("Disabled");
+  await nightly.locator('button[data-schedule-action="enable"]').click();
+
+  const dialog = page.locator("#review");
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#review-title")).toContainText("Enable schedule");
+  await page.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#toast")).toContainText("Enabled schedule");
+  await expect(nightly).toContainText("Enabled");
+  await expect(nightly.locator('button[data-schedule-action="disable"]')).toBeVisible();
+
+  await morning.locator('button[data-schedule-action="disable"]').click();
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#review-title")).toContainText("Disable schedule");
+  await page.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(morning).toContainText("Disabled");
+  await expect(morning.locator('button[data-schedule-action="enable"]')).toBeVisible();
+});
+
+test("schedules hides write actions in remote, controls-only, and non-person sessions", async ({ page, request }) => {
+  for (const setup of [
+    "/fixture/changes?value=remote",
+    "/fixture/changes?value=controls",
+    "/fixture/person?value=false",
+  ]) {
+    await request.post("/fixture/reset");
+    await request.post(setup);
+    await page.goto(studio + "schedules");
+    await expect(page.locator('[data-schedules-list] .schedule-row')).toHaveCount(4);
+    await expect(page.locator("[data-schedule-action]")).toHaveCount(0);
+  }
+});
+
+test("settings renders host notice, notification toggles, outbound channels, and identifiers preference", async ({ page, request }) => {
+  await open(page, request);
+  await expect(page.locator("[data-host-banner]")).toHaveCount(0);
+
+  await request.post("/fixture/host?level=warning");
+  await expect(page.locator("[data-host-banner]")).toBeVisible();
+  await expect(page.locator("[data-host-banner]")).toContainText("This computer is busy");
+
+  await page.locator('[data-host-banner] a[href="settings"]').click();
+  await expect(page).toHaveURL(/settings$/);
+  await expect(page.locator("h1")).toHaveText("Settings");
+  await expect(page.locator("[data-host-level]")).toHaveText("Warning");
+  await expect(page.locator("[data-host-facts]")).toContainText("7.2 load on 8 cores");
+  await expect(page.locator("[data-host-facts]")).toContainText("18%");
+  await expect(page.locator("[data-host-facts]")).toContainText("8.4 GB free of 500 GB");
+
+  await expect(page.locator("[data-notify-channels]")).toContainText("Telegram");
+  await expect(page.locator("[data-notify-channels]")).toContainText("Webhook");
+  await expect(page.locator("[data-notify-channels]")).toContainText("example-api");
+
+  const browserRow = page.locator('[data-setting-row="browser"]');
+  await expect(browserRow).toContainText("Off");
+  await browserRow.locator('[data-settings-action="browser"]').click();
+  const dialog = page.locator("#review");
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#review-title")).toContainText("Enable browser notifications");
+  await page.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(browserRow).toContainText("On");
+
+  const quietRow = page.locator('[data-setting-row="quiet"]');
+  await quietRow.locator('[data-settings-action="quiet"]').click();
+  await expect(dialog).toBeVisible();
+  await page.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(quietRow).toContainText("On");
+
+  await expect(page.locator("[data-ident-state]")).toHaveText("Withheld");
+  const identBtn = page.locator("[data-ident-toggle]");
+  await expect(identBtn).toHaveAttribute("aria-checked", "false");
+  await identBtn.click();
+  await expect(page.locator("[data-ident-state]")).toHaveText("Shown");
+  await expect(identBtn).toHaveAttribute("aria-checked", "true");
+
+  await page.goto(studio + "schedules");
+  await expect(page.locator('.schedule-row[data-schedule-id="morning-digest"]')).toContainText("~/work/example-app");
+});
+
+test("settings hides write actions and identifiers toggle in remote mode", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/changes?value=remote");
+  await page.goto(studio + "settings");
+  await expect(page.locator("[data-notify-mode-note]")).toContainText("Read-only in remote Studio sessions");
+  await expect(page.locator("[data-settings-action]")).toHaveCount(0);
+  await expect(page.locator("[data-ident-toggle]")).toHaveCount(0);
+  await expect(page.locator("[data-ident-state]")).toHaveText("Withheld");
+  await expect(page.locator("[data-settings-identifiers]")).toContainText("always withheld on remote Studio sessions");
+});
+
+for (const scheme of ["light", "dark"]) {
+  test(`schedules and settings have zero overflow and zero axe violations in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const sizes = isPhone(testInfo)
+      ? [{ width: 390, height: 844 }]
+      : [
+          { width: 1440, height: 900 },
+          { width: 1280, height: 800 },
+        ];
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      for (const path of ["schedules", "settings"]) {
+        await open(page, request, path);
+        if (path === "schedules") {
+          await expect(page.locator('[data-schedules-list] .schedule-row')).toHaveCount(4);
+        } else {
+          await expect(page.locator('[data-setting-row="browser"]')).toBeVisible();
+        }
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        expect(overflow, `${path} ${scheme} ${size.width}x${size.height} overflow`).toBeLessThanOrEqual(0);
+        await noViolations(page);
+      }
+    }
+  });
+}

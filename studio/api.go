@@ -35,11 +35,41 @@ type Snapshot struct {
 	ReadAt        time.Time    `json:"readAt"`
 	Complete      bool         `json:"complete"`
 	Build         string       `json:"build,omitempty"`
+	Host          *HostNotice  `json:"host,omitempty"`
 	Summary       Summary      `json:"summary"`
 	NeedsYou      []Need       `json:"needsYou"`
 	Loops         []Loop       `json:"loops"`
 	Accounts      AccountsPart `json:"accounts"`
 	Work          *WorkPart    `json:"work,omitempty"`
+}
+
+type HostLoad struct {
+	Level             string   `json:"level"`
+	Load1             *float64 `json:"load1,omitempty"`
+	Cores             int      `json:"cores,omitempty"`
+	PerCore           *float64 `json:"perCore,omitempty"`
+	MemoryFreePercent *int     `json:"memoryFreePercent,omitempty"`
+	DeferAt           string   `json:"deferAt,omitempty"`
+	Deferred          bool     `json:"deferred,omitempty"`
+	Message           string   `json:"message,omitempty"`
+}
+
+type HostDisk struct {
+	Level           string `json:"level"`
+	AvailableBytes  uint64 `json:"availableBytes,omitempty"`
+	TotalBytes      uint64 `json:"totalBytes,omitempty"`
+	LowVolumes      int    `json:"lowVolumes,omitempty"`
+	CriticalVolumes int    `json:"criticalVolumes,omitempty"`
+	Message         string `json:"message,omitempty"`
+}
+
+type HostNotice struct {
+	Level   string   `json:"level"`
+	Message string   `json:"message,omitempty"`
+	Session string   `json:"session"`
+	Load    HostLoad `json:"load"`
+	Disk    HostDisk `json:"disk"`
+	Notices []string `json:"notices"`
 }
 
 type Summary struct {
@@ -804,4 +834,167 @@ type WorkCheckpointReply struct {
 	Passkey       bool                   `json:"passkey,omitempty"`
 	Challenge     string                 `json:"challenge,omitempty"`
 	Options       any                    `json:"options,omitempty"`
+}
+
+type SchedulesBackend interface {
+	Schedules(ctx context.Context, identifiers bool) (json.RawMessage, error)
+}
+
+type ScheduleCaps struct {
+	MaxConcurrent     int  `json:"maxConcurrent"`
+	MinSpacingMinutes int  `json:"minSpacingMinutes"`
+	MaxPerDay         int  `json:"maxPerDay"`
+	RunningOnDevice   bool `json:"runningOnDevice"`
+}
+
+type ScheduleTrigger struct {
+	Kind     string     `json:"kind"`
+	Cron     string     `json:"cron,omitempty"`
+	Timezone string     `json:"timezone,omitempty"`
+	Every    string     `json:"every,omitempty"`
+	Anchor   *time.Time `json:"anchor,omitempty"`
+	Summary  string     `json:"summary"`
+}
+
+type ScheduleTarget struct {
+	Route        string `json:"route,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	ProviderName string `json:"providerName,omitempty"`
+	Model        string `json:"model,omitempty"`
+	Effort       string `json:"effort,omitempty"`
+	Workdir      string `json:"workdir,omitempty"`
+	PromptFile   string `json:"promptFile,omitempty"`
+	Loop         string `json:"loop,omitempty"`
+}
+
+type ScheduleRun struct {
+	ID                string     `json:"id,omitempty"`
+	Kind              string     `json:"kind"`
+	State             string     `json:"state"`
+	Reason            string     `json:"reason,omitempty"`
+	Slot              *time.Time `json:"slot,omitempty"`
+	RecordedAt        time.Time  `json:"recordedAt"`
+	StartedAt         *time.Time `json:"startedAt,omitempty"`
+	EndedAt           *time.Time `json:"endedAt,omitempty"`
+	ExitCode          *int       `json:"exitCode,omitempty"`
+	ErrorClass        string     `json:"errorClass,omitempty"`
+	ReconciledOutcome string     `json:"reconciledOutcome,omitempty"`
+}
+
+type ScheduleHold struct {
+	State        string     `json:"state"`
+	Reason       string     `json:"reason,omitempty"`
+	OccurrenceID string     `json:"occurrenceId,omitempty"`
+	RecordedAt   *time.Time `json:"recordedAt,omitempty"`
+	Action       string     `json:"action,omitempty"`
+}
+
+type ScheduleItemCaps struct {
+	RunsLast24h int  `json:"runsLast24h"`
+	MaxPerDay   int  `json:"maxPerDay"`
+	AtDailyCap  bool `json:"atDailyCap"`
+}
+
+type ScheduleItem struct {
+	ID              string           `json:"id"`
+	Name            string           `json:"name"`
+	Enabled         bool             `json:"enabled"`
+	State           string           `json:"state"`
+	Revision        string           `json:"revision"`
+	CurrentRevision string           `json:"currentRevision,omitempty"`
+	EnabledRevision string           `json:"enabledRevision,omitempty"`
+	RevisionChanged bool             `json:"revisionChanged,omitempty"`
+	EnabledAt       *time.Time       `json:"enabledAt,omitempty"`
+	CreatedAt       time.Time        `json:"createdAt"`
+	Missed          string           `json:"missed"`
+	Timeout         string           `json:"timeout"`
+	Trigger         ScheduleTrigger  `json:"trigger"`
+	NextRunAt       *time.Time       `json:"nextRunAt,omitempty"`
+	NextRunBasis    string           `json:"nextRunBasis"`
+	NextRuns        []time.Time      `json:"nextRuns,omitempty"`
+	LastRun         *ScheduleRun     `json:"lastRun,omitempty"`
+	Active          *ScheduleRun     `json:"active,omitempty"`
+	Hold            *ScheduleHold    `json:"hold,omitempty"`
+	Caps            ScheduleItemCaps `json:"caps"`
+	Target          ScheduleTarget   `json:"target"`
+	DefinitionError string           `json:"definitionError,omitempty"`
+	Can             []string         `json:"can"`
+}
+
+type SchedulesDoc struct {
+	SchemaVersion int            `json:"schemaVersion"`
+	ReadAt        time.Time      `json:"readAt"`
+	Identifiers   bool           `json:"identifiers"`
+	Executor      string         `json:"executor"`
+	LastPass      *time.Time     `json:"lastPass,omitempty"`
+	Caps          ScheduleCaps   `json:"caps"`
+	Schedules     []ScheduleItem `json:"schedules"`
+	Omitted       int            `json:"omitted"`
+}
+
+type ScheduleActionRequest struct {
+	Action   string `json:"action"`
+	ID       string `json:"id"`
+	Revision string `json:"revision,omitempty"`
+}
+
+type SettingsBackend interface {
+	Settings(ctx context.Context, identifiers bool) (json.RawMessage, error)
+}
+
+type NotificationMenuState struct {
+	Notifying     bool       `json:"notifying"`
+	LastRunningAt *time.Time `json:"lastRunningAt,omitempty"`
+}
+
+type NotificationKind struct {
+	Kind      string `json:"kind"`
+	Label     string `json:"label"`
+	Enabled   bool   `json:"enabled"`
+	DefaultOn bool   `json:"defaultOn"`
+}
+
+type NotificationChannel struct {
+	Name    string   `json:"name"`
+	Preset  string   `json:"preset"`
+	Scheme  string   `json:"scheme,omitempty"`
+	Scope   string   `json:"scope"`
+	Loop    string   `json:"loop,omitempty"`
+	Mode    string   `json:"mode,omitempty"`
+	Enabled bool     `json:"enabled"`
+	Events  []string `json:"events"`
+}
+
+type NotificationSummary struct {
+	Browser  bool                  `json:"browser"`
+	Quiet    bool                  `json:"quiet"`
+	Menu     NotificationMenuState `json:"menu"`
+	Kinds    []NotificationKind    `json:"kinds"`
+	Channels []NotificationChannel `json:"channels"`
+	Omitted  int                   `json:"omitted,omitempty"`
+}
+
+type IdentifiersSettings struct {
+	Shown           bool     `json:"shown"`
+	DefaultShown    bool     `json:"defaultShown"`
+	CanRequest      bool     `json:"canRequest"`
+	QueryParam      string   `json:"queryParam,omitempty"`
+	AppliesTo       []string `json:"appliesTo"`
+	WithheldSummary string   `json:"withheldSummary"`
+}
+
+type SettingsDoc struct {
+	SchemaVersion int                 `json:"schemaVersion"`
+	ReadAt        time.Time           `json:"readAt"`
+	Remote        bool                `json:"remote,omitempty"`
+	CanEdit       bool                `json:"canEdit"`
+	Host          HostNotice          `json:"host"`
+	Notifications NotificationSummary `json:"notifications"`
+	Identifiers   IdentifiersSettings `json:"identifiers"`
+}
+
+type SettingsActionRequest struct {
+	Action  string `json:"action"`
+	Kind    string `json:"kind,omitempty"`
+	Enabled *bool  `json:"enabled,omitempty"`
 }

@@ -1,0 +1,32 @@
+{{define "settings"}}
+<div class="wrap">
+<header class="page-head">
+<div>
+<h1>Settings</h1>
+<p class="page-sub" data-settings-sub>Host notices, notification choices, and session identifiers.</p>
+</div>
+{{template "ask-button"}}
+</header>
+<div id="settings-root" class="settings-root" data-settings-root>
+<section class="settings-section" aria-labelledby="h-host" data-settings-host>
+<div class="section-head"><h2 id="h-host">Host load and disk</h2><span class="chip muted" data-host-level>{{if .Settings.Host}}{{.Settings.Host.Level}}{{else}}checking{{end}}</span></div>
+<p class="calm-line" data-host-message>{{if and .Settings.Host .Settings.Host.Message}}{{.Settings.Host.Message}}{{else}}Reading host status…{{end}}</p>
+<dl class="settings-facts" data-host-facts></dl>
+</section>
+
+<section class="settings-section" aria-labelledby="h-notifications" data-settings-notifications>
+<div class="section-head"><h2 id="h-notifications">Notification choices</h2></div>
+<p class="calm-line" data-notify-mode-note>Loading notification settings…</p>
+<div class="settings-controls" data-notify-controls></div>
+<h3 class="settings-subhead" id="h-channels">Configured outbound channels</h3>
+<div data-notify-channels></div>
+</section>
+
+<section class="settings-section" aria-labelledby="h-identifiers" data-settings-identifiers>
+<div class="section-head"><h2 id="h-identifiers">Identifiers</h2><span class="chip muted" data-ident-state>Withheld</span></div>
+<p class="settings-copy" data-ident-summary>Loading identifiers preference…</p>
+<div class="settings-ident-controls" data-ident-controls></div>
+</section>
+</div>
+</div>
+{{end}}

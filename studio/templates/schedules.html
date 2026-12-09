@@ -1,0 +1,56 @@
+{{define "schedules"}}
+<div class="wrap">
+<header class="page-head">
+<div>
+<h1>Schedules</h1>
+<p class="page-sub" data-schedules-sub>{{if .Schedules.CapsSummary}}{{.Schedules.CapsSummary}}{{else}}Owned schedules on this device.{{end}}</p>
+</div>
+<div class="page-head-actions">
+<button type="button" class="btn quiet" id="schedules-refresh" data-schedules-refresh>{{template "icon" "refresh"}}Refresh</button>
+{{template "ask-button"}}
+</div>
+</header>
+{{if .Schedules.Error}}
+<p class="error-line" role="alert">{{.Schedules.Error}}</p>
+{{end}}
+<div id="schedules-root" class="schedules-root" data-schedules-root>
+<div class="schedules-meta" data-schedules-meta>
+<span class="chip {{.Schedules.ExecutorClass}}">{{.Schedules.ExecutorLabel}}</span>
+{{if .Schedules.LastPassAge}}<span class="muted">Last check {{.Schedules.LastPassAge}}</span>{{end}}
+{{if .Schedules.RunningOnDevice}}<span class="chip good">Run active on device</span>{{end}}
+</div>
+{{if .Schedules.Items}}
+<ul class="schedules-list" data-schedules-list>
+{{range .Schedules.Items}}
+<li class="schedule-row" data-schedule-id="{{.ID}}" data-state="{{.StateClass}}">
+<div class="schedule-head">
+<div class="schedule-title">
+<span class="schedule-name">{{.Name}}</span>
+<code class="schedule-id">{{.ID}}</code>
+<span class="chip {{.StateClass}}">{{.StateLabel}}</span>
+{{if .AtDailyCap}}<span class="chip warn">Daily cap reached</span>{{end}}
+</div>
+<div class="schedule-actions" data-schedule-actions></div>
+</div>
+<dl class="schedule-facts">
+<div><dt>Cadence</dt><dd><code>{{.TriggerSummary}}</code></dd></div>
+<div><dt>Next run</dt><dd>{{.NextRunText}}</dd></div>
+<div><dt>Last run</dt><dd><span class="{{.LastRunClass}}">{{.LastRunStatus}}</span>{{if .LastRunTime}} · <span class="muted">{{.LastRunTime}}</span>{{end}}</dd></div>
+<div><dt>Target</dt><dd>{{.TargetSummary}}{{if .TargetLoop}} · <span class="muted">{{.TargetLoop}}</span>{{end}}</dd></div>
+<div><dt>Caps</dt><dd>{{.CapsText}}</dd></div>
+</dl>
+{{if .HoldReason}}
+<p class="schedule-hold" role="status"><strong>Held:</strong> {{.HoldReason}}{{if .HoldAction}} <span class="muted">{{.HoldAction}}</span>{{end}}</p>
+{{end}}
+{{if .DefinitionError}}
+<p class="schedule-hold" role="alert"><strong>Definition error:</strong> {{.DefinitionError}}</p>
+{{end}}
+</li>
+{{end}}
+</ul>
+{{else}}
+<p class="calm-line">No owned schedules configured on this device.</p>
+{{end}}
+</div>
+</div>
+{{end}}

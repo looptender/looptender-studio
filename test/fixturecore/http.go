@@ -50,6 +50,10 @@ func (c *Core) API() http.Handler {
 			respond(w)(c.MemoryDecisions(r.Context()))
 		case "skills":
 			respond(w)(c.Skills(r.Context(), r.URL.Query().Get("identifiers") == "1"))
+		case "schedules":
+			respond(w)(c.Schedules(r.Context(), r.URL.Query().Get("identifiers") == "1"))
+		case "settings":
+			respond(w)(c.Settings(r.Context(), r.URL.Query().Get("identifiers") == "1"))
 		default:
 			if parts := strings.Split(path, "/"); len(parts) >= 4 && parts[0] == "work" && parts[2] == "lanes" {
 				switch {
@@ -124,7 +128,9 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isWorkNew := len(parts) == 3 && parts[0] == "work" && parts[1] == "new" && (parts[2] == "prepare" || parts[2] == "confirm")
 	isWorkLane := len(parts) == 5 && parts[0] == "work" && parts[2] == "lanes" && (parts[4] == "prepare" || parts[4] == "confirm")
 	isWorkCheckpoint := len(parts) == 6 && parts[0] == "work" && parts[2] == "lanes" && parts[4] == "checkpoint" && (parts[5] == "prepare" || parts[5] == "confirm")
-	if !isLoop && !isAccounts && !isAccountRefresh && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint {
+	isSchedules := len(parts) == 2 && parts[0] == "schedules" && (parts[1] == "prepare" || parts[1] == "confirm")
+	isSettings := len(parts) == 2 && parts[0] == "settings" && (parts[1] == "prepare" || parts[1] == "confirm")
+	if !isLoop && !isAccounts && !isAccountRefresh && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
@@ -191,6 +197,22 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 			return
 		}
 		respond(w)(c.ConfirmAccount(r.Context(), session, body, form))
+		return
+	}
+	if isSchedules {
+		if parts[1] == "prepare" {
+			respond(w)(c.PrepareSchedule(r.Context(), session, body, form))
+			return
+		}
+		respond(w)(c.ConfirmSchedule(r.Context(), session, body, form))
+		return
+	}
+	if isSettings {
+		if parts[1] == "prepare" {
+			respond(w)(c.PrepareSettings(r.Context(), session, body, form))
+			return
+		}
+		respond(w)(c.ConfirmSettings(r.Context(), session, body, form))
 		return
 	}
 	if parts[2] == "prepare" {
@@ -283,6 +305,8 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
+		case "host":
+			c.SetHostLevel(r.URL.Query().Get("level"))
 		default:
 			http.NotFound(w, r)
 			return
