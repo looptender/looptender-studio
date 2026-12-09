@@ -287,6 +287,7 @@ func TestEndedWindowIsMutedInsteadOfLiveLimit(t *testing.T) {
 func TestAccountSurfacesFailedRefreshOnRow(t *testing.T) {
 	a := account(window("5h", 100, -time.Hour, nil))
 	a.ID = "acct-fail"
+	a.CanReauth = true
 	a.FailedRefreshAt = ptr(testNow.Add(-2 * time.Hour))
 	a.FailedRefreshText = "Login expired."
 	v := buildAccount(a, []string{"5h"}, testNow, &noteSet{})
@@ -294,19 +295,74 @@ func TestAccountSurfacesFailedRefreshOnRow(t *testing.T) {
 		t.Errorf("refresh warning = %q, want Login expired. · 2h ago", v.RefreshWarning)
 	}
 	if !v.NeedsReauth {
-		t.Errorf("expected NeedsReauth true for failed refresh")
+		t.Errorf("expected NeedsReauth true for failed refresh with CanReauth")
+	}
+	a.CanReauth = false
+	if buildAccount(a, []string{"5h"}, testNow, &noteSet{}).NeedsReauth {
+		t.Errorf("expected NeedsReauth false when CanReauth is false")
 	}
 	stale := account(window("5h", 10, time.Hour, nil))
 	stale.ID = "acct-stale"
+	stale.CanReauth = true
 	stale.Freshness = "stale"
 	if !buildAccount(stale, []string{"5h"}, testNow, &noteSet{}).NeedsReauth {
-		t.Errorf("expected NeedsReauth true for stale freshness")
+		t.Errorf("expected NeedsReauth true for stale freshness with CanReauth")
 	}
 	healthy := account(window("5h", 10, time.Hour, nil))
 	healthy.ID = "acct-ok"
+	healthy.CanReauth = true
 	healthy.Freshness = "fresh"
 	if buildAccount(healthy, []string{"5h"}, testNow, &noteSet{}).NeedsReauth {
 		t.Errorf("expected NeedsReauth false for healthy account")
+	}
+}
+
+func TestBuildBoardS5DetailAndBulkControls(t *testing.T) {
+	now := testNow
+	used := int64(10)
+	limitMax := int64(10)
+	snap := Snapshot{
+		SchemaVersion: 2,
+		ReadAt:        now,
+		Complete:      true,
+		Loops: []Loop{
+			{
+				Key: "k-1", Name: "example-one", State: "supervising", Phrase: "Supervising", Can: []string{"pause", "stop"},
+				Limits:         []LoopLimit{{Label: "Send allowance", Phrase: "10 of 10 used", Used: &used, Max: &limitMax, Reached: true}},
+				BuildFreshness: &BuildFreshness{State: "stale", Text: "Restart needed", Running: "v0.4", Installed: "v0.5"},
+				Assignments:    &LoopAssignments{Availability: "available", Coverage: "complete", Revision: 2, Text: "All lanes tracked."},
+				Repository:     &LoopRepository{Path: "~/work/app", URL: "javascript:alert(1)"},
+				Lanes:          LanesPart{Availability: "none"},
+			},
+			{
+				Key: "k-2", Name: "example-two", State: "archived", Phrase: "Archived", Archived: true, Ignored: true,
+				Repository: &LoopRepository{URL: "https://github.com/example-org/example-app", Paths: []string{"~/work/a", "~/work/b"}},
+				Lanes:      LanesPart{Availability: "none"},
+			},
+		},
+	}
+	b := buildBoard(snap, now, "k-1")
+	if !b.CanBulk || !b.CanPauseAll || !b.CanStopAll {
+		t.Fatalf("expected bulk controls enabled, got bulk=%v pause=%v stop=%v", b.CanBulk, b.CanPauseAll, b.CanStopAll)
+	}
+	if b.Selected == nil || len(b.Selected.Limits) != 1 || b.Selected.Limits[0].Class != "limit" {
+		t.Fatalf("expected reached limit class, got %+v", b.Selected)
+	}
+	if b.Selected.BuildFreshness == nil || b.Selected.BuildFreshness.Class != "warn" {
+		t.Fatalf("expected warn freshness class, got %+v", b.Selected.BuildFreshness)
+	}
+	if b.Selected.Repository == nil || b.Selected.Repository.URL != "" || b.Selected.Repository.Path != "~/work/app" {
+		t.Fatalf("expected non-https URL rejected, got %+v", b.Selected.Repository)
+	}
+	if b.Selected.IgnoreAction == nil || b.Selected.IgnoreAction.Action != "ignore" {
+		t.Fatalf("expected ignore action, got %+v", b.Selected.IgnoreAction)
+	}
+	b2 := buildBoard(snap, now, "k-2")
+	if b2.Selected == nil || !b2.Selected.Ignored || b2.Selected.IgnoreAction == nil || b2.Selected.IgnoreAction.Action != "unignore" {
+		t.Fatalf("expected ignored loop with unignore action, got %+v", b2.Selected)
+	}
+	if b2.Selected.Repository == nil || b2.Selected.Repository.URL != "https://github.com/example-org/example-app" || b2.Selected.Repository.LinkLabel != "example-org/example-app" {
+		t.Fatalf("expected safe github repo link, got %+v", b2.Selected.Repository)
 	}
 }
 

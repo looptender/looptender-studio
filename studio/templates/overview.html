@@ -42,7 +42,10 @@
 </section>
 
 <section aria-labelledby="h-loops">
+<div class="section-head">
 <h2 id="h-loops">Loops and lanes</h2>
+{{if .Board.CanBulk}}<div class="bulk-actions" role="group" aria-label="All loops controls">{{if .Board.CanPauseAll}}<button type="button" class="btn quiet small" data-action="pause" data-key="all" data-loop="all loops">Pause all</button>{{end}}{{if .Board.CanStopAll}}<button type="button" class="btn quiet small" data-action="stop" data-key="all" data-loop="all loops">Stop all</button>{{end}}</div>{{end}}
+</div>
 {{if .Board.Loops}}{{template "loops-table" (dict "Label" "Loops and lanes" "Loops" .Board.Loops)}}{{else}}<p class="calm-line">No active loops.</p>{{end}}
 {{if .Board.Resting}}
 <details id="resting" class="resting">

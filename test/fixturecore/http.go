@@ -119,11 +119,12 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	parts := strings.Split(path, "/")
 	isLoop := len(parts) == 3 && parts[0] == "loops" && (parts[2] == "prepare" || parts[2] == "confirm")
 	isAccounts := len(parts) == 2 && parts[0] == "accounts" && (parts[1] == "prepare" || parts[1] == "confirm")
+	isAccountRefresh := len(parts) == 2 && parts[0] == "accounts" && parts[1] == "refresh"
 	isAccountReauth := len(parts) == 3 && parts[0] == "accounts" && parts[1] == "reauth" && (parts[2] == "status" || parts[2] == "cancel")
 	isWorkNew := len(parts) == 3 && parts[0] == "work" && parts[1] == "new" && (parts[2] == "prepare" || parts[2] == "confirm")
 	isWorkLane := len(parts) == 5 && parts[0] == "work" && parts[2] == "lanes" && (parts[4] == "prepare" || parts[4] == "confirm")
 	isWorkCheckpoint := len(parts) == 6 && parts[0] == "work" && parts[2] == "lanes" && parts[4] == "checkpoint" && (parts[5] == "prepare" || parts[5] == "confirm")
-	if !isLoop && !isAccounts && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint {
+	if !isLoop && !isAccounts && !isAccountRefresh && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
@@ -174,6 +175,10 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 			return
 		}
 		respond(w)(c.ConfirmWorkNew(r.Context(), session, body, form))
+		return
+	}
+	if isAccountRefresh {
+		respond(w)(c.RefreshAccount(r.Context(), session, body, form))
 		return
 	}
 	if isAccountReauth {

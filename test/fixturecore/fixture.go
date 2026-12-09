@@ -83,6 +83,8 @@ func projected(perHour float64, exhausts time.Time, beforeReset bool) *studio.Bu
 	return &studio.Burn{State: "projected", PercentPerHour: pct(perHour), ExhaustsAt: at(exhausts), BeforeReset: yes(beforeReset)}
 }
 
+func i64(v int64) *int64 { return &v }
+
 func (c *Core) Reset() {
 	c.mu.Lock()
 	now := c.now().UTC().Truncate(time.Second)
@@ -100,6 +102,7 @@ func (c *Core) Reset() {
 			Loops:          []string{"example-api", "example-docs"},
 			Warning:        "2 loops share this account and its weekly window runs out before it resets.",
 			ReservePercent: 15,
+			CanReauth:      true,
 			Windows: []studio.Window{
 				{Name: "5h", Kind: "five_hour", UsedPercent: pct(64), ResetsAt: at(now.Add(2 * time.Hour)), Burn: projected(9, now.Add(4*time.Hour), false)},
 				{Name: "week", Kind: "weekly", UsedPercent: pct(38), ResetsAt: at(now.Add(72 * time.Hour)), Burn: projected(1.2, now.Add(52*time.Hour), true)},
@@ -109,6 +112,7 @@ func (c *Core) Reset() {
 			ID: "acct-2", Label: "claude-b", Provider: "claude-code", ProviderName: "Claude Code", State: "reported", Freshness: "fresh",
 			ObservedAt: at(now.Add(-time.Minute)),
 			Loops:      []string{"example-site", "example-held"},
+			CanReauth:  true,
 			Windows: []studio.Window{
 				{Name: "5h", Kind: "five_hour", UsedPercent: pct(3), ResetsAt: at(now.Add(4 * time.Hour)), Burn: &studio.Burn{State: "stable"}},
 				{Name: "week", Kind: "weekly", UsedPercent: pct(10), ResetsAt: at(now.Add(120 * time.Hour)), Burn: &studio.Burn{State: "stable"}},
@@ -120,6 +124,7 @@ func (c *Core) Reset() {
 			FailedRefreshAt:   at(now.Add(-45 * time.Minute)),
 			FailedRefreshText: "Login expired.",
 			Loops:             []string{"example-batch"},
+			CanReauth:         true,
 			Windows: []studio.Window{
 				{Name: "5h", Kind: "five_hour", UsedPercent: pct(12), ResetsAt: at(now.Add(3 * time.Hour)), Burn: projected(2.5, now.Add(35*time.Hour), false)},
 				{Name: "week", Kind: "weekly", UsedPercent: pct(51), ResetsAt: at(now.Add(96 * time.Hour)), Burn: &studio.Burn{State: "not_enough_readings"}},
@@ -127,13 +132,17 @@ func (c *Core) Reset() {
 		},
 		{
 			ID: "acct-5", Label: "antigravity-a", Provider: "antigravity", ProviderName: "Antigravity", State: "unavailable",
-			Text:    "Antigravity runs only as a standalone first route; no usage reader yet.",
-			Windows: []studio.Window{}, Loops: []string{},
+			Text:              "Antigravity runs only as a standalone first route; no usage reader yet.",
+			FailedRefreshAt:   at(now.Add(-20 * time.Minute)),
+			FailedRefreshText: "Inherited session cannot re-auth.",
+			CanReauth:         false,
+			Windows:           []studio.Window{}, Loops: []string{},
 		},
 		{
 			ID: "acct-4", Label: "Grok Build", Provider: "cursor", ProviderName: "Grok Build", State: "unavailable",
-			Text:    "No usage reader for this provider yet.",
-			Windows: []studio.Window{}, Loops: []string{},
+			Text:      "No usage reader for this provider yet.",
+			CanReauth: false,
+			Windows:   []studio.Window{}, Loops: []string{},
 		},
 	}
 	noLanes := studio.LanesPart{Availability: "none", Items: []studio.Lane{}, Usage: "not_reported"}
@@ -142,6 +151,27 @@ func (c *Core) Reset() {
 			Key: "k-api", Name: "example-api", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
 			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-opus-5-5", CheckedAt: at(now.Add(-time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, RouteMode: "standard", RouteCan: []string{"own"}, Sends: &studio.Sends{Used: 59, Max: 200}, Account: "claude-a",
+			Limits: []studio.LoopLimit{
+				{Label: "Send allowance", Phrase: "59 of 200 used", Used: i64(59), Max: i64(200), Effect: "Stops sending when reached."},
+				{Label: "Context handoff threshold", Phrase: "110k of 160k tokens", Used: i64(110000), Max: i64(160000)},
+			},
+			BuildFreshness: &studio.BuildFreshness{
+				State:     "fresh",
+				Text:      "Current build",
+				Running:   Build,
+				Installed: Build,
+			},
+			Assignments: &studio.LoopAssignments{
+				Availability: "available",
+				Coverage:     "complete",
+				Revision:     4,
+				ObservedAt:   at(now.Add(-2 * time.Minute)),
+				Text:         "2 direct lanes acknowledged.",
+			},
+			Repository: &studio.LoopRepository{
+				Path: "~/work/example-app",
+				URL:  "https://github.com/example-org/example-app",
+			},
 			UsageBurn: "At this rate the weekly window is used up in about 2 d, before it resets.",
 			Lanes: studio.LanesPart{Availability: "available", Usage: "not_reported", Items: []studio.Lane{
 				{Number: 1, State: "working", Phrase: "Working", Title: "docs page"},
@@ -192,7 +222,7 @@ func (c *Core) Reset() {
 		},
 		{
 			Key: "k-2025", Name: "example-archive", State: "archived", Phrase: "Archived", Reason: "Archived after its goal finished.",
-			Supervisor: "none_recorded", Can: []string{}, Archived: true, Lanes: noLanes,
+			Supervisor: "none_recorded", Can: []string{}, Archived: true, Ignored: true, Lanes: noLanes,
 		},
 	}
 	c.needs = []studio.Need{
@@ -298,7 +328,7 @@ func parseAction(body json.RawMessage) (string, error) {
 		return "", &Refusal{Status: http.StatusBadRequest, Text: "The body is not an action."}
 	}
 	switch req.Action {
-	case "pause", "stop", "resume", "own", "follow_standard":
+	case "pause", "stop", "resume", "own", "follow_standard", "archive", "unarchive", "ignore", "unignore":
 		return req.Action, nil
 	}
 	return "", &Refusal{Status: http.StatusBadRequest, Text: "Unknown action."}
@@ -319,6 +349,10 @@ var verbs = map[string]string{
 	"resume":          "Resume",
 	"own":             "Use own list",
 	"follow_standard": "Follow default",
+	"archive":         "Ignore",
+	"unarchive":       "Unignore",
+	"ignore":          "Ignore",
+	"unignore":        "Unignore",
 }
 
 func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMessage, form string) (json.RawMessage, error) {
@@ -331,11 +365,72 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 	if form != c.form {
 		return nil, &Refusal{Status: http.StatusForbidden, Text: "The form value does not belong to this session."}
 	}
+	if key == "all" {
+		if action != "pause" && action != "stop" {
+			return nil, &Refusal{Status: http.StatusBadRequest, Text: "Bulk action must be pause or stop."}
+		}
+		var names []string
+		for _, l := range c.loops {
+			if !l.Inactive && !l.Archived && slices.Contains(l.Can, action) {
+				names = append(names, l.Name)
+			}
+		}
+		if len(names) == 0 {
+			return refused("unchanged", "No loops can be "+action+"d right now.", false)
+		}
+		now := c.now().UTC()
+		c.nextForm++
+		token := "review-" + strconv.Itoa(c.nextForm)
+		c.pending[token] = pending{key: "all", action: action, revision: c.revisions["all"], expires: now.Add(2 * time.Minute)}
+		lines := [][]studio.TextPart{
+			{{T: fmt.Sprintf("%s %d loops: %s.", verbs[action], len(names), joinNames(names))}},
+		}
+		return reply(studio.ChangeReply{Preview: &studio.Preview{
+			Action:    action,
+			Key:       "all",
+			Title:     verbs[action] + " all loops",
+			Lines:     lines,
+			Confirm:   verbs[action] + " all",
+			Form:      token,
+			ExpiresAt: now.Add(2 * time.Minute),
+		}})
+	}
 	i := c.loopIndex(key)
 	if i < 0 {
 		return nil, &Refusal{Status: http.StatusNotFound, Text: "No such loop."}
 	}
 	loop := c.loops[i]
+	if action == "archive" || action == "unarchive" || action == "ignore" || action == "unignore" {
+		if !c.person || c.changes != "all" {
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can ignore or unignore a loop."}
+		}
+		wantIgnore := action == "archive" || action == "ignore"
+		if wantIgnore && (loop.Archived || loop.Ignored) {
+			return refused("unchanged", loop.Name+" is already ignored. Nothing was changed.", false)
+		}
+		if !wantIgnore && !loop.Archived && !loop.Ignored {
+			return refused("unchanged", loop.Name+" is not ignored. Nothing was changed.", false)
+		}
+		now := c.now().UTC()
+		c.nextForm++
+		token := "review-" + strconv.Itoa(c.nextForm)
+		c.pending[token] = pending{key: key, action: action, revision: c.revisions[key], expires: now.Add(2 * time.Minute)}
+		title := "Ignore " + loop.Name + "?"
+		lines := [][]studio.TextPart{{{T: "Moves " + loop.Name + " to the ignored/archived list."}}}
+		if !wantIgnore {
+			title = "Unignore " + loop.Name + "?"
+			lines = [][]studio.TextPart{{{T: "Returns " + loop.Name + " to the active loops list."}}}
+		}
+		return reply(studio.ChangeReply{Preview: &studio.Preview{
+			Action:    action,
+			Key:       key,
+			Title:     title,
+			Lines:     lines,
+			Confirm:   verbs[action],
+			Form:      token,
+			ExpiresAt: now.Add(2 * time.Minute),
+		}})
+	}
 	if action == "own" || action == "follow_standard" {
 		if c.changes != "all" {
 			return refused("refused", "Changing a loop's route mode needs --allow-changes.", false)
@@ -427,9 +522,38 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 		c.mu.Unlock()
 		return refused("review_again", "The loop changed since this review.", true)
 	}
-	if (action == "resume" || action == "own" || action == "follow_standard") && !c.person {
+	if (action == "resume" || action == "own" || action == "follow_standard" || action == "archive" || action == "unarchive" || action == "ignore" || action == "unignore") && !c.person {
 		c.mu.Unlock()
 		return refused("refused", "Only a person can carry out this change on a panel a person started.", false)
+	}
+	if key == "all" {
+		c.revisions["all"]++
+		changed := 0
+		for idx := range c.loops {
+			l := &c.loops[idx]
+			if l.Inactive || l.Archived || !slices.Contains(l.Can, action) {
+				continue
+			}
+			c.revisions[l.Key]++
+			switch action {
+			case "pause":
+				l.State, l.Phrase, l.Reason = "paused", "Paused", "Paused by a person."
+				l.Can = []string{"resume", "stop"}
+			case "stop":
+				l.State, l.Phrase, l.Reason, l.NeedsYou = "stopped", "Stopped", "Stopped by a person.", false
+				l.Can = []string{"resume"}
+				c.needs = slices.DeleteFunc(c.needs, func(n studio.Need) bool { return n.Key == l.Key })
+			}
+			changed++
+		}
+		verbPast := "Paused"
+		if action == "stop" {
+			verbPast = "Stopped"
+		}
+		text := fmt.Sprintf("%s %d loops.", verbPast, changed)
+		c.mu.Unlock()
+		c.broadcast()
+		return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: text}})
 	}
 	i := c.loopIndex(key)
 	loop := &c.loops[i]
@@ -456,6 +580,26 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 		loop.RouteMode = "standard"
 		loop.RouteCan = []string{"own"}
 		text = loop.Name + " now follows the default route list."
+	case "archive", "ignore":
+		if c.changes != "all" {
+			c.mu.Unlock()
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can ignore a loop."}
+		}
+		loop.Archived = true
+		loop.Ignored = true
+		loop.State, loop.Phrase, loop.Reason, loop.NeedsYou = "archived", "Archived", "Ignored by a person.", false
+		loop.Can = []string{}
+		text = "Ignored " + loop.Name + "."
+	case "unarchive", "unignore":
+		if c.changes != "all" {
+			c.mu.Unlock()
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can unignore a loop."}
+		}
+		loop.Archived = false
+		loop.Ignored = false
+		loop.State, loop.Phrase, loop.Reason = "paused", "Paused", "Unignored by a person."
+		loop.Can = []string{"resume", "stop"}
+		text = "Unignored " + loop.Name + "."
 	}
 	if !loop.NeedsYou {
 		c.needs = slices.DeleteFunc(c.needs, func(n studio.Need) bool { return n.Key == key })
@@ -530,9 +674,9 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 		return refused("refused", "Accounts routing and reserve changes need --allow-changes.", false)
 	}
 	now := c.now().UTC()
-	var title, confirm, previewKey, attemptID string
+	var title, summary, confirm, previewKey, attemptID string
 	previewKey = "accounts"
-	var lines [][]studio.TextPart
+	var lines, details [][]studio.TextPart
 	p := pending{key: "accounts", action: req.Action, revision: c.accountsRevision, expires: now.Add(2 * time.Minute), defaultBefore: c.defaultRouteOrder}
 	switch req.Action {
 	case "set_default_route_order":
@@ -633,6 +777,9 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 		}
 		lines = [][]studio.TextPart{
 			{{T: fmt.Sprintf("Reviewed CLI context: %s · %s (%s, isolated) — command: %s.", acc.ProviderName, acc.Label, acc.Provider, cmd)}},
+		}
+		summary = fmt.Sprintf("Refresh read-only quota for %s (%s · %s, isolated).", acc.Label, acc.ProviderName, cmd)
+		details = [][]studio.TextPart{
 			{{T: "Reads subscription usage windows once without starting a model request or login."}},
 		}
 	case "reauth":
@@ -641,6 +788,9 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			return nil, &Refusal{Status: http.StatusNotFound, Text: "No such account."}
 		}
 		acc := c.accounts[idx]
+		if !acc.CanReauth {
+			return refused("refused", acc.Label+" cannot be re-authenticated from Studio.", false)
+		}
 		p.accountID = acc.ID
 		c.nextForm++
 		attemptID = fmt.Sprintf("%032x", c.nextForm)
@@ -652,9 +802,13 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 		if acc.Provider == "claude-code" {
 			cmd = "claude auth login"
 		}
+		summary = fmt.Sprintf("Start isolated sign-in for %s (%s · %s, isolated).", acc.Label, acc.ProviderName, cmd)
 		lines = [][]studio.TextPart{
 			{{T: fmt.Sprintf("Reviewed CLI context: %s · %s (%s, isolated) — command: %s.", acc.ProviderName, acc.Label, acc.Provider, cmd)}},
+		}
+		details = [][]studio.TextPart{
 			{{T: "Starts the isolated provider sign-in flow on this device. Complete sign-in personally in your browser."}},
+			{{T: "Credentials stay inside the isolated provider home and are never logged or written to audit files."}},
 		}
 	}
 	c.nextForm++
@@ -664,7 +818,9 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 		Action:    req.Action,
 		Key:       previewKey,
 		Title:     title,
+		Summary:   summary,
 		Lines:     lines,
+		Details:   details,
 		Confirm:   confirm,
 		Form:      token,
 		ExpiresAt: now.Add(2 * time.Minute),
@@ -771,9 +927,10 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 			ID:               p.attemptID,
 			AccountID:        acc.ID,
 			Provider:         acc.Provider,
-			State:            "running",
+			State:            "waiting",
 			ExpiresAt:        now.Add(10 * time.Minute),
 			AuthorizationURL: "https://auth.example.com/sign-in/" + p.attemptID[:8],
+			SignInURL:        "https://auth.example.com/sign-in/" + p.attemptID[:8],
 		}
 		c.reauthAttempts[p.attemptID] = att
 		cp := *att
@@ -810,9 +967,11 @@ func (c *Core) AccountReauthAttempt(_ context.Context, _ string, body json.RawMe
 		return refused("refused", "No such sign-in attempt.", false)
 	}
 	var res *studio.Result
-	if cancel && att.State == "running" {
+	if cancel && (att.State == "waiting" || att.State == "running") {
 		att.State = "cancelled"
 		att.Reason = "Cancelled by a person."
+		att.AuthorizationURL = ""
+		att.SignInURL = ""
 		res = &studio.Result{Outcome: "done", Text: "Cancelled provider sign-in for " + c.accounts[idx].Label + "."}
 	} else if att.State == "completed" {
 		res = &studio.Result{Outcome: "done", Text: "Signed in to " + c.accounts[idx].Label + "."}
@@ -820,6 +979,47 @@ func (c *Core) AccountReauthAttempt(_ context.Context, _ string, body json.RawMe
 	cp := *att
 	c.mu.Unlock()
 	return reply(studio.ChangeReply{Connect: &cp, Result: res})
+}
+
+func (c *Core) RefreshAccount(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
+	var req studio.AccountRefreshRequest
+	if err := json.Unmarshal(body, &req); err != nil || req.Account == "" {
+		return nil, &Refusal{Status: http.StatusBadRequest, Text: "Invalid account refresh request."}
+	}
+	c.mu.Lock()
+	if form != c.form {
+		c.mu.Unlock()
+		return nil, &Refusal{Status: http.StatusForbidden, Text: "The form value does not belong to this session."}
+	}
+	if !c.person || c.changes != "all" {
+		c.mu.Unlock()
+		return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session can refresh account quota."}
+	}
+	idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == req.Account })
+	if idx < 0 {
+		c.mu.Unlock()
+		return nil, &Refusal{Status: http.StatusNotFound, Text: "No such account."}
+	}
+	now := c.now().UTC().Truncate(time.Second)
+	c.accounts[idx].ObservedAt = at(now)
+	c.accounts[idx].Freshness = "fresh"
+	c.accounts[idx].FailedRefreshAt = nil
+	c.accounts[idx].FailedRefreshText = ""
+	label := c.accounts[idx].Label
+	c.mu.Unlock()
+	c.broadcast()
+	return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: "Refreshed usage reading for " + label + "."}})
+}
+
+func joinNames(names []string) string {
+	out := ""
+	for i, n := range names {
+		if i > 0 {
+			out += ", "
+		}
+		out += n
+	}
+	return out
 }
 
 func (c *Core) CompleteReauth(attemptID string) error {
@@ -831,6 +1031,8 @@ func (c *Core) CompleteReauth(attemptID string) error {
 	}
 	att.State = "completed"
 	att.ConnectedAccountID = att.AccountID
+	att.AuthorizationURL = ""
+	att.SignInURL = ""
 	now := c.now().UTC().Truncate(time.Second)
 	for i := range c.accounts {
 		if c.accounts[i].ID == att.AccountID {

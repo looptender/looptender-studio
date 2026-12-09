@@ -63,27 +63,67 @@ type Need struct {
 	Actions []string   `json:"actions"`
 }
 
+type LoopLimit struct {
+	Label   string `json:"label"`
+	Phrase  string `json:"phrase"`
+	Used    *int64 `json:"used,omitempty"`
+	Max     *int64 `json:"max,omitempty"`
+	Reached bool   `json:"reached,omitempty"`
+	Unknown bool   `json:"unknown,omitempty"`
+	Effect  string `json:"effect,omitempty"`
+}
+
+type BuildFreshness struct {
+	State      string     `json:"state"`
+	Text       string     `json:"text"`
+	Detail     string     `json:"detail,omitempty"`
+	Running    string     `json:"running,omitempty"`
+	Installed  string     `json:"installed,omitempty"`
+	SwitchedAt *time.Time `json:"switchedAt,omitempty"`
+}
+
+type LoopAssignments struct {
+	Availability string         `json:"availability"`
+	Coverage     string         `json:"coverage,omitempty"`
+	Revision     uint64         `json:"revision,omitempty"`
+	ObservedAt   *time.Time     `json:"observedAt,omitempty"`
+	RecordedAt   *time.Time     `json:"recordedAt,omitempty"`
+	Counts       map[string]int `json:"counts,omitempty"`
+	Text         string         `json:"text,omitempty"`
+}
+
+type LoopRepository struct {
+	Path  string   `json:"path,omitempty"`
+	Paths []string `json:"paths,omitempty"`
+	URL   string   `json:"url,omitempty"`
+}
+
 type Loop struct {
-	Key          string     `json:"key"`
-	Name         string     `json:"name"`
-	State        string     `json:"state"`
-	Phrase       string     `json:"phrase"`
-	Reason       string     `json:"reason"`
-	NeedsYou     bool       `json:"needsYou"`
-	Provider     string     `json:"provider,omitempty"`
-	ProviderName string     `json:"providerName,omitempty"`
-	Model        string     `json:"model,omitempty"`
-	CheckedAt    *time.Time `json:"checkedAt,omitempty"`
-	Supervisor   string     `json:"supervisor"`
-	Can          []string   `json:"can"`
-	RouteMode    string     `json:"routeMode,omitempty"`
-	RouteCan     []string   `json:"routeCan,omitempty"`
-	Sends        *Sends     `json:"sends,omitempty"`
-	Lanes        LanesPart  `json:"lanes"`
-	Inactive     bool       `json:"inactive"`
-	Archived     bool       `json:"archived"`
-	Account      string     `json:"account,omitempty"`
-	UsageBurn    string     `json:"usageBurn,omitempty"`
+	Key            string           `json:"key"`
+	Name           string           `json:"name"`
+	State          string           `json:"state"`
+	Phrase         string           `json:"phrase"`
+	Reason         string           `json:"reason"`
+	NeedsYou       bool             `json:"needsYou"`
+	Provider       string           `json:"provider,omitempty"`
+	ProviderName   string           `json:"providerName,omitempty"`
+	Model          string           `json:"model,omitempty"`
+	CheckedAt      *time.Time       `json:"checkedAt,omitempty"`
+	Supervisor     string           `json:"supervisor"`
+	Can            []string         `json:"can"`
+	RouteMode      string           `json:"routeMode,omitempty"`
+	RouteCan       []string         `json:"routeCan,omitempty"`
+	Sends          *Sends           `json:"sends,omitempty"`
+	Limits         []LoopLimit      `json:"limits,omitempty"`
+	BuildFreshness *BuildFreshness  `json:"buildFreshness,omitempty"`
+	Assignments    *LoopAssignments `json:"assignments,omitempty"`
+	Repository     *LoopRepository  `json:"repository,omitempty"`
+	Lanes          LanesPart        `json:"lanes"`
+	Inactive       bool             `json:"inactive"`
+	Archived       bool             `json:"archived"`
+	Ignored        bool             `json:"ignored,omitempty"`
+	Account        string           `json:"account,omitempty"`
+	UsageBurn      string           `json:"usageBurn,omitempty"`
 }
 
 type Sends struct {
@@ -129,6 +169,7 @@ type Account struct {
 	Loops             []string   `json:"loops"`
 	Warning           string     `json:"warning,omitempty"`
 	ReservePercent    int        `json:"reservePercent,omitempty"`
+	CanReauth         bool       `json:"canReauth"`
 }
 
 type Window struct {
@@ -161,6 +202,10 @@ type AccountActionRequest struct {
 	ReservePercent *int     `json:"reservePercent,omitempty"`
 }
 
+type AccountRefreshRequest struct {
+	Account string `json:"account"`
+}
+
 type TextPart struct {
 	T  string     `json:"t,omitempty"`
 	At *time.Time `json:"at,omitempty"`
@@ -171,7 +216,9 @@ type Preview struct {
 	Action    string       `json:"action"`
 	Key       string       `json:"key"`
 	Title     string       `json:"title"`
+	Summary   string       `json:"summary,omitempty"`
 	Lines     [][]TextPart `json:"lines"`
+	Details   [][]TextPart `json:"details,omitempty"`
 	Confirm   string       `json:"confirm"`
 	Form      string       `json:"form"`
 	ExpiresAt time.Time    `json:"expiresAt"`
@@ -187,6 +234,7 @@ type AccountConnect struct {
 	ExpiresAt          time.Time `json:"expiresAt"`
 	ConnectedAccountID string    `json:"connectedAccountId,omitempty"`
 	AuthorizationURL   string    `json:"authorizationUrl,omitempty"`
+	SignInURL          string    `json:"signInURL,omitempty"`
 }
 
 type AccountReauthAttemptRequest struct {

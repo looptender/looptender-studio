@@ -1310,38 +1310,44 @@ test("work lane diff shows truncated notice and prevents XSS on untrusted diff o
 });
 
 for (const scheme of ["light", "dark"]) {
-  test(`accounts inline Refresh and Re-auth review CLI context and manage sign-in in ${scheme}`, async ({ page, request }, testInfo) => {
+  test(`accounts ghost Refresh sends no modal, canReauth gates Re-auth, and Re-auth modal shows Copy link in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, request, "accounts");
 
     const claudeRow = page.locator('tr[data-account="claude-a"]');
     const codexRow = page.locator('tr[data-account="codex-a"]');
-    await expect(claudeRow.locator('[data-account-action="refresh_quota"]')).toBeVisible();
+    const antigravityRow = page.locator('tr[data-account="antigravity-a"]');
+
+    await expect(page.locator('[data-account-action="refresh_quota"]')).toHaveCount(0);
+    await expect(claudeRow.locator("td.read-cell [data-account-refresh]")).toBeVisible();
     await expect(claudeRow.locator('[data-account-action="reauth"]')).toHaveCount(0);
-    await expect(codexRow.locator('[data-account-action="refresh_quota"]')).toBeVisible();
+    await expect(antigravityRow.locator('[data-account-action="reauth"]')).toHaveCount(0);
+    await expect(codexRow.locator("td.read-cell [data-account-refresh]")).toBeVisible();
     await expect(codexRow.locator('[data-account-action="reauth"]')).toBeVisible();
     await expect(codexRow.locator(".refresh-warn")).toContainText("Login expired.");
 
-    await claudeRow.locator('[data-account-action="refresh_quota"]').click();
     const dialog = page.locator("#review");
-    await expect(dialog).toBeVisible();
-    await expect(dialog.locator("#review-lines")).toContainText("Reviewed CLI context:");
-    await expect(dialog.locator("#review-lines")).toContainText("claude usage exchange");
-    await noViolations(page);
-    await dialog.locator("#review-confirm").click();
+    await claudeRow.locator("td.read-cell [data-account-refresh]").click();
     await expect(dialog).toBeHidden();
     await expect(page.locator("#toast")).toHaveText("Refreshed usage reading for claude-a.");
+    await noViolations(page);
 
     await codexRow.locator('[data-account-action="reauth"]').click();
     await expect(dialog).toBeVisible();
-    await expect(dialog.locator("#review-lines")).toContainText("Reviewed CLI context:");
-    await expect(dialog.locator("#review-lines")).toContainText("codex login");
+    await expect(dialog.locator("#review-summary")).toBeVisible();
+    await expect(dialog.locator("#review-summary")).toContainText("Start isolated sign-in for codex-a");
+    const details = dialog.locator("#review-details");
+    await expect(details).toBeVisible();
+    await expect(details).not.toHaveAttribute("open", "");
+    await details.locator("summary").click();
+    await expect(details).toHaveAttribute("open", "");
     await noViolations(page);
     await dialog.locator("#review-confirm").click();
 
     const reauthBox = dialog.locator("#review-reauth");
     await expect(reauthBox).toBeVisible();
-    await expect(reauthBox).toContainText("running");
+    await expect(reauthBox).toContainText("waiting");
+    await expect(reauthBox.locator("[data-reauth-copy]")).toBeVisible();
     await expect(reauthBox.locator("a.open-link")).toHaveAttribute(
       "href",
       new RegExp("^https://auth\\.example\\.com/sign-in/"),
@@ -1357,12 +1363,96 @@ for (const scheme of ["light", "dark"]) {
   });
 }
 
-test("accounts refresh and re-auth actions are hidden in non-person local sessions", async ({ page, request }) => {
+test("accounts refresh and re-auth actions are hidden in non-person, controls-only, and remote sessions", async ({ page, request }) => {
   await request.post("/fixture/reset");
   await request.post("/fixture/person?value=false");
   await page.goto(studio + "accounts");
   await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator(".ghost-refresh").first()).toBeHidden();
   await expect(page.locator(".account-actions").first()).toBeHidden();
+
+  await request.post("/fixture/reset");
+  await request.post("/fixture/changes?value=controls");
+  await page.goto(studio + "accounts");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator(".ghost-refresh").first()).toBeHidden();
+  await expect(page.locator(".account-actions").first()).toBeHidden();
+
+  await request.post("/fixture/reset");
+  await request.post("/fixture/changes?value=remote");
+  await page.goto(studio + "accounts");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator(".ghost-refresh").first()).toBeHidden();
+  await expect(page.locator(".account-actions").first()).toBeHidden();
+});
+
+for (const scheme of ["light", "dark"]) {
+  test(`S5 loop detail renders limits, freshness, assignments, repository, Ignore/Unignore and bulk Pause/Stop all in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request, "?loop=k-api");
+
+    const detail = page.locator(".loop-detail");
+    await expect(detail).toBeVisible();
+    await expect(detail.locator("[data-loop-limits]")).toContainText("Send allowance");
+    await expect(detail.locator("[data-loop-freshness]")).toContainText("Current build");
+    await expect(detail.locator("[data-loop-assignments]")).toContainText("2 direct lanes acknowledged.");
+    await expect(detail.locator("[data-loop-repository]")).toContainText("~/work/example-app");
+    await expect(detail.locator("[data-loop-repository] a.open-link")).toHaveAttribute(
+      "href",
+      "https://github.com/example-org/example-app",
+    );
+    await expect(detail.locator(".ld-ignore-btn")).toHaveText("Ignore…");
+    await noViolations(page);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(overflow).toBe(false);
+
+    await detail.locator(".ld-ignore-btn").click();
+    const dialog = page.locator("#review");
+    await expect(dialog).toBeVisible();
+    await dialog.locator("#review-confirm").click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#toast")).toHaveText("Ignored example-api.");
+    await expect(detail.locator("[data-loop-ignored]")).toHaveText("Ignored");
+    await expect(detail.locator(".ld-ignore-btn")).toHaveText("Unignore…");
+
+    await detail.locator(".ld-ignore-btn").click();
+    await expect(dialog).toBeVisible();
+    await dialog.locator("#review-confirm").click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#toast")).toHaveText("Unignored example-api.");
+
+    await detail.locator("[data-close]").click();
+    await expect(detail).toBeHidden();
+
+    const bulk = page.locator(".bulk-actions");
+    await expect(bulk.locator('[data-action="pause"][data-key="all"]')).toBeVisible();
+    await expect(bulk.locator('[data-action="stop"][data-key="all"]')).toBeVisible();
+    await bulk.locator('[data-action="pause"][data-key="all"]').click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("#review-title")).toContainText("Pause all loops");
+    await noViolations(page);
+    await dialog.locator("#review-confirm").click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#toast")).toContainText("Paused");
+    await shoot(page, testInfo, `${scheme}-overview-s5`);
+  });
+}
+
+test("S5 ignore button is hidden in non-person, controls-only, and remote sessions", async ({ page, request }) => {
+  for (const setup of [
+    "/fixture/person?value=false",
+    "/fixture/changes?value=controls",
+    "/fixture/changes?value=remote",
+  ]) {
+    await request.post("/fixture/reset");
+    await request.post(setup);
+    await page.goto(studio + "?loop=k-api");
+    await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+    await expect(page.locator(".loop-detail .ld-ignore-btn")).toBeHidden();
+  }
 });
 
 test("work lane checkpoint disables mid-turn and completes local prepare/confirm with reserve banner", async ({ page, request }) => {

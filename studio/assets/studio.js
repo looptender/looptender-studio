@@ -98,6 +98,8 @@ function swapBoard(html, force = false) {
   if (active && board.contains(active)) {
     if (active.dataset.key) {
       focusKey = `[data-key="${CSS.escape(active.dataset.key)}"][data-action="${CSS.escape(active.dataset.action || "")}"]`;
+    } else if (active.matches("[data-account-refresh]") && active.dataset.accountId) {
+      focusKey = `[data-account-refresh][data-account-id="${CSS.escape(active.dataset.accountId)}"]`;
     } else if (active.dataset.accountAction && active.dataset.accountId) {
       focusKey = `[data-account-action="${CSS.escape(active.dataset.accountAction)}"][data-account-id="${CSS.escape(active.dataset.accountId)}"]`;
     } else if (active.dataset.accountAction) {
@@ -367,6 +369,10 @@ const reviewActionTitles = {
   resume: "Resume",
   pause: "Pause",
   stop: "Stop",
+  ignore: "Ignore",
+  unignore: "Unignore",
+  archive: "Ignore",
+  unarchive: "Unignore",
   own: "Pin to own list",
   follow_standard: "Follow default order",
 };
@@ -374,7 +380,10 @@ const reviewActionTitles = {
 function reviewParts() {
   return {
     title: document.getElementById("review-title"),
+    summary: document.getElementById("review-summary"),
     lines: document.getElementById("review-lines"),
+    details: document.getElementById("review-details"),
+    detailsLines: document.getElementById("review-details-lines"),
     reauth: document.getElementById("review-reauth"),
     result: document.getElementById("review-result"),
     confirm: document.getElementById("review-confirm"),
@@ -410,15 +419,38 @@ function clearReauthBox() {
   }
 }
 
-function showLines(lines) {
-  const list = reviewParts().lines;
+function renderLinesInto(list, lines) {
+  if (!list) return;
+  const items = Array.isArray(lines) ? lines : [];
   list.replaceChildren(
-    ...lines.map((line) => {
+    ...items.map((line) => {
       const item = document.createElement("li");
-      item.textContent = line.map(formatPart).join("");
+      item.textContent = Array.isArray(line) ? line.map(formatPart).join("") : String(line || "");
       return item;
     }),
   );
+  list.hidden = items.length === 0;
+}
+
+function showLines(lines) {
+  const parts = reviewParts();
+  renderLinesInto(parts.lines, lines);
+}
+
+function showPreviewDetails(summary, lines, details) {
+  const parts = reviewParts();
+  if (parts.summary) {
+    const text = String(summary || "").trim();
+    parts.summary.textContent = text;
+    parts.summary.hidden = !text;
+  }
+  renderLinesInto(parts.lines, lines);
+  if (parts.details && parts.detailsLines) {
+    const items = Array.isArray(details) ? details : [];
+    renderLinesInto(parts.detailsLines, items);
+    parts.details.open = false;
+    parts.details.hidden = items.length === 0;
+  }
 }
 
 function isBareOutcomeText(text, outcome) {
@@ -506,7 +538,7 @@ async function prepare() {
     `${reviewActionTitles[review.action] || review.action} ${review.loop}`.trim();
   parts.result.textContent = "";
   delete parts.result.dataset.outcome;
-  showLines([[{ t: "Reviewing…" }]]);
+  showPreviewDetails("", [[{ t: "Reviewing…" }]], []);
   parts.confirm.hidden = false;
   parts.confirm.disabled = true;
   parts.confirm.textContent = "Confirm";
@@ -516,14 +548,14 @@ async function prepare() {
       headers: { Accept: "application/json" },
     });
     if (!infoResponse.ok) {
-      showLines([]);
+      showPreviewDetails("", [], []);
       showResult((await readReply(infoResponse)).result);
       return;
     }
     const info = await infoResponse.json();
     review.sessionForm = info.form || "";
     if (info.changes === "off" || !info.form) {
-      showLines([]);
+      showPreviewDetails("", [], []);
       showResult({ outcome: "refused", text: "This panel is read-only." });
       return;
     }
@@ -543,16 +575,20 @@ async function prepare() {
     if (reply.preview) {
       review.preview = reply.preview;
       parts.title.textContent = reply.preview.title;
-      showLines(reply.preview.lines || []);
+      showPreviewDetails(
+        reply.preview.summary || "",
+        reply.preview.lines || [],
+        reply.preview.details || [],
+      );
       parts.confirm.textContent = reply.preview.confirm || "Confirm";
       parts.confirm.disabled = false;
       parts.confirm.focus();
       return;
     }
-    showLines([]);
+    showPreviewDetails("", [], []);
     showResult(reply.result || reply);
   } catch {
-    showLines([]);
+    showPreviewDetails("", [], []);
     showResult({ outcome: "error", text: "Looptender did not answer." });
   }
 }
@@ -644,6 +680,9 @@ async function detectMode() {
     });
     if (!response.ok) return;
     const info = await response.json();
+    if (info.changes) {
+      document.body.dataset.changes = info.changes;
+    }
     if (info.changes === "remote") {
       document.body.dataset.mode = "remote";
       for (const chip of document.querySelectorAll("[data-mode-chip]")) {
@@ -837,6 +876,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const button = event.target.closest("button[data-action]");
     if (button) {
       openReview(button);
+      return;
+    }
+    const refreshBtn = event.target.closest("button[data-account-refresh]");
+    if (refreshBtn) {
+      refreshAccountQuota(refreshBtn);
       return;
     }
     const accountButton = event.target.closest("button[data-account-action]");
@@ -2770,6 +2814,82 @@ async function workActionConfirm() {
 }
 
 
+async function copySignInLink(url, button) {
+  let copied = false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(url);
+      copied = true;
+    }
+  } catch {}
+  if (!copied) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = url;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.append(ta);
+      ta.select();
+      copied = document.execCommand("copy");
+      ta.remove();
+    } catch {}
+  }
+  if (copied) {
+    if (button) {
+      button.textContent = "Copied";
+      setTimeout(() => {
+        if (button.isConnected) button.textContent = "Copy link";
+      }, 2000);
+    }
+    showMessage("Sign-in link copied.");
+  } else {
+    showMessage("Could not copy sign-in link.");
+  }
+}
+
+async function refreshAccountQuota(button) {
+  if (document.body.dataset.mode === "remote" || button.disabled) return;
+  const account = button.dataset.accountId || "";
+  const label = button.dataset.accountLabel || account;
+  if (!account) return;
+  button.disabled = true;
+  button.dataset.refreshing = "true";
+  button.setAttribute("aria-busy", "true");
+  try {
+    const infoResponse = await fetch(api, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!infoResponse.ok) {
+      const errReply = await readReply(infoResponse);
+      showMessage(formatResultText(errReply.result || errReply));
+      return;
+    }
+    const info = await infoResponse.json();
+    if (!info.form || info.changes === "off" || info.changes === "remote" || !info.person) {
+      showMessage("Only a person's local Studio session can refresh account quota.");
+      return;
+    }
+    const reply = await post("accounts/refresh", { account }, info.form);
+    const result = reply.result || (reply.outcome ? reply : null);
+    if (result && finished.has(result.outcome)) {
+      showMessage(result.text || `Refreshed usage reading for ${label}.`);
+      await refreshBoard();
+      return;
+    }
+    showMessage(formatResultText(result || { outcome: "error", text: `Could not refresh ${label}.` }));
+  } catch {
+    showMessage("Looptender did not answer.");
+  } finally {
+    if (button.isConnected) {
+      button.disabled = false;
+      delete button.dataset.refreshing;
+      button.removeAttribute("aria-busy");
+    }
+  }
+}
+
 const reauthTerminalStates = new Set([
   "completed",
   "connected",
@@ -2811,32 +2931,39 @@ function renderReauthConnect(connect, account) {
     reason.textContent = connect.reason;
     nodes.push(reason);
   }
-  const authURL = safeHTTPSURL(connect && connect.authorizationUrl);
-  if (authURL && !isTerminal) {
-    const linkWrap = document.createElement("p");
-    linkWrap.className = "reauth-link-wrap";
-    const link = document.createElement("a");
-    link.className = "open-link";
-    link.href = authURL;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = "Open provider sign-in page →";
-    linkWrap.append(link);
-    nodes.push(linkWrap);
-  }
-  if (!isTerminal && account && connect && connect.id) {
+  const signInURL = safeHTTPSURL(connect && (connect.signInURL || connect.authorizationUrl));
+  if (!isTerminal && (signInURL || (account && connect && connect.id))) {
     const actions = document.createElement("div");
     actions.className = "reauth-actions";
-    const cancelBtn = document.createElement("button");
-    cancelBtn.type = "button";
-    cancelBtn.className = "btn quiet small";
-    cancelBtn.dataset.reauthCancel = "true";
-    cancelBtn.textContent = "Cancel sign-in";
-    cancelBtn.addEventListener("click", () => {
-      cancelBtn.disabled = true;
-      cancelReauthAttempt(account, connect.id);
-    });
-    actions.append(cancelBtn);
+    if (signInURL) {
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn small";
+      copyBtn.dataset.reauthCopy = "true";
+      copyBtn.textContent = "Copy link";
+      copyBtn.addEventListener("click", () => {
+        copySignInLink(signInURL, copyBtn);
+      });
+      const openLink = document.createElement("a");
+      openLink.className = "btn quiet small open-link";
+      openLink.href = signInURL;
+      openLink.target = "_blank";
+      openLink.rel = "noopener noreferrer";
+      openLink.textContent = "Open link";
+      actions.append(copyBtn, openLink);
+    }
+    if (account && connect && connect.id) {
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "btn quiet small";
+      cancelBtn.dataset.reauthCancel = "true";
+      cancelBtn.textContent = "Cancel sign-in";
+      cancelBtn.addEventListener("click", () => {
+        cancelBtn.disabled = true;
+        cancelReauthAttempt(account, connect.id);
+      });
+      actions.append(cancelBtn);
+    }
     nodes.push(actions);
   }
   box.replaceChildren(...nodes);
@@ -2847,6 +2974,7 @@ function renderReauthConnect(connect, account) {
 function startReauthStatus(account, connect, result) {
   stopReauthPolling();
   const parts = reviewParts();
+  showPreviewDetails("", [], []);
   review.reauthAccount = account;
   review.reauthAttemptID = (connect && connect.id) || "";
   const gen = review.reauthGen;

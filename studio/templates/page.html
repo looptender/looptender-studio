@@ -38,7 +38,9 @@
 {{template "ask" .}}
 <dialog id="review" aria-labelledby="review-title">
 <h2 id="review-title">Review</h2>
+<p id="review-summary" class="review-summary" hidden></p>
 <ul id="review-lines" class="review-lines"></ul>
+<details id="review-details" class="review-details" hidden><summary>Details</summary><ul id="review-details-lines" class="review-lines"></ul></details>
 <div id="review-reauth" class="reauth-box" hidden></div>
 <p id="review-result" class="review-result" role="status"></p>
 <div class="dialog-actions">

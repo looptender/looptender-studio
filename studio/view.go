@@ -70,6 +70,7 @@ type AccountView struct {
 	Label          string
 	Provider       string
 	RefreshWarning string
+	CanReauth      bool
 	NeedsReauth    bool
 	Windows        []Cell
 	Resets         Cell
@@ -93,6 +94,37 @@ type LaneView struct {
 	Reason   string
 }
 
+type LoopLimitView struct {
+	Label  string
+	Phrase string
+	Class  string
+	Effect string
+}
+
+type BuildFreshnessView struct {
+	Text      string
+	Class     string
+	Detail    string
+	Running   string
+	Installed string
+	Switched  string
+}
+
+type AssignmentsView struct {
+	Availability string
+	Coverage     string
+	Revision     uint64
+	Observed     string
+	Text         string
+}
+
+type RepositoryView struct {
+	Path      string
+	Paths     []string
+	URL       string
+	LinkLabel string
+}
+
 type LoopView struct {
 	Key            string
 	Name           string
@@ -108,6 +140,12 @@ type LoopView struct {
 	Lanes          Cell
 	Checked        Cell
 	Wakes          *Wakes
+	Limits         []LoopLimitView
+	BuildFreshness *BuildFreshnessView
+	Assignments    *AssignmentsView
+	Repository     *RepositoryView
+	Ignored        bool
+	IgnoreAction   *ActionView
 	Items          []LaneView
 	Folded         []LaneView
 	Omitted        int
@@ -139,6 +177,9 @@ type Board struct {
 	Resting           []LoopView
 	Inactive          int
 	Archived          int
+	CanPauseAll       bool
+	CanStopAll        bool
+	CanBulk           bool
 	Selected          *LoopView
 }
 
@@ -202,9 +243,16 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		if l.Inactive || l.Archived {
 			b.Resting = append(b.Resting, v)
 		} else {
+			if slices.Contains(l.Can, "pause") {
+				b.CanPauseAll = true
+			}
+			if slices.Contains(l.Can, "stop") {
+				b.CanStopAll = true
+			}
 			b.Loops = append(b.Loops, v)
 		}
 	}
+	b.CanBulk = b.CanPauseAll || b.CanStopAll
 	return b
 }
 
@@ -399,7 +447,8 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 			v.RefreshWarning = reason
 		}
 	}
-	v.NeedsReauth = a.ID != "" && (a.FailedRefreshAt != nil || a.FailedRefreshText != "" || a.Freshness == "stale" || a.Freshness == "expired")
+	v.CanReauth = a.CanReauth
+	v.NeedsReauth = a.ID != "" && a.CanReauth && (a.FailedRefreshAt != nil || a.FailedRefreshText != "" || a.Freshness == "stale" || a.Freshness == "expired")
 	if a.State != "reported" {
 		for _, name := range windowNames {
 			v.Windows = append(v.Windows, labelled(name, withEmptyBar(muted)))
@@ -561,6 +610,12 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 		Checked:        muted,
 		Omitted:        l.Lanes.Omitted,
 		Actions:        loopActions(l),
+		Limits:         buildLoopLimits(l.Limits),
+		BuildFreshness: buildLoopFreshness(l.BuildFreshness, now),
+		Assignments:    buildLoopAssignments(l.Assignments, now),
+		Repository:     buildLoopRepository(l.Repository),
+		Ignored:        l.Ignored || l.Archived,
+		IgnoreAction:   loopIgnoreAction(l),
 	}
 	if l.Account != "" {
 		v.Account = Cell{Value: l.Account}
@@ -715,6 +770,127 @@ func loopActions(l Loop) []ActionView {
 		}
 	}
 	return out
+}
+
+func loopIgnoreAction(l Loop) *ActionView {
+	if l.Key == "" {
+		return nil
+	}
+	if l.Ignored || l.Archived {
+		return &ActionView{Action: "unignore", Label: "Unignore…", Loop: l.Name}
+	}
+	return &ActionView{Action: "ignore", Label: "Ignore…", Loop: l.Name}
+}
+
+func buildLoopLimits(limits []LoopLimit) []LoopLimitView {
+	if len(limits) == 0 {
+		return nil
+	}
+	out := make([]LoopLimitView, 0, len(limits))
+	for _, lim := range limits {
+		if lim.Label == "" && lim.Phrase == "" {
+			continue
+		}
+		class := ""
+		if lim.Reached {
+			class = "limit"
+		} else if lim.Unknown {
+			class = "muted"
+		}
+		out = append(out, LoopLimitView{
+			Label:  lim.Label,
+			Phrase: lim.Phrase,
+			Class:  class,
+			Effect: lim.Effect,
+		})
+	}
+	return out
+}
+
+func buildLoopFreshness(f *BuildFreshness, now time.Time) *BuildFreshnessView {
+	if f == nil || (f.State == "" && f.Text == "") {
+		return nil
+	}
+	class := "calm"
+	switch f.State {
+	case "fresh", "current":
+		class = "good"
+	case "stale", "behind", "outdated", "restart_required":
+		class = "warn"
+	}
+	v := &BuildFreshnessView{
+		Text:      firstNonEmpty(f.Text, words(f.State)),
+		Class:     class,
+		Detail:    f.Detail,
+		Running:   f.Running,
+		Installed: f.Installed,
+	}
+	if f.SwitchedAt != nil {
+		v.Switched = age(now, *f.SwitchedAt) + " ago"
+	}
+	return v
+}
+
+func buildLoopAssignments(a *LoopAssignments, now time.Time) *AssignmentsView {
+	if a == nil || a.Availability == "" {
+		return nil
+	}
+	v := &AssignmentsView{
+		Availability: words(a.Availability),
+		Coverage:     words(a.Coverage),
+		Revision:     a.Revision,
+		Text:         a.Text,
+	}
+	if a.ObservedAt != nil {
+		v.Observed = age(now, *a.ObservedAt) + " ago"
+	}
+	return v
+}
+
+func safeHTTPSURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return ""
+	}
+	return u.String()
+}
+
+func buildLoopRepository(r *LoopRepository) *RepositoryView {
+	if r == nil {
+		return nil
+	}
+	safeURL := safeHTTPSURL(r.URL)
+	var paths []string
+	for _, p := range r.Paths {
+		if t := strings.TrimSpace(p); t != "" {
+			paths = append(paths, t)
+		}
+	}
+	path := strings.TrimSpace(r.Path)
+	if len(paths) == 0 && path == "" && safeURL == "" {
+		return nil
+	}
+	label := ""
+	if safeURL != "" {
+		if u, err := url.Parse(safeURL); err == nil {
+			if strings.EqualFold(u.Host, "github.com") {
+				label = strings.TrimPrefix(u.Path, "/")
+			}
+			if label == "" {
+				label = u.Host + u.Path
+			}
+		}
+	}
+	return &RepositoryView{
+		Path:      path,
+		Paths:     paths,
+		URL:       safeURL,
+		LinkLabel: label,
+	}
 }
 
 func laneClass(state string) string {
