@@ -61,6 +61,8 @@ func TestProjectQueryMustMatchGrammar(t *testing.T) {
 
 type multiProjectMemoryBackend struct {
 	stores []MemoryStoreOption
+	due    []DueItem
+	claim  string
 }
 
 func (b multiProjectMemoryBackend) Info(context.Context, string) (json.RawMessage, error) {
@@ -151,7 +153,11 @@ func (b multiProjectMemoryBackend) MemoryDueFor(_ context.Context, project strin
 	if _, err := b.pick(project); err != nil {
 		return nil, err
 	}
-	return json.Marshal(MemoryDue{SchemaVersion: 2, ReadAt: time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC), Items: []DueItem{}})
+	items := b.due
+	if items == nil {
+		items = []DueItem{}
+	}
+	return json.Marshal(MemoryDue{SchemaVersion: 2, ReadAt: time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC), Items: items})
 }
 
 func (b multiProjectMemoryBackend) MemoryDecisionsFor(_ context.Context, project string) (json.RawMessage, error) {
@@ -169,13 +175,17 @@ func (b multiProjectMemoryBackend) MemoryRecordFor(_ context.Context, project, i
 	if id != st.Slug+"-note" {
 		return nil, errors.New("No such record.")
 	}
+	claim := b.claim
+	if claim == "" {
+		claim = "Claim from " + st.Name
+	}
 	return json.Marshal(MemoryRecord{
 		SchemaVersion: 2,
 		ID:            id,
 		Kind:          "note",
 		Status:        "current",
 		Title:         st.Name + " entry",
-		Claim:         "Claim from " + st.Name,
+		Claim:         claim,
 		Provenance:    Provenance{Source: "memory note", RecordedAt: time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC), File: "note.md", Digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"},
 		Supersedes:    []RecordRef{},
 		SupersededBy:  []RecordRef{},
@@ -202,5 +212,81 @@ func TestMultiProjectMemorySelectorAndSingleStoreControl(t *testing.T) {
 	single.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/memory", nil))
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `class="mem-stores"`) {
 		t.Fatalf("single-store view should not render store switcher:\n%s", rec.Body.String())
+	}
+}
+
+func TestDueHeaderCountMatchesRenderedItems(t *testing.T) {
+	upcomingOnly := New(multiProjectMemoryBackend{
+		stores: []MemoryStoreOption{{Slug: "alpha", Name: "alpha"}},
+		due: []DueItem{
+			{ID: "lane-obligation", Title: "Check lane obligation", State: "upcoming", Label: "in 1d", Trigger: "tomorrow", Actions: []string{"resolve", "defer"}},
+		},
+	})
+	rec := httptest.NewRecorder()
+	upcomingOnly.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/memory", nil))
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	if !strings.Contains(body, `<h2 id="h-due">Due <span class="count-badge">1</span></h2>`) {
+		t.Fatalf("expected Due count badge 1 without attn for 1 upcoming item:\n%s", body)
+	}
+	if !strings.Contains(body, `data-due="lane-obligation"`) {
+		t.Fatalf("expected lane-obligation due item rendered:\n%s", body)
+	}
+
+	mixed := New(multiProjectMemoryBackend{
+		stores: []MemoryStoreOption{{Slug: "alpha", Name: "alpha"}},
+		due: []DueItem{
+			{ID: "due-now", Title: "Act now", State: "due", Label: "Due now", Trigger: "now", Actions: []string{"resolve"}},
+			{ID: "later", Title: "Check later", State: "upcoming", Label: "in 2d", Trigger: "in 2d", Actions: []string{"defer"}},
+		},
+	})
+	rec = httptest.NewRecorder()
+	mixed.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/memory", nil))
+	body = rec.Body.String()
+	if !strings.Contains(body, `<h2 id="h-due">Due <span class="count-badge attn">2</span></h2>`) {
+		t.Fatalf("expected Due count badge 2 with attn for mixed due items:\n%s", body)
+	}
+}
+
+func TestMemoryRecordFragmentParagraphsEscapingAndSelection(t *testing.T) {
+	h := New(multiProjectMemoryBackend{
+		stores: []MemoryStoreOption{{Slug: "alpha", Name: "alpha"}},
+		claim:  "First paragraph with <b>literal</b>.\nLine two.\n\nSecond paragraph <script>alert(1)</script>.",
+	})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/memory?project=alpha&record=alpha-note", nil))
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	for _, want := range []string{
+		`class="section-head compact"`,
+		`No decisions recorded.`,
+		`class="index-item selected" data-record="alpha-note"`,
+		`aria-current="true"`,
+		`<p>First paragraph with &lt;b&gt;literal&lt;/b&gt;.`,
+		`<p>Second paragraph &lt;script&gt;alert(1)&lt;/script&gt;.</p>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("memory page missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `class="mem-two"`) || strings.Contains(body, `<script>alert(1)</script>`) {
+		t.Fatalf("memory page had forbidden markup:\n%s", body)
+	}
+
+	frag := httptest.NewRecorder()
+	h.ServeHTTP(frag, httptest.NewRequest(http.MethodGet, "/memory/record?project=alpha&record=alpha-note", nil))
+	fragBody := frag.Body.String()
+	if frag.Code != http.StatusOK || !strings.Contains(fragBody, `<aside class="mem-r"`) || !strings.Contains(fragBody, `data-record-id="alpha-note"`) || strings.Contains(fragBody, "<html") {
+		t.Fatalf("unexpected memory record fragment:\n%s", fragBody)
+	}
+
+	emptyFrag := httptest.NewRecorder()
+	h.ServeHTTP(emptyFrag, httptest.NewRequest(http.MethodGet, "/memory/record", nil))
+	if emptyFrag.Code != http.StatusOK || !strings.Contains(emptyFrag.Body.String(), "Search, or pick a decision or an index entry") {
+		t.Fatalf("unexpected empty memory record fragment:\n%s", emptyFrag.Body.String())
 	}
 }
