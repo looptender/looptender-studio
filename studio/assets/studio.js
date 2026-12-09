@@ -127,6 +127,9 @@ function swapBoard(html, force = false) {
   workChatSync();
   workDiffSync();
   workCheckpointSync();
+  if (view() === "overview") {
+    loadApprovals();
+  }
   if (focusKey) {
     const again = board.querySelector(focusKey);
     if (again) again.focus();
@@ -350,6 +353,7 @@ const review = {
   confirmPath: "",
   prepareBody: null,
   confirmBody: null,
+  presenceNote: "",
   onConfirmed: null,
   preview: null,
   workLoop: "",
@@ -384,6 +388,7 @@ function reviewParts() {
     lines: document.getElementById("review-lines"),
     details: document.getElementById("review-details"),
     detailsLines: document.getElementById("review-details-lines"),
+    presence: document.getElementById("review-presence"),
     reauth: document.getElementById("review-reauth"),
     result: document.getElementById("review-result"),
     confirm: document.getElementById("review-confirm"),
@@ -538,6 +543,10 @@ async function prepare() {
     `${reviewActionTitles[review.action] || review.action} ${review.loop}`.trim();
   parts.result.textContent = "";
   delete parts.result.dataset.outcome;
+  if (parts.presence) {
+    parts.presence.textContent = "";
+    parts.presence.hidden = true;
+  }
   showPreviewDetails("", [[{ t: "Reviewing…" }]], []);
   parts.confirm.hidden = false;
   parts.confirm.disabled = true;
@@ -580,6 +589,11 @@ async function prepare() {
         reply.preview.lines || [],
         reply.preview.details || [],
       );
+      if (parts.presence) {
+        const note = String(review.presenceNote || "").trim();
+        parts.presence.textContent = note;
+        parts.presence.hidden = !note;
+      }
       parts.confirm.textContent = reply.preview.confirm || "Confirm";
       parts.confirm.disabled = false;
       parts.confirm.focus();
@@ -667,6 +681,7 @@ function openReview(button) {
   review.confirmPath = "";
   review.prepareBody = null;
   review.confirmBody = null;
+  review.presenceNote = "";
   review.onConfirmed = null;
   review.dialog.showModal();
   prepare();
@@ -710,6 +725,7 @@ function openAccountReview(action, payload, title) {
   review.confirmPath = "";
   review.prepareBody = null;
   review.confirmBody = null;
+  review.presenceNote = "";
   review.onConfirmed = null;
   review.dialog.showModal();
   prepare();
@@ -733,6 +749,7 @@ function openProposalReview(exID, proposal, card) {
   review.confirmPath = apiRelPath(proposal.confirmPath);
   review.prepareBody = proposal.prepareBody;
   review.confirmBody = proposal.confirmBody;
+  review.presenceNote = "";
   review.onConfirmed = (result) => {
     const note = (result && result.text) || "Confirmed on this device.";
     if (exID) ask.confirmed.set(exID, note);
@@ -4038,6 +4055,7 @@ function openStudioActionReview(config) {
   review.confirmPath = config.confirmPath;
   review.prepareBody = config.prepareBody;
   review.confirmBody = config.confirmBody;
+  review.presenceNote = config.presenceNote || "";
   review.onConfirmed = config.onConfirmed || null;
   review.dialog.showModal();
   prepare();
@@ -4619,6 +4637,943 @@ function schedulesAndSettingsInit() {
     }
   } else if (v === "settings") {
     loadSettings();
+  } else if (v === "routes") {
+    routesInit();
+  } else if (v === "overview") {
+    loadApprovals();
+  }
+}
+
+const routesState = {
+  doc: null,
+  canEdit: false,
+  isRemote: false,
+};
+
+function formatRouteSwitchPct(v) {
+  if (v === undefined || v === null || Number(v) <= 0) return "—";
+  return `${Math.round(Number(v) * 100)}%`;
+}
+
+function routeDisplayName(rt) {
+  const parts = [rt.providerName || rt.provider, rt.model].filter(Boolean);
+  let out = parts.join(" · ") || "—";
+  if (rt.effort) out += ` (${rt.effort})`;
+  return out;
+}
+
+function buildRouteActionButtons(list, index, loopKey, expectedRevision, onDone) {
+  const rt = list[index];
+  const wrap = el("div", "routes-row-actions");
+  if (!rt || !rt.id) return wrap;
+
+  const up = el("button", "btn quiet small", "Up");
+  up.type = "button";
+  up.disabled = index === 0;
+  up.dataset.routeMove = "up";
+  up.dataset.routeRank = String(rt.rank);
+  up.setAttribute("aria-label", `Move ${routeDisplayName(rt)} up`);
+  up.addEventListener("click", () => {
+    const prep = { action: "move", id: rt.id, to: index };
+    const conf = { action: "move" };
+    if (loopKey) {
+      prep.loop = loopKey;
+      conf.loop = loopKey;
+    }
+    openStudioActionReview({
+      key: loopKey || "routes",
+      action: "move",
+      title: `Move ${routeDisplayName(rt)} to #${index}`,
+      preparePath: "routes/prepare",
+      confirmPath: "routes/confirm",
+      prepareBody: prep,
+      confirmBody: conf,
+      onConfirmed: onDone,
+    });
+  });
+  wrap.append(up);
+
+  const down = el("button", "btn quiet small", "Down");
+  down.type = "button";
+  down.disabled = index === list.length - 1;
+  down.dataset.routeMove = "down";
+  down.dataset.routeRank = String(rt.rank);
+  down.setAttribute("aria-label", `Move ${routeDisplayName(rt)} down`);
+  down.addEventListener("click", () => {
+    const prep = { action: "move", id: rt.id, to: index + 2 };
+    const conf = { action: "move" };
+    if (loopKey) {
+      prep.loop = loopKey;
+      conf.loop = loopKey;
+    }
+    openStudioActionReview({
+      key: loopKey || "routes",
+      action: "move",
+      title: `Move ${routeDisplayName(rt)} to #${index + 2}`,
+      preparePath: "routes/prepare",
+      confirmPath: "routes/confirm",
+      prepareBody: prep,
+      confirmBody: conf,
+      onConfirmed: onDone,
+    });
+  });
+  wrap.append(down);
+
+  const toggleAction = rt.disabled ? "on" : "off";
+  const toggleBtn = el("button", "btn small", rt.disabled ? "Turn on…" : "Turn off…");
+  toggleBtn.type = "button";
+  toggleBtn.dataset.routeToggle = toggleAction;
+  toggleBtn.dataset.routeRank = String(rt.rank);
+  toggleBtn.setAttribute("aria-label", `${rt.disabled ? "Turn on" : "Turn off"} ${routeDisplayName(rt)}`);
+  toggleBtn.addEventListener("click", () => {
+    const prep = { action: toggleAction, id: rt.id };
+    const conf = { action: toggleAction };
+    if (loopKey) {
+      prep.loop = loopKey;
+      conf.loop = loopKey;
+    }
+    openStudioActionReview({
+      key: loopKey || "routes",
+      action: toggleAction,
+      title: `${rt.disabled ? "Turn on" : "Turn off"} ${routeDisplayName(rt)}`,
+      preparePath: "routes/prepare",
+      confirmPath: "routes/confirm",
+      prepareBody: prep,
+      confirmBody: conf,
+      onConfirmed: onDone,
+    });
+  });
+  wrap.append(toggleBtn);
+  return wrap;
+}
+
+function syncPreviewControls(doc) {
+  const scopeEl = document.querySelector("[data-rp-scope]");
+  const limitedWrap = document.querySelector("[data-rp-limited]");
+  if (!scopeEl || !limitedWrap) return;
+  const prevScope = scopeEl.value || "standard";
+  const opts = [];
+  const stdOpt = document.createElement("option");
+  stdOpt.value = "standard";
+  stdOpt.textContent = "Standard route order";
+  opts.push(stdOpt);
+  for (const lp of Array.isArray(doc.loops) ? doc.loops : []) {
+    const opt = document.createElement("option");
+    opt.value = `loop:${lp.key}`;
+    opt.textContent = `Loop: ${lp.name}`;
+    opts.push(opt);
+  }
+  scopeEl.replaceChildren(...opts);
+  if ([...scopeEl.options].some((o) => o.value === prevScope)) {
+    scopeEl.value = prevScope;
+  }
+  updatePreviewRankChips();
+}
+
+function updatePreviewRankChips() {
+  const scopeEl = document.querySelector("[data-rp-scope]");
+  const limitedWrap = document.querySelector("[data-rp-limited]");
+  if (!scopeEl || !limitedWrap) return;
+  const checked = new Set(
+    [...limitedWrap.querySelectorAll('input[type="checkbox"]:checked')].map((cb) => cb.value),
+  );
+  let count = 3;
+  const doc = routesState.doc;
+  if (doc) {
+    const val = scopeEl.value || "standard";
+    if (val === "standard") {
+      count = Math.max(1, (doc.standard && Array.isArray(doc.standard.routes) ? doc.standard.routes.length : 0) || 3);
+    } else if (val.startsWith("loop:")) {
+      const key = val.slice(5);
+      const lp = (doc.loops || []).find((l) => l.key === key);
+      if (lp) {
+        count = Math.max(1, (Array.isArray(lp.routes) ? lp.routes.length : 0) || 1);
+      }
+    }
+  }
+  const chips = [];
+  for (let i = 1; i <= count; i++) {
+    const label = el("label", "rp-rank-check");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.value = String(i);
+    cb.checked = checked.has(String(i));
+    label.append(cb, el("span", "", `#${i}`));
+    chips.push(label);
+  }
+  limitedWrap.replaceChildren(...chips);
+}
+
+function renderRoutesPreview(doc) {
+  const resultEl = document.querySelector("[data-routes-preview-result]");
+  if (!resultEl) return;
+  const plan = doc && doc.plan ? doc.plan : null;
+  if (!plan) {
+    resultEl.replaceChildren(el("p", "calm-line", "No plan returned."));
+    return;
+  }
+  const nodes = [];
+  const head = el("div", "rp-result-head");
+  const armed = plan.armed || {};
+  const armedCls = armed.state === "armed" ? "good" : armed.state === "exhausted" ? "warn" : "muted";
+  head.append(el("span", `chip ${armedCls}`, armed.label || armed.state || "Plan"));
+  if (armed.reason) {
+    head.append(el("span", "muted", armed.reason));
+  }
+  nodes.push(head);
+
+  if (plan.simulation) {
+    const sim = plan.simulation;
+    const verdictBox = el("div", "rp-verdict");
+    verdictBox.dataset.rpVerdict = "";
+    const outCls = sim.outcome === "switched" ? "attn" : sim.outcome === "stay" ? "good" : "warn";
+    verdictBox.append(el("span", `chip ${outCls}`, sim.outcome || "result"));
+    verdictBox.append(el("span", "rp-verdict-text", sim.verdict || "No verdict."));
+    nodes.push(verdictBox);
+    if (sim.fixHint) {
+      nodes.push(el("p", "footnote", sim.fixHint));
+    }
+    if (Array.isArray(sim.steps) && sim.steps.length > 0) {
+      const ol = el("ol", "rp-steps");
+      for (const st of sim.steps) {
+        ol.append(el("li", "", st.label || `${st.action}: ${st.reason}`));
+      }
+      nodes.push(ol);
+    }
+  }
+
+  const ladder = Array.isArray(plan.ladder) ? plan.ladder : [];
+  if (ladder.length > 0) {
+    const wrap = el("div", "scroll");
+    wrap.tabIndex = 0;
+    wrap.setAttribute("role", "region");
+    wrap.setAttribute("aria-label", "Preview ladder");
+    const table = el("table", "grid routes-preview-table");
+    const thead = document.createElement("thead");
+    const hrow = document.createElement("tr");
+    for (const col of ["Rank", "Route", "Takeover", "Switch at", "Status"]) {
+      const th = el("th", "", col);
+      th.scope = "col";
+      hrow.append(th);
+    }
+    thead.append(hrow);
+    table.append(thead);
+    const tbody = document.createElement("tbody");
+    for (const rung of ladder) {
+      const tr = document.createElement("tr");
+      const rTd = el("td", "num", `#${rung.rank}`);
+      rTd.dataset.label = "Rank";
+      tr.append(rTd);
+
+      const routeParts = [rung.provider, rung.model].filter(Boolean).join(" · ") || "—";
+      const nameTh = el("th", "name", rung.effort ? `${routeParts} (${rung.effort})` : routeParts);
+      nameTh.scope = "row";
+      tr.append(nameTh);
+
+      const tTd = el("td", "", String(rung.takeover || "—").replace(/_/g, " "));
+      tTd.dataset.label = "Takeover";
+      tr.append(tTd);
+
+      const sTd = el("td", "num", formatRouteSwitchPct(rung.switchAt));
+      sTd.dataset.label = "Switch at";
+      tr.append(sTd);
+
+      const stTd = el("td", "");
+      stTd.dataset.label = "Status";
+      const tone = rung.badgeTone || "muted";
+      stTd.append(el("span", `chip ${tone}`, rung.badgeLabel || rung.badge || "—"));
+      tr.append(stTd);
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    wrap.append(table);
+    nodes.push(wrap);
+  }
+  resultEl.replaceChildren(...nodes);
+}
+
+async function runRoutesPreview() {
+  const resultEl = document.querySelector("[data-routes-preview-result]");
+  const scopeEl = document.querySelector("[data-rp-scope]");
+  const hostEl = document.querySelector("[data-rp-host]");
+  const limitedWrap = document.querySelector("[data-rp-limited]");
+  if (!resultEl || !scopeEl) return;
+  const params = new URLSearchParams();
+  const val = scopeEl.value || "standard";
+  if (val.startsWith("loop:")) {
+    params.set("scope", "loop");
+    params.set("loop", val.slice(5));
+  } else {
+    params.set("scope", "standard");
+  }
+  if (hostEl && hostEl.value) {
+    params.set("host", hostEl.value);
+  }
+  if (limitedWrap) {
+    const limited = [...limitedWrap.querySelectorAll('input[type="checkbox"]:checked')].map((cb) => cb.value);
+    if (limited.length > 0) params.set("limited", limited.join(","));
+  }
+  if (!routesState.isRemote && identifiersWanted()) {
+    params.set("identifiers", "1");
+  }
+  resultEl.replaceChildren(el("p", "calm-line", "Evaluating failover plan…"));
+  try {
+    const res = await fetch(new URL(`routes/preview?${params.toString()}`, api), {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) {
+      resultEl.replaceChildren(el("p", "error-line", `Plan preview could not be evaluated (HTTP ${res.status}).`));
+      return;
+    }
+    renderRoutesPreview(await res.json());
+  } catch {
+    resultEl.replaceChildren(el("p", "error-line", "Looptender did not answer."));
+  }
+}
+
+function renderRoutes(doc, canEdit, isRemote) {
+  routesState.doc = doc;
+  routesState.canEdit = canEdit;
+  routesState.isRemote = isRemote;
+  const root = document.querySelector("[data-routes-root]");
+  if (!root) return;
+
+  const modeNote = root.querySelector("[data-routes-mode-note]");
+  if (modeNote) {
+    if (canEdit) {
+      modeNote.textContent = "Route, threshold, and timing changes require review and confirmation on this device.";
+    } else if (isRemote) {
+      modeNote.textContent = "Read-only in remote Studio sessions.";
+    } else {
+      modeNote.textContent = "Route edits require a local person session with changes enabled.";
+    }
+  }
+
+  const sw = doc.timingSwitch || {};
+  const timingChip = root.querySelector("[data-routes-timing-chip]");
+  if (timingChip) {
+    if (sw.state === "on") {
+      timingChip.className = "chip good";
+      timingChip.textContent = "Timing switch on";
+    } else if (sw.state === "off") {
+      timingChip.className = "chip muted";
+      timingChip.textContent = "Timing switch off";
+    } else {
+      timingChip.className = "chip warn";
+      timingChip.textContent = "Timing switch unreadable";
+    }
+  }
+  const timingActions = root.querySelector("[data-routes-timing-actions]");
+  if (timingActions) {
+    const btns = [];
+    const canSw = Array.isArray(sw.can) ? sw.can : [];
+    if (canEdit && canSw.includes("timing_off")) {
+      const btn = el("button", "btn small", "Turn timing off…");
+      btn.type = "button";
+      btn.dataset.routesTimingAction = "timing_off";
+      btn.addEventListener("click", () => {
+        openStudioActionReview({
+          key: "routes",
+          action: "timing_off",
+          title: "Turn device timing switch off",
+          preparePath: "routes/prepare",
+          confirmPath: "routes/confirm",
+          prepareBody: { action: "timing_off" },
+          confirmBody: { action: "timing_off" },
+          onConfirmed: () => loadRoutes(),
+        });
+      });
+      btns.push(btn);
+    } else if (canEdit && canSw.includes("timing_on")) {
+      const btn = el("button", "btn primary small", "Turn timing on…");
+      btn.type = "button";
+      btn.dataset.routesTimingAction = "timing_on";
+      btn.addEventListener("click", () => {
+        openStudioActionReview({
+          key: "routes",
+          action: "timing_on",
+          title: "Turn device timing switch on",
+          preparePath: "routes/prepare",
+          confirmPath: "routes/confirm",
+          prepareBody: { action: "timing_on" },
+          confirmBody: { action: "timing_on" },
+          onConfirmed: () => loadRoutes(),
+        });
+      });
+      btns.push(btn);
+    }
+    timingActions.replaceChildren(...btns);
+  }
+
+  const std = doc.standard || {};
+  const stdChip = root.querySelector("[data-routes-standard-chip]");
+  if (stdChip) {
+    if (std.state === "ok") {
+      stdChip.className = "chip good";
+      stdChip.textContent = "Configured";
+    } else if (std.state === "missing") {
+      stdChip.className = "chip muted";
+      stdChip.textContent = "Not configured";
+    } else {
+      stdChip.className = "chip warn";
+      stdChip.textContent = "Unreadable";
+    }
+  }
+  const followersEl = root.querySelector("[data-routes-followers]");
+  if (followersEl) {
+    const count = Array.isArray(std.followers) ? std.followers.length : 0;
+    const parts = [];
+    if (count > 0) parts.push(`${count} ${count === 1 ? "loop" : "loops"} following`);
+    if (std.defaultRouteOrder) parts.push("Default route order active");
+    followersEl.textContent = parts.join(" · ");
+  }
+
+  const stdBody = root.querySelector("[data-routes-standard-body]");
+  const showIdent = Boolean(!isRemote && identifiersWanted() && doc.identifiers);
+  if (stdBody) {
+    const routes = Array.isArray(std.routes) ? std.routes : [];
+    if (routes.length === 0) {
+      stdBody.replaceChildren(el("p", "calm-line", "No standard routes configured."));
+    } else {
+      const wrap = el("div", "scroll");
+      wrap.tabIndex = 0;
+      wrap.setAttribute("role", "region");
+      wrap.setAttribute("aria-label", "Standard routes");
+      const table = el("table", "grid routes-table");
+      const thead = document.createElement("thead");
+      const hrow = document.createElement("tr");
+      const cols = ["Rank", "Route", "Account", "Switch at", "State"];
+      if (canEdit) cols.push("Actions");
+      for (const col of cols) {
+        const th = el("th", "", col);
+        th.scope = "col";
+        hrow.append(th);
+      }
+      thead.append(hrow);
+      table.append(thead);
+      const tbody = document.createElement("tbody");
+      routes.forEach((rt, idx) => {
+        const tr = document.createElement("tr");
+        tr.dataset.standardRank = String(rt.rank);
+        if (rt.disabled) tr.className = "muted";
+
+        const rTd = el("td", "num", `#${rt.rank}`);
+        rTd.dataset.label = "Rank";
+        tr.append(rTd);
+
+        const nameTh = el("th", "name", routeDisplayName(rt));
+        nameTh.scope = "row";
+        if (showIdent && rt.id) {
+          nameTh.append(document.createTextNode(" "));
+          nameTh.append(el("code", "route-ident", rt.id));
+        }
+        tr.append(nameTh);
+
+        const acctTd = el("td", "", rt.accountLabel || "—");
+        acctTd.dataset.label = "Account";
+        if (showIdent && rt.group) {
+          acctTd.append(document.createTextNode(" "));
+          acctTd.append(el("span", "muted", `(${rt.group})`));
+        }
+        tr.append(acctTd);
+
+        const swTd = el("td", "num");
+        swTd.dataset.label = "Switch at";
+        if (canEdit && rt.id) {
+          const swWrap = el("div", "routes-inline-edit");
+          const input = document.createElement("input");
+          input.type = "number";
+          input.min = "0";
+          input.max = "100";
+          input.step = "1";
+          input.className = "routes-num-input";
+          input.value = rt.switchAt ? String(Math.round(Number(rt.switchAt) * 100)) : "";
+          input.placeholder = "—";
+          input.setAttribute("aria-label", `Switch threshold percent for ${routeDisplayName(rt)}`);
+          input.dataset.routeSwitchInput = String(rt.rank);
+          const saveBtn = el("button", "btn quiet small", "Set…");
+          saveBtn.type = "button";
+          saveBtn.dataset.routeSwitchSave = String(rt.rank);
+          saveBtn.addEventListener("click", () => {
+            const raw = input.value.trim();
+            const pct = raw === "" ? 0 : Number(raw);
+            if (!Number.isFinite(pct) || pct < 0 || pct > 100) return;
+            const order = routes.map((r) => r.id).filter(Boolean);
+            const disabled = routes.filter((r) => r.disabled && r.id).map((r) => r.id);
+            const switchAt = {};
+            for (const r of routes) {
+              if (!r.id) continue;
+              if (r.id === rt.id) {
+                switchAt[r.id] = Math.round(pct) / 100;
+              } else if (r.switchAt) {
+                switchAt[r.id] = Number(r.switchAt);
+              }
+            }
+            const prep = { action: "ladder", order, disabled, switchAt };
+            if (std.revision) prep.expectedRevision = std.revision;
+            openStudioActionReview({
+              key: "routes",
+              action: "ladder",
+              title: `Update switch threshold for ${routeDisplayName(rt)}`,
+              preparePath: "routes/prepare",
+              confirmPath: "routes/confirm",
+              prepareBody: prep,
+              confirmBody: { action: "ladder" },
+              onConfirmed: () => loadRoutes(),
+            });
+          });
+          swWrap.append(input, el("span", "muted", "%"), saveBtn);
+          swTd.append(swWrap);
+        } else {
+          swTd.textContent = formatRouteSwitchPct(rt.switchAt);
+        }
+        tr.append(swTd);
+
+        const stTd = el("td", "");
+        stTd.dataset.label = "State";
+        stTd.append(el("span", `chip ${rt.disabled ? "muted" : "good"}`, rt.disabled ? "Off" : "Active"));
+        tr.append(stTd);
+
+        if (canEdit) {
+          const actTd = el("td", "");
+          actTd.dataset.label = "Actions";
+          actTd.append(buildRouteActionButtons(routes, idx, "", std.revision, () => loadRoutes()));
+          tr.append(actTd);
+        }
+        tbody.append(tr);
+      });
+      table.append(tbody);
+      wrap.append(table);
+      stdBody.replaceChildren(wrap);
+    }
+  }
+
+  syncPreviewControls(doc);
+
+  const loopsBody = root.querySelector("[data-routes-loops-body]");
+  if (loopsBody) {
+    const loops = Array.isArray(doc.loops) ? doc.loops : [];
+    if (loops.length === 0) {
+      loopsBody.replaceChildren(el("p", "calm-line", "No registered loops."));
+    } else {
+      const ul = el("ul", "routes-loop-list");
+      for (const lp of loops) {
+        const li = el("li", "routes-loop-row");
+        li.dataset.routeLoop = lp.key;
+        const head = el("div", "routes-loop-head");
+        const title = el("div", "routes-loop-title");
+        title.append(el("span", "routes-loop-name", lp.name));
+        const modeCls = lp.mode === "standard" ? "good" : lp.mode === "own" ? "attn" : "muted";
+        const modeLabel = lp.mode === "standard" ? "Following standard" : lp.mode === "own" ? "Own route list" : "No fallbacks";
+        title.append(el("span", `chip ${modeCls}`, modeLabel));
+        title.append(el("span", "chip muted", lp.handoff === "on" ? "Handoff on" : "Handoff off"));
+        head.append(title);
+
+        const headActions = el("div", "routes-loop-actions");
+        const can = Array.isArray(lp.can) ? lp.can : [];
+        if (canEdit && can.includes("own")) {
+          const btn = el("button", "btn small", "Pin own list…");
+          btn.type = "button";
+          btn.dataset.loopRouteAction = "own";
+          btn.addEventListener("click", () => {
+            openStudioActionReview({
+              key: lp.key,
+              action: "own",
+              title: `Pin own route list for ${lp.name}`,
+              preparePath: "routes/prepare",
+              confirmPath: "routes/confirm",
+              prepareBody: { action: "own", loop: lp.key },
+              confirmBody: { action: "own", loop: lp.key },
+              onConfirmed: () => loadRoutes(),
+            });
+          });
+          headActions.append(btn);
+        }
+        if (canEdit && can.includes("follow_standard")) {
+          const btn = el("button", "btn small", "Follow standard…");
+          btn.type = "button";
+          btn.dataset.loopRouteAction = "follow_standard";
+          btn.addEventListener("click", () => {
+            openStudioActionReview({
+              key: lp.key,
+              action: "follow_standard",
+              title: `Follow standard routes for ${lp.name}`,
+              preparePath: "routes/prepare",
+              confirmPath: "routes/confirm",
+              prepareBody: { action: "follow_standard", loop: lp.key },
+              confirmBody: { action: "follow_standard", loop: lp.key },
+              onConfirmed: () => loadRoutes(),
+            });
+          });
+          headActions.append(btn);
+        }
+        head.append(headActions);
+        li.append(head);
+
+        const facts = el("dl", "schedule-facts");
+        facts.append(scheduleFact("First route", lp.first ? routeDisplayName(lp.first) : "—"));
+        facts.append(scheduleFact("Fallbacks", String(Array.isArray(lp.routes) ? lp.routes.length : 0)));
+
+        const sa = lp.sendAllowance;
+        let saText = "—";
+        if (sa) {
+          if (sa.unreadable) saText = "Unreadable";
+          else if (sa.configured) saText = `${sa.used} / ${sa.max} used (${sa.remaining} left)`;
+          else saText = `${sa.used} used (no limit)`;
+        }
+        facts.append(scheduleFact("Send allowance", saText));
+
+        const tm = lp.timing;
+        let tmText = "—";
+        if (tm) {
+          tmText = tm.active
+            ? `Active · ${tm.reserve || "0%"} reserve`
+            : `Off · ${tm.reserve || "0%"} reserve`;
+        }
+        facts.append(scheduleFact("Timing", tmText));
+        li.append(facts);
+
+        if (canEdit && (can.includes("set_send_allowance") || can.includes("set_timing_reserve"))) {
+          const edits = el("div", "routes-loop-edits");
+          if (can.includes("set_send_allowance")) {
+            const group = el("div", "routes-inline-edit");
+            const inp = document.createElement("input");
+            inp.type = "number";
+            inp.min = "1";
+            inp.step = "1";
+            inp.className = "routes-num-input";
+            inp.value = sa && sa.max ? String(sa.max) : "200";
+            inp.setAttribute("aria-label", `Max sends for ${lp.name}`);
+            inp.dataset.loopAllowanceInput = lp.key;
+            const btn = el("button", "btn quiet small", "Set allowance…");
+            btn.type = "button";
+            btn.dataset.loopAllowanceSave = lp.key;
+            btn.addEventListener("click", () => {
+              const n = parseInt(inp.value, 10);
+              if (!Number.isFinite(n) || n <= 0) return;
+              openStudioActionReview({
+                key: lp.key,
+                action: "set_send_allowance",
+                title: `Set send allowance for ${lp.name}`,
+                preparePath: "routes/prepare",
+                confirmPath: "routes/confirm",
+                prepareBody: { action: "set_send_allowance", loop: lp.key, allowance: n },
+                confirmBody: { action: "set_send_allowance", loop: lp.key },
+                onConfirmed: () => loadRoutes(),
+              });
+            });
+            group.append(el("span", "muted", "Allowance"), inp, btn);
+            edits.append(group);
+          }
+          if (can.includes("set_timing_reserve")) {
+            const group = el("div", "routes-inline-edit");
+            const inp = document.createElement("input");
+            inp.type = "number";
+            inp.min = "0";
+            inp.max = "99";
+            inp.step = "1";
+            inp.className = "routes-num-input";
+            inp.value = tm ? String(Math.round(Number(tm.reservePercent || 0))) : "0";
+            inp.setAttribute("aria-label", `Timing reserve percent for ${lp.name}`);
+            inp.dataset.loopReserveInput = lp.key;
+            const btn = el("button", "btn quiet small", "Set reserve…");
+            btn.type = "button";
+            btn.dataset.loopReserveSave = lp.key;
+            btn.addEventListener("click", () => {
+              const n = parseInt(inp.value, 10);
+              if (!Number.isFinite(n) || n < 0 || n > 99) return;
+              openStudioActionReview({
+                key: lp.key,
+                action: "set_timing_reserve",
+                title: `Set timing reserve for ${lp.name}`,
+                preparePath: "routes/prepare",
+                confirmPath: "routes/confirm",
+                prepareBody: { action: "set_timing_reserve", loop: lp.key, reserve: n },
+                confirmBody: { action: "set_timing_reserve", loop: lp.key },
+                onConfirmed: () => loadRoutes(),
+              });
+            });
+            group.append(el("span", "muted", "Reserve"), inp, el("span", "muted", "%"), btn);
+            edits.append(group);
+          }
+          li.append(edits);
+        }
+
+        const fbRoutes = Array.isArray(lp.routes) ? lp.routes : [];
+        if (fbRoutes.length > 0) {
+          const fbList = el("ul", "routes-fb-list");
+          fbRoutes.forEach((fr, idx) => {
+            const fbLi = el("li", "routes-fb-item");
+            const left = el("span", "routes-fb-label", `#${fr.rank} ${routeDisplayName(fr)}`);
+            if (fr.switchAt) {
+              left.append(document.createTextNode(` · switch ${formatRouteSwitchPct(fr.switchAt)}`));
+            }
+            if (fr.current) {
+              left.append(document.createTextNode(" "));
+              left.append(el("span", "chip good", "Current"));
+            }
+            if (fr.disabled) {
+              left.append(document.createTextNode(" "));
+              left.append(el("span", "chip muted", "Off"));
+            }
+            fbLi.append(left);
+            if (canEdit && lp.mode === "own" && fr.id) {
+              fbLi.append(buildRouteActionButtons(fbRoutes, idx, lp.key, lp.revision, () => loadRoutes()));
+            }
+            fbList.append(fbLi);
+          });
+          li.append(fbList);
+        }
+        ul.append(li);
+      }
+      const children = [ul];
+      if (doc.omitted > 0) {
+        children.push(el("p", "footnote", `+${doc.omitted} more loops omitted.`));
+      }
+      loopsBody.replaceChildren(...children);
+    }
+  }
+}
+
+async function loadRoutes() {
+  const root = document.querySelector("[data-routes-root]");
+  if (!root) return;
+  try {
+    const infoRes = await fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    const info = infoRes.ok ? await infoRes.json() : null;
+    const isRemote = Boolean(info && info.changes === "remote");
+    const canEdit = Boolean(info && !isRemote && info.person === true && info.changes === "all");
+    const qs = !isRemote && (canEdit || identifiersWanted()) ? "?identifiers=1" : "";
+    const routesRes = await fetch(new URL(`routes${qs}`, api), {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!routesRes.ok) {
+      root.replaceChildren(el("p", "error-line", `Routes could not be read (HTTP ${routesRes.status}).`));
+      return;
+    }
+    const doc = await routesRes.json();
+    renderRoutes(doc, canEdit, isRemote);
+  } catch {
+    root.replaceChildren(el("p", "error-line", "Looptender did not answer."));
+  }
+}
+
+function routesInit() {
+  loadRoutes();
+  const refreshBtn = document.querySelector("[data-routes-refresh]");
+  if (refreshBtn) {
+    refreshBtn.addEventListener("click", () => loadRoutes());
+  }
+  const previewForm = document.querySelector("[data-routes-preview-form]");
+  if (previewForm) {
+    previewForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      runRoutesPreview();
+    });
+  }
+  const scopeEl = document.querySelector("[data-rp-scope]");
+  if (scopeEl) {
+    scopeEl.addEventListener("change", () => updatePreviewRankChips());
+  }
+}
+
+function approvalPrimaryLabel(kind, subkind) {
+  if (kind === "handoff") return "Approve…";
+  switch (subkind) {
+    case "enroll":
+      return "Enroll…";
+    case "advance":
+      return "Advance…";
+    case "reenroll":
+      return "Re-enroll…";
+    case "withdraw":
+      return "Withdraw…";
+    default:
+      return "Approve…";
+  }
+}
+
+function hydrateApprovals(doc, info) {
+  const isRemote = Boolean(info && info.changes === "remote");
+  const canApprove = Boolean(doc && doc.canApprove && info && !isRemote && info.person === true && info.changes === "all");
+  const presenceAvailable = Boolean(doc && doc.presenceAvailable);
+  const canGrant = Boolean(canApprove && doc && doc.canGrant && presenceAvailable);
+  const items = doc && Array.isArray(doc.items) ? doc.items : [];
+
+  const needRows = document.querySelectorAll("li.need.approval");
+  for (const row of needRows) {
+    const actionsEl = row.querySelector("[data-approval-actions]");
+    const noteEl = row.querySelector("[data-approval-note]");
+    if (!actionsEl) continue;
+
+    const approvalKind = row.dataset.approvalKind || "";
+    const subkind = row.dataset.approvalSubkind || "";
+    const approvalId = row.dataset.approvalId || "";
+    const key = row.dataset.key || "";
+    const digest = row.dataset.approvalDigest || "";
+    const requiresPresence = row.dataset.requiresPresence === "true";
+
+    if (!canApprove) {
+      actionsEl.replaceChildren();
+      if (noteEl) {
+        noteEl.textContent = isRemote
+          ? "Approvals require a local person session on this device."
+          : "Approvals require a local person session with changes enabled.";
+        noteEl.hidden = false;
+      }
+      continue;
+    }
+
+    const basePayload =
+      approvalKind === "handoff"
+        ? { kind: "handoff", id: approvalId, ...(digest ? { digest } : {}) }
+        : { kind: "local_claim", key, digest };
+
+    const approveBtn = el("button", "btn primary", approvalPrimaryLabel(approvalKind, subkind));
+    approveBtn.type = "button";
+    approveBtn.dataset.approvalAction = "approve";
+    approveBtn.dataset.approvalKind = approvalKind;
+    approveBtn.dataset.approvalSubkind = subkind;
+
+    if (requiresPresence && !canGrant) {
+      approveBtn.disabled = true;
+      approveBtn.setAttribute("aria-disabled", "true");
+      if (noteEl) {
+        noteEl.textContent =
+          (doc && doc.presenceReason) ||
+          "OS user-presence verification (Touch ID or system password) is unavailable on this device. Grants cannot be approved here.";
+        noteEl.className = "need-presence-note warn";
+        noteEl.hidden = false;
+      }
+    } else {
+      if (noteEl) {
+        noteEl.textContent = "";
+        noteEl.hidden = true;
+      }
+      approveBtn.addEventListener("click", () => {
+        openStudioActionReview({
+          key: key || approvalId,
+          action: "approve",
+          title: `${approvalPrimaryLabel(approvalKind, subkind).replace(/…$/, "")} ${row.querySelector(".need-loop")?.textContent || ""}`.trim(),
+          preparePath: "approvals/prepare",
+          confirmPath: "approvals/confirm",
+          prepareBody: { ...basePayload, action: "approve" },
+          confirmBody: { ...basePayload, action: "approve" },
+          presenceNote: requiresPresence
+            ? "Confirming will request Touch ID or your system password on this device."
+            : "",
+          onConfirmed: () => {
+            refreshBoard();
+            loadApprovals();
+          },
+        });
+      });
+    }
+
+    const rejectBtn = el("button", "btn", "Reject…");
+    rejectBtn.type = "button";
+    rejectBtn.dataset.approvalAction = "reject";
+    rejectBtn.dataset.approvalKind = approvalKind;
+    rejectBtn.dataset.approvalSubkind = subkind;
+    rejectBtn.addEventListener("click", () => {
+      openStudioActionReview({
+        key: key || approvalId,
+        action: "reject",
+        title: `Reject ${subkind || approvalKind} request`,
+        preparePath: "approvals/prepare",
+        confirmPath: "approvals/confirm",
+        prepareBody: { ...basePayload, action: "reject" },
+        confirmBody: { ...basePayload, action: "reject" },
+        presenceNote: "",
+        onConfirmed: () => {
+          refreshBoard();
+          loadApprovals();
+        },
+      });
+    });
+
+    actionsEl.replaceChildren(approveBtn, rejectBtn);
+  }
+
+  const drawer = document.querySelector("[data-approvals-drawer]");
+  const drawerBody = document.querySelector("[data-approvals-detail]");
+  const drawerSummary = document.querySelector("[data-approvals-summary]");
+  if (drawer && drawerBody) {
+    if (!doc || isRemote || items.length === 0) {
+      drawer.hidden = true;
+      drawerBody.replaceChildren();
+      return;
+    }
+    drawer.hidden = false;
+    if (drawerSummary) {
+      drawerSummary.textContent = `${items.length} pending · ${presenceAvailable ? "Touch ID / password ready" : "presence unavailable"}`;
+    }
+    const nodes = [];
+    const statusRow = el("div", "approvals-presence-bar");
+    statusRow.append(
+      el(
+        "span",
+        `chip ${presenceAvailable ? "good" : "warn"}`,
+        presenceAvailable ? "OS user presence available" : "OS user presence unavailable",
+      ),
+    );
+    if (!presenceAvailable && doc.presenceReason) {
+      statusRow.append(el("span", "muted", doc.presenceReason));
+    }
+    nodes.push(statusRow);
+
+    const ul = el("ul", "approvals-detail-list");
+    for (const item of items) {
+      const li = el("li", "approvals-detail-item");
+      const top = el("div", "approvals-detail-head");
+      top.append(el("strong", "", item.loop));
+      top.append(el("span", "chip muted", `${item.kind.replace(/_/g, " ")} · ${item.subkind.replace(/_/g, " ")}`));
+      if (item.requiresPresence) {
+        top.append(el("span", "chip attn", "Requires presence"));
+      }
+      li.append(top);
+      li.append(el("p", "approvals-detail-summary", item.summary));
+      const metaParts = [];
+      if (item.principal) metaParts.push(`Principal: ${item.principal}`);
+      if (item.generation) metaParts.push(`Gen ${item.generation}`);
+      if (item.targetProvider) metaParts.push(`Target: ${item.targetProvider}`);
+      if (item.digest) metaParts.push(`Digest: ${item.digest.slice(0, 12)}…`);
+      if (metaParts.length > 0) {
+        li.append(el("p", "footnote", metaParts.join(" · ")));
+      }
+      ul.append(li);
+    }
+    nodes.push(ul);
+    if (doc.omitted > 0) {
+      nodes.push(el("p", "footnote", `+${doc.omitted} more approval requests omitted.`));
+    }
+    drawerBody.replaceChildren(...nodes);
+  }
+}
+
+async function loadApprovals() {
+  if (view() !== "overview") return;
+  try {
+    const infoRes = await fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    const info = infoRes.ok ? await infoRes.json() : null;
+    if (!info || info.changes === "remote") {
+      hydrateApprovals(null, info);
+      return;
+    }
+    const qs = identifiersWanted() ? "?identifiers=1" : "";
+    const res = await fetch(new URL(`approvals${qs}`, api), {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) {
+      hydrateApprovals(null, info);
+      return;
+    }
+    hydrateApprovals(await res.json(), info);
+  } catch {
+    hydrateApprovals(null, null);
   }
 }
 

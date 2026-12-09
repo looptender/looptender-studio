@@ -495,3 +495,50 @@ func TestSchedulesAndSettingsPagesRenderCleanly(t *testing.T) {
 		}
 	}
 }
+
+func TestRoutesPageAndApprovalsInNeedsYouRenderCleanly(t *testing.T) {
+	core := fixturecore.New(nil)
+	h := studio.New(core)
+
+	routesBody := get(t, h, "/routes").Body.String()
+	for _, want := range []string{
+		`href="routes" aria-current="page"`,
+		`data-routes-root`,
+		`id="h-routes-timing"`,
+		`id="h-routes-standard"`,
+		`id="h-routes-preview"`,
+		`id="h-routes-loops"`,
+		`claude-opus-5-5`,
+		`85%`,
+		`Following standard`,
+		`Own route list`,
+	} {
+		if !strings.Contains(routesBody, want) {
+			t.Errorf("/routes lacks %q", want)
+		}
+	}
+	if strings.Contains(routesBody, `claude-opus-a`) || strings.Contains(routesBody, `claude-pro-a`) {
+		t.Errorf("/routes leaked redacted route id or group in SSR HTML")
+	}
+
+	core.SetApprovalsState("pending")
+	overviewBody := get(t, h, "/").Body.String()
+	for _, want := range []string{
+		`data-need-kind="handoff_approval"`,
+		`data-need-kind="local_claim_approval"`,
+		`data-approval-subkind="enroll"`,
+		`data-approval-subkind="withdraw"`,
+		`data-requires-presence="true"`,
+		`enrollment grant`,
+		`withdraw owner`,
+		`handoff · continue`,
+		`data-approvals-drawer`,
+	} {
+		if !strings.Contains(overviewBody, want) {
+			t.Errorf("overview with pending approvals lacks %q", want)
+		}
+	}
+	if strings.Contains(overviewBody, `thr_example_handoff_01`) {
+		t.Errorf("overview leaked redacted targetThread")
+	}
+}

@@ -1023,3 +1023,144 @@ func TestSchedulesAndSettingsContractAndGuards(t *testing.T) {
 		t.Fatalf("controls-only settings prepare = %d, want 403", resp.StatusCode)
 	}
 }
+
+func TestRoutesAndApprovalsContractAndGuards(t *testing.T) {
+	c := New(nil)
+	c.SetApprovalsState("pending")
+	srv := httptest.NewServer(c.API())
+	defer srv.Close()
+
+	getRaw := func(path string) (*http.Response, []byte) {
+		t.Helper()
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp, raw
+	}
+	postJSON := func(path, body, form string) (*http.Response, []byte) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if form != "" {
+			req.Header.Set("X-Keepgoing-Form", form)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp, raw
+	}
+
+	resp, raw := getRaw("/routes")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /routes = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "routes")(raw, nil)
+	if strings.Contains(string(raw), "claude-opus-a") || strings.Contains(string(raw), "claude-pro-a") {
+		t.Fatalf("GET /routes leaked identifiers without identifiers=1: %s", raw)
+	}
+
+	resp, raw = getRaw("/routes?identifiers=1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /routes?identifiers=1 = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "routes")(raw, nil)
+	if !strings.Contains(string(raw), "claude-opus-a") {
+		t.Fatalf("GET /routes?identifiers=1 missing route id: %s", raw)
+	}
+
+	resp, raw = getRaw("/routes/preview?scope=standard&limited=1&host=chat")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /routes/preview = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "routesPreview")(raw, nil)
+	if !strings.Contains(string(raw), `"outcome":"switched"`) || !strings.Contains(string(raw), `"winnerRank":2`) {
+		t.Fatalf("unexpected preview result: %s", raw)
+	}
+	resp, _ = getRaw("/routes/preview?scope=bogus")
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid scope = %d, want 400", resp.StatusCode)
+	}
+	resp, _ = getRaw("/routes/preview?scope=loop&loop=missing")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown loop preview = %d, want 404", resp.StatusCode)
+	}
+
+	resp, raw = postJSON("/routes/prepare", `{"action":"timing_off"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /routes/prepare = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "changeReply")(raw, nil)
+	var rPrep studio.ChangeReply
+	if err := json.Unmarshal(raw, &rPrep); err != nil || rPrep.Preview == nil {
+		t.Fatalf("routes prepare missing preview: %s", raw)
+	}
+	resp, raw = postJSON("/routes/confirm", `{"action":"timing_off"}`, rPrep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"done"`) {
+		t.Fatalf("POST /routes/confirm = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "changeReply")(raw, nil)
+
+	resp, raw = getRaw("/approvals")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /approvals = %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "approvals")(raw, nil)
+	if !strings.Contains(string(raw), `"presenceAvailable":true`) {
+		t.Fatalf("GET /approvals missing presenceAvailable: %s", raw)
+	}
+	if strings.Contains(string(raw), "thr_example_handoff_01") {
+		t.Fatalf("GET /approvals leaked targetThread without identifiers=1")
+	}
+
+	c.SetPresence(false, "No helper.")
+	resp, raw = postJSON("/approvals/prepare", `{"kind":"local_claim","action":"approve","key":"k-site","digest":"2222222222222222222222222222222222222222222222222222222222222222"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"refused"`) {
+		t.Fatalf("grant without presence must fail closed, got %d %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = postJSON("/approvals/prepare", `{"kind":"local_claim","action":"approve","key":"k-batch","digest":"3333333333333333333333333333333333333333333333333333333333333333"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("withdraw without presence must succeed, got %d %s", resp.StatusCode, raw)
+	}
+	var wPrep studio.ChangeReply
+	if err := json.Unmarshal(raw, &wPrep); err != nil || wPrep.Preview == nil {
+		t.Fatalf("withdraw prepare missing preview: %s", raw)
+	}
+	resp, raw = postJSON("/approvals/confirm", `{"kind":"local_claim","action":"approve","key":"k-batch","digest":"3333333333333333333333333333333333333333333333333333333333333333"}`, wPrep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"done"`) {
+		t.Fatalf("withdraw confirm = %d %s", resp.StatusCode, raw)
+	}
+
+	c.SetChanges("remote")
+	resp, raw = getRaw("/routes?identifiers=1")
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(raw), `"identifiers":true`) {
+		t.Fatalf("remote routes must force identifiers=false: %d %s", resp.StatusCode, raw)
+	}
+	resp, _ = getRaw("/approvals")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("remote GET /approvals = %d, want 403", resp.StatusCode)
+	}
+	resp, _ = postJSON("/routes/prepare", `{"action":"timing_on"}`, "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("remote POST /routes/prepare = %d, want 403", resp.StatusCode)
+	}
+	resp, _ = postJSON("/approvals/prepare", `{"kind":"handoff","action":"approve","id":"hr-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("remote POST /approvals/prepare = %d, want 403", resp.StatusCode)
+	}
+}

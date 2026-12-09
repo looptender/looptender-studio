@@ -54,6 +54,13 @@ func (c *Core) API() http.Handler {
 			respond(w)(c.Schedules(r.Context(), r.URL.Query().Get("identifiers") == "1"))
 		case "settings":
 			respond(w)(c.Settings(r.Context(), r.URL.Query().Get("identifiers") == "1"))
+		case "routes":
+			respond(w)(c.Routes(r.Context(), r.URL.Query().Get("identifiers") == "1"))
+		case "routes/preview":
+			q := r.URL.Query()
+			respond(w)(c.RoutesPreview(r.Context(), q.Get("scope"), q.Get("loop"), q.Get("limited"), q.Get("host"), q.Get("identifiers") == "1"))
+		case "approvals":
+			respond(w)(c.Approvals(r.Context(), r.URL.Query().Get("identifiers") == "1"))
 		default:
 			if parts := strings.Split(path, "/"); len(parts) >= 4 && parts[0] == "work" && parts[2] == "lanes" {
 				switch {
@@ -130,7 +137,9 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isWorkCheckpoint := len(parts) == 6 && parts[0] == "work" && parts[2] == "lanes" && parts[4] == "checkpoint" && (parts[5] == "prepare" || parts[5] == "confirm")
 	isSchedules := len(parts) == 2 && parts[0] == "schedules" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isSettings := len(parts) == 2 && parts[0] == "settings" && (parts[1] == "prepare" || parts[1] == "confirm")
-	if !isLoop && !isAccounts && !isAccountRefresh && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings {
+	isRoutes := len(parts) == 2 && parts[0] == "routes" && (parts[1] == "prepare" || parts[1] == "confirm")
+	isApprovals := len(parts) == 2 && parts[0] == "approvals" && (parts[1] == "prepare" || parts[1] == "confirm")
+	if !isLoop && !isAccounts && !isAccountRefresh && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
@@ -213,6 +222,22 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 			return
 		}
 		respond(w)(c.ConfirmSettings(r.Context(), session, body, form))
+		return
+	}
+	if isRoutes {
+		if parts[1] == "prepare" {
+			respond(w)(c.PrepareRoutes(r.Context(), session, body, form))
+			return
+		}
+		respond(w)(c.ConfirmRoutes(r.Context(), session, body, form))
+		return
+	}
+	if isApprovals {
+		if parts[1] == "prepare" {
+			respond(w)(c.PrepareApproval(r.Context(), session, body, form))
+			return
+		}
+		respond(w)(c.ConfirmApproval(r.Context(), session, body, form))
 		return
 	}
 	if parts[2] == "prepare" {
@@ -307,6 +332,10 @@ func (c *Core) Controls() http.Handler {
 			}
 		case "host":
 			c.SetHostLevel(r.URL.Query().Get("level"))
+		case "approvals":
+			c.SetApprovalsState(r.URL.Query().Get("state"))
+		case "presence":
+			c.SetPresence(r.URL.Query().Get("value") != "false", r.URL.Query().Get("reason"))
 		default:
 			http.NotFound(w, r)
 			return
