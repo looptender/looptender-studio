@@ -486,3 +486,82 @@ func TestBuildBoardMapsRoutingOrderReserveAndLoopRoutePin(t *testing.T) {
 		t.Errorf("second loop route = %+v", b.Loops[1])
 	}
 }
+
+func TestBuildHostNoticeQuietWhenHealthyAndShownOnWarningOrCritical(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	okSnap := Snapshot{
+		SchemaVersion: SchemaVersion,
+		ReadAt:        now,
+		Complete:      true,
+		Host: &HostNotice{
+			Level:   "ok",
+			Session: "available",
+			Load:    HostLoad{Level: "ok"},
+			Disk:    HostDisk{Level: "ok"},
+			Notices: []string{},
+		},
+	}
+	if b := buildBoard(okSnap, now, ""); b.HostNotice != nil {
+		t.Fatalf("healthy host should stay quiet, got %+v", b.HostNotice)
+	}
+	warnSnap := okSnap
+	warnSnap.Host = &HostNotice{
+		Level:   "warning",
+		Message: "This computer is busy.",
+		Session: "available",
+		Load:    HostLoad{Level: "high"},
+		Disk:    HostDisk{Level: "ok"},
+		Notices: []string{"This computer is busy."},
+	}
+	wb := buildBoard(warnSnap, now, "")
+	if wb.HostNotice == nil || wb.HostNotice.Class != "attn" || wb.HostNotice.Message != "This computer is busy." {
+		t.Fatalf("warning host notice = %+v", wb.HostNotice)
+	}
+	critSnap := okSnap
+	critSnap.Host = &HostNotice{
+		Level:   "critical",
+		Message: "Disk nearly full.",
+		Session: "available",
+		Load:    HostLoad{Level: "ok"},
+		Disk:    HostDisk{Level: "critical"},
+		Notices: []string{"Disk nearly full."},
+	}
+	cb := buildBoard(critSnap, now, "")
+	if cb.HostNotice == nil || cb.HostNotice.Class != "warn" || cb.HostNotice.Title != "Host alert" {
+		t.Fatalf("critical host notice = %+v", cb.HostNotice)
+	}
+}
+
+func TestBuildSchedulesFromDoc(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	next := now.Add(2 * time.Hour)
+	doc := SchedulesDoc{
+		SchemaVersion: SchemaVersion,
+		ReadAt:        now,
+		Executor:      "recent",
+		Caps:          ScheduleCaps{MaxConcurrent: 1, MinSpacingMinutes: 15, MaxPerDay: 96},
+		Schedules: []ScheduleItem{
+			{
+				ID:           "morning-digest",
+				Name:         "Morning digest",
+				Enabled:      true,
+				State:        "enabled",
+				Revision:     "r0123456789abcdef",
+				Trigger:      ScheduleTrigger{Kind: "cron", Cron: "0 9 * * 1-5", Summary: "0 9 * * 1-5 (UTC)"},
+				NextRunAt:    &next,
+				NextRunBasis: "cron",
+				Caps:         ScheduleItemCaps{RunsLast24h: 2, MaxPerDay: 96},
+				Target:       ScheduleTarget{ProviderName: "Claude Code", Model: "claude-sonnet-5-5", Loop: "example-docs"},
+				Can:          []string{"disable"},
+			},
+		},
+	}
+	v := buildSchedulesFromDoc(doc, now)
+	if v.ExecutorClass != "good" || len(v.Items) != 1 {
+		t.Fatalf("schedules view = %+v", v)
+	}
+	item := v.Items[0]
+	if item.StateLabel != "Enabled" || item.NextRunText != "in 2h" || item.TargetLoop != "example-docs" || !item.CanDisable || item.CanEnable {
+		t.Fatalf("schedule item view = %+v", item)
+	}
+}

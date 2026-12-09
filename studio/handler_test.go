@@ -440,3 +440,58 @@ func TestLoopDetailRendersRoutePinControls(t *testing.T) {
 		t.Errorf("/?loop=k-paused should show No other routes without route pin buttons")
 	}
 }
+
+func TestSchedulesAndSettingsPagesRenderCleanly(t *testing.T) {
+	core := fixturecore.New(nil)
+	h := studio.New(core)
+
+	overviewOK := get(t, h, "/").Body.String()
+	if strings.Contains(overviewOK, `data-host-banner`) {
+		t.Errorf("healthy overview should not render host banner")
+	}
+	for _, navLink := range []string{`href="schedules"`, `href="settings"`} {
+		if !strings.Contains(overviewOK, navLink) {
+			t.Errorf("overview nav lacks %q", navLink)
+		}
+	}
+
+	core.SetHostLevel("warning")
+	overviewWarn := get(t, h, "/").Body.String()
+	for _, want := range []string{`data-host-banner`, `data-level="warning"`, `This computer is busy`, `href="settings"`} {
+		if !strings.Contains(overviewWarn, want) {
+			t.Errorf("warning overview lacks %q", want)
+		}
+	}
+	core.SetHostLevel("ok")
+
+	schedBody := get(t, h, "/schedules").Body.String()
+	for _, want := range []string{
+		`href="schedules" aria-current="page"`,
+		`data-schedules-root`,
+		`morning-digest`,
+		`Morning digest`,
+		`0 9 * * 1-5 (UTC)`,
+		`Weekly hygiene`,
+		`Held:`,
+	} {
+		if !strings.Contains(schedBody, want) {
+			t.Errorf("/schedules lacks %q", want)
+		}
+	}
+	if strings.Contains(schedBody, `~/work/example-app`) {
+		t.Errorf("/schedules leaked redacted workdir in SSR HTML")
+	}
+
+	settingsBody := get(t, h, "/settings").Body.String()
+	for _, want := range []string{
+		`href="settings" aria-current="page"`,
+		`data-settings-root`,
+		`id="h-host"`,
+		`id="h-notifications"`,
+		`id="h-identifiers"`,
+	} {
+		if !strings.Contains(settingsBody, want) {
+			t.Errorf("/settings lacks %q", want)
+		}
+	}
+}

@@ -99,21 +99,23 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-var views = map[string]string{"/": "overview", "/work": "work", "/accounts": "accounts", "/memory": "memory", "/skills": "skills"}
+var views = map[string]string{"/": "overview", "/work": "work", "/accounts": "accounts", "/memory": "memory", "/skills": "skills", "/schedules": "schedules", "/settings": "settings"}
 
-var titles = map[string]string{"overview": "Overview", "work": "Work", "accounts": "Accounts", "memory": "Memory", "skills": "Skills"}
+var titles = map[string]string{"overview": "Overview", "work": "Work", "accounts": "Accounts", "memory": "Memory", "skills": "Skills", "schedules": "Schedules", "settings": "Settings"}
 
 type Page struct {
-	View     string
-	Title    string
-	Live     bool
-	Board    Board
-	Memory   *MemoryView
-	Work     *WorkView
-	Skills   *SkillsView
-	NeedsNow int
-	WorkNow  int
-	DueNow   int
+	View      string
+	Title     string
+	Live      bool
+	Board     Board
+	Memory    *MemoryView
+	Work      *WorkView
+	Skills    *SkillsView
+	Schedules *SchedulesView
+	Settings  *SettingsView
+	NeedsNow  int
+	WorkNow   int
+	DueNow    int
 }
 
 type pageRequest struct {
@@ -189,7 +191,7 @@ func decodeSnapshot(raw json.RawMessage) (Snapshot, error) {
 }
 
 func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err error) Page {
-	p := Page{View: req.view, Title: titles[req.view], Live: req.view != "memory" && req.view != "skills"}
+	p := Page{View: req.view, Title: titles[req.view], Live: req.view != "memory" && req.view != "skills" && req.view != "schedules" && req.view != "settings"}
 	if err != nil {
 		p.Board = Board{Error: err.Error()}
 	} else {
@@ -202,6 +204,12 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 	}
 	if req.view == "skills" && !req.metaOnly {
 		p.Skills = buildSkills(ctx, h.backend, req.skills)
+	}
+	if req.view == "schedules" && !req.metaOnly {
+		p.Schedules = buildSchedules(ctx, h.backend, h.now())
+	}
+	if req.view == "settings" && !req.metaOnly {
+		p.Settings = buildSettings(ctx, h.backend, snap)
 	}
 	if req.view == "memory" && !req.metaOnly {
 		p.Memory = buildMemory(ctx, h.backend, req.memory, h.now())

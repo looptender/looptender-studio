@@ -1,0 +1,409 @@
+package fixturecore
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/looptender/looptender-studio/studio"
+)
+
+type pendingSettings struct {
+	action   string
+	kind     string
+	enabled  bool
+	revision int
+	expires  time.Time
+}
+
+type fixtureNotifyKindSpec struct {
+	kind      string
+	label     string
+	defaultOn bool
+}
+
+var fixtureNoticeKinds = []fixtureNotifyKindSpec{
+	{kind: "needs_you", label: "Needs you", defaultOn: true},
+	{kind: "limit", label: "Usage limits", defaultOn: true},
+	{kind: "supervisor", label: "Supervisor stopped", defaultOn: true},
+	{kind: "lane", label: "Failed lanes", defaultOn: false},
+	{kind: "hold", label: "Holds", defaultOn: false},
+	{kind: "install", label: "Build updates", defaultOn: false},
+	{kind: "disk", label: "Low disk space", defaultOn: false},
+	{kind: "bound", label: "Loop bounds", defaultOn: false},
+	{kind: "host", label: "Host load and session", defaultOn: true},
+	{kind: "model_step", label: "Model step-down", defaultOn: false},
+}
+
+func fixtureNoticeKindSpec(kind string) (fixtureNotifyKindSpec, bool) {
+	for _, spec := range fixtureNoticeKinds {
+		if spec.kind == kind {
+			return spec, true
+		}
+	}
+	return fixtureNotifyKindSpec{}, false
+}
+
+func initialNotifyKinds() map[string]bool {
+	out := make(map[string]bool, len(fixtureNoticeKinds))
+	for _, spec := range fixtureNoticeKinds {
+		out[spec.kind] = spec.defaultOn
+	}
+	return out
+}
+
+func fixtureHostForLevel(level string) studio.HostNotice {
+	load1 := 1.4
+	perCore := 0.18
+	memFree := 46
+	switch level {
+	case "warning":
+		load1 = 7.2
+		perCore = 0.90
+		memFree = 18
+		return studio.HostNotice{
+			Level:   "warning",
+			Message: "This computer is busy: 7.2 load on 8 cores (18% memory free). Disk space is low (8.4 GB free of 500 GB).",
+			Session: "available",
+			Load: studio.HostLoad{
+				Level:             "high",
+				Load1:             &load1,
+				Cores:             8,
+				PerCore:           &perCore,
+				MemoryFreePercent: &memFree,
+				DeferAt:           "high",
+				Deferred:          true,
+				Message:           "7.2 load on 8 cores (18% memory free)",
+			},
+			Disk: studio.HostDisk{
+				Level:          "low",
+				AvailableBytes: 8_400_000_000,
+				TotalBytes:     500_000_000_000,
+				LowVolumes:     1,
+				Message:        "8.4 GB free of 500 GB.",
+			},
+			Notices: []string{
+				"This computer is busy: 7.2 load on 8 cores (18% memory free).",
+				"8.4 GB free of 500 GB.",
+			},
+		}
+	case "critical":
+		load1 = 11.4
+		perCore = 1.43
+		memFree = 7
+		return studio.HostNotice{
+			Level:   "critical",
+			Message: "The volume holding loop state is nearly full (1.2 GB free of 500 GB).",
+			Session: "available",
+			Load: studio.HostLoad{
+				Level:             "overloaded",
+				Load1:             &load1,
+				Cores:             8,
+				PerCore:           &perCore,
+				MemoryFreePercent: &memFree,
+				DeferAt:           "high",
+				Deferred:          true,
+				Message:           "11.4 load on 8 cores (7% memory free)",
+			},
+			Disk: studio.HostDisk{
+				Level:           "critical",
+				AvailableBytes:  1_200_000_000,
+				TotalBytes:      500_000_000_000,
+				CriticalVolumes: 1,
+				Message:         "1.2 GB free of 500 GB.",
+			},
+			Notices: []string{
+				"The volume holding loop state is nearly full (1.2 GB free of 500 GB).",
+			},
+		}
+	default:
+		return studio.HostNotice{
+			Level:   "ok",
+			Session: "available",
+			Load: studio.HostLoad{
+				Level:             "ok",
+				Load1:             &load1,
+				Cores:             8,
+				PerCore:           &perCore,
+				MemoryFreePercent: &memFree,
+				DeferAt:           "high",
+				Deferred:          false,
+				Message:           "1.4 load on 8 cores (46% memory free)",
+			},
+			Disk: studio.HostDisk{
+				Level:          "ok",
+				AvailableBytes: 184_000_000_000,
+				TotalBytes:     500_000_000_000,
+				Message:        "184 GB free of 500 GB.",
+			},
+			Notices: []string{},
+		}
+	}
+}
+
+func (c *Core) SetHostLevel(level string) {
+	c.mu.Lock()
+	c.host = fixtureHostForLevel(level)
+	c.mu.Unlock()
+	c.broadcast()
+}
+
+func (c *Core) isNotifyQuietLocked() bool {
+	for _, spec := range fixtureNoticeKinds {
+		if spec.kind == "needs_you" {
+			continue
+		}
+		if c.notifyKinds[spec.kind] {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Core) Settings(_ context.Context, identifiers bool) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.now().UTC().Truncate(time.Second)
+	remote := c.changes == "remote"
+	canEdit := !remote && c.person && c.changes == "all"
+	kinds := make([]studio.NotificationKind, 0, len(fixtureNoticeKinds))
+	for _, spec := range fixtureNoticeKinds {
+		kinds = append(kinds, studio.NotificationKind{
+			Kind:      spec.kind,
+			Label:     spec.label,
+			Enabled:   c.notifyKinds[spec.kind],
+			DefaultOn: spec.defaultOn,
+		})
+	}
+	channels := []studio.NotificationChannel{
+		{
+			Name:    "Telegram",
+			Preset:  "telegram",
+			Scheme:  "telegram-bot",
+			Scope:   "device",
+			Mode:    "alerts",
+			Enabled: true,
+			Events:  []string{"alerts"},
+		},
+		{
+			Name:    "Webhook",
+			Preset:  "standard",
+			Scheme:  "https",
+			Scope:   "loop",
+			Loop:    "example-api",
+			Enabled: true,
+			Events:  []string{"await_user", "limit"},
+		},
+	}
+	ident := studio.IdentifiersSettings{
+		Shown:           identifiers,
+		DefaultShown:    false,
+		CanRequest:      true,
+		QueryParam:      "identifiers=1",
+		AppliesTo:       []string{"api/v2/snapshot", "api/v2/events", "api/v2/skills"},
+		WithheldSummary: "Lane titles, native lane route names, and skill file paths are withheld by default; secrets, tokens, webhook URLs, and transcripts are never returned.",
+	}
+	if remote {
+		ident = studio.IdentifiersSettings{
+			Shown:           false,
+			DefaultShown:    false,
+			CanRequest:      false,
+			AppliesTo:       []string{},
+			WithheldSummary: "Identifiers (lane titles, native lane route names, and skill file paths) are always withheld on remote Studio sessions; secrets, tokens, webhook URLs, and transcripts are never returned.",
+		}
+	}
+	host := c.host
+	host.Notices = slices.Clone(c.host.Notices)
+	doc := studio.SettingsDoc{
+		SchemaVersion: studio.SchemaVersion,
+		ReadAt:        now,
+		Remote:        remote,
+		CanEdit:       canEdit,
+		Host:          host,
+		Notifications: studio.NotificationSummary{
+			Browser:  c.notifyBrowser,
+			Quiet:    c.isNotifyQuietLocked(),
+			Menu:     studio.NotificationMenuState{Notifying: true, LastRunningAt: at(now.Add(-30 * time.Second))},
+			Kinds:    kinds,
+			Channels: channels,
+		},
+		Identifiers: ident,
+	}
+	return json.Marshal(doc)
+}
+
+func decodeSettingsActionRequest(body json.RawMessage, prepare bool) (studio.SettingsActionRequest, error) {
+	var req studio.SettingsActionRequest
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || dec.Decode(new(any)) != io.EOF {
+		return studio.SettingsActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "refused"}
+	}
+	switch req.Action {
+	case "set_notification_kind":
+		if prepare {
+			if _, ok := fixtureNoticeKindSpec(req.Kind); !ok || req.Enabled == nil {
+				return studio.SettingsActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "refused"}
+			}
+		} else if req.Kind != "" || req.Enabled != nil {
+			return studio.SettingsActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "refused"}
+		}
+		return req, nil
+	case "set_browser_notifications", "set_quiet_notifications":
+		if prepare {
+			if req.Kind != "" || req.Enabled == nil {
+				return studio.SettingsActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "refused"}
+			}
+		} else if req.Kind != "" || req.Enabled != nil {
+			return studio.SettingsActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "refused"}
+		}
+		return req, nil
+	default:
+		return studio.SettingsActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "refused"}
+	}
+}
+
+func (c *Core) checkSettingsEditGuard() error {
+	if c.changes == "remote" || !c.person {
+		return &Refusal{Status: http.StatusForbidden, Text: "Settings changes require a person's own local Studio session."}
+	}
+	if c.changes != "all" {
+		return &Refusal{Status: http.StatusForbidden, Text: "refused: this Studio session only allows loop controls (pause, stop, resume); restart with looptender panel --allow-changes --studio for settings changes"}
+	}
+	return nil
+}
+
+func (c *Core) PrepareSettings(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.checkSettingsEditGuard(); err != nil {
+		return nil, err
+	}
+	if form != c.form {
+		return nil, &Refusal{Status: http.StatusForbidden, Text: "refused"}
+	}
+	req, err := decodeSettingsActionRequest(body, true)
+	if err != nil {
+		return nil, err
+	}
+	enabled := *req.Enabled
+	var title, confirm string
+	var lines [][]studio.TextPart
+	switch req.Action {
+	case "set_notification_kind":
+		spec, _ := fixtureNoticeKindSpec(req.Kind)
+		if enabled {
+			title = "Enable " + spec.label + " notices"
+			confirm = "Enable"
+			lines = [][]studio.TextPart{{{T: "Turn on " + spec.label + " notices in local Studio settings."}}}
+		} else {
+			title = "Mute " + spec.label + " notices"
+			confirm = "Mute"
+			lines = [][]studio.TextPart{{{T: "Turn off " + spec.label + " notices in local Studio settings."}}}
+		}
+	case "set_browser_notifications":
+		if enabled {
+			title = "Enable browser notifications"
+			confirm = "Enable"
+			lines = [][]studio.TextPart{{{T: "Allow browser notifications for enabled notice kinds in local Studio settings."}}}
+		} else {
+			title = "Disable browser notifications"
+			confirm = "Disable"
+			lines = [][]studio.TextPart{{{T: "Turn off browser notifications in local Studio settings."}}}
+		}
+	case "set_quiet_notifications":
+		if enabled {
+			title = "Enable quiet notifications"
+			confirm = "Enable quiet mode"
+			lines = [][]studio.TextPart{{{T: "Mute non-urgent notice kinds and keep only Needs you notices enabled."}}}
+		} else {
+			title = "Restore default notifications"
+			confirm = "Restore defaults"
+			lines = [][]studio.TextPart{{{T: "Restore the default notice kinds (Needs you, Usage limits, Supervisor stopped, Host load and session)."}}}
+		}
+	}
+	c.nextForm++
+	token := fmt.Sprintf("settings-form-%d", c.nextForm)
+	expires := c.now().UTC().Truncate(time.Second).Add(2 * time.Minute)
+	c.settingsForms[token] = pendingSettings{
+		action:   req.Action,
+		kind:     req.Kind,
+		enabled:  enabled,
+		revision: c.settingsRevision,
+		expires:  expires,
+	}
+	return reply(studio.ChangeReply{
+		Preview: &studio.Preview{
+			Action:    req.Action,
+			Key:       "settings",
+			Title:     title,
+			Lines:     lines,
+			Confirm:   confirm,
+			Form:      token,
+			ExpiresAt: expires,
+		},
+	})
+}
+
+func (c *Core) ConfirmSettings(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.checkSettingsEditGuard(); err != nil {
+		return nil, err
+	}
+	req, err := decodeSettingsActionRequest(body, false)
+	if err != nil {
+		return nil, err
+	}
+	p, ok := c.settingsForms[form]
+	delete(c.settingsForms, form)
+	now := c.now().UTC().Truncate(time.Second)
+	if !ok || now.After(p.expires) || p.action != req.Action {
+		return refused("review_again", "This review has expired or was already used. Review again.", true)
+	}
+	if p.revision != c.settingsRevision {
+		return refused("review_again", "Notification settings changed since this review was prepared. Review again.", true)
+	}
+	var text string
+	switch p.action {
+	case "set_notification_kind":
+		spec, _ := fixtureNoticeKindSpec(p.kind)
+		c.notifyKinds[p.kind] = p.enabled
+		if p.enabled {
+			text = spec.label + " notices are now enabled."
+		} else {
+			text = spec.label + " notices are now muted."
+		}
+	case "set_browser_notifications":
+		c.notifyBrowser = p.enabled
+		if p.enabled {
+			text = "Browser notifications are now enabled."
+		} else {
+			text = "Browser notifications are now disabled."
+		}
+	case "set_quiet_notifications":
+		for _, spec := range fixtureNoticeKinds {
+			if p.enabled {
+				c.notifyKinds[spec.kind] = spec.kind == "needs_you"
+			} else {
+				c.notifyKinds[spec.kind] = spec.defaultOn
+			}
+		}
+		if p.enabled {
+			text = "Quiet notifications are now enabled (only Needs you notices stay on)."
+		} else {
+			text = "Default notification kinds have been restored."
+		}
+	default:
+		return refused("refused", "Unknown settings action. Nothing was changed.", false)
+	}
+	c.settingsRevision++
+	return reply(studio.ChangeReply{
+		Result: &studio.Result{Outcome: "done", Text: text},
+	})
+}

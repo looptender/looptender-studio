@@ -3977,3 +3977,649 @@ function workCheckpointInit() {
 }
 
 document.addEventListener("DOMContentLoaded", workCheckpointInit);
+
+const identifiersKey = "looptender-studio-identifiers";
+
+function identifiersWanted() {
+  try {
+    return sessionStorage.getItem(identifiersKey) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setIdentifiersWanted(enabled) {
+  try {
+    if (enabled) sessionStorage.setItem(identifiersKey, "1");
+    else sessionStorage.removeItem(identifiersKey);
+  } catch {}
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function formatRelTime(iso, nowMs) {
+  if (!iso) return "—";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "—";
+  const diffSec = Math.round((ts - nowMs) / 1000);
+  const abs = Math.abs(diffSec);
+  let span;
+  if (abs < 60) span = `${abs}s`;
+  else if (abs < 3600) span = `${Math.round(abs / 60)}m`;
+  else if (abs < 86400) span = `${Math.round(abs / 3600)}h`;
+  else span = `${Math.round(abs / 86400)}d`;
+  return diffSec >= 0 ? `in ${span}` : `${span} ago`;
+}
+
+function formatBytesJS(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  if (n >= 1e12) return `${(n / 1e12).toFixed(1)} TB`;
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
+  if (n >= 1e6) return `${Math.round(n / 1e6)} MB`;
+  if (n >= 1e3) return `${Math.round(n / 1e3)} KB`;
+  return `${n} B`;
+}
+
+function openStudioActionReview(config) {
+  if (document.body.dataset.mode === "remote") return;
+  review.scope = "proposal";
+  review.key = config.key || "";
+  review.action = config.action || "";
+  review.loop = config.target || "";
+  review.title = config.title || "Review";
+  review.payload = null;
+  review.preparePath = config.preparePath;
+  review.confirmPath = config.confirmPath;
+  review.prepareBody = config.prepareBody;
+  review.confirmBody = config.confirmBody;
+  review.onConfirmed = config.onConfirmed || null;
+  review.dialog.showModal();
+  prepare();
+}
+
+function scheduleStateMeta(state) {
+  switch (state) {
+    case "enabled":
+      return { label: "Enabled", cls: "good" };
+    case "running":
+      return { label: "Running", cls: "good" };
+    case "held":
+      return { label: "Held", cls: "warn" };
+    case "revision_changed":
+      return { label: "Revision changed", cls: "attn" };
+    default:
+      return { label: "Disabled", cls: "muted" };
+  }
+}
+
+function scheduleRunClass(state) {
+  if (state === "succeeded" || state === "reconciled") return "good";
+  if (state === "failed" || state === "unknown" || state === "held") return "warn";
+  return "muted";
+}
+
+function scheduleFact(label, valueNode) {
+  const wrap = document.createElement("div");
+  wrap.append(el("dt", "", label));
+  const dd = document.createElement("dd");
+  if (typeof valueNode === "string") dd.textContent = valueNode;
+  else dd.append(valueNode);
+  wrap.append(dd);
+  return wrap;
+}
+
+function renderSchedules(doc, canEdit) {
+  const root = document.querySelector("[data-schedules-root]");
+  if (!root) return;
+  const sub = document.querySelector("[data-schedules-sub]");
+  const nowMs = Date.parse(doc.readAt) || Date.now();
+  const caps = doc.caps || {};
+  if (sub && caps.maxPerDay) {
+    sub.textContent = `${caps.maxConcurrent || 1} at a time · ${caps.minSpacingMinutes || 15}m spacing · ${caps.maxPerDay}/day`;
+  }
+
+  const meta = el("div", "schedules-meta");
+  meta.dataset.schedulesMeta = "";
+  const execChip = el("span", "chip");
+  if (doc.executor === "recent") {
+    execChip.classList.add("good");
+    execChip.textContent = "Executor active";
+  } else if (doc.executor === "not_running") {
+    execChip.classList.add("warn");
+    execChip.textContent = "Executor not running";
+  } else {
+    execChip.classList.add("muted");
+    execChip.textContent = "Executor never ran";
+  }
+  meta.append(execChip);
+  if (doc.lastPass) {
+    meta.append(el("span", "muted", `Last check ${formatRelTime(doc.lastPass, nowMs)}`));
+  }
+  if (caps.runningOnDevice) {
+    meta.append(el("span", "chip good", "Run active on device"));
+  }
+  if (doc.identifiers) {
+    meta.append(el("span", "chip", "Identifiers shown"));
+  }
+
+  const items = Array.isArray(doc.schedules) ? doc.schedules : [];
+  if (items.length === 0) {
+    root.replaceChildren(
+      meta,
+      el("p", "calm-line", "No owned schedules configured on this device."),
+    );
+    return;
+  }
+
+  const list = el("ul", "schedules-list");
+  list.dataset.schedulesList = "";
+  for (const item of items) {
+    const sm = scheduleStateMeta(item.state);
+    const li = el("li", "schedule-row");
+    li.dataset.scheduleId = item.id;
+    li.dataset.state = sm.cls;
+
+    const head = el("div", "schedule-head");
+    const title = el("div", "schedule-title");
+    title.append(el("span", "schedule-name", item.name || item.id));
+    title.append(el("code", "schedule-id", item.id));
+    title.append(el("span", `chip ${sm.cls}`, sm.label));
+    if (item.caps && item.caps.atDailyCap) {
+      title.append(el("span", "chip warn", "Daily cap reached"));
+    }
+    head.append(title);
+
+    const actions = el("div", "schedule-actions");
+    actions.dataset.scheduleActions = "";
+    const can = Array.isArray(item.can) ? item.can : [];
+    if (canEdit) {
+      if (can.includes("enable")) {
+        const btn = el(
+          "button",
+          "btn primary small",
+          item.revisionChanged ? "Enable new revision…" : "Enable…",
+        );
+        btn.type = "button";
+        btn.dataset.scheduleAction = "enable";
+        btn.dataset.scheduleId = item.id;
+        btn.addEventListener("click", () => {
+          const rev = item.currentRevision || item.revision || "";
+          const prepBody = { action: "enable", id: item.id };
+          if (/^r[0-9a-f]{16}$/.test(rev)) prepBody.revision = rev;
+          openStudioActionReview({
+            key: item.id,
+            action: "enable",
+            target: item.name || item.id,
+            title: `Enable schedule "${item.name || item.id}"`,
+            preparePath: "schedules/prepare",
+            confirmPath: "schedules/confirm",
+            prepareBody: prepBody,
+            confirmBody: { action: "enable", id: item.id },
+            onConfirmed: () => loadSchedules(),
+          });
+        });
+        actions.append(btn);
+      }
+      if (can.includes("disable")) {
+        const btn = el("button", "btn small", "Disable…");
+        btn.type = "button";
+        btn.dataset.scheduleAction = "disable";
+        btn.dataset.scheduleId = item.id;
+        btn.addEventListener("click", () => {
+          openStudioActionReview({
+            key: item.id,
+            action: "disable",
+            target: item.name || item.id,
+            title: `Disable schedule "${item.name || item.id}"`,
+            preparePath: "schedules/prepare",
+            confirmPath: "schedules/confirm",
+            prepareBody: { action: "disable", id: item.id },
+            confirmBody: { action: "disable", id: item.id },
+            onConfirmed: () => loadSchedules(),
+          });
+        });
+        actions.append(btn);
+      }
+    }
+    head.append(actions);
+    li.append(head);
+
+    const facts = el("dl", "schedule-facts");
+    const trig = item.trigger || {};
+    facts.append(
+      scheduleFact("Cadence", el("code", "", trig.summary || trig.cron || trig.every || "—")),
+    );
+
+    let nextText = "—";
+    if (item.nextRunAt) {
+      nextText = formatRelTime(item.nextRunAt, nowMs);
+    } else if (item.nextRunBasis === "disabled") {
+      nextText = "Disabled";
+    } else if (item.nextRunBasis === "held") {
+      nextText = "Held";
+    } else if (item.nextRunBasis === "revision_changed") {
+      nextText = "Review revision";
+    }
+    facts.append(scheduleFact("Next run", nextText));
+
+    const lastNode = document.createDocumentFragment();
+    if (item.lastRun) {
+      const st = String(item.lastRun.state || "").replace(/_/g, " ");
+      lastNode.append(el("span", scheduleRunClass(item.lastRun.state), st || "unknown"));
+      const ts = item.lastRun.endedAt || item.lastRun.recordedAt;
+      if (ts) {
+        lastNode.append(document.createTextNode(" · "));
+        lastNode.append(el("span", "muted", formatRelTime(ts, nowMs)));
+      }
+    } else {
+      lastNode.append(el("span", "muted", "No runs yet"));
+    }
+    facts.append(scheduleFact("Last run", lastNode));
+
+    const tgt = item.target || {};
+    const targetParts = [tgt.providerName || tgt.provider, tgt.model, tgt.effort].filter(Boolean);
+    const targetNode = document.createDocumentFragment();
+    targetNode.append(document.createTextNode(targetParts.length ? targetParts.join(" · ") : "—"));
+    if (tgt.loop) {
+      targetNode.append(document.createTextNode(" · "));
+      targetNode.append(el("span", "muted", tgt.loop));
+    }
+    if (tgt.route) {
+      targetNode.append(document.createTextNode(" · "));
+      targetNode.append(el("code", "schedule-route", tgt.route));
+    }
+    facts.append(scheduleFact("Target", targetNode));
+
+    const itemCaps = item.caps || {};
+    facts.append(
+      scheduleFact(
+        "Caps",
+        `${itemCaps.runsLast24h ?? 0}/${itemCaps.maxPerDay ?? 96} today`,
+      ),
+    );
+    li.append(facts);
+
+    if (tgt.workdir || tgt.promptFile) {
+      const idLine = el("p", "schedule-ident-paths");
+      if (tgt.workdir) {
+        idLine.append(el("span", "muted", "Workdir: "));
+        idLine.append(el("code", "", tgt.workdir));
+      }
+      if (tgt.workdir && tgt.promptFile) {
+        idLine.append(document.createTextNode(" · "));
+      }
+      if (tgt.promptFile) {
+        idLine.append(el("span", "muted", "Prompt: "));
+        idLine.append(el("code", "", tgt.promptFile));
+      }
+      li.append(idLine);
+    }
+
+    if (item.hold) {
+      const holdP = el("p", "schedule-hold");
+      holdP.setAttribute("role", "status");
+      holdP.append(el("strong", "", "Held: "));
+      holdP.append(document.createTextNode(item.hold.reason || "Occurrence held."));
+      if (item.hold.action) {
+        holdP.append(document.createTextNode(" "));
+        holdP.append(el("span", "muted", item.hold.action));
+      }
+      li.append(holdP);
+    }
+
+    if (item.definitionError) {
+      const errP = el("p", "schedule-hold");
+      errP.setAttribute("role", "alert");
+      errP.append(el("strong", "", "Definition error: "));
+      errP.append(document.createTextNode(item.definitionError));
+      li.append(errP);
+    }
+
+    list.append(li);
+  }
+
+  const children = [meta, list];
+  if (doc.omitted > 0) {
+    children.push(el("p", "footnote", `+${doc.omitted} more schedules omitted.`));
+  }
+  root.replaceChildren(...children);
+}
+
+async function loadSchedules() {
+  const root = document.querySelector("[data-schedules-root]");
+  if (!root) return;
+  try {
+    const qs = identifiersWanted() ? "?identifiers=1" : "";
+    const [infoRes, schedRes] = await Promise.all([
+      fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } }),
+      fetch(new URL(`schedules${qs}`, api), {
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      }),
+    ]);
+    if (!schedRes.ok) {
+      root.replaceChildren(
+        el("p", "error-line", `Owned schedules could not be read (HTTP ${schedRes.status}).`),
+      );
+      return;
+    }
+    const info = infoRes.ok ? await infoRes.json() : null;
+    const doc = await schedRes.json();
+    const canEdit = Boolean(info && info.person === true && info.changes === "all");
+    renderSchedules(doc, canEdit);
+  } catch {
+    root.replaceChildren(el("p", "error-line", "Looptender did not answer."));
+  }
+}
+
+function hostLevelMeta(level) {
+  switch (level) {
+    case "ok":
+      return { label: "Healthy", cls: "good" };
+    case "warning":
+      return { label: "Warning", cls: "attn" };
+    case "critical":
+      return { label: "Critical", cls: "warn" };
+    default:
+      return { label: "Unknown", cls: "muted" };
+  }
+}
+
+function renderSettings(doc) {
+  const root = document.querySelector("[data-settings-root]");
+  if (!root) return;
+
+  const host = doc.host || {};
+  const hl = hostLevelMeta(host.level);
+  const hostLevelEl = root.querySelector("[data-host-level]");
+  if (hostLevelEl) {
+    hostLevelEl.className = `chip ${hl.cls}`;
+    hostLevelEl.textContent = hl.label;
+  }
+  const hostMsgEl = root.querySelector("[data-host-message]");
+  if (hostMsgEl) {
+    if (host.level === "warning" || host.level === "critical") {
+      hostMsgEl.className = `settings-host-alert ${hl.cls}`;
+      hostMsgEl.textContent =
+        host.message ||
+        (Array.isArray(host.notices) && host.notices.join(" ")) ||
+        "Host load or disk space needs attention.";
+    } else {
+      hostMsgEl.className = "calm-line";
+      hostMsgEl.textContent = "No active host notices.";
+    }
+  }
+  const hostFacts = root.querySelector("[data-host-facts]");
+  if (hostFacts) {
+    const load = host.load || {};
+    const disk = host.disk || {};
+    const rows = [];
+    rows.push(scheduleFact("Session", host.session || "unknown"));
+    let loadVal = load.message || load.level || "unknown";
+    if (!load.message && load.load1 !== undefined && load.cores) {
+      loadVal = `${load.load1} load on ${load.cores} cores`;
+    }
+    if (load.deferred) loadVal += " · deferring new work";
+    rows.push(scheduleFact("Load", loadVal));
+    if (load.memoryFreePercent !== undefined && load.memoryFreePercent !== null) {
+      rows.push(scheduleFact("Free memory", `${load.memoryFreePercent}%`));
+    }
+    if (load.deferAt) {
+      rows.push(scheduleFact("Defer threshold", load.deferAt));
+    }
+    let diskVal = disk.message || "";
+    if (!diskVal && disk.totalBytes) {
+      diskVal = `${formatBytesJS(disk.availableBytes)} free of ${formatBytesJS(disk.totalBytes)}`;
+    }
+    if (!diskVal) diskVal = disk.level || "unknown";
+    if (disk.criticalVolumes > 0) diskVal += ` (${disk.criticalVolumes} critical)`;
+    else if (disk.lowVolumes > 0) diskVal += ` (${disk.lowVolumes} low)`;
+    rows.push(scheduleFact("Disk", diskVal));
+    hostFacts.replaceChildren(...rows);
+  }
+
+  const notify = doc.notifications || {};
+  const canEdit = Boolean(doc.canEdit && !doc.remote);
+  const modeNote = root.querySelector("[data-notify-mode-note]");
+  if (modeNote) {
+    if (canEdit) {
+      modeNote.textContent = "Changes require review and confirmation on this device.";
+    } else if (doc.remote) {
+      modeNote.textContent = "Read-only in remote Studio sessions.";
+    } else {
+      modeNote.textContent =
+        "Notification changes require a local person session with changes enabled.";
+    }
+  }
+
+  const controlsEl = root.querySelector("[data-notify-controls]");
+  if (controlsEl) {
+    const list = el("ul", "settings-toggle-list");
+    const addRow = (id, label, desc, enabled, onToggle) => {
+      const li = el("li", "settings-toggle-row");
+      li.dataset.settingRow = id;
+      const info = el("div", "settings-toggle-info");
+      info.append(el("span", "settings-toggle-label", label));
+      if (desc) info.append(el("span", "settings-toggle-desc", desc));
+      li.append(info);
+      const right = el("div", "settings-toggle-right");
+      right.append(
+        el("span", `chip ${enabled ? "good" : "muted"}`, enabled ? "On" : "Off"),
+      );
+      if (canEdit && typeof onToggle === "function") {
+        const btn = el("button", "btn small", enabled ? "Turn off…" : "Turn on…");
+        btn.type = "button";
+        btn.dataset.settingsAction = id;
+        btn.setAttribute("aria-label", `${enabled ? "Turn off" : "Turn on"} ${label}`);
+        btn.addEventListener("click", onToggle);
+        right.append(btn);
+      }
+      li.append(right);
+      list.append(li);
+    };
+
+    addRow(
+      "browser",
+      "Browser notifications",
+      "Allow browser alerts for enabled notice kinds.",
+      Boolean(notify.browser),
+      () => {
+        const next = !notify.browser;
+        openStudioActionReview({
+          key: "settings",
+          action: "set_browser_notifications",
+          title: next ? "Enable browser notifications" : "Disable browser notifications",
+          preparePath: "settings/prepare",
+          confirmPath: "settings/confirm",
+          prepareBody: { action: "set_browser_notifications", enabled: next },
+          confirmBody: { action: "set_browser_notifications" },
+          onConfirmed: () => loadSettings(),
+        });
+      },
+    );
+
+    addRow(
+      "quiet",
+      "Quiet mode",
+      "Mute non-urgent notice kinds and keep only Needs you notices on.",
+      Boolean(notify.quiet),
+      () => {
+        const next = !notify.quiet;
+        openStudioActionReview({
+          key: "settings",
+          action: "set_quiet_notifications",
+          title: next ? "Enable quiet notifications" : "Restore default notifications",
+          preparePath: "settings/prepare",
+          confirmPath: "settings/confirm",
+          prepareBody: { action: "set_quiet_notifications", enabled: next },
+          confirmBody: { action: "set_quiet_notifications" },
+          onConfirmed: () => loadSettings(),
+        });
+      },
+    );
+
+    const kinds = Array.isArray(notify.kinds) ? notify.kinds : [];
+    for (const k of kinds) {
+      addRow(
+        `kind-${k.kind}`,
+        k.label || k.kind,
+        k.defaultOn ? "Default on" : "Default off",
+        Boolean(k.enabled),
+        () => {
+          const next = !k.enabled;
+          openStudioActionReview({
+            key: "settings",
+            action: "set_notification_kind",
+            title: next ? `Enable ${k.label || k.kind} notices` : `Mute ${k.label || k.kind} notices`,
+            preparePath: "settings/prepare",
+            confirmPath: "settings/confirm",
+            prepareBody: { action: "set_notification_kind", kind: k.kind, enabled: next },
+            confirmBody: { action: "set_notification_kind" },
+            onConfirmed: () => loadSettings(),
+          });
+        },
+      );
+    }
+    controlsEl.replaceChildren(list);
+  }
+
+  const channelsEl = root.querySelector("[data-notify-channels]");
+  if (channelsEl) {
+    const channels = Array.isArray(notify.channels) ? notify.channels : [];
+    if (channels.length === 0) {
+      channelsEl.replaceChildren(
+        el("p", "calm-line", "No outbound notification channels configured."),
+      );
+    } else {
+      const wrap = el("div", "scroll");
+      wrap.tabIndex = 0;
+      wrap.setAttribute("role", "region");
+      wrap.setAttribute("aria-label", "Configured outbound channels");
+      const table = el("table", "grid settings-channels");
+      const thead = document.createElement("thead");
+      const headRow = document.createElement("tr");
+      for (const col of ["Channel", "Scope", "Events", "State"]) {
+        const th = el("th", "", col);
+        th.scope = "col";
+        headRow.append(th);
+      }
+      thead.append(headRow);
+      table.append(thead);
+      const tbody = document.createElement("tbody");
+      for (const ch of channels) {
+        const tr = document.createElement("tr");
+        const nameTh = el("th", "name", ch.name || ch.preset || "Channel");
+        nameTh.scope = "row";
+        if (ch.scheme) {
+          nameTh.append(document.createTextNode(" "));
+          nameTh.append(el("span", "muted", `(${ch.scheme})`));
+        }
+        tr.append(nameTh);
+
+        const scopeText = ch.scope === "loop" && ch.loop ? `Loop · ${ch.loop}` : ch.scope || "device";
+        const scopeTd = el("td", "", scopeText);
+        scopeTd.dataset.label = "Scope";
+        tr.append(scopeTd);
+
+        const eventsList = Array.isArray(ch.events) ? ch.events : [];
+        const eventsText = [ch.mode, ...eventsList].filter(Boolean).join(" · ") || "—";
+        const eventsTd = el("td", "", eventsText);
+        eventsTd.dataset.label = "Events";
+        tr.append(eventsTd);
+
+        const stateTd = el("td", ch.enabled ? "good" : "muted", ch.enabled ? "Enabled" : "Disabled");
+        stateTd.dataset.label = "State";
+        tr.append(stateTd);
+        tbody.append(tr);
+      }
+      table.append(tbody);
+      wrap.append(table);
+      const nodes = [wrap];
+      if (notify.omitted > 0) {
+        nodes.push(el("p", "footnote", `+${notify.omitted} more channels omitted.`));
+      }
+      channelsEl.replaceChildren(...nodes);
+    }
+  }
+
+  const ident = doc.identifiers || {};
+  const identState = root.querySelector("[data-ident-state]");
+  if (identState) {
+    identState.className = `chip ${ident.shown ? "good" : "muted"}`;
+    identState.textContent = ident.shown ? "Shown" : "Withheld";
+  }
+  const identSummary = root.querySelector("[data-ident-summary]");
+  if (identSummary) {
+    identSummary.textContent = ident.withheldSummary || "Identifiers are withheld by default.";
+  }
+  const identControls = root.querySelector("[data-ident-controls]");
+  if (identControls) {
+    const nodes = [];
+    if (Array.isArray(ident.appliesTo) && ident.appliesTo.length > 0) {
+      nodes.push(el("p", "footnote", `Applies to: ${ident.appliesTo.join(", ")}`));
+    }
+    if (ident.canRequest) {
+      const btn = el(
+        "button",
+        "btn small",
+        ident.shown ? "Withhold identifiers in this session" : "Show identifiers in this session",
+      );
+      btn.type = "button";
+      btn.setAttribute("role", "switch");
+      btn.setAttribute("aria-checked", ident.shown ? "true" : "false");
+      btn.dataset.identToggle = "";
+      btn.addEventListener("click", () => {
+        setIdentifiersWanted(!ident.shown);
+        loadSettings();
+      });
+      nodes.push(btn);
+    } else {
+      setIdentifiersWanted(false);
+      nodes.push(el("p", "calm-line", "Identifiers cannot be requested in this session."));
+    }
+    identControls.replaceChildren(...nodes);
+  }
+}
+
+async function loadSettings() {
+  const root = document.querySelector("[data-settings-root]");
+  if (!root) return;
+  try {
+    const qs = identifiersWanted() ? "?identifiers=1" : "";
+    const res = await fetch(new URL(`settings${qs}`, api), {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) {
+      root.replaceChildren(
+        el("p", "error-line", `Settings could not be read (HTTP ${res.status}).`),
+      );
+      return;
+    }
+    const doc = await res.json();
+    renderSettings(doc);
+  } catch {
+    root.replaceChildren(el("p", "error-line", "Looptender did not answer."));
+  }
+}
+
+function schedulesAndSettingsInit() {
+  const v = view();
+  if (v === "schedules") {
+    loadSchedules();
+    const refreshBtn = document.querySelector("[data-schedules-refresh]");
+    if (refreshBtn) {
+      refreshBtn.addEventListener("click", () => loadSchedules());
+    }
+  } else if (v === "settings") {
+    loadSettings();
+  }
+}
+
+document.addEventListener("DOMContentLoaded", schedulesAndSettingsInit);

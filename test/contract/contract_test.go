@@ -66,6 +66,22 @@ func TestValidateAcceptsTheContractExample(t *testing.T) {
 	if err := s.Validate("workCheckpointReply", []byte(chkReply)); err != nil {
 		t.Fatalf("valid workCheckpointReply refused: %v", err)
 	}
+	schedules := `{"schemaVersion":2,"readAt":"2026-12-08T09:00:00Z","identifiers":false,"executor":"recent","lastPass":"2026-12-08T08:59:00Z","caps":{"maxConcurrent":1,"minSpacingMinutes":15,"maxPerDay":96,"runningOnDevice":false},"schedules":[{"id":"morning-digest","name":"Morning digest","enabled":true,"state":"enabled","revision":"r0123456789abcdef","currentRevision":"r0123456789abcdef","enabledRevision":"r0123456789abcdef","createdAt":"2026-12-01T08:00:00Z","missed":"skip","timeout":"30m","trigger":{"kind":"cron","cron":"0 9 * * 1-5","timezone":"UTC","summary":"0 9 * * 1-5 (UTC)"},"nextRunAt":"2026-12-09T09:00:00Z","nextRunBasis":"cron","nextRuns":["2026-12-09T09:00:00Z"],"lastRun":{"kind":"scheduled","state":"succeeded","recordedAt":"2026-12-08T09:00:00Z"},"caps":{"runsLast24h":1,"maxPerDay":96,"atDailyCap":false},"target":{"provider":"claude-code","providerName":"Claude Code","model":"claude-sonnet-5-5","effort":"medium"},"can":["disable"]}],"omitted":0}`
+	if err := s.Validate("schedulesDoc", []byte(schedules)); err != nil {
+		t.Fatalf("valid schedulesDoc refused: %v", err)
+	}
+	schedReq := `{"action":"enable","id":"morning-digest","revision":"r0123456789abcdef"}`
+	if err := s.Validate("scheduleActionRequest", []byte(schedReq)); err != nil {
+		t.Fatalf("valid scheduleActionRequest refused: %v", err)
+	}
+	settings := `{"schemaVersion":2,"readAt":"2026-12-08T09:00:00Z","canEdit":true,"host":{"level":"ok","session":"available","load":{"level":"ok","load1":1.5,"cores":8,"perCore":0.19,"memoryFreePercent":42,"deferAt":"high","message":"1.5 load on 8 cores (42% memory free)"},"disk":{"level":"ok","availableBytes":100000000000,"totalBytes":500000000000,"message":"100 GB free of 500 GB."},"notices":[]},"notifications":{"browser":false,"quiet":false,"menu":{"notifying":true,"lastRunningAt":"2026-12-08T08:59:00Z"},"kinds":[{"kind":"needs_you","label":"Needs you","enabled":true,"defaultOn":true}],"channels":[{"name":"Telegram","preset":"telegram","scheme":"telegram-bot","scope":"device","mode":"alerts","enabled":true,"events":["alerts"]}]},"identifiers":{"shown":false,"defaultShown":false,"canRequest":true,"queryParam":"identifiers=1","appliesTo":["api/v2/snapshot","api/v2/events","api/v2/skills"],"withheldSummary":"Identifiers are withheld by default."}}`
+	if err := s.Validate("settingsDoc", []byte(settings)); err != nil {
+		t.Fatalf("valid settingsDoc refused: %v", err)
+	}
+	settingsReq := `{"action":"set_notification_kind","kind":"needs_you","enabled":true}`
+	if err := s.Validate("settingsActionRequest", []byte(settingsReq)); err != nil {
+		t.Fatalf("valid settingsActionRequest refused: %v", err)
+	}
 }
 
 func TestValidateReportsEachKindOfMistake(t *testing.T) {
@@ -94,6 +110,10 @@ func TestValidateReportsEachKindOfMistake(t *testing.T) {
 		{"bad reauth attemptId", "accountReauthAttemptRequest", `{"account":"acct-3","attemptId":"not-hex"}`, "does not match"},
 		{"bad checkpoint successorId", "workCheckpointPrepareRequest", `{"route":"codex-gpt-5.3","successorId":"../evil"}`, "does not match"},
 		{"bad checkpoint outcome", "workCheckpointResult", `{"outcome":"auto_handoff","text":"bad"}`, "is not one of"},
+		{"bad schedule action", "scheduleActionRequest", `{"action":"run_now","id":"morning-digest"}`, "is not one of"},
+		{"bad schedule revision", "scheduleActionRequest", `{"action":"enable","id":"morning-digest","revision":"bad"}`, "does not match"},
+		{"bad settings action", "settingsActionRequest", `{"action":"reset_all"}`, "is not one of"},
+		{"bad host level", "hostNotice", `{"level":"panic","session":"available","load":{"level":"ok"},"disk":{"level":"ok"},"notices":[]}`, "is not one of"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

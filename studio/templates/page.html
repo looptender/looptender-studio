@@ -23,6 +23,8 @@
 <li><a href="accounts"{{if eq .View "accounts"}} aria-current="page"{{end}}>{{template "icon" "accounts"}}<span class="nav-label">Accounts</span></a></li>
 <li><a href="memory"{{if eq .View "memory"}} aria-current="page"{{end}}>{{template "icon" "memory"}}<span class="nav-label">Memory</span><span class="badge attn" data-badge="due"{{if not .DueNow}} hidden{{end}}><span data-badge-count>{{.DueNow}}</span><span class="visually-hidden"> due</span></span></a></li>
 <li><a href="skills"{{if eq .View "skills"}} aria-current="page"{{end}}>{{template "icon" "skills"}}<span class="nav-label">Skills</span></a></li>
+<li><a href="schedules"{{if eq .View "schedules"}} aria-current="page"{{end}}>{{template "icon" "schedules"}}<span class="nav-label">Schedules</span></a></li>
+<li><a href="settings"{{if eq .View "settings"}} aria-current="page"{{end}}>{{template "icon" "settings"}}<span class="nav-label">Settings</span></a></li>
 <li><a href="#ask" class="nav-ask">{{template "icon" "ask"}}<span class="nav-label">Ask</span></a></li>
 </ul>
 <div class="side-foot">
@@ -181,7 +183,7 @@
 </html>
 {{end}}
 
-{{define "live"}}<div id="board-meta" hidden data-needs="{{.NeedsNow}}" data-due="{{.DueNow}}" data-work="{{.WorkNow}}" data-read="{{.Board.ReadAge}}"></div>{{if eq .View "overview"}}{{template "overview" .}}{{else if eq .View "work"}}{{template "work" .}}{{else if eq .View "accounts"}}{{template "accounts" .}}{{else if and (eq .View "skills") .Skills}}{{template "skills" .}}{{end}}{{end}}
+{{define "live"}}<div id="board-meta" hidden data-needs="{{.NeedsNow}}" data-due="{{.DueNow}}" data-work="{{.WorkNow}}" data-read="{{.Board.ReadAge}}"></div>{{if eq .View "overview"}}{{template "overview" .}}{{else if eq .View "work"}}{{template "work" .}}{{else if eq .View "accounts"}}{{template "accounts" .}}{{else if and (eq .View "skills") .Skills}}{{template "skills" .}}{{else if and (eq .View "schedules") .Schedules}}{{template "schedules" .}}{{else if and (eq .View "settings") .Settings}}{{template "settings" .}}{{end}}{{end}}
 
 {{define "ask"}}
 <aside id="ask" class="ask" aria-labelledby="ask-title">

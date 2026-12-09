@@ -59,6 +59,13 @@ type Core struct {
 	workCheckpoints     map[string][]recordedWorkCheckpoint
 	workSubscribers     map[string]map[chan struct{}]struct{}
 	reauthAttempts      map[string]*studio.AccountConnect
+	host                studio.HostNotice
+	schedules           []studio.ScheduleItem
+	scheduleForms       map[string]pendingSchedule
+	notifyBrowser       bool
+	notifyKinds         map[string]bool
+	settingsRevision    int
+	settingsForms       map[string]pendingSettings
 	revisions           map[string]int
 	pending             map[string]pending
 	subscribers         map[chan json.RawMessage]struct{}
@@ -236,16 +243,26 @@ func (c *Core) Reset() {
 	c.workCheckpointForms = map[string]pendingWorkCheckpoint{}
 	c.workCheckpoints = map[string][]recordedWorkCheckpoint{}
 	c.reauthAttempts = map[string]*studio.AccountConnect{}
+	c.host = fixtureHostForLevel("ok")
+	c.schedules = initialSchedules(now)
+	c.scheduleForms = map[string]pendingSchedule{}
+	c.notifyBrowser = false
+	c.notifyKinds = initialNotifyKinds()
+	c.settingsRevision = 0
+	c.settingsForms = map[string]pendingSettings{}
 	c.mu.Unlock()
 	c.broadcast()
 }
 
 func (c *Core) snapshotLocked() studio.Snapshot {
+	hostCopy := c.host
+	hostCopy.Notices = slices.Clone(c.host.Notices)
 	s := studio.Snapshot{
 		SchemaVersion: studio.SchemaVersion,
 		ReadAt:        c.now().UTC().Truncate(time.Second),
 		Complete:      true,
 		Build:         Build,
+		Host:          &hostCopy,
 		NeedsYou:      slices.Clone(c.needs),
 		Loops:         slices.Clone(c.loops),
 		Accounts:      studio.AccountsPart{State: "available", Complete: true, DefaultRouteOrder: c.defaultRouteOrder, Items: slices.Clone(c.accounts)},

@@ -656,6 +656,9 @@
         "build": {
           "type": "string"
         },
+        "host": {
+          "$ref": "#/$defs/hostNotice"
+        },
         "summary": {
           "$ref": "#/$defs/summary"
         },
@@ -730,7 +733,7 @@
       ],
       "properties": {
         "action": {
-          "$ref": "#/$defs/action"
+          "type": "string"
         },
         "key": {
           "type": "string"
@@ -3191,6 +3194,701 @@
         },
         "options": {
           "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "hostLoad": {
+      "type": "object",
+      "required": [
+        "level"
+      ],
+      "properties": {
+        "level": {
+          "enum": [
+            "ok",
+            "high",
+            "overloaded",
+            "unknown"
+          ]
+        },
+        "load1": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cores": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "perCore": {
+          "type": "number",
+          "minimum": 0
+        },
+        "memoryFreePercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "deferAt": {
+          "type": "string"
+        },
+        "deferred": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "hostDisk": {
+      "type": "object",
+      "required": [
+        "level"
+      ],
+      "properties": {
+        "level": {
+          "enum": [
+            "ok",
+            "low",
+            "critical",
+            "unknown"
+          ]
+        },
+        "availableBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lowVolumes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "criticalVolumes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "hostNotice": {
+      "type": "object",
+      "required": [
+        "level",
+        "session",
+        "load",
+        "disk",
+        "notices"
+      ],
+      "properties": {
+        "level": {
+          "enum": [
+            "ok",
+            "warning",
+            "critical",
+            "unknown"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "session": {
+          "enum": [
+            "available",
+            "unavailable",
+            "unknown"
+          ]
+        },
+        "load": {
+          "$ref": "#/$defs/hostLoad"
+        },
+        "disk": {
+          "$ref": "#/$defs/hostDisk"
+        },
+        "notices": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleCaps": {
+      "type": "object",
+      "required": [
+        "maxConcurrent",
+        "minSpacingMinutes",
+        "maxPerDay",
+        "runningOnDevice"
+      ],
+      "properties": {
+        "maxConcurrent": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minSpacingMinutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxPerDay": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "runningOnDevice": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleTrigger": {
+      "type": "object",
+      "required": [
+        "kind",
+        "summary"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "cron",
+            "every"
+          ]
+        },
+        "cron": {
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "every": {
+          "type": "string"
+        },
+        "anchor": {
+          "$ref": "#/$defs/time"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleTarget": {
+      "type": "object",
+      "properties": {
+        "route": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "workdir": {
+          "type": "string"
+        },
+        "promptFile": {
+          "type": "string"
+        },
+        "loop": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleRun": {
+      "type": "object",
+      "required": [
+        "kind",
+        "state",
+        "recordedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "slot": {
+          "$ref": "#/$defs/time"
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "startedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "endedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "errorClass": {
+          "type": "string"
+        },
+        "reconciledOutcome": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleHold": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "occurrenceId": {
+          "type": "string"
+        },
+        "recordedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "action": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleItemCaps": {
+      "type": "object",
+      "required": [
+        "runsLast24h",
+        "maxPerDay",
+        "atDailyCap"
+      ],
+      "properties": {
+        "runsLast24h": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxPerDay": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "atDailyCap": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "enabled",
+        "state",
+        "revision",
+        "createdAt",
+        "missed",
+        "timeout",
+        "trigger",
+        "nextRunBasis",
+        "caps",
+        "target",
+        "can"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "state": {
+          "enum": [
+            "enabled",
+            "disabled",
+            "running",
+            "held",
+            "revision_changed"
+          ]
+        },
+        "revision": {
+          "type": "string"
+        },
+        "currentRevision": {
+          "type": "string"
+        },
+        "enabledRevision": {
+          "type": "string"
+        },
+        "revisionChanged": {
+          "type": "boolean"
+        },
+        "enabledAt": {
+          "$ref": "#/$defs/time"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/time"
+        },
+        "missed": {
+          "type": "string"
+        },
+        "timeout": {
+          "type": "string"
+        },
+        "trigger": {
+          "$ref": "#/$defs/scheduleTrigger"
+        },
+        "nextRunAt": {
+          "$ref": "#/$defs/time"
+        },
+        "nextRunBasis": {
+          "enum": [
+            "cron",
+            "every",
+            "disabled",
+            "held",
+            "revision_changed",
+            "unavailable"
+          ]
+        },
+        "nextRuns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/time"
+          }
+        },
+        "lastRun": {
+          "$ref": "#/$defs/scheduleRun"
+        },
+        "active": {
+          "$ref": "#/$defs/scheduleRun"
+        },
+        "hold": {
+          "$ref": "#/$defs/scheduleHold"
+        },
+        "caps": {
+          "$ref": "#/$defs/scheduleItemCaps"
+        },
+        "target": {
+          "$ref": "#/$defs/scheduleTarget"
+        },
+        "definitionError": {
+          "type": "string"
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "enable",
+              "disable"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "schedulesDoc": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "identifiers",
+        "executor",
+        "caps",
+        "schedules",
+        "omitted"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "identifiers": {
+          "type": "boolean"
+        },
+        "executor": {
+          "enum": [
+            "recent",
+            "not_running",
+            "never_ran"
+          ]
+        },
+        "lastPass": {
+          "$ref": "#/$defs/time"
+        },
+        "caps": {
+          "$ref": "#/$defs/scheduleCaps"
+        },
+        "schedules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scheduleItem"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleActionRequest": {
+      "type": "object",
+      "required": [
+        "action",
+        "id"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "enable",
+            "disable"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^r[0-9a-f]{16}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "notificationMenuState": {
+      "type": "object",
+      "required": [
+        "notifying"
+      ],
+      "properties": {
+        "notifying": {
+          "type": "boolean"
+        },
+        "lastRunningAt": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "additionalProperties": false
+    },
+    "notificationKind": {
+      "type": "object",
+      "required": [
+        "kind",
+        "label",
+        "enabled",
+        "defaultOn"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "defaultOn": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "notificationChannel": {
+      "type": "object",
+      "required": [
+        "name",
+        "preset",
+        "scope",
+        "enabled",
+        "events"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "preset": {
+          "type": "string"
+        },
+        "scheme": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "device",
+            "loop"
+          ]
+        },
+        "loop": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "notificationSummary": {
+      "type": "object",
+      "required": [
+        "browser",
+        "quiet",
+        "menu",
+        "kinds",
+        "channels"
+      ],
+      "properties": {
+        "browser": {
+          "type": "boolean"
+        },
+        "quiet": {
+          "type": "boolean"
+        },
+        "menu": {
+          "$ref": "#/$defs/notificationMenuState"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/notificationKind"
+          }
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/notificationChannel"
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "identifiersSettings": {
+      "type": "object",
+      "required": [
+        "shown",
+        "defaultShown",
+        "canRequest",
+        "appliesTo",
+        "withheldSummary"
+      ],
+      "properties": {
+        "shown": {
+          "type": "boolean"
+        },
+        "defaultShown": {
+          "type": "boolean"
+        },
+        "canRequest": {
+          "type": "boolean"
+        },
+        "queryParam": {
+          "type": "string"
+        },
+        "appliesTo": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "withheldSummary": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "settingsDoc": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "canEdit",
+        "host",
+        "notifications",
+        "identifiers"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "remote": {
+          "type": "boolean"
+        },
+        "canEdit": {
+          "type": "boolean"
+        },
+        "host": {
+          "$ref": "#/$defs/hostNotice"
+        },
+        "notifications": {
+          "$ref": "#/$defs/notificationSummary"
+        },
+        "identifiers": {
+          "$ref": "#/$defs/identifiersSettings"
+        }
+      },
+      "additionalProperties": false
+    },
+    "settingsActionRequest": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "set_notification_kind",
+            "set_browser_notifications",
+            "set_quiet_notifications"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false
