@@ -87,6 +87,9 @@ type AccountView struct {
 	UpdatingNote   *Note
 	Stale          bool
 	NeedsReview    bool
+	FixAction      string
+	FixLabel       string
+	FixTitle       string
 	CanReauth      bool
 	NeedsReauth    bool
 	Windows        []Cell
@@ -531,9 +534,14 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 	v.CanReauth = a.CanReauth
 	v.NeedsReauth = a.ID != "" && a.CanReauth && (a.FailedRefreshAt != nil || a.FailedRefreshText != "" || a.Freshness == "stale" || a.Freshness == "expired" || (a.Updates != nil && a.Updates.Action == "reauth"))
 	v.NeedsReview = a.ID != "" && a.Updates != nil && a.Updates.Action == "review_selection"
+	if a.ID != "" && a.Updates != nil {
+		if fix, ok := fixLabels[a.Updates.Action]; ok {
+			v.FixAction, v.FixLabel, v.FixTitle = a.Updates.Action, fix.label, fix.title+" "+a.Label
+		}
+	}
 	if label := updatingLabel(a); label != "" {
 		v.Updating = label
-		v.UpdatingNote = notes.note(a.Updates.Text, v.RefreshWarning)
+		v.UpdatingNote = notes.note(a.Updates.Text, a.Updates.Fix, v.RefreshWarning)
 		v.RefreshWarning = ""
 	}
 	v.Stale = a.Stale && a.State == "reported"
@@ -590,6 +598,12 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 		}
 	}
 	return v
+}
+
+var fixLabels = map[string]struct{ label, title string }{
+	"use_current_program": {"Use current Claude Code…", "Use current Claude Code for"},
+	"keep_usage_updated":  {"Keep updated…", "Keep usage updated for"},
+	"check_sign_in":       {"Check sign-in…", "Check sign-in for"},
 }
 
 func updatingLabel(a Account) string {

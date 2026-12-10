@@ -610,6 +610,37 @@ func TestNotUpdatingSelectionOffersReview(t *testing.T) {
 	}
 }
 
+func TestNotUpdatingReasonOffersItsFix(t *testing.T) {
+	cases := []struct {
+		action, label, title string
+	}{
+		{"use_current_program", "Use current Claude Code…", "Use current Claude Code for claude-x"},
+		{"keep_usage_updated", "Keep updated…", "Keep usage updated for claude-x"},
+		{"check_sign_in", "Check sign-in…", "Check sign-in for claude-x"},
+	}
+	for _, c := range cases {
+		a := account(window("week", 100, time.Hour, &Burn{State: "exhausted"}))
+		a.ID, a.Label = "acct-fix", "claude-x"
+		a.ObservedAt = ptr(testNow.Add(-time.Hour))
+		a.Stale = true
+		a.Updates = &AccountUpdates{State: "not_running", Reason: "r", Label: "r", Action: c.action}
+		v := buildAccount(a, []string{"week"}, testNow, &noteSet{})
+		if v.FixAction != c.action || v.FixLabel != c.label || v.FixTitle != c.title || v.NeedsReview {
+			t.Fatalf("%s: %+v", c.action, v)
+		}
+	}
+	a := account(window("week", 40, time.Hour, nil))
+	a.ID = "acct-fix"
+	a.Stale = true
+	a.ObservedAt = ptr(testNow.Add(-time.Hour))
+	a.Updates = &AccountUpdates{State: "not_running", Reason: "quota_unavailable", Label: "no quota", Text: "Usage updates not running.", Fix: "Sign in again with claude auth login."}
+	notes := &noteSet{}
+	v := buildAccount(a, []string{"week"}, testNow, notes)
+	if v.FixAction != "" || v.UpdatingNote == nil || !strings.Contains(v.UpdatingNote.Text, "Sign in again") {
+		t.Fatalf("fix text missing: %+v %+v", v, v.UpdatingNote)
+	}
+}
+
 func TestCurrentReadingKeepsItsVerdict(t *testing.T) {
 	a := account(window("week", 100, 42*time.Hour, &Burn{State: "exhausted"}))
 	a.ObservedAt = ptr(testNow.Add(-5 * time.Minute))
