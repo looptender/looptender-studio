@@ -39,6 +39,10 @@ func Load() (*Schema, error) {
 	return &Schema{defs: defs}, nil
 }
 
+func Document() []byte {
+	return bytes.Clone(schemaJSON)
+}
+
 func (s *Schema) Definitions() []string {
 	names := make([]string, 0, len(s.defs))
 	for name := range s.defs {

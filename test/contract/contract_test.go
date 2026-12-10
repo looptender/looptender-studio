@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -183,4 +184,29 @@ func mustLoad(t *testing.T) *Schema {
 		t.Fatal(err)
 	}
 	return s
+}
+
+func TestDocumentIsTheSchemaItValidatesWith(t *testing.T) {
+	doc := Document()
+	var root struct {
+		Defs map[string]json.RawMessage `json:"$defs"`
+	}
+	if err := json.Unmarshal(doc, &root); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(root.Defs) != len(s.Definitions()) {
+		t.Fatalf("document has %d definitions, schema %d", len(root.Defs), len(s.Definitions()))
+	}
+	doc[0] = 'x'
+	if Document()[0] != '{' {
+		t.Fatal("Document returns the embedded bytes")
+	}
+	loop := `{"key":"k","name":"example","state":"supervising","phrase":"Supervising","reason":"r","needsYou":false,"supervisor":"answering","can":[],"lanes":{"availability":"none","items":[],"omitted":0,"usage":"not_reported"},"inactive":false,"archived":false,"accountBasis":"guessed"}`
+	if err := s.Validate("loop", []byte(loop)); err == nil {
+		t.Fatal("an unknown accountBasis was accepted")
+	}
 }
