@@ -673,3 +673,19 @@ func TestNotUpdatingCountLeavesRetryingRowsOut(t *testing.T) {
 		t.Fatalf("not updating = %d, want 1", b.NotUpdating)
 	}
 }
+
+func TestUpdateCountsAddUpAndKeepUnknownApart(t *testing.T) {
+	running := account(window("5h", 40, time.Hour, nil))
+	running.Updates = &AccountUpdates{State: "running"}
+	stopped := account(window("5h", 40, time.Hour, nil))
+	stopped.Updates = &AccountUpdates{State: "not_running", Label: "program missing"}
+	none := account()
+	none.Updates = &AccountUpdates{State: "none", Label: "no usage reading"}
+	unknown := account()
+	unknown.Updates = &AccountUpdates{State: "unknown"}
+	missing := account()
+	b := buildBoard(Snapshot{Accounts: AccountsPart{Items: []Account{running, stopped, none, unknown, missing}}}, testNow, "")
+	if b.Updating != 1 || b.NotUpdating != 1 || b.CannotUpdate != 1 || b.UpdatesUnknown != 2 {
+		t.Fatalf("updating %d, not updating %d, can't update %d, unknown %d", b.Updating, b.NotUpdating, b.CannotUpdate, b.UpdatesUnknown)
+	}
+}

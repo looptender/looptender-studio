@@ -1,7 +1,7 @@
 {{define "accounts"}}
 <div class="wrap wide">
 <header class="page-head">
-<div><h1>Accounts</h1><p class="page-sub">{{len .Board.Accounts}} accounts{{with .Board.Updating}} · <span title="Usage is polled for these accounts.">{{.}} updating</span>{{end}}{{with .Board.NotUpdating}} · <span title="Polling is off or blocked; the row says why and offers the fix.">{{.}} not updating</span>{{end}}{{with .Board.CannotUpdate}} · <span title="No model-free usage read for these accounts here.">{{.}} can't update</span>{{end}} · read {{.Board.ReadAge}} ago</p></div>
+<div><h1>Accounts</h1><p class="page-sub">{{len .Board.Accounts}} accounts{{with .Board.Updating}} · <span title="Usage is polled for these accounts.">{{.}} updating</span>{{end}}{{with .Board.NotUpdating}} · <span title="Polling is off or blocked; the row says why and offers the fix.">{{.}} not updating</span>{{end}}{{with .Board.CannotUpdate}} · <span title="No model-free usage read for these accounts here.">{{.}} can't update</span>{{end}}{{with .Board.UpdatesUnknown}} · <span title="Looptender has not reported whether usage is polled for these accounts.">{{.}} update state unknown</span>{{end}} · read {{.Board.ReadAge}} ago</p></div>
 {{template "ask-button"}}
 </header>
 {{template "status" .Board}}

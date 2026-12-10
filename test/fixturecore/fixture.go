@@ -189,6 +189,7 @@ func (c *Core) Reset() {
 			ID: "acct-4", Label: "Grok Build", Provider: "cursor", ProviderName: "Grok Build", State: "unavailable",
 			Text:      "No usage reader for this provider yet.",
 			CanReauth: false,
+			Updates:   &studio.AccountUpdates{State: "none", Reason: "no_usage_reader", Label: "no usage reading"},
 			Windows:   []studio.Window{}, Loops: []string{},
 		},
 	}

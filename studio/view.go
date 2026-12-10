@@ -196,6 +196,7 @@ type Board struct {
 	Updating          int
 	NotUpdating       int
 	CannotUpdate      int
+	UpdatesUnknown    int
 	NoReading         []string
 	Loops             []LoopView
 	Resting           []LoopView
@@ -252,8 +253,10 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 			b.Updating++
 		case a.Updates != nil && (a.Updates.State == "not_running" || a.Updates.State == "off"):
 			b.NotUpdating++
-		default:
+		case a.Updates != nil && a.Updates.State == "none":
 			b.CannotUpdate++
+		default:
+			b.UpdatesUnknown++
 		}
 		if a.State != "reported" {
 			b.NoReading = append(b.NoReading, a.Label)
