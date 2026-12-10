@@ -1,6 +1,7 @@
 package studio_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -20,7 +21,7 @@ func TestWorkListsCoordinatorsAndTheirLanes(t *testing.T) {
 		`aria-current="page"`, ">Work<", "7 coordinators · 12 lanes (3 earlier) · 5 needs you",
 		"example-api", "docs-page", "usage-reading", "#3 review", "Error · auth", "No handoff",
 		`class="chip info">complete`, `class="chip attn">waiting`, `class="chip">missing`, "wakes 59/200",
-		"A dash means no reading.", "Dimmed: nothing for 24h.", `data-work-new-open`, "New lane…", `id="work-new-dialog"`,
+		"A dash means no reading.", "Dimmed: nothing for 24h, or never active and not live.", `data-work-new-open`, "New lane…", `id="work-new-dialog"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("work list lacks %q", want)
@@ -153,8 +154,17 @@ func TestWorkGroupsByRecencyAndDimsQuietRows(t *testing.T) {
 		}
 		last = i
 	}
-	if !strings.Contains(body, `class="loop coord quiet" data-key="k-site"`) || strings.Contains(body, `class="loop coord quiet" data-key="k-api"`) {
+	if !strings.Contains(body, `class="loop coord quiet" data-key="k-paused"`) || strings.Contains(body, `class="loop coord quiet" data-key="k-api"`) {
 		t.Error("quiet coordinators are not dimmed, or a recent one is")
+	}
+	if !strings.Contains(body, `class="loop coord" data-key="k-site"`) {
+		t.Error("a loop that has waited for a person for 41h is dimmed")
+	}
+	if !strings.Contains(body, `class="lane" data-lane="api-review"`) {
+		t.Error("a lane that needs a person is dimmed")
+	}
+	if !strings.Contains(body, ">All <b>16</b>") {
+		t.Error("the All count does not match the rows the All list shows")
 	}
 	for _, hidden := range []string{"migrate the settings page", "flaky test triage", "Had failed"} {
 		if strings.Contains(body, hidden) {
@@ -190,5 +200,42 @@ func TestWorkEarlierLanesFilterShowsOnlyLanesListedBeforeAHold(t *testing.T) {
 	detail := get(t, studio.New(fixturecore.New(nil)), "/work?filter=earlier&loop=k-paused&lane=bb-1").Body.String()
 	if !strings.Contains(detail, "before this loop was held") || !strings.Contains(detail, "<dt>Listed</dt><dd>30h ago</dd>") {
 		t.Error("earlier lane detail lacks its reason or listed time")
+	}
+}
+
+type allLanesQuiet struct {
+	*fixturecore.Core
+}
+
+func (b allLanesQuiet) Snapshot(ctx context.Context) (json.RawMessage, error) {
+	raw, err := b.Core.Snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var snap studio.Snapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		return nil, err
+	}
+	for i := range snap.Work.Items {
+		for j := range snap.Work.Items[i].Lanes {
+			snap.Work.Items[i].Lanes[j].Quiet = true
+		}
+	}
+	return json.Marshal(snap)
+}
+
+func TestWorkNeverDimsALaneThatNeedsYou(t *testing.T) {
+	body := get(t, studio.New(allLanesQuiet{fixturecore.New(nil)}), "/work").Body.String()
+	for _, lane := range []string{"flaky-test", "api-review", "bb-3"} {
+		if !strings.Contains(body, `class="lane" data-lane="`+lane+`"`) {
+			t.Errorf("lane %s needs you but is dimmed", lane)
+		}
+	}
+	if !strings.Contains(body, `class="lane quiet" data-lane="usage-reading"`) {
+		t.Error("a quiet lane that needs nobody is not dimmed")
+	}
+	earlier := get(t, studio.New(allLanesQuiet{fixturecore.New(nil)}), "/work?filter=earlier").Body.String()
+	if !strings.Contains(earlier, `class="lane quiet" data-lane="bb-1"`) {
+		t.Error("an earlier failed lane is not dimmed")
 	}
 }

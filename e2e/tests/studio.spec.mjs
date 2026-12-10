@@ -128,9 +128,15 @@ test("work lists coordinators with their lanes and opens a lane read-only", asyn
   await expect(page.locator(".work-table tr.coord")).toHaveCount(7);
   await expect(page.locator(".work-table tr.lane[data-lane]")).toHaveCount(9);
   await expect(page.locator(".work-table tr.group-head")).toHaveText([/Live\s*5/, /Paused or idle\s*1/, /Handed off\s*1/]);
-  await expect(page.locator(".work-table tr.coord.quiet")).toHaveCount(3);
-  const stateColour = (key) => page.locator(`.work-table tr.coord[data-key="${key}"] td.state .state-line > span`).evaluate((el) => getComputedStyle(el).color);
-  expect(await stateColour("k-site")).toBe(await stateColour("k-held"));
+  await expect(page.locator(".work-table tr.coord.quiet")).toHaveCount(2);
+  await expect(page.locator('.work-table tr.coord[data-key="k-site"]')).not.toHaveClass(/quiet/);
+  await expect(page.locator('.filters a[aria-current="true"] b')).toHaveText(String(await page.locator(".work-table tr.coord, .work-table tr.lane[data-lane]").count()));
+  const laneColour = (key, lane) => page.locator(`.work-table tr.coord[data-key="${key}"] ~ tr.lane[data-lane="${lane}"] td.state .state-line > span`).first().evaluate((el) => getComputedStyle(el).color);
+  const failedColour = await laneColour("k-api", "bb-3");
+  await page.goto(studio + "work?filter=earlier");
+  await expect(page.locator('.work-table tr.lane.quiet[data-lane="bb-1"]')).toHaveCount(1);
+  expect(await laneColour("k-paused", "bb-1")).toBe(failedColour);
+  await page.goto(studio + "work");
   await expect(page.locator('[data-badge="work"] [data-badge-count]')).toHaveText("5");
   await page.locator(".filters a", { hasText: "Settled" }).click();
   await expect(page).toHaveURL(/work\?filter=settled$/);

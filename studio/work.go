@@ -353,7 +353,6 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 			if staleLane(l, ln) {
 				counts["earlier"]++
 				lanes++
-				counts[""]++
 				continue
 			}
 			lanes++
@@ -466,7 +465,7 @@ func laneRow(loop string, l WorkLane, q workQuery, now time.Time) WorkLaneRow {
 		Report:   reportCell(l),
 		Last:     laneLast(l, now),
 		Detail:   l.Reason,
-		Quiet:    l.Quiet,
+		Quiet:    l.Quiet && (l.Stale || !laneNeedsYou(l)),
 		Selected: q.loop == loop && q.lane == l.ID,
 	}
 }

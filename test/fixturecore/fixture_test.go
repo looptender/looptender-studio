@@ -1164,3 +1164,33 @@ func TestRoutesAndApprovalsContractAndGuards(t *testing.T) {
 		t.Fatalf("remote POST /approvals/prepare = %d, want 403", resp.StatusCode)
 	}
 }
+
+func TestWorkLanesThatNeedAPersonAreNeverQuiet(t *testing.T) {
+	c := New(nil)
+	raw, err := c.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snap studio.Snapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		t.Fatal(err)
+	}
+	old := 0
+	for _, it := range snap.Work.Items {
+		for _, l := range it.Lanes {
+			if l.LastAt == nil || time.Since(*l.LastAt) < fixtureQuietAfter {
+				continue
+			}
+			needs := !l.Stale && (l.State == "error" || l.State == "unknown" || l.State == "no_handoff" || l.State == "failed")
+			if needs {
+				old++
+			}
+			if needs && l.Quiet {
+				t.Errorf("lane %s in %s needs a person but is quiet", l.ID, it.Loop)
+			}
+		}
+	}
+	if old == 0 {
+		t.Fatal("the fixture has no old lane that needs a person")
+	}
+}
