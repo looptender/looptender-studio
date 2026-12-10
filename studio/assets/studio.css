@@ -935,6 +935,13 @@ td.limit,
   color: var(--muted);
 }
 
+.update-state .note {
+  width: 24px;
+  height: 24px;
+  margin-left: 0;
+  border-color: transparent;
+}
+
 .footnote {
   margin: 18px 0 0;
   font: 400 12px/1.5 var(--mono);
