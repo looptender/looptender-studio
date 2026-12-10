@@ -92,6 +92,9 @@ func (c *Core) workLocked() *studio.WorkPart {
 		} else {
 			item.Quiet = group != "live"
 		}
+		if l.NeedsYou {
+			item.Quiet = false
+		}
 		for _, f := range c.lanes[l.Key] {
 			lane := f.lane
 			lane.LastAt, lane.LastBasis = lane.StartedAt, "started"

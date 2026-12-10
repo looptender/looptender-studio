@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -173,7 +174,7 @@ func TestEventsSendTheBoardThenEachChange(t *testing.T) {
 	}
 
 	next := readBoard(t, r)
-	if strings.Contains(next, `class="need" data-key="k-site"`) {
+	if siteNeed.MatchString(next) {
 		t.Error("the board after the change still lists the resumed loop as needing you")
 	}
 	cancel()
@@ -568,5 +569,55 @@ func TestRoutesPageAndApprovalsInNeedsYouRenderCleanly(t *testing.T) {
 	}
 	if strings.Contains(overviewBody, `thr_example_handoff_01`) {
 		t.Errorf("overview leaked redacted targetThread")
+	}
+}
+
+var siteNeed = regexp.MustCompile(`class="need[^"]*" data-key="k-site"`)
+
+type changeDuringFirstRead struct {
+	*fixturecore.Core
+	changed bool
+}
+
+func (b *changeDuringFirstRead) Snapshot(ctx context.Context) (json.RawMessage, error) {
+	raw, err := b.Core.Snapshot(ctx)
+	if err != nil || b.changed {
+		return raw, err
+	}
+	b.changed = true
+	info, _ := b.Core.Info(ctx, "")
+	var i studio.Info
+	_ = json.Unmarshal(info, &i)
+	body := json.RawMessage(`{"action":"resume"}`)
+	prepared, perr := b.Core.Prepare(ctx, "", "k-site", body, i.Form)
+	if perr != nil {
+		return nil, perr
+	}
+	var reply studio.ChangeReply
+	_ = json.Unmarshal(prepared, &reply)
+	if _, cerr := b.Core.Confirm(ctx, "", "k-site", body, reply.Preview.Form); cerr != nil {
+		return nil, cerr
+	}
+	return raw, nil
+}
+
+func TestEventsDoNotLoseAChangeMadeWhileTheFirstBoardIsRead(t *testing.T) {
+	backend := &changeDuringFirstRead{Core: fixturecore.New(nil)}
+	srv := httptest.NewServer(studio.New(backend, studio.WithRefresh(time.Hour)))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	r := bufio.NewReader(resp.Body)
+	if first := readBoard(t, r); !siteNeed.MatchString(first) {
+		t.Fatal("the first board was read after the change")
+	}
+	if next := readBoard(t, r); siteNeed.MatchString(next) {
+		t.Error("the board after the change still lists the resumed loop as needing you")
 	}
 }

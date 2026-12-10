@@ -353,7 +353,6 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 			if staleLane(l, ln) {
 				counts["earlier"]++
 				lanes++
-				counts[""]++
 				continue
 			}
 			lanes++

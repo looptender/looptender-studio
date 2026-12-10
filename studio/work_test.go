@@ -20,7 +20,7 @@ func TestWorkListsCoordinatorsAndTheirLanes(t *testing.T) {
 		`aria-current="page"`, ">Work<", "7 coordinators · 12 lanes (3 earlier) · 5 needs you",
 		"example-api", "docs-page", "usage-reading", "#3 review", "Error · auth", "No handoff",
 		`class="chip info">complete`, `class="chip attn">waiting`, `class="chip">missing`, "wakes 59/200",
-		"A dash means no reading.", "Dimmed: nothing for 24h.", `data-work-new-open`, "New lane…", `id="work-new-dialog"`,
+		"A dash means no reading.", "Dimmed: nothing for 24h, or paused and never active.", `data-work-new-open`, "New lane…", `id="work-new-dialog"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("work list lacks %q", want)
@@ -153,8 +153,14 @@ func TestWorkGroupsByRecencyAndDimsQuietRows(t *testing.T) {
 		}
 		last = i
 	}
-	if !strings.Contains(body, `class="loop coord quiet" data-key="k-site"`) || strings.Contains(body, `class="loop coord quiet" data-key="k-api"`) {
+	if !strings.Contains(body, `class="loop coord quiet" data-key="k-paused"`) || strings.Contains(body, `class="loop coord quiet" data-key="k-api"`) {
 		t.Error("quiet coordinators are not dimmed, or a recent one is")
+	}
+	if !strings.Contains(body, `class="loop coord" data-key="k-site"`) {
+		t.Error("a loop that has waited for a person for 41h is dimmed")
+	}
+	if !strings.Contains(body, ">All <b>16</b>") {
+		t.Error("the All count does not match the rows the All list shows")
 	}
 	for _, hidden := range []string{"migrate the settings page", "flaky test triage", "Had failed"} {
 		if strings.Contains(body, hidden) {

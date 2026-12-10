@@ -301,13 +301,13 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, _ = fmt.Fprint(w, "retry: 5000\n\n")
+	updates, subErr := h.backend.Subscribe(ctx)
 	snap, err := h.read(ctx)
 	if !send(snap, err) || err != nil {
 		return
 	}
-	updates, err := h.backend.Subscribe(ctx)
-	if err != nil {
-		send(Snapshot{}, err)
+	if subErr != nil {
+		send(Snapshot{}, subErr)
 		return
 	}
 	refresh := time.NewTicker(h.refresh)
