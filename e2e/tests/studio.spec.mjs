@@ -1442,6 +1442,20 @@ async function startCodexReauth(page, request) {
   return { dialog, attempt: reply.connect.id };
 }
 
+test("a failed re-auth says why in plain words and that nothing was added", async ({ page, request }) => {
+  const { dialog, attempt } = await startCodexReauth(page, request);
+  const failed = await request.post(`/fixture/reauth-fail?attempt=${encodeURIComponent(attempt)}&reason=sign_in_address_rejected`);
+  expect(failed.ok()).toBeTruthy();
+  const box = dialog.locator("#review-reauth");
+  await expect(box).toContainText("failed");
+  await expect(box).toContainText("did not come from the provider's sign-in");
+  await expect(box).not.toContainText("sign_in_address_rejected");
+  await expect(box.locator("a.open-link")).toHaveCount(0);
+  await expect(dialog.locator("#review-result")).toContainText("Nothing was added to Looptender.");
+  await dialog.locator("#review-cancel").click();
+  await expect(dialog).toBeHidden();
+});
+
 for (const how of ["Close", "Escape"]) {
   test(`${how} during a re-auth cancels the sign-in`, async ({ page, request }) => {
     const { dialog } = await startCodexReauth(page, request);

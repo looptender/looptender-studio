@@ -2967,7 +2967,9 @@ const reauthReasonText = {
   sign_in_unavailable: "The provider did not confirm a sign-in.",
   provider_protocol_unavailable: "The provider's sign-in did not answer as expected.",
   unverified_cli: "The provider's program did not pass its signature and version check, so no sign-in started.",
-  selection_changed: "The account changed during sign-in, so nothing was saved.",
+  selection_changed: "The account changed during sign-in, so nothing was added to Looptender.",
+  sign_in_address_rejected: "The sign-in address did not come from the provider's sign-in, so it was not shown and the sign-in was stopped.",
+  superseded: "A newer sign-in for this account replaced this one.",
 };
 
 const reauthStateText = {
@@ -3105,7 +3107,7 @@ function scheduleReauthPoll(account, attemptId, gen) {
             finishReauthSuccess();
             return;
           }
-          showResult({ outcome: "refused", text: "Nothing was saved. Close this and choose Re-auth… to try again." });
+          showResult({ outcome: "refused", text: "Nothing was added to Looptender. Close this and choose Re-auth… to try again." });
           return;
         }
         scheduleReauthPoll(account, attemptId, gen);

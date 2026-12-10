@@ -22,6 +22,8 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 | `POST /fixture/advance` | move usage on by half an hour of burn |
 | `POST /fixture/person?value=false` | treat the session as not a person's, so resume is refused |
 | `POST /fixture/touch?key=k-site` | change a loop's control record, so an open review must be redone |
+| `POST /fixture/reauth-complete?attempt=<id>` | finish a pending Re-auth sign-in successfully |
+| `POST /fixture/reauth-fail?attempt=<id>&reason=<reason>` | fail a pending Re-auth sign-in with that reason |
 
 The fixture core also serves the read-only Work lane documents (without route, repository or branch names, which the core withholds) at `/s/dev/api/v2/work/<loop>/lanes/<lane>` and `…/report`, with fictional lanes under `example-api` and `example-site`.
 

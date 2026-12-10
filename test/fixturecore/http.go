@@ -325,6 +325,11 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
+		case "reauth-fail":
+			if err := c.FailReauth(r.URL.Query().Get("attempt"), r.URL.Query().Get("reason")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
 		case "reauth-complete":
 			if err := c.CompleteReauth(r.URL.Query().Get("attempt")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)

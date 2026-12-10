@@ -1201,6 +1201,22 @@ func joinNames(names []string) string {
 	return out
 }
 
+func (c *Core) FailReauth(attemptID, reason string) error {
+	c.mu.Lock()
+	att, ok := c.reauthAttempts[attemptID]
+	if !ok {
+		c.mu.Unlock()
+		return errors.New("no such reauth attempt")
+	}
+	att.State = "failed"
+	att.Reason = reason
+	att.AuthorizationURL = ""
+	att.SignInURL = ""
+	c.mu.Unlock()
+	c.broadcast()
+	return nil
+}
+
 func (c *Core) CompleteReauth(attemptID string) error {
 	c.mu.Lock()
 	att, ok := c.reauthAttempts[attemptID]
