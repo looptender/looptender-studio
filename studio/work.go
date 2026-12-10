@@ -19,6 +19,7 @@ var workFilters = []struct{ key, label string }{
 	{"running", "Running"},
 	{"needs", "Needs you"},
 	{"settled", "Settled"},
+	{"earlier", "Earlier lanes"},
 }
 
 var harnessNames = map[string]string{
@@ -50,10 +51,18 @@ type WorkView struct {
 	Partial     *Note
 	Counts      string
 	Filters     []FilterView
+	Groups      []WorkGroup
+	QuietAfter  string
 	Rows        []WorkCoordinatorRow
 	Empty       string
 	Coordinator *WorkCoordinatorDetail
 	Lane        *WorkLaneDetail
+}
+
+type WorkGroup struct {
+	Label string
+	Count int
+	Rows  []WorkCoordinatorRow
 }
 
 type FilterView struct {
@@ -72,6 +81,7 @@ type WorkCoordinatorRow struct {
 	Route    []string
 	Usage    Cell
 	Last     Cell
+	Quiet    bool
 	Selected bool
 	Lanes    []WorkLaneRow
 	Omitted  int
@@ -84,6 +94,8 @@ type WorkLaneRow struct {
 	State    Cell
 	Report   Cell
 	Last     Cell
+	Detail   string
+	Quiet    bool
 	Selected bool
 }
 
@@ -108,6 +120,7 @@ type WorkLaneDetail struct {
 	Harness     string
 	HarnessName string
 	State       Cell
+	Reason      string
 	Facts       []Cell
 	Brief       *BriefView
 	BriefError  string
@@ -240,11 +253,14 @@ func laneSettled(l WorkLane) bool {
 }
 
 func staleLane(loop Loop, l WorkLane) bool {
-	return l.Kind == "bb" && loop.Lanes.Availability == "stale"
+	return l.Kind == "bb" && (l.Stale || loop.Lanes.Availability == "stale")
 }
 
 func laneMatches(filter string, loop Loop, l WorkLane) bool {
-	if filter != "" && filter != "settled" && staleLane(loop, l) {
+	if filter == "earlier" {
+		return staleLane(loop, l)
+	}
+	if filter != "settled" && staleLane(loop, l) {
 		return false
 	}
 	switch filter {
@@ -264,7 +280,7 @@ func loopMatches(filter string, l Loop) bool {
 		return l.State == "supervising"
 	case "needs":
 		return l.NeedsYou
-	case "settled":
+	case "settled", "earlier":
 		return false
 	}
 	return true
@@ -282,6 +298,8 @@ func reportCell(l WorkLane) Cell {
 
 func laneLast(l WorkLane, now time.Time) Cell {
 	switch {
+	case l.LastAt != nil:
+		return Cell{Value: age(now, *l.LastAt)}
 	case l.SettledAt != nil:
 		return Cell{Value: age(now, *l.SettledAt)}
 	case l.StartedAt != nil:
@@ -301,21 +319,27 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 		return v
 	}
 	v.Supported = true
+	if snap.Work.QuietAfterSeconds > 0 {
+		v.QuietAfter = duration(time.Duration(snap.Work.QuietAfterSeconds) * time.Second)
+	}
 	notes := &noteSet{next: 1000}
 	if snap.Work.Availability != "available" {
 		v.Partial = notes.note("Some lane records could not be read; lanes may be missing.")
 	}
-	items := map[string]WorkItem{}
+	loops := map[string]Loop{}
+	for _, l := range snap.Loops {
+		loops[l.Key] = l
+	}
+	order := make([]WorkItem, 0, len(snap.Work.Items))
 	for _, it := range snap.Work.Items {
-		items[it.Loop] = it
+		if _, ok := loops[it.Loop]; ok {
+			order = append(order, it)
+		}
 	}
 	counts := map[string]int{}
 	coordinators, lanes := 0, 0
-	for _, l := range snap.Loops {
-		it, listed := items[l.Key]
-		if !listed {
-			continue
-		}
+	for _, it := range order {
+		l := loops[it.Loop]
 		coordinators++
 		counts[""]++
 		for _, f := range workFilters[1:] {
@@ -324,6 +348,10 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 			}
 		}
 		for _, ln := range it.Lanes {
+			if staleLane(l, ln) {
+				counts["earlier"]++
+				continue
+			}
 			lanes++
 			counts[""]++
 			for _, f := range workFilters[1:] {
@@ -335,14 +363,14 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 	}
 	v.Counts = joinNonEmpty(" · ", plural(coordinators, "coordinator"), plural(lanes, "lane"), needsText(counts["needs"]))
 	for _, f := range workFilters {
-		v.Filters = append(v.Filters, FilterView{Label: f.label, Count: counts[f.key], Href: workHref(f.key, "", "", false), Current: f.key == q.filter})
-	}
-	for _, l := range snap.Loops {
-		it, listed := items[l.Key]
-		if !listed {
+		if f.key == "earlier" && counts[f.key] == 0 && q.filter != f.key {
 			continue
 		}
-		row := coordinatorRow(l, q, now)
+		v.Filters = append(v.Filters, FilterView{Label: f.label, Count: counts[f.key], Href: workHref(f.key, "", "", false), Current: f.key == q.filter})
+	}
+	for _, it := range order {
+		l := loops[it.Loop]
+		row := coordinatorRow(l, it, q, now)
 		for _, ln := range it.Lanes {
 			if !laneMatches(q.filter, l, ln) {
 				continue
@@ -354,6 +382,12 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 			continue
 		}
 		v.Rows = append(v.Rows, row)
+		if n := len(v.Groups); n == 0 || v.Groups[n-1].Label != it.GroupLabel {
+			v.Groups = append(v.Groups, WorkGroup{Label: it.GroupLabel})
+		}
+		g := &v.Groups[len(v.Groups)-1]
+		g.Rows = append(g.Rows, row)
+		g.Count++
 		if q.loop != l.Key {
 			continue
 		}
@@ -387,7 +421,7 @@ func coordinatorRoute(l Loop) []string {
 	return nonEmpty(l.Account, firstNonEmpty(l.Model, l.Provider))
 }
 
-func coordinatorRow(l Loop, q workQuery, now time.Time) WorkCoordinatorRow {
+func coordinatorRow(l Loop, it WorkItem, q workQuery, now time.Time) WorkCoordinatorRow {
 	row := WorkCoordinatorRow{
 		Key:      l.Key,
 		Name:     l.Name,
@@ -402,9 +436,13 @@ func coordinatorRow(l Loop, q workQuery, now time.Time) WorkCoordinatorRow {
 	if l.Sends != nil {
 		row.Usage = Cell{Value: "wakes " + strconv.Itoa(l.Sends.Used) + "/" + strconv.Itoa(l.Sends.Max)}
 	}
-	if l.CheckedAt != nil {
+	switch {
+	case it.LastActiveAt != nil:
+		row.Last = Cell{Value: age(now, *it.LastActiveAt)}
+	case it.Group == "" && l.CheckedAt != nil:
 		row.Last = Cell{Value: age(now, *l.CheckedAt)}
 	}
+	row.Quiet = it.Quiet || (it.Group != "" && it.Group != "live" && it.LastActiveAt == nil)
 	return row
 }
 
@@ -413,11 +451,20 @@ func laneRow(loop string, l WorkLane, q workQuery, now time.Time) WorkLaneRow {
 		ID:       l.ID,
 		Name:     l.Name,
 		Href:     workHref(q.filter, loop, l.ID, false),
-		State:    Cell{Value: workLanePhrase(l), Class: workLaneClass(l)},
+		State:    Cell{Value: workLaneLabel(l), Class: workLaneClass(l)},
 		Report:   reportCell(l),
 		Last:     laneLast(l, now),
+		Detail:   l.Reason,
+		Quiet:    l.Quiet,
 		Selected: q.loop == loop && q.lane == l.ID,
 	}
+}
+
+func workLaneLabel(l WorkLane) string {
+	if l.Kind == "bb" && l.State == "failed" {
+		return "Failed"
+	}
+	return workLanePhrase(l)
 }
 
 func coordinatorDetail(l Loop, q workQuery, now time.Time) *WorkCoordinatorDetail {
@@ -452,7 +499,8 @@ func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery
 		Native:      ln.Kind == "native",
 		Harness:     laneHarness(ln),
 		HarnessName: harnessName(ln.Harness),
-		State:       Cell{Value: workLanePhrase(ln), Class: workLaneClass(ln)},
+		State:       Cell{Value: workLaneLabel(ln), Class: workLaneClass(ln)},
+		Reason:      ln.Reason,
 		Close:       workHref(q.filter, "", "", false),
 	}
 	started := dash
@@ -463,6 +511,9 @@ func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery
 		{Label: "Harness", Value: d.Harness},
 		{Label: "Started", Value: started},
 		{Label: "Usage", Value: dash},
+	}
+	if ln.LastBasis == "listed" && ln.LastAt != nil {
+		d.Facts[1] = Cell{Label: "Listed", Value: age(now, *ln.LastAt) + " ago"}
 	}
 	if !d.Native {
 		d.Transcript = "Its brief, reports and transcript stay in BB."

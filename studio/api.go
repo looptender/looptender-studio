@@ -415,16 +415,21 @@ type RecordRef struct {
 }
 
 type WorkPart struct {
-	Availability string     `json:"availability"`
-	Usage        string     `json:"usage"`
-	PullRequests string     `json:"pullRequests"`
-	Items        []WorkItem `json:"items"`
+	Availability      string     `json:"availability"`
+	Usage             string     `json:"usage"`
+	PullRequests      string     `json:"pullRequests"`
+	QuietAfterSeconds int64      `json:"quietAfterSeconds,omitempty"`
+	Items             []WorkItem `json:"items"`
 }
 
 type WorkItem struct {
-	Loop    string     `json:"loop"`
-	Lanes   []WorkLane `json:"lanes"`
-	Omitted int        `json:"omitted"`
+	Loop         string     `json:"loop"`
+	Group        string     `json:"group,omitempty"`
+	GroupLabel   string     `json:"groupLabel,omitempty"`
+	LastActiveAt *time.Time `json:"lastActiveAt,omitempty"`
+	Quiet        bool       `json:"quiet,omitempty"`
+	Lanes        []WorkLane `json:"lanes"`
+	Omitted      int        `json:"omitted"`
 }
 
 type WorkLane struct {
@@ -438,6 +443,11 @@ type WorkLane struct {
 	ErrorClass string     `json:"errorClass,omitempty"`
 	StartedAt  *time.Time `json:"startedAt,omitempty"`
 	SettledAt  *time.Time `json:"settledAt,omitempty"`
+	LastAt     *time.Time `json:"lastAt,omitempty"`
+	LastBasis  string     `json:"lastBasis,omitempty"`
+	Stale      bool       `json:"stale,omitempty"`
+	Quiet      bool       `json:"quiet,omitempty"`
+	Reason     string     `json:"reason,omitempty"`
 }
 
 type WorkBackend interface {

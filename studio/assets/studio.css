@@ -752,6 +752,35 @@ table.accounts tbody tr:hover > * {
   color: var(--muted);
 }
 
+.work-group .group-head th {
+  padding-top: 18px;
+  padding-bottom: 6px;
+  border-bottom-color: var(--rule);
+  text-align: left;
+  font: 500 11px/1.2 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.work-group .group-head b {
+  margin-left: 6px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+
+.work-table tr.quiet > *,
+.work-table tr.quiet .loop-link,
+.work-table tr.quiet .sub,
+.work-table tr.quiet .state-line > span {
+  color: var(--quiet-fg);
+}
+
+.work-table tr.coord.quiet .loop-link {
+  font-weight: 400;
+}
+
 .branch {
   display: inline-block;
   width: 10px;

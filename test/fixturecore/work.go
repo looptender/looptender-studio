@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 
@@ -44,25 +45,86 @@ func fixtureLanes(now time.Time) map[string][]fixtureLane {
 	}
 }
 
+var fixtureActivity = map[string]time.Duration{
+	"k-api":    2 * time.Minute,
+	"k-docs":   20 * time.Minute,
+	"k-site":   41 * time.Hour,
+	"k-held":   10 * time.Minute,
+	"k-batch":  3 * time.Hour,
+	"k-paused": 30 * time.Hour,
+	"k-old":    9 * 24 * time.Hour,
+}
+
+var fixtureListed = map[string]time.Duration{
+	"k-api":    time.Minute,
+	"k-batch":  3 * time.Minute,
+	"k-paused": 30 * time.Hour,
+}
+
+var fixtureHandedOff = map[string]bool{"k-old": true}
+
+const fixtureQuietAfter = 24 * time.Hour
+
+func fixtureGroup(l studio.Loop) (string, string) {
+	switch {
+	case fixtureHandedOff[l.Key]:
+		return "handed_off", "Handed off"
+	case l.Inactive || l.State == "paused" || l.State == "stopped" || l.State == "off" || l.State == "finished":
+		return "paused", "Paused or idle"
+	}
+	return "live", "Live"
+}
+
 func (c *Core) workLocked() *studio.WorkPart {
-	w := &studio.WorkPart{Availability: "available", Usage: "not_reported", PullRequests: "not_looked_up", Items: []studio.WorkItem{}}
+	now := c.now().UTC().Truncate(time.Second)
+	quiet := func(t *time.Time) bool { return t != nil && now.Sub(*t) > fixtureQuietAfter }
+	w := &studio.WorkPart{Availability: "available", Usage: "not_reported", PullRequests: "not_looked_up",
+		QuietAfterSeconds: int64(fixtureQuietAfter / time.Second), Items: []studio.WorkItem{}}
 	for _, l := range c.loops {
 		if l.Archived {
 			continue
 		}
-		item := studio.WorkItem{Loop: l.Key, Lanes: []studio.WorkLane{}, Omitted: l.Lanes.Omitted}
+		group, label := fixtureGroup(l)
+		item := studio.WorkItem{Loop: l.Key, Group: group, GroupLabel: label, Lanes: []studio.WorkLane{}, Omitted: l.Lanes.Omitted}
+		if d, ok := fixtureActivity[l.Key]; ok {
+			item.LastActiveAt = at(now.Add(-d))
+			item.Quiet = quiet(item.LastActiveAt)
+		}
 		for _, f := range c.lanes[l.Key] {
-			item.Lanes = append(item.Lanes, f.lane)
+			lane := f.lane
+			lane.LastAt, lane.LastBasis = lane.StartedAt, "started"
+			if lane.SettledAt != nil {
+				lane.LastAt, lane.LastBasis = lane.SettledAt, "settled"
+			}
+			lane.Quiet = quiet(lane.LastAt)
+			item.Lanes = append(item.Lanes, lane)
 		}
 		for _, bb := range l.Lanes.Items {
 			name := "#" + strconv.Itoa(bb.Number)
 			if bb.Title != "" {
 				name += " " + bb.Title
 			}
-			item.Lanes = append(item.Lanes, studio.WorkLane{ID: "bb-" + strconv.Itoa(bb.Number), Kind: "bb", Name: name, Harness: "bb", State: bb.State, Phrase: bb.Phrase})
+			lane := studio.WorkLane{ID: "bb-" + strconv.Itoa(bb.Number), Kind: "bb", Name: name, Harness: "bb", State: bb.State, Phrase: bb.Phrase,
+				Stale: l.Lanes.Availability == "stale", Reason: bb.Reason}
+			if d, ok := fixtureListed[l.Key]; ok {
+				lane.LastAt, lane.LastBasis = at(now.Add(-d)), "listed"
+				lane.Quiet = quiet(lane.LastAt)
+			}
+			item.Lanes = append(item.Lanes, lane)
 		}
 		w.Items = append(w.Items, item)
 	}
+	order := map[string]int{"live": 0, "paused": 1, "handed_off": 2}
+	sort.SliceStable(w.Items, func(i, j int) bool {
+		a, b := w.Items[i], w.Items[j]
+		if order[a.Group] != order[b.Group] {
+			return order[a.Group] < order[b.Group]
+		}
+		if a.LastActiveAt == nil || b.LastActiveAt == nil {
+			return a.LastActiveAt != nil && b.LastActiveAt == nil
+		}
+		return a.LastActiveAt.After(*b.LastActiveAt)
+	})
 	return w
 }
 

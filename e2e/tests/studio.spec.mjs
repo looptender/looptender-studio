@@ -125,7 +125,9 @@ test("work lists coordinators with their lanes and opens a lane read-only", asyn
   await open(page, request, "work");
   await expect(page.locator("h1")).toHaveText("Work");
   await expect(page.locator(".work-table tr.coord")).toHaveCount(7);
-  await expect(page.locator(".work-table tr.lane[data-lane]")).toHaveCount(12);
+  await expect(page.locator(".work-table tr.lane[data-lane]")).toHaveCount(9);
+  await expect(page.locator(".work-table tr.group-head")).toHaveText([/Live\s*5/, /Paused or idle\s*1/, /Handed off\s*1/]);
+  await expect(page.locator(".work-table tr.coord.quiet")).toHaveCount(3);
   await expect(page.locator('[data-badge="work"] [data-badge-count]')).toHaveText("5");
   await page.locator(".filters a", { hasText: "Settled" }).click();
   await expect(page).toHaveURL(/work\?filter=settled$/);
@@ -194,6 +196,7 @@ for (const scheme of ["light", "dark"]) {
       ["loop", "?loop=k-api"],
       ["paused", "?loop=k-paused"],
       ["work", "work"],
+      ["work-earlier", "work?filter=earlier"],
       ["work-lane", "work?loop=k-api&lane=usage-reading"],
       ["work-report", "work?loop=k-api&lane=usage-reading&report=1"],
       ["work-coordinator", "work?loop=k-site"],

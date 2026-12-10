@@ -17,10 +17,10 @@ func TestWorkListsCoordinatorsAndTheirLanes(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	body := get(t, h, "/work").Body.String()
 	for _, want := range []string{
-		`aria-current="page"`, ">Work<", "7 coordinators · 12 lanes · 5 needs you",
+		`aria-current="page"`, ">Work<", "7 coordinators · 9 lanes · 5 needs you",
 		"example-api", "docs-page", "usage-reading", "#3 review", "Error · auth", "No handoff",
 		`class="chip info">complete`, `class="chip attn">waiting`, `class="chip">missing`, "wakes 59/200",
-		"a dash means no reading", `data-work-new-open`, "New lane…", `id="work-new-dialog"`,
+		"A dash means no reading.", "Dimmed: nothing for 24h.", `data-work-new-open`, "New lane…", `id="work-new-dialog"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("work list lacks %q", want)
@@ -135,5 +135,54 @@ func TestWorkLaneCheckpointStatusAndReserveBanner(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(inFlightBody), "interrupt it first") {
 		t.Error("turn-boundary explanation must never suggest interrupting a live turn")
+	}
+}
+
+func TestWorkGroupsByRecencyAndDimsQuietRows(t *testing.T) {
+	body := get(t, studio.New(fixturecore.New(nil)), "/work").Body.String()
+	live, paused, handed := strings.Index(body, ">Live <b>5</b>"), strings.Index(body, ">Paused or idle <b>1</b>"), strings.Index(body, ">Handed off <b>1</b>")
+	if live < 0 || paused < live || handed < paused {
+		t.Fatalf("groups out of order: live=%d paused=%d handed=%d", live, paused, handed)
+	}
+	order := []string{"example-api", "example-held", "example-docs", "example-batch", "example-site", "example-paused", "example-old"}
+	last := -1
+	for _, name := range order {
+		i := strings.Index(body, ">"+name+"<")
+		if i < last {
+			t.Errorf("%s is out of recency order", name)
+		}
+		last = i
+	}
+	if !strings.Contains(body, `class="loop coord quiet" data-key="k-site"`) || strings.Contains(body, `class="loop coord quiet" data-key="k-api"`) {
+		t.Error("quiet coordinators are not dimmed, or a recent one is")
+	}
+	for _, hidden := range []string{"migrate the settings page", "flaky test triage", "Had failed"} {
+		if strings.Contains(body, hidden) {
+			t.Errorf("default list shows earlier lane %q", hidden)
+		}
+	}
+	if !strings.Contains(body, ">Earlier lanes <b>3</b>") {
+		t.Error("earlier lanes filter missing")
+	}
+	if !strings.Contains(body, `title="Its conversation reported an error at the loop&#39;s last check."`) || !strings.Contains(body, "<span>Failed</span>") {
+		t.Error("failed lane lacks its short label and detail")
+	}
+}
+
+func TestWorkEarlierLanesFilterShowsOnlyLanesListedBeforeAHold(t *testing.T) {
+	body := get(t, studio.New(fixturecore.New(nil)), "/work?filter=earlier").Body.String()
+	for _, want := range []string{"migrate the settings page", "flaky test triage", "example-paused", `class="lane quiet" data-lane="bb-1"`, "30h"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("earlier filter lacks %q", want)
+		}
+	}
+	for _, absent := range []string{"usage-reading", "example-api", "example-docs"} {
+		if strings.Contains(body, absent) {
+			t.Errorf("earlier filter shows %q", absent)
+		}
+	}
+	detail := get(t, studio.New(fixturecore.New(nil)), "/work?filter=earlier&loop=k-paused&lane=bb-1").Body.String()
+	if !strings.Contains(detail, "before this loop was held") || !strings.Contains(detail, "<dt>Listed</dt><dd>30h ago</dd>") {
+		t.Error("earlier lane detail lacks its reason or listed time")
 	}
 }

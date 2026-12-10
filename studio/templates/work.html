@@ -15,13 +15,15 @@
 {{range .Filters}}<a class="chip{{if .Current}} info{{end}}" href="{{.Href}}" data-nav{{if .Current}} aria-current="true"{{end}}>{{.Label}} <b>{{.Count}}</b></a>{{end}}
 </nav>
 {{end}}
-{{if .Rows}}
+{{if .Groups}}
 <div class="scroll" tabindex="0" role="region" aria-label="Coordinators and lanes">
 <table class="grid loops work-table">
-<thead><tr><th scope="col">Coordinator / lane</th><th scope="col">State</th><th scope="col" class="wide">Route</th><th scope="col" class="wide">PR</th><th scope="col" class="wide">Report</th><th scope="col" class="wide">Usage</th><th scope="col">Last</th></tr></thead>
-<tbody>
+<thead><tr><th scope="col">Coordinator / lane</th><th scope="col">State</th><th scope="col" class="wide">Route</th><th scope="col" class="wide">PR</th><th scope="col" class="wide">Report</th><th scope="col" class="wide">Usage</th><th scope="col" title="Latest send, handoff or progress; for a BB lane, when its list was recorded">Last</th></tr></thead>
+{{range .Groups}}
+<tbody class="work-group">
+{{if .Label}}<tr class="group-head"><th scope="colgroup" colspan="7">{{.Label}} <b>{{.Count}}</b></th></tr>{{end}}
 {{range .Rows}}
-<tr class="loop coord{{if .Selected}} selected{{end}}" data-key="{{.Key}}">
+<tr class="loop coord{{if .Selected}} selected{{end}}{{if .Quiet}} quiet{{end}}" data-key="{{.Key}}">
 <th scope="row" class="name"><a class="loop-link" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}>{{.Name}}</a>{{if .Sub}}<span class="sub coord-sub">{{.Sub}}</span>{{end}}</th>
 <td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></td>
 <td class="route wide" data-label="Route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</td>
@@ -31,9 +33,9 @@
 <td class="{{.Last.Class}}" data-label="Last">{{.Last.Value}}</td>
 </tr>
 {{range .Lanes}}
-<tr class="lane{{if .Selected}} selected{{end}}" data-lane="{{.ID}}">
+<tr class="lane{{if .Selected}} selected{{end}}{{if .Quiet}} quiet{{end}}" data-lane="{{.ID}}">
 <th scope="row" class="name"><span class="branch" aria-hidden="true"></span><a class="loop-link" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}>{{.Name}}</a></th>
-<td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></td>
+<td class="state {{.State.Class}}" data-label="State"{{if .Detail}} title="{{.Detail}}"{{end}}><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span>{{if .Detail}}<span class="visually-hidden"> {{.Detail}}</span>{{end}}</td>
 <td class="route wide muted" data-label="Route">—</td>
 <td class="wide muted" data-label="PR">—</td>
 <td class="wide" data-label="Report"><span class="{{.Report.Class}}">{{.Report.Value}}</span></td>
@@ -44,9 +46,10 @@
 {{if .Omitted}}<tr class="lane"><th scope="row" class="name"><span class="branch" aria-hidden="true"></span>+{{.Omitted}} more</th><td colspan="6"></td></tr>{{end}}
 {{end}}
 </tbody>
+{{end}}
 </table>
 </div>
-<p class="hint-line work-foot">Usage and pull requests are not reported yet; a dash means no reading. Open a native lane for its transcript and approvals.</p>
+<p class="hint-line work-foot">A dash means no reading.{{if .QuietAfter}} Dimmed: nothing for {{.QuietAfter}}.{{end}} Open a native lane for its transcript and approvals.</p>
 {{else}}
 <p class="calm-line">{{.Empty}}</p>
 {{end}}
@@ -67,6 +70,7 @@
 </div>
 <a class="icon-btn" href="{{.Close}}" data-nav data-close aria-label="Close {{.Name}}">{{template "icon" "close"}}</a>
 </div>
+{{if .Reason}}<p class="ld-reason">{{.Reason}}</p>{{end}}
 <dl class="ld-facts work-facts">
 {{range .Facts}}<div><dt>{{.Label}}</dt><dd{{if .Class}} class="{{.Class}}"{{end}}>{{.Value}}</dd></div>{{end}}
 </dl>
