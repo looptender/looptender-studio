@@ -45,6 +45,7 @@ type Core struct {
 	person              bool
 	changes             string
 	defaultRouteOrder   bool
+	switching           bool
 	accountsRevision    int
 	form                string
 	nextForm            int
@@ -108,6 +109,7 @@ func (c *Core) Reset() {
 	c.person = true
 	c.changes = "all"
 	c.defaultRouteOrder = false
+	c.switching = false
 	c.accountsRevision = 0
 	c.form = "form-session-1"
 	c.revisions = map[string]int{}
@@ -287,7 +289,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		Host:          &hostCopy,
 		NeedsYou:      needs,
 		Loops:         slices.Clone(c.loops),
-		Accounts:      studio.AccountsPart{State: "available", Complete: true, DefaultRouteOrder: c.defaultRouteOrder, Items: slices.Clone(c.accounts)},
+		Accounts:      studio.AccountsPart{State: "available", Complete: true, DefaultRouteOrder: c.defaultRouteOrder, Switching: c.switchingPart(), Items: slices.Clone(c.accounts)},
 		Work:          c.workLocked(),
 	}
 	for _, l := range c.loops {
@@ -654,10 +656,10 @@ func parseAccountAction(body json.RawMessage, isPrepare bool) (studio.AccountAct
 		return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "The body is not an account action."}
 	}
 	switch req.Action {
-	case "set_default_route_order":
+	case "set_default_route_order", "set_subscription_switching":
 		if isPrepare {
 			if req.Enabled == nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
-				return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid set_default_route_order request."}
+				return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid " + req.Action + " request."}
 			}
 		} else if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
 			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Confirm takes only action."}
@@ -737,6 +739,27 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			title, confirm = "Stop linking Accounts order to the default route order?", "Disable default route order"
 			lines = [][]studio.TextPart{
 				{{T: "Accounts order returns to display-only. Existing routes.yaml and all loops stay as they are."}},
+			}
+		}
+	case "set_subscription_switching":
+		if !c.person {
+			return refused("refused", "Only a person can turn subscription switching on or off: open the panel from an ordinary terminal outside BB. Nothing was changed.", false)
+		}
+		want := *req.Enabled
+		if c.switching == want {
+			return refused("unchanged", "Subscription switching is already in that state. Nothing was changed.", false)
+		}
+		p.enabled = want
+		if want {
+			title, confirm = "Turn on subscription switching?", "Turn on"
+			lines = [][]studio.TextPart{
+				{{T: "Claude Code sessions in the fictional example directory continue on the next subscription with room when theirs is at a limit."}},
+				{{T: "Using several subscriptions through one router may be governed by your plan's terms. Check them for each subscription you add."}},
+			}
+		} else {
+			title, confirm = "Turn off subscription switching?", "Turn off"
+			lines = [][]studio.TextPart{
+				{{T: "Sessions go back to their own subscription at once."}},
 			}
 		}
 	case "set_account_order":
@@ -892,6 +915,18 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 	text := ""
 	var connect *studio.AccountConnect
 	switch req.Action {
+	case "set_subscription_switching":
+		if !c.person {
+			c.mu.Unlock()
+			return refused("refused", "Only a person can turn subscription switching on or off. Nothing was changed.", false)
+		}
+		c.switching = p.enabled
+		c.accountsRevision++
+		if p.enabled {
+			text = "Subscription switching is on."
+		} else {
+			text = "Subscription switching is off."
+		}
 	case "set_default_route_order":
 		if !c.person {
 			c.mu.Unlock()
@@ -1124,4 +1159,11 @@ func (c *Core) Advance() {
 	}
 	c.mu.Unlock()
 	c.broadcast()
+}
+
+func (c *Core) switchingPart() *studio.Switching {
+	if c.switching {
+		return &studio.Switching{On: true, Available: true, Text: "On for Claude Code sessions in the example directory. Order: claude-a, claude-b."}
+	}
+	return &studio.Switching{Available: true}
 }

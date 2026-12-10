@@ -912,6 +912,15 @@ document.addEventListener("DOMContentLoaded", () => {
         );
         return;
       }
+      if (action === "set_subscription_switching") {
+        const enabled = accountButton.dataset.next === "true";
+        openAccountReview(
+          action,
+          { enabled },
+          enabled ? "Turn on subscription switching" : "Turn off subscription switching",
+        );
+        return;
+      }
       if (action === "set_account_reserve") {
         const control = accountButton.closest(".reserve-control");
         const slider = control && control.querySelector("[data-reserve-slider]");

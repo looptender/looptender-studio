@@ -415,6 +415,34 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 	}
 }
 
+func TestAccountsSubscriptionSwitchingSwitch(t *testing.T) {
+	core := fixturecore.New(nil)
+	h := studio.New(core)
+	body := get(t, h, "/accounts").Body.String()
+	for _, want := range []string{`data-subscription-switching="false"`, `data-account-action="set_subscription_switching" data-next="true"`, `Switch subscriptions at a limit`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/accounts lacks %q", want)
+		}
+	}
+	prepRaw, err := core.PrepareAccount(context.Background(), "s", json.RawMessage(`{"action":"set_subscription_switching","enabled":true}`), "form-session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prep studio.ChangeReply
+	if err := json.Unmarshal(prepRaw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("prepare failed: %s %v", prepRaw, err)
+	}
+	if _, err := core.ConfirmAccount(context.Background(), "s", json.RawMessage(`{"action":"set_subscription_switching"}`), prep.Preview.Form); err != nil {
+		t.Fatal(err)
+	}
+	body = get(t, h, "/accounts").Body.String()
+	for _, want := range []string{`data-subscription-switching="true"`, `data-account-action="set_subscription_switching" data-next="false"`, `Order: claude-a, claude-b.`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("switched-on /accounts lacks %q", want)
+		}
+	}
+}
+
 func TestLoopDetailRendersRoutePinControls(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	apiBody := get(t, h, "/?loop=k-api").Body.String()
