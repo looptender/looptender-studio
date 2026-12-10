@@ -46,6 +46,7 @@ type Core struct {
 	changes             string
 	defaultRouteOrder   bool
 	switching           bool
+	routerService       bool
 	accountsRevision    int
 	form                string
 	nextForm            int
@@ -110,6 +111,7 @@ func (c *Core) Reset() {
 	c.changes = "all"
 	c.defaultRouteOrder = false
 	c.switching = false
+	c.routerService = false
 	c.accountsRevision = 0
 	c.form = "form-session-1"
 	c.revisions = map[string]int{}
@@ -780,14 +782,19 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 		p.enabled = want
 		if want {
 			title, confirm = "Turn on subscription switching?", "Turn on"
-			lines = [][]studio.TextPart{
+			lines = [][]studio.TextPart{}
+			if !c.routerService {
+				lines = append(lines, []studio.TextPart{{T: "First installs the router service: two launchd jobs that run the fictional looptender, start at login and keep running when BB or Studio quits."}})
+			}
+			lines = append(lines, [][]studio.TextPart{
 				{{T: "Claude Code sessions in the fictional example directory continue on the next subscription with room when theirs is at a limit."}},
 				{{T: "Using several subscriptions through one router may be governed by your plan's terms. Check them for each subscription you add."}},
-			}
+			}...)
 		} else {
 			title, confirm = "Turn off subscription switching?", "Turn off"
 			lines = [][]studio.TextPart{
 				{{T: "Sessions go back to their own subscription at once."}},
+				{{T: "The router service stays installed and idle, so turning switching on again needs no setup."}},
 			}
 		}
 	case "set_account_order":
@@ -1005,7 +1012,10 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 		}
 		c.switching = p.enabled
 		c.accountsRevision++
-		if p.enabled {
+		if p.enabled && !c.routerService {
+			c.routerService = true
+			text = "Subscription switching is on. The router service is set up and keeps running when BB or Studio quits."
+		} else if p.enabled {
 			text = "Subscription switching is on."
 		} else {
 			text = "Subscription switching is off."
@@ -1269,7 +1279,10 @@ func (c *Core) switchingPart() *studio.Switching {
 	if c.switching {
 		return &studio.Switching{On: true, Available: true, Text: "On for Claude Code sessions in the example directory. Order: claude-a, claude-b."}
 	}
-	return &studio.Switching{Available: true}
+	if !c.routerService {
+		return &studio.Switching{Text: "Off. Ready to turn on for the example directory, order claude-a, claude-b. Turning it on also installs the router service."}
+	}
+	return &studio.Switching{Available: true, Text: "Off. Ready to turn on for the example directory, order claude-a, claude-b."}
 }
 
 func personOnlyAccountAction(action string) bool {
