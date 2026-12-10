@@ -17,7 +17,7 @@ func TestWorkListsCoordinatorsAndTheirLanes(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	body := get(t, h, "/work").Body.String()
 	for _, want := range []string{
-		`aria-current="page"`, ">Work<", "7 coordinators · 9 lanes · 5 needs you",
+		`aria-current="page"`, ">Work<", "7 coordinators · 12 lanes (3 earlier) · 5 needs you",
 		"example-api", "docs-page", "usage-reading", "#3 review", "Error · auth", "No handoff",
 		`class="chip info">complete`, `class="chip attn">waiting`, `class="chip">missing`, "wakes 59/200",
 		"A dash means no reading.", "Dimmed: nothing for 24h.", `data-work-new-open`, "New lane…", `id="work-new-dialog"`,
@@ -160,6 +160,12 @@ func TestWorkGroupsByRecencyAndDimsQuietRows(t *testing.T) {
 		if strings.Contains(body, hidden) {
 			t.Errorf("default list shows earlier lane %q", hidden)
 		}
+	}
+	if !strings.Contains(body, ">seen 1m</td>") || strings.Contains(body, ">1m</td>") {
+		t.Error("a BB lane's time does not say it is when the lane was seen")
+	}
+	if !strings.Contains(body, "12 lanes (3 earlier)") {
+		t.Error("earlier lanes are not counted")
 	}
 	if !strings.Contains(body, ">Earlier lanes <b>3</b>") {
 		t.Error("earlier lanes filter missing")

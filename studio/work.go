@@ -298,6 +298,8 @@ func reportCell(l WorkLane) Cell {
 
 func laneLast(l WorkLane, now time.Time) Cell {
 	switch {
+	case l.LastAt != nil && l.LastBasis == "listed":
+		return Cell{Value: "seen " + age(now, *l.LastAt)}
 	case l.LastAt != nil:
 		return Cell{Value: age(now, *l.LastAt)}
 	case l.SettledAt != nil:
@@ -350,6 +352,8 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 		for _, ln := range it.Lanes {
 			if staleLane(l, ln) {
 				counts["earlier"]++
+				lanes++
+				counts[""]++
 				continue
 			}
 			lanes++
@@ -361,7 +365,7 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 			}
 		}
 	}
-	v.Counts = joinNonEmpty(" · ", plural(coordinators, "coordinator"), plural(lanes, "lane"), needsText(counts["needs"]))
+	v.Counts = joinNonEmpty(" · ", plural(coordinators, "coordinator"), lanesText(lanes, counts["earlier"]), needsText(counts["needs"]))
 	for _, f := range workFilters {
 		if f.key == "earlier" && counts[f.key] == 0 && q.filter != f.key {
 			continue
@@ -410,6 +414,13 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 	return v
 }
 
+func lanesText(n, earlier int) string {
+	if earlier == 0 {
+		return plural(n, "lane")
+	}
+	return plural(n, "lane") + " (" + strconv.Itoa(earlier) + " earlier)"
+}
+
 func needsText(n int) string {
 	if n == 0 {
 		return ""
@@ -442,7 +453,7 @@ func coordinatorRow(l Loop, it WorkItem, q workQuery, now time.Time) WorkCoordin
 	case it.Group == "" && l.CheckedAt != nil:
 		row.Last = Cell{Value: age(now, *l.CheckedAt)}
 	}
-	row.Quiet = it.Quiet || (it.Group != "" && it.Group != "live" && it.LastActiveAt == nil)
+	row.Quiet = it.Quiet
 	return row
 }
 

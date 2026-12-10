@@ -89,6 +89,8 @@ func (c *Core) workLocked() *studio.WorkPart {
 		if d, ok := fixtureActivity[l.Key]; ok {
 			item.LastActiveAt = at(now.Add(-d))
 			item.Quiet = quiet(item.LastActiveAt)
+		} else {
+			item.Quiet = group != "live"
 		}
 		for _, f := range c.lanes[l.Key] {
 			lane := f.lane
