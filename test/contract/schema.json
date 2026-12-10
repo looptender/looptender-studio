@@ -555,6 +555,56 @@
             ]
           },
           "description": "Route-mode transitions the loop supports via POST api/v2/loops/<key>/prepare and confirm."
+        },
+        "accountBasis": {
+          "type": "string",
+          "enum": [
+            "stated",
+            "observed",
+            "assumed"
+          ],
+          "description": "Why account names that account: the route states it, a BB thread's directory was observed within a day, or it is the only saved account of the loop's provider and nothing was stated or observed."
+        },
+        "accountNote": {
+          "type": "string",
+          "description": "Plain words for a person: the observed directory differs from the account the route names, or the account is only assumed."
+        },
+        "selfResumed": {
+          "type": "object",
+          "required": [
+            "by",
+            "hold",
+            "generation",
+            "at",
+            "text"
+          ],
+          "description": "The last time the thread that owns the loop cleared a hold of its own with looptender resume, as distinct from a person's resume. Absent when it never has.",
+          "properties": {
+            "by": {
+              "const": "owner_thread"
+            },
+            "thread": {
+              "type": "string",
+              "description": "The owning thread, only when identifiers are shown."
+            },
+            "hold": {
+              "enum": [
+                "transfer",
+                "owner_request"
+              ],
+              "description": "transfer: the hold a transfer left. owner_request: the thread's own await-user request."
+            },
+            "generation": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
         }
       }
     },
