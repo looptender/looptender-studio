@@ -85,6 +85,8 @@ type AccountView struct {
 	Label          string
 	Provider       string
 	RefreshWarning string
+	Use            string
+	UseLabel       string
 	Updating       string
 	UpdatingNote   *Note
 	Stale          bool
@@ -196,6 +198,7 @@ type Board struct {
 	WindowNames       []string
 	DefaultRouteOrder bool
 	Switching         *Switching
+	ProviderUse       []ProviderUse
 	Accounts          []AccountView
 	Updating          int
 	NotUpdating       int
@@ -257,6 +260,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	b.WindowNames = windowNames(snap.Accounts.Items)
 	b.DefaultRouteOrder = snap.Accounts.DefaultRouteOrder
 	b.Switching = snap.Accounts.Switching
+	b.ProviderUse = snap.Accounts.Providers
 	totalAccounts := len(snap.Accounts.Items)
 	for i, a := range snap.Accounts.Items {
 		av := buildAccount(a, b.WindowNames, now, notes)
@@ -573,6 +577,12 @@ func windowNames(accounts []Account) []string {
 
 func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet) AccountView {
 	v := AccountView{ID: a.ID, Label: a.Label, Provider: providerName(a), ReservePercent: clampReserve(a.ReservePercent)}
+	switch a.Use {
+	case "in_use":
+		v.Use, v.UseLabel = a.Use, "in use"
+	case "next":
+		v.Use, v.UseLabel = a.Use, "next"
+	}
 	if strings.EqualFold(v.Provider, a.Label) {
 		v.Provider = ""
 	}

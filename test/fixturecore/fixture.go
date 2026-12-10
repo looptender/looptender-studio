@@ -118,7 +118,7 @@ func (c *Core) Reset() {
 	c.pending = map[string]pending{}
 	c.accounts = []studio.Account{
 		{
-			ID: "acct-1", Label: "claude-a", Provider: "claude-code", ProviderName: "Claude Code", State: "reported", Freshness: "fresh",
+			ID: "acct-1", Label: "claude-a", Provider: "claude-code", ProviderName: "Claude Code", State: "reported", Freshness: "fresh", Use: "in_use",
 			ObservedAt:     at(now.Add(-time.Minute)),
 			Loops:          []string{"example-api", "example-docs"},
 			Warning:        "2 loops share this account and its weekly window runs out before it resets.",
@@ -131,7 +131,7 @@ func (c *Core) Reset() {
 			},
 		},
 		{
-			ID: "acct-2", Label: "claude-b", Provider: "claude-code", ProviderName: "Claude Code", State: "reported", Freshness: "fresh",
+			ID: "acct-2", Label: "claude-b", Provider: "claude-code", ProviderName: "Claude Code", State: "reported", Freshness: "fresh", Use: "next",
 			ObservedAt: at(now.Add(-time.Minute)),
 			Loops:      []string{"example-site", "example-held"},
 			CanReauth:  true,
@@ -320,7 +320,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		Host:          &hostCopy,
 		NeedsYou:      needs,
 		Loops:         slices.Clone(c.loops),
-		Accounts:      studio.AccountsPart{State: "available", Complete: true, DefaultRouteOrder: c.defaultRouteOrder, Switching: c.switchingPart(), Items: slices.Clone(c.accounts)},
+		Accounts:      studio.AccountsPart{State: "available", Complete: true, DefaultRouteOrder: c.defaultRouteOrder, Switching: c.switchingPart(), Providers: fixtureProviderUse(), Items: slices.Clone(c.accounts)},
 		Work:          c.workLocked(),
 	}
 	for _, l := range c.loops {
@@ -1308,4 +1308,12 @@ func personOnlyAccountAction(action string) bool {
 		return true
 	}
 	return false
+}
+
+func fixtureProviderUse() []studio.ProviderUse {
+	return []studio.ProviderUse{
+		{Provider: "claude-code", ProviderName: "Claude Code", InUse: []string{"acct-1"}, InUseBasis: "loops", Next: "acct-2", NextState: "account", Text: "In use: claude-a. Next: claude-b."},
+		{Provider: "codex", ProviderName: "Codex", InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", Text: "In use: unknown. Next: unknown."},
+		{Provider: "antigravity", ProviderName: "Antigravity", InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", Text: "In use: unknown. Next: unknown."},
+	}
 }
