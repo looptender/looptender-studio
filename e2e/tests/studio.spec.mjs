@@ -186,6 +186,7 @@ test("a reading that is not updating is faded, aged, gives no verdict and says w
   await expect(frozen.locator("td.win.stale .win-age")).toHaveText("1h old");
   await expect(frozen).not.toContainText("used up");
   await expect(frozen.locator('[data-account-action="review_selection"]')).toHaveCount(0);
+  await expect(frozen.locator('[data-account-action="use_current_program"]')).toHaveText("Use current Claude Code…");
   const review = page.locator('tr[data-account="claude-d"]');
   await expect(review.locator("[data-update-state]")).toContainText("not updating · review needed");
   await expect(review.locator(".refresh-warn")).toHaveCount(0);
@@ -199,6 +200,13 @@ test("a reading that is not updating is faded, aged, gives no verdict and says w
   await dialog.locator("#review-confirm").click();
   await expect(dialog).toBeHidden();
   await expect(review.locator('[data-account-action="review_selection"]')).toHaveCount(0);
+  await frozen.locator('[data-account-action="use_current_program"]').click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#review-summary")).toContainText("Claude Code launcher, now 2.1.341");
+  await expect(dialog).not.toContainText("/");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(frozen.locator("[data-update-state]")).toHaveCount(0);
 });
 
 test("memory searches, shows the record and changes nothing", async ({ page, request }) => {

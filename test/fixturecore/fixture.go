@@ -165,8 +165,8 @@ func (c *Core) Reset() {
 			ObservedAt: at(now.Add(-70 * time.Minute)),
 			Loops:      []string{},
 			Stale:      true,
-			Updates: &studio.AccountUpdates{State: "not_running", Reason: "program_missing", Label: "program missing",
-				Text: "Usage updates not running: the selected program is no longer there, usually because the provider updated itself; select the current program with looptender accounts update --cli"},
+			Updates: &studio.AccountUpdates{State: "not_running", Reason: "program_missing", Label: "program missing", Action: "use_current_program",
+				Text: "Usage updates not running: the selected program no longer exists. Select the current one with looptender accounts update; updates then start on their own"},
 			Windows: []studio.Window{
 				{Name: "week", Kind: "weekly", UsedPercent: pct(100), ResetsAt: at(now.Add(42 * time.Hour)), Burn: &studio.Burn{State: "exhausted"}},
 			},
@@ -711,7 +711,7 @@ func parseAccountAction(body json.RawMessage, isPrepare bool) (studio.AccountAct
 			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Confirm takes only action."}
 		}
 		return req, nil
-	case "refresh_quota", "reauth", "review_selection":
+	case "refresh_quota", "reauth", "review_selection", "use_current_program", "keep_usage_updated", "check_sign_in":
 		if isPrepare {
 			if req.Account == "" || req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
 				return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid account CLI action request."}
@@ -900,6 +900,38 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			{{T: "Starts the isolated provider sign-in flow on this device. Complete sign-in personally in your browser."}},
 			{{T: "Credentials stay inside the isolated provider home and are never logged or written to audit files."}},
 		}
+	case "use_current_program", "keep_usage_updated", "check_sign_in":
+		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == req.Account })
+		if idx < 0 {
+			return nil, &Refusal{Status: http.StatusNotFound, Text: "No such account."}
+		}
+		acc := c.accounts[idx]
+		if acc.Updates == nil || acc.Updates.Action != req.Action {
+			return refused("refused", "This fix is not offered for "+acc.Label+". Nothing was changed.", false)
+		}
+		p.accountID = acc.ID
+		previewKey = acc.ID
+		switch req.Action {
+		case "use_current_program":
+			title = "Use current Claude Code for " + acc.Label + "?"
+			confirm = "Use current Claude Code"
+			summary = "Point " + acc.Label + " at the Claude Code launcher, now 2.1.341, and check its sign-in once."
+			lines = [][]studio.TextPart{{{T: "Program: Claude Code 2.1.326, no longer installed → the Claude Code launcher, now 2.1.341."}}}
+			details = [][]studio.TextPart{
+				{{T: "Claude Code 2.1.341 carries Anthropic's code signature and is a version the usage reader supports. Each read checks the signature again before it runs."}},
+				{{T: "No login, credential read or model request. Quota is not refreshed here."}},
+			}
+		case "keep_usage_updated":
+			title = "Keep usage updated for " + acc.Label + "?"
+			confirm = "Keep usage updated"
+			summary = "Keep usage updated for " + acc.Label + ": free reads at least five minutes apart."
+			lines = [][]studio.TextPart{{{T: "Turns automatic usage reads on again for " + acc.Label + "."}}}
+		default:
+			title = "Check sign-in for " + acc.Label + "?"
+			confirm = "Check sign-in"
+			summary = "Ask " + acc.ProviderName + " whether " + acc.Label + " is signed in."
+			lines = [][]studio.TextPart{{{T: "Runs the provider's own status command once, in this Studio's environment."}}}
+		}
 	case "review_selection":
 		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == req.Account })
 		if idx < 0 {
@@ -1049,6 +1081,18 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 		}
 		c.accounts[idx].Updates = &studio.AccountUpdates{State: "starting"}
 		text = "This unchanged selection is now bound to this panel's environment. Earlier quota no longer applies. Review a quota refresh separately."
+	case "use_current_program", "keep_usage_updated", "check_sign_in":
+		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == p.accountID })
+		if idx < 0 {
+			c.mu.Unlock()
+			return refused("review_again", "That account is no longer in the catalog. Read Accounts again.", true)
+		}
+		c.accounts[idx].Updates = &studio.AccountUpdates{State: "starting"}
+		text = map[string]string{
+			"use_current_program": c.accounts[idx].Label + " now follows the Claude Code launcher (2.1.341). Sign-in checked; usage updates start on their own while the menu or a panel is running.",
+			"keep_usage_updated":  "Keep usage updated is enabled for this selection.",
+			"check_sign_in":       "Account login check completed.",
+		}[req.Action]
 	case "reauth":
 		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == p.accountID })
 		if idx < 0 {
@@ -1229,5 +1273,9 @@ func (c *Core) switchingPart() *studio.Switching {
 }
 
 func personOnlyAccountAction(action string) bool {
-	return action == "refresh_quota" || action == "reauth" || action == "review_selection"
+	switch action {
+	case "refresh_quota", "reauth", "review_selection", "use_current_program", "keep_usage_updated", "check_sign_in":
+		return true
+	}
+	return false
 }

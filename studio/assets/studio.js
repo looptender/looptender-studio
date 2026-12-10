@@ -951,6 +951,17 @@ document.addEventListener("DOMContentLoaded", () => {
         openAccountReview(action, { account }, `Review selection for ${label}`);
         return;
       }
+      const fixTitles = {
+        use_current_program: "Use current Claude Code for",
+        keep_usage_updated: "Keep usage updated for",
+        check_sign_in: "Check sign-in for",
+      };
+      if (fixTitles[action]) {
+        const account = accountButton.dataset.accountId;
+        const label = accountButton.dataset.accountLabel || account;
+        openAccountReview(action, { account }, `${fixTitles[action]} ${label}`);
+        return;
+      }
     }
     const moveButton = event.target.closest("button[data-move]");
     if (moveButton && !moveButton.disabled) {

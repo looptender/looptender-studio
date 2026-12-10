@@ -228,6 +228,7 @@ type AccountUpdates struct {
 	Label  string `json:"label,omitempty"`
 	Text   string `json:"text,omitempty"`
 	Action string `json:"action,omitempty"`
+	Fix    string `json:"fix,omitempty"`
 }
 
 type Window struct {
