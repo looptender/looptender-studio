@@ -237,7 +237,7 @@ func TestEachSectionHasItsPage(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	cases := map[string][]string{
 		"/":                    {`aria-current="page">`, "Loops and lanes", `id="ask"`, `title="Current state, not check history"`},
-		"/accounts":            {"7 accounts · 5 reading · 2 not updating", "antigravity-a and Grok Build report no usage reading yet."},
+		"/accounts":            {"7 accounts · ", "3 updating</span>", "2 not updating</span>", "1 can't update</span>", "1 update state unknown</span>", "antigravity-a and Grok Build report no usage reading yet."},
 		"/memory":              {"private · loopback", "Re-check codex-a", "Confirm on your device · nothing changed", "Recent decisions", "MEMORY.md"},
 		"/?loop=k-api":         {`class="loop-detail"`, "Wakes used <strong>59</strong> of 200", "it stops at the cap", `data-action="pause"`},
 		"/board?view=accounts": {`id="board-meta"`, "Runs out"},

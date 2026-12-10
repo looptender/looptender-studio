@@ -1412,6 +1412,66 @@ for (const scheme of ["light", "dark"]) {
   });
 }
 
+test("a finished re-auth closes the dialog by itself and the pending dialog offers Close", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  const codexRow = page.locator('tr[data-account="codex-a"]');
+  const dialog = page.locator("#review");
+  await codexRow.locator('[data-account-action="reauth"]').click();
+  await expect(dialog).toBeVisible();
+  const confirmed = page.waitForResponse((r) => r.url().includes("accounts/confirm"));
+  await dialog.locator("#review-confirm").click();
+  const reply = await (await confirmed).json();
+  const reauthBox = dialog.locator("#review-reauth");
+  await expect(reauthBox).toContainText("browser profile");
+  await expect(dialog.locator("#review-cancel")).toHaveText("Close");
+  const done = await request.post(`/fixture/reauth-complete?attempt=${encodeURIComponent(reply.connect.id)}`);
+  expect(done.ok()).toBeTruthy();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#toast")).toContainText("Signed in.");
+  await expect(dialog.locator("#review-cancel")).toHaveText("Cancel");
+});
+
+async function startCodexReauth(page, request) {
+  await open(page, request, "accounts");
+  const dialog = page.locator("#review");
+  await page.locator('tr[data-account="codex-a"] [data-account-action="reauth"]').click();
+  await expect(dialog).toBeVisible();
+  const confirmed = page.waitForResponse((r) => r.url().includes("accounts/confirm"));
+  await dialog.locator("#review-confirm").click();
+  const reply = await (await confirmed).json();
+  await expect(dialog.locator("#review-reauth")).toContainText("browser profile");
+  return { dialog, attempt: reply.connect.id };
+}
+
+test("a failed re-auth says why in plain words and that nothing was added", async ({ page, request }) => {
+  const { dialog, attempt } = await startCodexReauth(page, request);
+  const failed = await request.post(`/fixture/reauth-fail?attempt=${encodeURIComponent(attempt)}&reason=sign_in_address_rejected`);
+  expect(failed.ok()).toBeTruthy();
+  const box = dialog.locator("#review-reauth");
+  await expect(box).toContainText("failed");
+  await expect(box).toContainText("did not come from the provider's sign-in");
+  await expect(box).not.toContainText("sign_in_address_rejected");
+  await expect(box.locator("a.open-link")).toHaveCount(0);
+  await expect(dialog.locator("#review-result")).toContainText("Nothing was added to Looptender.");
+  await dialog.locator("#review-cancel").click();
+  await expect(dialog).toBeHidden();
+});
+
+for (const how of ["Close", "Escape"]) {
+  test(`${how} during a re-auth cancels the sign-in`, async ({ page, request }) => {
+    const { dialog } = await startCodexReauth(page, request);
+    const cancelled = page.waitForRequest((r) => r.url().includes("accounts/reauth/cancel"));
+    if (how === "Close") {
+      await dialog.locator("#review-cancel").click();
+    } else {
+      await page.keyboard.press("Escape");
+    }
+    await cancelled;
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#toast")).toContainText("Sign-in cancelled.");
+  });
+}
+
 test("accounts refresh and re-auth actions are hidden in non-person, controls-only, and remote sessions", async ({ page, request }) => {
   await request.post("/fixture/reset");
   await request.post("/fixture/person?value=false");

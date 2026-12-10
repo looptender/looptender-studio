@@ -193,8 +193,10 @@ type Board struct {
 	DefaultRouteOrder bool
 	Switching         *Switching
 	Accounts          []AccountView
-	Reading           int
+	Updating          int
 	NotUpdating       int
+	CannotUpdate      int
+	UpdatesUnknown    int
 	NoReading         []string
 	Loops             []LoopView
 	Resting           []LoopView
@@ -246,12 +248,17 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		av.CanMoveDown = i+1 < totalAccounts
 		b.Accounts = append(b.Accounts, av)
 		b.Usage = append(b.Usage, usageCard(a))
-		if a.Updates != nil && (a.Updates.State == "not_running" || a.Updates.State == "off") {
+		switch {
+		case a.Updates != nil && (a.Updates.State == "running" || a.Updates.State == "starting" || a.Updates.State == "retrying"):
+			b.Updating++
+		case a.Updates != nil && (a.Updates.State == "not_running" || a.Updates.State == "off"):
 			b.NotUpdating++
+		case a.Updates != nil && a.Updates.State == "none":
+			b.CannotUpdate++
+		default:
+			b.UpdatesUnknown++
 		}
-		if a.State == "reported" {
-			b.Reading++
-		} else {
+		if a.State != "reported" {
 			b.NoReading = append(b.NoReading, a.Label)
 		}
 	}
@@ -602,7 +609,7 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 
 var fixLabels = map[string]struct{ label, title string }{
 	"use_current_program": {"Use current Claude Code…", "Use current Claude Code for"},
-	"keep_usage_updated":  {"Keep updated…", "Keep usage updated for"},
+	"keep_usage_updated":  {"Poll usage…", "Poll usage for"},
 	"check_sign_in":       {"Check sign-in…", "Check sign-in for"},
 }
 
