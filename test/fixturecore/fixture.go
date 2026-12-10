@@ -918,7 +918,7 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			summary = "Point " + acc.Label + " at the Claude Code launcher, now 2.1.341, and check its sign-in once."
 			lines = [][]studio.TextPart{{{T: "Program: Claude Code 2.1.326, no longer installed → the Claude Code launcher, now 2.1.341."}}}
 			details = [][]studio.TextPart{
-				{{T: "Claude Code 2.1.341 is a build the usage reader has vetted. Each read still checks the build's digest before it runs."}},
+				{{T: "Claude Code 2.1.341 carries Anthropic's code signature and is a version the usage reader supports. Each read checks the signature again before it runs."}},
 				{{T: "No login, credential read or model request. Quota is not refreshed here."}},
 			}
 		case "keep_usage_updated":
