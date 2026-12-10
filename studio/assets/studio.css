@@ -770,10 +770,9 @@ table.accounts tbody tr:hover > * {
   color: var(--fg);
 }
 
-.work-table tr.quiet > *,
+.work-table tr.quiet > :not(.state.attn, .state.warn),
 .work-table tr.quiet .loop-link,
-.work-table tr.quiet .sub,
-.work-table tr.quiet .state-line > span {
+.work-table tr.quiet .sub {
   color: var(--quiet-fg);
 }
 

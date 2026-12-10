@@ -10,7 +10,7 @@ func TestValidateAcceptsTheContractExample(t *testing.T) {
 	doc := `{"schemaVersion":2,"readAt":"2026-12-07T09:00:00Z","complete":true,
 	"summary":{"loops":1,"working":1,"needsYou":0,"atLimit":0,"lanes":0,"inactive":0,"archived":0},
 	"needsYou":[],"loops":[],"accounts":{"state":"available","complete":true,"items":[]},
-	"work":{"availability":"available","usage":"not_reported","pullRequests":"not_looked_up","items":[]}}`
+	"work":{"availability":"available","usage":"not_reported","pullRequests":"not_looked_up","quietAfterSeconds":86400,"items":[]}}`
 	if err := s.Validate("snapshot", []byte(doc)); err != nil {
 		t.Fatalf("valid snapshot refused: %v", err)
 	}

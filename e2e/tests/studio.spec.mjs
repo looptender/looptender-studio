@@ -129,6 +129,8 @@ test("work lists coordinators with their lanes and opens a lane read-only", asyn
   await expect(page.locator(".work-table tr.lane[data-lane]")).toHaveCount(9);
   await expect(page.locator(".work-table tr.group-head")).toHaveText([/Live\s*5/, /Paused or idle\s*1/, /Handed off\s*1/]);
   await expect(page.locator(".work-table tr.coord.quiet")).toHaveCount(3);
+  const stateColour = (key) => page.locator(`.work-table tr.coord[data-key="${key}"] td.state .state-line > span`).evaluate((el) => getComputedStyle(el).color);
+  expect(await stateColour("k-site")).toBe(await stateColour("k-held"));
   await expect(page.locator('[data-badge="work"] [data-badge-count]')).toHaveText("5");
   await page.locator(".filters a", { hasText: "Settled" }).click();
   await expect(page).toHaveURL(/work\?filter=settled$/);
