@@ -35,7 +35,7 @@ func fixtureLanes(now time.Time) map[string][]fixtureLane {
 				brief:  "Add the fictional usage reading.\n",
 				report: "# usage-reading\n\nOpened example-app pull request 42 with the usage reading.\nChecks: 9 of 9 passed on the head commit.\nOpen: nothing.\n"},
 			{lane: native("flaky-test", "codex", "error", "", "auth", 70*time.Minute, 40*time.Minute), brief: "Fix the fictional flaky test.\n"},
-			{lane: native("api-review", "claude-code", "no_handoff", "", "", 2*time.Hour, time.Hour), brief: "Review the fictional API change.\n"},
+			{lane: native("api-review", "claude-code", "no_handoff", "", "", 31*time.Hour, 30*time.Hour), brief: "Review the fictional API change.\n"},
 		},
 		"k-site": {
 			{lane: native("landing-copy", "claude-code", "settled", "waiting", "", 3*time.Hour, 2*time.Hour),
@@ -62,6 +62,8 @@ var fixtureListed = map[string]time.Duration{
 }
 
 var fixtureHandedOff = map[string]bool{"k-old": true}
+
+var fixtureLaneNeedsPerson = map[string]bool{"error": true, "unknown": true, "no_handoff": true, "failed": true}
 
 const fixtureQuietAfter = 24 * time.Hour
 
@@ -101,7 +103,7 @@ func (c *Core) workLocked() *studio.WorkPart {
 			if lane.SettledAt != nil {
 				lane.LastAt, lane.LastBasis = lane.SettledAt, "settled"
 			}
-			lane.Quiet = quiet(lane.LastAt)
+			lane.Quiet = quiet(lane.LastAt) && !fixtureLaneNeedsPerson[lane.State]
 			item.Lanes = append(item.Lanes, lane)
 		}
 		for _, bb := range l.Lanes.Items {
@@ -113,7 +115,7 @@ func (c *Core) workLocked() *studio.WorkPart {
 				Stale: l.Lanes.Availability == "stale", Reason: bb.Reason}
 			if d, ok := fixtureListed[l.Key]; ok {
 				lane.LastAt, lane.LastBasis = at(now.Add(-d)), "listed"
-				lane.Quiet = quiet(lane.LastAt)
+				lane.Quiet = quiet(lane.LastAt) && (lane.Stale || !fixtureLaneNeedsPerson[lane.State])
 			}
 			item.Lanes = append(item.Lanes, lane)
 		}
