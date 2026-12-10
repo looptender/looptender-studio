@@ -210,3 +210,23 @@ func TestDocumentIsTheSchemaItValidatesWith(t *testing.T) {
 		t.Fatal("an unknown accountBasis was accepted")
 	}
 }
+
+func TestSendAllowanceDescribesRenewals(t *testing.T) {
+	s, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok := `{"configured":true,"used":3,"max":10,"remaining":7,"reserve":2,"holdingIdleWakes":true,"renewals":1,"renewedBy":"resume","renewedAt":"2030-01-01T12:00:00Z","lifetime":13}`
+	if err := s.Validate("loopSendAllowance", []byte(ok)); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		`{"configured":true,"used":3,"renewedBy":"timer"}`,
+		`{"configured":true,"used":3,"renewedAt":"yesterday"}`,
+		`{"configured":true,"used":3,"renewals":-1}`,
+	} {
+		if err := s.Validate("loopSendAllowance", []byte(bad)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
