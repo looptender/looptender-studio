@@ -193,8 +193,9 @@ type Board struct {
 	DefaultRouteOrder bool
 	Switching         *Switching
 	Accounts          []AccountView
-	Reading           int
+	Updating          int
 	NotUpdating       int
+	CannotUpdate      int
 	NoReading         []string
 	Loops             []LoopView
 	Resting           []LoopView
@@ -246,12 +247,15 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		av.CanMoveDown = i+1 < totalAccounts
 		b.Accounts = append(b.Accounts, av)
 		b.Usage = append(b.Usage, usageCard(a))
-		if a.Updates != nil && (a.Updates.State == "not_running" || a.Updates.State == "off") {
+		switch {
+		case a.Updates != nil && (a.Updates.State == "running" || a.Updates.State == "starting" || a.Updates.State == "retrying"):
+			b.Updating++
+		case a.Updates != nil && (a.Updates.State == "not_running" || a.Updates.State == "off"):
 			b.NotUpdating++
+		default:
+			b.CannotUpdate++
 		}
-		if a.State == "reported" {
-			b.Reading++
-		} else {
+		if a.State != "reported" {
 			b.NoReading = append(b.NoReading, a.Label)
 		}
 	}

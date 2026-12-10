@@ -415,8 +415,14 @@ function stopReauthPolling() {
   review.reauthAttemptID = "";
 }
 
+function setReviewCancelText(text) {
+  const button = document.getElementById("review-cancel");
+  if (button) button.textContent = text;
+}
+
 function clearReauthBox() {
   stopReauthPolling();
+  setReviewCancelText("Cancel");
   const box = document.getElementById("review-reauth");
   if (box) {
     box.hidden = true;
@@ -2945,13 +2951,33 @@ const reauthTerminalStates = new Set([
   "refused",
 ]);
 
+const reauthReasonText = {
+  cancelled: "The sign-in was cancelled.",
+  timeout: "The sign-in was not finished in time.",
+  sign_in_unavailable: "The provider did not confirm a sign-in.",
+  provider_protocol_unavailable: "The provider's sign-in did not answer as expected.",
+  unverified_cli: "The provider's program did not pass its signature and version check, so no sign-in started.",
+  selection_changed: "The account changed during sign-in, so nothing was saved.",
+};
+
+const reauthStateText = {
+  waiting: "waiting",
+  connected: "signed in",
+  failed: "failed",
+  expired: "timed out",
+  cancelled: "cancelled",
+  canceled: "cancelled",
+  selection_changed: "not saved",
+};
+
 function renderReauthConnect(connect, account) {
   const parts = reviewParts();
   const box = parts.reauth;
   if (!box) return;
   const state = String((connect && connect.state) || "pending");
-  const isTerminal = reauthTerminalStates.has(state);
+  const isTerminal = reauthTerminalStates.has(state) || state === "selection_changed";
   const isSuccess = state === "completed" || state === "connected" || state === "succeeded" || state === "done";
+  setReviewCancelText("Close");
   const head = document.createElement("div");
   head.className = "reauth-head";
   const label = document.createElement("span");
@@ -2965,16 +2991,25 @@ function renderReauthConnect(connect, account) {
       : isTerminal
         ? "chip"
         : "chip info";
-  chip.textContent = state.replace(/_/g, " ");
+  chip.textContent = reauthStateText[state] || state.replace(/_/g, " ");
   head.append(label, chip);
   const nodes = [head];
-  if (connect && connect.reason) {
+  const why = connect && (reauthReasonText[connect.reason] || reauthReasonText[state]);
+  if (isTerminal && !isSuccess && why) {
     const reason = document.createElement("p");
     reason.className = "reauth-reason";
-    reason.textContent = connect.reason;
+    reason.textContent = why;
     nodes.push(reason);
   }
   const signInURL = safeHTTPSURL(connect && (connect.signInURL || connect.authorizationUrl));
+  if (!isTerminal) {
+    const hint = document.createElement("p");
+    hint.className = "reauth-link-wrap";
+    hint.textContent = signInURL
+      ? "Open the sign-in address here, or copy it into the browser profile you use for this account. This updates by itself when the sign-in finishes."
+      : "Waiting for the provider's sign-in address…";
+    nodes.push(hint);
+  }
   if (!isTerminal && (signInURL || (account && connect && connect.id))) {
     const actions = document.createElement("div");
     actions.className = "reauth-actions";
@@ -3027,11 +3062,18 @@ function startReauthStatus(account, connect, result) {
   }
   renderReauthConnect(connect, account);
   const state = String((connect && connect.state) || "pending");
-  if (!reauthTerminalStates.has(state) && account && review.reauthAttemptID) {
+  if (state === "completed" || state === "connected" || state === "succeeded" || state === "done") {
+    finishReauthSuccess();
+  } else if (!reauthTerminalStates.has(state) && account && review.reauthAttemptID) {
     scheduleReauthPoll(account, review.reauthAttemptID, gen);
-  } else if (state === "completed" || state === "connected" || state === "succeeded" || state === "done") {
-    refreshBoard();
   }
+}
+
+function finishReauthSuccess() {
+  stopReauthPolling();
+  if (review.dialog && review.dialog.open) review.dialog.close();
+  showMessage("Signed in. Checking the sign-in and reading usage once.");
+  refreshBoard();
 }
 
 function scheduleReauthPoll(account, attemptId, gen) {
@@ -3047,14 +3089,12 @@ function scheduleReauthPoll(account, attemptId, gen) {
       if (reply.connect) {
         renderReauthConnect(reply.connect, account);
         const state = String(reply.connect.state || "");
-        if (reauthTerminalStates.has(state)) {
-          if (reply.result) {
-            showResult(reply.result);
-          }
+        if (reauthTerminalStates.has(state) || state === "selection_changed") {
           if (state === "completed" || state === "connected" || state === "succeeded" || state === "done") {
-            showMessage((reply.result && reply.result.text) || "Account re-authenticated.");
-            await refreshBoard();
+            finishReauthSuccess();
+            return;
           }
+          showResult({ outcome: "refused", text: "Nothing was saved. Close this and choose Re-auth… to try again." });
           return;
         }
         scheduleReauthPoll(account, attemptId, gen);

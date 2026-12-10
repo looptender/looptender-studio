@@ -1411,6 +1411,25 @@ for (const scheme of ["light", "dark"]) {
   });
 }
 
+test("a finished re-auth closes the dialog by itself and the pending dialog offers Close", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  const codexRow = page.locator('tr[data-account="codex-a"]');
+  const dialog = page.locator("#review");
+  await codexRow.locator('[data-account-action="reauth"]').click();
+  await expect(dialog).toBeVisible();
+  const confirmed = page.waitForResponse((r) => r.url().includes("accounts/confirm"));
+  await dialog.locator("#review-confirm").click();
+  const reply = await (await confirmed).json();
+  const reauthBox = dialog.locator("#review-reauth");
+  await expect(reauthBox).toContainText("browser profile");
+  await expect(dialog.locator("#review-cancel")).toHaveText("Close");
+  const done = await request.post(`/fixture/reauth-complete?attempt=${encodeURIComponent(reply.connect.id)}`);
+  expect(done.ok()).toBeTruthy();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#toast")).toContainText("Signed in.");
+  await expect(dialog.locator("#review-cancel")).toHaveText("Cancel");
+});
+
 test("accounts refresh and re-auth actions are hidden in non-person, controls-only, and remote sessions", async ({ page, request }) => {
   await request.post("/fixture/reset");
   await request.post("/fixture/person?value=false");
