@@ -1,7 +1,7 @@
 {{define "accounts"}}
 <div class="wrap wide">
 <header class="page-head">
-<div><h1>Accounts</h1><p class="page-sub">{{len .Board.Accounts}} accounts · {{.Board.Reading}} reading · read {{.Board.ReadAge}} ago</p></div>
+<div><h1>Accounts</h1><p class="page-sub">{{len .Board.Accounts}} accounts · {{.Board.Reading}} reading{{with .Board.NotUpdating}} · {{.}} not updating{{end}} · read {{.Board.ReadAge}} ago</p></div>
 {{template "ask-button"}}
 </header>
 {{template "status" .Board}}
@@ -29,9 +29,9 @@
 <thead><tr><th scope="col">Account</th>{{range .Board.WindowNames}}<th scope="col">{{.}}</th>{{end}}<th scope="col">Resets</th><th scope="col">Burn</th><th scope="col">Runs out</th><th scope="col">Loops</th><th scope="col">Read</th><th scope="col">Reserve</th><th scope="col">Order</th></tr></thead>
 <tbody>
 {{range .Board.Accounts}}
-<tr data-account="{{.Label}}"{{if .ID}} data-account-id="{{.ID}}"{{end}}>
-<th scope="row">{{if .ID}}<span class="drag-handle" draggable="true" aria-hidden="true" title="Drag to reorder">⋮⋮</span>{{end}}<span class="account-ident"><span class="account-label">{{.Label}}</span>{{with .Provider}}<span class="sub">{{.}}</span>{{end}}{{if .RefreshWarning}}<span class="refresh-warn"><span class="chip warn">refresh failed</span><span class="refresh-reason">{{.RefreshWarning}}</span></span>{{end}}{{if .NeedsReauth}}<span class="account-actions"><button type="button" class="btn quiet account-action-btn account-reauth-btn" data-account-action="reauth" data-account-id="{{.ID}}" data-account-label="{{.Label}}" aria-label="Re-auth {{.Label}}">Re-auth…</button></span>{{end}}</span></th>
-{{range .Windows}}<td class="win {{.Class}}" data-label="{{.Label}}"><span class="win-cell">{{with .Bar}}{{template "bar" .}}{{end}}<span class="win-value">{{.Value}}</span>{{if .Ended}}<span class="win-ended">ended</span>{{end}}</span></td>{{end}}
+<tr data-account="{{.Label}}"{{if .ID}} data-account-id="{{.ID}}"{{end}}{{if .Stale}} data-stale{{end}}>
+<th scope="row">{{if .ID}}<span class="drag-handle" draggable="true" aria-hidden="true" title="Drag to reorder">⋮⋮</span>{{end}}<span class="account-ident"><span class="account-label">{{.Label}}</span>{{with .Provider}}<span class="sub">{{.}}</span>{{end}}{{if .RefreshWarning}}<span class="refresh-warn"><span class="chip warn">refresh failed</span><span class="refresh-reason">{{.RefreshWarning}}</span></span>{{end}}{{if .Updating}}<span class="update-state" data-update-state><span>{{.Updating}}</span>{{template "note" .UpdatingNote}}</span>{{end}}{{if or .NeedsReauth .NeedsReview}}<span class="account-actions">{{if .NeedsReview}}<button type="button" class="btn quiet account-action-btn" data-account-action="review_selection" data-account-id="{{.ID}}" data-account-label="{{.Label}}" aria-label="Review selection for {{.Label}}">Review…</button>{{end}}{{if .NeedsReauth}}<button type="button" class="btn quiet account-action-btn account-reauth-btn" data-account-action="reauth" data-account-id="{{.ID}}" data-account-label="{{.Label}}" aria-label="Re-auth {{.Label}}">Re-auth…</button>{{end}}</span>{{end}}</span></th>
+{{range .Windows}}<td class="win {{.Class}}" data-label="{{.Label}}"><span class="win-cell">{{with .Bar}}{{template "bar" .}}{{end}}<span class="win-value">{{.Value}}</span>{{if .Ended}}<span class="win-ended">ended</span>{{end}}{{with .Age}}<span class="win-age">{{.}}</span>{{end}}</span></td>{{end}}
 {{template "cell" (dict "C" .Resets "L" "Resets")}}
 {{template "cell" (dict "C" .Burn "L" "Burn")}}
 {{template "cell" (dict "C" .RunsOut "L" "Runs out")}}

@@ -122,6 +122,7 @@ func (c *Core) Reset() {
 			Warning:        "2 loops share this account and its weekly window runs out before it resets.",
 			ReservePercent: 15,
 			CanReauth:      true,
+			Updates:        &studio.AccountUpdates{State: "running"},
 			Windows: []studio.Window{
 				{Name: "5h", Kind: "five_hour", UsedPercent: pct(64), ResetsAt: at(now.Add(2 * time.Hour)), Burn: projected(9, now.Add(4*time.Hour), false)},
 				{Name: "week", Kind: "weekly", UsedPercent: pct(38), ResetsAt: at(now.Add(72 * time.Hour)), Burn: projected(1.2, now.Add(52*time.Hour), true)},
@@ -132,6 +133,7 @@ func (c *Core) Reset() {
 			ObservedAt: at(now.Add(-time.Minute)),
 			Loops:      []string{"example-site", "example-held"},
 			CanReauth:  true,
+			Updates:    &studio.AccountUpdates{State: "running"},
 			Windows: []studio.Window{
 				{Name: "5h", Kind: "five_hour", UsedPercent: pct(3), ResetsAt: at(now.Add(4 * time.Hour)), Burn: &studio.Burn{State: "stable"}},
 				{Name: "week", Kind: "weekly", UsedPercent: pct(10), ResetsAt: at(now.Add(120 * time.Hour)), Burn: &studio.Burn{State: "stable"}},
@@ -144,6 +146,7 @@ func (c *Core) Reset() {
 			FailedRefreshText: "Login expired.",
 			Loops:             []string{"example-batch"},
 			CanReauth:         true,
+			Updates:           &studio.AccountUpdates{State: "retrying", Reason: "read_failed", Label: "last read failed"},
 			Windows: []studio.Window{
 				{Name: "5h", Kind: "five_hour", UsedPercent: pct(12), ResetsAt: at(now.Add(3 * time.Hour)), Burn: projected(2.5, now.Add(35*time.Hour), false)},
 				{Name: "week", Kind: "weekly", UsedPercent: pct(51), ResetsAt: at(now.Add(96 * time.Hour)), Burn: &studio.Burn{State: "not_enough_readings"}},
@@ -156,6 +159,31 @@ func (c *Core) Reset() {
 			FailedRefreshText: "Inherited session cannot re-auth.",
 			CanReauth:         false,
 			Windows:           []studio.Window{}, Loops: []string{},
+		},
+		{
+			ID: "acct-6", Label: "claude-c", Provider: "claude-code", ProviderName: "Claude Code", State: "reported",
+			ObservedAt: at(now.Add(-70 * time.Minute)),
+			Loops:      []string{},
+			Stale:      true,
+			Updates: &studio.AccountUpdates{State: "not_running", Reason: "program_missing", Label: "program missing",
+				Text: "Usage updates paused: the selection changed, and the selected program is no longer there; select the current program with looptender accounts update --cli; review and enable again"},
+			Windows: []studio.Window{
+				{Name: "week", Kind: "weekly", UsedPercent: pct(100), ResetsAt: at(now.Add(42 * time.Hour)), Burn: &studio.Burn{State: "exhausted"}},
+			},
+		},
+		{
+			ID: "acct-7", Label: "claude-d", Provider: "claude-code", ProviderName: "Claude Code", State: "reported",
+			ObservedAt:        at(now.Add(-8 * 24 * time.Hour)),
+			FailedRefreshAt:   at(now.Add(-time.Hour)),
+			FailedRefreshText: "The selected CLI context does not expose subscription quota.",
+			Loops:             []string{},
+			Stale:             true,
+			Updates: &studio.AccountUpdates{State: "not_running", Reason: "needs_review", Label: "review needed", Action: "review_selection",
+				Text: "Usage updates not running: this selection needs review"},
+			Windows: []studio.Window{
+				{Name: "5h", Kind: "five_hour", UsedPercent: pct(100), ResetsAt: at(now.Add(-8 * 24 * time.Hour)), Ended: true},
+				{Name: "week", Kind: "weekly", UsedPercent: pct(27), ResetsAt: at(now.Add(-5 * 24 * time.Hour)), Ended: true},
+			},
 		},
 		{
 			ID: "acct-4", Label: "Grok Build", Provider: "cursor", ProviderName: "Grok Build", State: "unavailable",
@@ -683,7 +711,7 @@ func parseAccountAction(body json.RawMessage, isPrepare bool) (studio.AccountAct
 			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Confirm takes only action."}
 		}
 		return req, nil
-	case "refresh_quota", "reauth":
+	case "refresh_quota", "reauth", "review_selection":
 		if isPrepare {
 			if req.Account == "" || req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
 				return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid account CLI action request."}
@@ -707,9 +735,9 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 	if form != c.form {
 		return nil, &Refusal{Status: http.StatusForbidden, Text: "The form value does not belong to this session."}
 	}
-	if req.Action == "refresh_quota" || req.Action == "reauth" {
+	if personOnlyAccountAction(req.Action) {
 		if !c.person || c.changes == "remote" || c.changes == "off" {
-			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session can refresh account quota or re-authenticate an account."}
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session can refresh account quota, review a selection or re-authenticate an account."}
 		}
 	} else if c.changes != "all" {
 		return refused("refused", "Accounts routing and reserve changes need --allow-changes.", false)
@@ -872,6 +900,27 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			{{T: "Starts the isolated provider sign-in flow on this device. Complete sign-in personally in your browser."}},
 			{{T: "Credentials stay inside the isolated provider home and are never logged or written to audit files."}},
 		}
+	case "review_selection":
+		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == req.Account })
+		if idx < 0 {
+			return nil, &Refusal{Status: http.StatusNotFound, Text: "No such account."}
+		}
+		acc := c.accounts[idx]
+		if acc.Updates == nil || acc.Updates.Action != "review_selection" {
+			return refused("refused", "This selection or one of its existing paths is unavailable. Nothing was updated.", false)
+		}
+		p.accountID = acc.ID
+		previewKey = acc.ID
+		title = "Review " + acc.Label + " for this panel?"
+		confirm = "Use this unchanged selection"
+		summary = fmt.Sprintf("Review the selection for %s (%s, explicit_directory) in this Studio's environment.", acc.Label, acc.ProviderName)
+		lines = [][]studio.TextPart{
+			{{T: fmt.Sprintf("Reviewed CLI context: %s · %s (%s, explicit_directory) — command: none; the provider is not queried.", acc.ProviderName, acc.Label, acc.Provider)}},
+		}
+		details = [][]studio.TextPart{
+			{{T: "Rebinds this unchanged selection to this panel's startup environment. Account identity is not verified."}},
+			{{T: "Creates a new selection revision. No provider is queried and quota is not refreshed; review that read separately afterward."}},
+		}
 	}
 	c.nextForm++
 	token := "review-" + strconv.Itoa(c.nextForm)
@@ -898,17 +947,17 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 	c.mu.Lock()
 	p, ok := c.pending[form]
 	delete(c.pending, form)
-	if req.Action == "refresh_quota" || req.Action == "reauth" {
+	if personOnlyAccountAction(req.Action) {
 		if !c.person || c.changes == "remote" || c.changes == "off" {
 			c.mu.Unlock()
-			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session can refresh account quota or re-authenticate an account."}
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session can refresh account quota, review a selection or re-authenticate an account."}
 		}
 	}
 	if !ok || p.key != "accounts" || p.action != req.Action || c.now().After(p.expires) {
 		c.mu.Unlock()
 		return refused("review_again", "This review expired, was already used, or belongs to another page. Review again; nothing was changed.", true)
 	}
-	if req.Action != "refresh_quota" && req.Action != "reauth" && c.accountsRevision != p.revision {
+	if !personOnlyAccountAction(req.Action) && c.accountsRevision != p.revision {
 		c.mu.Unlock()
 		return refused("review_again", "Accounts changed since this review. Review again; nothing was changed.", true)
 	}
@@ -988,7 +1037,16 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 		c.accounts[idx].Freshness = "fresh"
 		c.accounts[idx].FailedRefreshAt = nil
 		c.accounts[idx].FailedRefreshText = ""
+		c.accounts[idx].Stale = false
 		text = fmt.Sprintf("Refreshed usage reading for %s.", c.accounts[idx].Label)
+	case "review_selection":
+		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == p.accountID })
+		if idx < 0 {
+			c.mu.Unlock()
+			return refused("review_again", "That account is no longer in the catalog. Read Accounts again.", true)
+		}
+		c.accounts[idx].Updates = &studio.AccountUpdates{State: "starting"}
+		text = "This unchanged selection is now bound to this panel's environment. Earlier quota no longer applies. Review a quota refresh separately."
 	case "reauth":
 		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == p.accountID })
 		if idx < 0 {
@@ -1166,4 +1224,8 @@ func (c *Core) switchingPart() *studio.Switching {
 		return &studio.Switching{On: true, Available: true, Text: "On for Claude Code sessions in the example directory. Order: claude-a, claude-b."}
 	}
 	return &studio.Switching{Available: true}
+}
+
+func personOnlyAccountAction(action string) bool {
+	return action == "refresh_quota" || action == "reauth" || action == "review_selection"
 }
