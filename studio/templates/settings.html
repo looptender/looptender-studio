@@ -3,11 +3,16 @@
 <header class="page-head">
 <div>
 <h1>Settings</h1>
-<p class="page-sub" data-settings-sub>Host notices, notification choices, and session identifiers.</p>
+<p class="page-sub" data-settings-sub>Presence check, host notices, notifications and identifiers.</p>
 </div>
 {{template "ask-button"}}
 </header>
 <div id="settings-root" class="settings-root" data-settings-root>
+<section class="settings-section settings-presence" aria-labelledby="h-presence" data-settings-presence>
+<div class="section-head"><h2 id="h-presence">Touch ID / password</h2><span class="chip muted" data-presence-state>Checking</span></div>
+<span class="visually-hidden" data-presence-reason></span>
+</section>
+
 <section class="settings-section" aria-labelledby="h-host" data-settings-host>
 <div class="section-head"><h2 id="h-host">Host load and disk</h2><span class="chip muted" data-host-level>{{if .Settings.Host}}{{.Settings.Host.Level}}{{else}}checking{{end}}</span></div>
 <p class="calm-line" data-host-message>{{if and .Settings.Host .Settings.Host.Message}}{{.Settings.Host.Message}}{{else}}Reading host status…{{end}}</p>

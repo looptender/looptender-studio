@@ -1972,6 +1972,15 @@ dialog h2 {
     color: var(--muted);
   }
 
+  .phone-tools .theme-prefix {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .side {
     position: fixed;
     top: auto;
@@ -4421,6 +4430,18 @@ table.accounts tbody tr:hover .ghost-refresh,
   border: 1px solid var(--rule);
   border-radius: var(--radius-panel);
   background: var(--surface);
+}
+
+.settings-presence .section-head {
+  align-items: center;
+}
+
+.settings-presence h2 {
+  margin-bottom: 0;
+}
+
+.settings-presence .chip[title] {
+  cursor: help;
 }
 
 .settings-host-alert {

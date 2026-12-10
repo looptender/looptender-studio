@@ -346,9 +346,10 @@ test("skip link moves focus to the content", async ({ page, request }) => {
 test("theme toggle cycles system, light and dark", async ({ page, request }) => {
   await open(page, request);
   const toggle = page.locator("[data-theme-toggle]:visible");
-  await expect(toggle).toHaveText("System");
+  await expect(toggle).toHaveText("Theme: System");
   await toggle.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(toggle).toHaveText("Theme: Light");
   await toggle.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(13, 16, 20)");
@@ -1886,6 +1887,42 @@ test("settings renders host notice, notification toggles, outbound channels, and
 
   await page.goto(studio + "schedules");
   await expect(page.locator('.schedule-row[data-schedule-id="morning-digest"]')).toContainText("~/work/example-app");
+});
+
+test("settings always shows Touch ID / password availability, with the reason in a tooltip", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await page.goto(studio + "settings");
+  const state = page.locator("[data-settings-presence] [data-presence-state]");
+  await expect(state).toHaveText("Available");
+  await expect(state).toHaveClass(/\bgood\b/);
+  await expect(state).not.toHaveAttribute("title", /./);
+
+  await request.post("/fixture/presence?value=false");
+  await page.reload();
+  await expect(state).toHaveText("Unavailable");
+  await expect(state).toHaveClass(/\bwarn\b/);
+  await expect(state).toHaveAttribute("title", /OS user-presence helper/);
+  await expect(page.locator("[data-settings-presence] [data-presence-reason]")).toHaveText(/OS user-presence helper/);
+
+  await request.post("/fixture/changes?value=remote");
+  await page.reload();
+  await expect(state).toHaveText("Unknown");
+  await expect(state).toHaveAttribute("title", /local Studio session/);
+  await request.post("/fixture/changes?value=all");
+
+  await page.route(/\/api\/v2\/approvals$/, (route) => route.fulfill({ status: 500, body: "" }));
+  await page.route(/\/api\/v2\/settings$/, (route) => route.fulfill({ status: 500, body: "" }));
+  await page.reload();
+  await expect(page.locator("[data-settings-root] .error-line")).toContainText("HTTP 500");
+  await expect(state).toHaveText("Unknown");
+  await expect(state).toHaveClass(/\bmuted\b/);
+  await expect(state).toHaveAttribute("title", /could not be read/);
+
+  await page.unroute(/\/api\/v2\/approvals$/);
+  await page.route(/\/api\/v2\/approvals$/, (route) => route.abort());
+  await page.reload();
+  await expect(state).toHaveText("Unknown");
+  await request.post("/fixture/reset");
 });
 
 test("settings hides write actions and identifiers toggle in remote mode", async ({ page, request }) => {
