@@ -183,6 +183,7 @@ type Board struct {
 	Usage             []UsageCard
 	WindowNames       []string
 	DefaultRouteOrder bool
+	Switching         *Switching
 	Accounts          []AccountView
 	Reading           int
 	NoReading         []string
@@ -227,6 +228,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	}
 	b.WindowNames = windowNames(snap.Accounts.Items)
 	b.DefaultRouteOrder = snap.Accounts.DefaultRouteOrder
+	b.Switching = snap.Accounts.Switching
 	totalAccounts := len(snap.Accounts.Items)
 	for i, a := range snap.Accounts.Items {
 		av := buildAccount(a, b.WindowNames, now, notes)

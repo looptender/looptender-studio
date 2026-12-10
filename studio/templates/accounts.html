@@ -15,6 +15,15 @@
 </div>
 <button type="button" class="switch" role="switch" aria-checked="{{if .Board.DefaultRouteOrder}}true{{else}}false{{end}}" aria-labelledby="default-route-order-label" data-account-action="set_default_route_order" data-next="{{if .Board.DefaultRouteOrder}}false{{else}}true{{end}}"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span><span class="switch-state">{{if .Board.DefaultRouteOrder}}Linked{{else}}Off{{end}}</span></button>
 </div>
+{{with .Board.Switching}}<div class="accounts-routing accounts-switching" data-subscription-switching="{{if .On}}true{{else}}false{{end}}">
+<div class="accounts-routing-copy">
+<span class="accounts-routing-title" id="subscription-switching-label">Switch subscriptions at a limit</span>
+<span class="accounts-routing-desc">{{if .Text}}{{.Text}}{{else if .On}}A Claude Code session at its limit continues on the next subscription with room.{{else}}Off. Sessions stay on their own subscription.{{end}}</span>
+{{range .Problems}}<span class="accounts-routing-desc accounts-switching-problem">{{.}}</span>{{end}}
+</div>
+<button type="button" class="switch" role="switch" aria-checked="{{if .On}}true{{else}}false{{end}}" aria-labelledby="subscription-switching-label" data-account-action="set_subscription_switching" data-next="{{if .On}}false{{else}}true{{end}}"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span><span class="switch-state">{{if .On}}On{{else}}Off{{end}}</span></button>
+</div>
+{{end}}
 <div class="scroll" tabindex="0" role="region" aria-label="Accounts table">
 <table class="grid accounts">
 <thead><tr><th scope="col">Account</th>{{range .Board.WindowNames}}<th scope="col">{{.}}</th>{{end}}<th scope="col">Resets</th><th scope="col">Burn</th><th scope="col">Runs out</th><th scope="col">Loops</th><th scope="col">Read</th><th scope="col">Reserve</th><th scope="col">Order</th></tr></thead>

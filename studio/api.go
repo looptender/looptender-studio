@@ -187,11 +187,19 @@ type Lane struct {
 }
 
 type AccountsPart struct {
-	State             string    `json:"state"`
-	Complete          bool      `json:"complete"`
-	DefaultRouteOrder bool      `json:"defaultRouteOrder,omitempty"`
-	Items             []Account `json:"items"`
-	Omitted           int       `json:"omitted,omitempty"`
+	State             string     `json:"state"`
+	Complete          bool       `json:"complete"`
+	DefaultRouteOrder bool       `json:"defaultRouteOrder,omitempty"`
+	Switching         *Switching `json:"switching,omitempty"`
+	Items             []Account  `json:"items"`
+	Omitted           int        `json:"omitted,omitempty"`
+}
+
+type Switching struct {
+	On        bool     `json:"on"`
+	Available bool     `json:"available"`
+	Text      string   `json:"text,omitempty"`
+	Problems  []string `json:"problems,omitempty"`
 }
 
 type Account struct {

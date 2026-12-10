@@ -3075,7 +3075,8 @@ body[data-mode="remote"] .ld-route-pin button {
   border-radius: var(--radius-panel);
 }
 
-.accounts-routing[data-default-route-order="true"] {
+.accounts-routing[data-default-route-order="true"],
+.accounts-routing[data-subscription-switching="true"] {
   border-color: var(--accent-line);
   background: var(--good-soft);
 }

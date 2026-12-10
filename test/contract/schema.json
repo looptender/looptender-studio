@@ -729,6 +729,32 @@
               "type": "boolean",
               "description": "True when the Accounts page priority order is linked to the standard route list (routes.yaml)."
             },
+            "switching": {
+              "type": "object",
+              "description": "Subscription switching at a limit: one switch a person turns on or off.",
+              "required": [
+                "on",
+                "available"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "on": {
+                  "type": "boolean"
+                },
+                "available": {
+                  "type": "boolean"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "problems": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
             "items": {
               "type": "array",
               "items": {
@@ -1842,7 +1868,8 @@
             "follow_standard",
             "own",
             "set_account_reserve",
-            "set_default_route_order"
+            "set_default_route_order",
+            "set_subscription_switching"
           ]
         },
         "key": {
