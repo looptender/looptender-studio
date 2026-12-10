@@ -1430,6 +1430,33 @@ test("a finished re-auth closes the dialog by itself and the pending dialog offe
   await expect(dialog.locator("#review-cancel")).toHaveText("Cancel");
 });
 
+async function startCodexReauth(page, request) {
+  await open(page, request, "accounts");
+  const dialog = page.locator("#review");
+  await page.locator('tr[data-account="codex-a"] [data-account-action="reauth"]').click();
+  await expect(dialog).toBeVisible();
+  const confirmed = page.waitForResponse((r) => r.url().includes("accounts/confirm"));
+  await dialog.locator("#review-confirm").click();
+  const reply = await (await confirmed).json();
+  await expect(dialog.locator("#review-reauth")).toContainText("browser profile");
+  return { dialog, attempt: reply.connect.id };
+}
+
+for (const how of ["Close", "Escape"]) {
+  test(`${how} during a re-auth cancels the sign-in`, async ({ page, request }) => {
+    const { dialog } = await startCodexReauth(page, request);
+    const cancelled = page.waitForRequest((r) => r.url().includes("accounts/reauth/cancel"));
+    if (how === "Close") {
+      await dialog.locator("#review-cancel").click();
+    } else {
+      await page.keyboard.press("Escape");
+    }
+    await cancelled;
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#toast")).toContainText("Sign-in cancelled.");
+  });
+}
+
 test("accounts refresh and re-auth actions are hidden in non-person, controls-only, and remote sessions", async ({ page, request }) => {
   await request.post("/fixture/reset");
   await request.post("/fixture/person?value=false");

@@ -367,6 +367,7 @@ const review = {
   reauthAccount: "",
   reauthAttemptID: "",
   reauthGen: 0,
+  reauthPending: false,
 };
 
 const reviewActionTitles = {
@@ -421,6 +422,15 @@ function setReviewCancelText(text) {
 }
 
 function clearReauthBox() {
+  const account = review.reauthAccount;
+  const attemptId = review.reauthAttemptID;
+  const pending = review.reauthPending;
+  review.reauthPending = false;
+  if (pending && account && attemptId) {
+    post("accounts/reauth/cancel", { account, attemptId }, review.sessionForm)
+      .then(() => showMessage("Sign-in cancelled."))
+      .catch(() => showMessage("Could not cancel the sign-in. Starting Re-auth… again replaces it."));
+  }
   stopReauthPolling();
   setReviewCancelText("Cancel");
   const box = document.getElementById("review-reauth");
@@ -2978,6 +2988,7 @@ function renderReauthConnect(connect, account) {
   const isTerminal = reauthTerminalStates.has(state) || state === "selection_changed";
   const isSuccess = state === "completed" || state === "connected" || state === "succeeded" || state === "done";
   setReviewCancelText("Close");
+  review.reauthPending = !isTerminal && Boolean(connect && connect.id);
   const head = document.createElement("div");
   head.className = "reauth-head";
   const label = document.createElement("span");
@@ -3006,8 +3017,8 @@ function renderReauthConnect(connect, account) {
     const hint = document.createElement("p");
     hint.className = "reauth-link-wrap";
     hint.textContent = signInURL
-      ? "Open the sign-in address here, or copy it into the browser profile you use for this account. This updates by itself when the sign-in finishes."
-      : "Waiting for the provider's sign-in address…";
+      ? "Open the sign-in address here, or copy it into the browser profile you use for this account. This updates by itself when the sign-in finishes; closing it cancels the sign-in."
+      : "Waiting for the provider's sign-in address… Closing this cancels the sign-in.";
     nodes.push(hint);
   }
   if (!isTerminal && (signInURL || (account && connect && connect.id))) {
