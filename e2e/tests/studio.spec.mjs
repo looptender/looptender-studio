@@ -447,7 +447,8 @@ test("a remote session shows Remote, hides Ask and sends actions to the passkey 
   await open(page, request, "accounts");
   await expect(page.locator("[data-mode-chip]:visible")).toHaveText("Remote");
   await expect(page.locator(".nav-ask")).toBeHidden();
-  await expect(page.locator(".accounts-routing")).toBeHidden();
+  await expect(page.locator(".accounts-routing:not(.accounts-switching)")).toBeHidden();
+  await expect(page.locator(".accounts-switching")).toBeHidden();
   await expect(page.locator(".reserve-slider").first()).toBeHidden();
   await expect(page.locator(".order-btn").first()).toBeHidden();
   await expect(page.locator(".account-actions").first()).toBeHidden();
