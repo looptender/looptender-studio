@@ -627,3 +627,18 @@ func TestCurrentReadingKeepsItsVerdict(t *testing.T) {
 		t.Fatalf("stale usage card = %+v", c)
 	}
 }
+
+func TestNotUpdatingCountLeavesRetryingRowsOut(t *testing.T) {
+	stopped := account(window("5h", 40, time.Hour, nil))
+	stopped.Label, stopped.Stale = "stopped", true
+	stopped.ObservedAt = ptr(testNow.Add(-2 * time.Hour))
+	stopped.Updates = &AccountUpdates{State: "not_running", Label: "program missing"}
+	retrying := account(window("5h", 40, time.Hour, nil))
+	retrying.Label, retrying.Stale = "retrying", true
+	retrying.ObservedAt = ptr(testNow.Add(-2 * time.Hour))
+	retrying.Updates = &AccountUpdates{State: "retrying", Label: "last read failed"}
+	b := buildBoard(Snapshot{Accounts: AccountsPart{Items: []Account{stopped, retrying}}}, testNow, "")
+	if b.NotUpdating != 1 {
+		t.Fatalf("not updating = %d, want 1", b.NotUpdating)
+	}
+}

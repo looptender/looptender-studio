@@ -166,7 +166,7 @@ func (c *Core) Reset() {
 			Loops:      []string{},
 			Stale:      true,
 			Updates: &studio.AccountUpdates{State: "not_running", Reason: "program_missing", Label: "program missing",
-				Text: "Usage updates paused: the selection changed, and the selected program is no longer there; select the current program with looptender accounts update --cli; review and enable again"},
+				Text: "Usage updates not running: the selected program is no longer there, usually because the provider updated itself; select the current program with looptender accounts update --cli"},
 			Windows: []studio.Window{
 				{Name: "week", Kind: "weekly", UsedPercent: pct(100), ResetsAt: at(now.Add(42 * time.Hour)), Burn: &studio.Burn{State: "exhausted"}},
 			},
@@ -918,8 +918,10 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			{{T: fmt.Sprintf("Reviewed CLI context: %s · %s (%s, explicit_directory) — command: none; the provider is not queried.", acc.ProviderName, acc.Label, acc.Provider)}},
 		}
 		details = [][]studio.TextPart{
-			{{T: "Rebinds this unchanged selection to this panel's startup environment. Account identity is not verified."}},
-			{{T: "Creates a new selection revision. No provider is queried and quota is not refreshed; review that read separately afterward."}},
+			{{T: "Rebinds this unchanged selection to this Studio's startup environment. That environment may authenticate differently from another terminal; account identity is not verified."}},
+			{{T: fmt.Sprintf("Provider and label stay: %s · %s (explicit_directory).", acc.ProviderName, acc.Label)}},
+			{{T: "Program, working directory and account directory stay as selected: claude."}},
+			{{T: "Creates a new selection revision and clears previous login and plan observations. No provider is queried and quota is not refreshed; review that read separately afterward."}},
 		}
 	}
 	c.nextForm++

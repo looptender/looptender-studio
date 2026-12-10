@@ -243,7 +243,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		av.CanMoveDown = i+1 < totalAccounts
 		b.Accounts = append(b.Accounts, av)
 		b.Usage = append(b.Usage, usageCard(a))
-		if av.Updating != "" {
+		if a.Updates != nil && (a.Updates.State == "not_running" || a.Updates.State == "off") {
 			b.NotUpdating++
 		}
 		if a.State == "reported" {
