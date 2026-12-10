@@ -615,7 +615,7 @@ func TestNotUpdatingReasonOffersItsFix(t *testing.T) {
 		action, label, title string
 	}{
 		{"use_current_program", "Use current Claude Code…", "Use current Claude Code for claude-x"},
-		{"keep_usage_updated", "Keep updated…", "Keep usage updated for claude-x"},
+		{"keep_usage_updated", "Poll usage…", "Poll usage for claude-x"},
 		{"check_sign_in", "Check sign-in…", "Check sign-in for claude-x"},
 	}
 	for _, c := range cases {

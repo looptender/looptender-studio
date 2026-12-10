@@ -959,7 +959,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       const fixTitles = {
         use_current_program: "Use current Claude Code for",
-        keep_usage_updated: "Keep usage updated for",
+        keep_usage_updated: "Poll usage for",
         check_sign_in: "Check sign-in for",
       };
       if (fixTitles[action]) {

@@ -922,9 +922,9 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 				{{T: "No login, credential read or model request. Quota is not refreshed here."}},
 			}
 		case "keep_usage_updated":
-			title = "Keep usage updated for " + acc.Label + "?"
-			confirm = "Keep usage updated"
-			summary = "Keep usage updated for " + acc.Label + ": free reads at least five minutes apart."
+			title = "Poll usage for " + acc.Label + "?"
+			confirm = "Poll usage"
+			summary = "Poll usage for " + acc.Label + ": free reads at least five minutes apart."
 			lines = [][]studio.TextPart{{{T: "Turns automatic usage reads on again for " + acc.Label + "."}}}
 		default:
 			title = "Check sign-in for " + acc.Label + "?"
@@ -1090,7 +1090,7 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 		c.accounts[idx].Updates = &studio.AccountUpdates{State: "starting"}
 		text = map[string]string{
 			"use_current_program": c.accounts[idx].Label + " now follows the Claude Code launcher (2.1.341). Sign-in checked; usage updates start on their own while the menu or a panel is running.",
-			"keep_usage_updated":  "Keep usage updated is enabled for this selection.",
+			"keep_usage_updated":  "Usage polling is on for this selection.",
 			"check_sign_in":       "Account login check completed.",
 		}[req.Action]
 	case "reauth":

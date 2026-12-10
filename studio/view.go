@@ -606,7 +606,7 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 
 var fixLabels = map[string]struct{ label, title string }{
 	"use_current_program": {"Use current Claude Code…", "Use current Claude Code for"},
-	"keep_usage_updated":  {"Keep updated…", "Keep usage updated for"},
+	"keep_usage_updated":  {"Poll usage…", "Poll usage for"},
 	"check_sign_in":       {"Check sign-in…", "Check sign-in for"},
 }
 
