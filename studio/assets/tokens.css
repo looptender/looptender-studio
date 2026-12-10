@@ -6,6 +6,7 @@
   --surface-hover: #f7f9fb;
   --fg: #11151b;
   --muted: #4a5564;
+  --quiet-fg: #636e7c;
   --rule: #d3d9e2;
   --border-ui: #6d7b8c;
   --accent: #56c2f0;
@@ -49,6 +50,7 @@
     --surface-hover: #1b222c;
     --fg: #f5f7fa;
     --muted: #9aa4b2;
+    --quiet-fg: #858f9d;
     --rule: #252c36;
     --border-ui: #5f6e82;
     --accent: #56c2f0;
@@ -83,6 +85,7 @@
   --surface-hover: #1b222c;
   --fg: #f5f7fa;
   --muted: #9aa4b2;
+  --quiet-fg: #858f9d;
   --rule: #252c36;
   --border-ui: #5f6e82;
   --accent: #56c2f0;
