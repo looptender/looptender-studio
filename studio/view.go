@@ -32,6 +32,7 @@ type Cell struct {
 	Note  *Note
 	Bar   *Bar
 	Ended bool
+	Age   string
 }
 
 type Bar struct {
@@ -82,6 +83,10 @@ type AccountView struct {
 	Label          string
 	Provider       string
 	RefreshWarning string
+	Updating       string
+	UpdatingNote   *Note
+	Stale          bool
+	NeedsReview    bool
 	CanReauth      bool
 	NeedsReauth    bool
 	Windows        []Cell
@@ -186,6 +191,7 @@ type Board struct {
 	Switching         *Switching
 	Accounts          []AccountView
 	Reading           int
+	NotUpdating       int
 	NoReading         []string
 	Loops             []LoopView
 	Resting           []LoopView
@@ -237,6 +243,9 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		av.CanMoveDown = i+1 < totalAccounts
 		b.Accounts = append(b.Accounts, av)
 		b.Usage = append(b.Usage, usageCard(a))
+		if a.Updates != nil && (a.Updates.State == "not_running" || a.Updates.State == "off") {
+			b.NotUpdating++
+		}
 		if a.State == "reported" {
 			b.Reading++
 		} else {
@@ -342,8 +351,15 @@ func usageCard(a Account) UsageCard {
 		c.Parts = append(c.Parts, cell)
 	}
 	c.Reading = len(c.Parts) > 0
+	if a.Stale {
+		for i := range c.Parts {
+			c.Parts[i].Class = "stale"
+		}
+	}
 	if len(a.Windows) > 0 && a.Windows[0].UsedPercent != nil {
-		if a.Windows[0].Ended {
+		if a.Stale {
+			c.Bar = Bar{Width: barWidth(*a.Windows[0].UsedPercent), Class: "stale"}
+		} else if a.Windows[0].Ended {
 			c.Bar = Bar{Width: barWidth(*a.Windows[0].UsedPercent), Class: "ended"}
 		} else {
 			c.Bar = Bar{Width: barWidth(*a.Windows[0].UsedPercent), Class: "good"}
@@ -513,7 +529,14 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 		}
 	}
 	v.CanReauth = a.CanReauth
-	v.NeedsReauth = a.ID != "" && a.CanReauth && (a.FailedRefreshAt != nil || a.FailedRefreshText != "" || a.Freshness == "stale" || a.Freshness == "expired")
+	v.NeedsReauth = a.ID != "" && a.CanReauth && (a.FailedRefreshAt != nil || a.FailedRefreshText != "" || a.Freshness == "stale" || a.Freshness == "expired" || (a.Updates != nil && a.Updates.Action == "reauth"))
+	v.NeedsReview = a.ID != "" && a.Updates != nil && a.Updates.Action == "review_selection"
+	if label := updatingLabel(a); label != "" {
+		v.Updating = label
+		v.UpdatingNote = notes.note(a.Updates.Text, v.RefreshWarning)
+		v.RefreshWarning = ""
+	}
+	v.Stale = a.Stale && a.State == "reported"
 	if a.State != "reported" {
 		for _, name := range windowNames {
 			v.Windows = append(v.Windows, labelled(name, withEmptyBar(muted)))
@@ -536,6 +559,9 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 		}
 		cell := windowCell(w)
 		cell.Bar = windowBar(w)
+		if v.Stale {
+			cell = staleCell(cell, a.ObservedAt, now)
+		}
 		v.Windows = append(v.Windows, labelled(name, cell))
 		if !w.Ended && earlier(w.ResetsAt, soonest) {
 			soonest = w.ResetsAt
@@ -546,16 +572,64 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 		v.Resets = Cell{Value: until(now, *soonest)}
 	}
 	v.Burn, v.RunsOut = burnCells(a, now, notes)
+	if v.Stale {
+		v.Resets.Class = "muted"
+		v.Burn = muted
+		v.RunsOut = Cell{Value: dash, Class: "muted", Note: notes.note("No verdict from a reading that is not being kept current.")}
+	}
 	v.Loops = loopsCell(a, notes)
 	v.Read = muted
 	if a.ObservedAt != nil {
 		v.Read = Cell{Value: age(now, *a.ObservedAt)}
-		if a.Freshness != "" && a.Freshness != "fresh" {
+		if v.Stale {
+			v.Read.Class = "stale"
+			v.Read.Note = notes.note("Read " + age(now, *a.ObservedAt) + " ago and not being kept current.")
+		} else if a.Freshness != "" && a.Freshness != "fresh" {
 			v.Read.Class = "muted"
 			v.Read.Note = notes.note("Reading is " + words(a.Freshness) + ".")
 		}
 	}
 	return v
+}
+
+func updatingLabel(a Account) string {
+	u := a.Updates
+	if u == nil {
+		return ""
+	}
+	prefix := ""
+	switch u.State {
+	case "not_running", "off":
+		prefix = "not updating"
+	case "retrying":
+		if !a.Stale {
+			return ""
+		}
+		prefix = "retrying"
+	default:
+		return ""
+	}
+	if u.Label == "" {
+		return prefix
+	}
+	return prefix + " · " + u.Label
+}
+
+func staleCell(c Cell, observedAt *time.Time, now time.Time) Cell {
+	if c.Value == dash {
+		return c
+	}
+	c.Class = "stale"
+	if c.Ended {
+		c.Class = "stale ended"
+	}
+	if c.Bar != nil {
+		c.Bar = &Bar{Width: c.Bar.Width, Class: "stale"}
+	}
+	if observedAt != nil && !c.Ended {
+		c.Age = age(now, *observedAt) + " old"
+	}
+	return c
 }
 
 func withEmptyBar(c Cell) Cell {

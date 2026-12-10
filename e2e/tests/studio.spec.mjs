@@ -48,11 +48,12 @@ test("overview shows needs, a usage strip for every account and the loops table"
   await expect(needs(page)).toHaveText("3");
   await expect(page.locator('[data-badge="needs"] [data-badge-count]')).toHaveText("3");
   await expect(page.locator(".usage-card .usage-name")).toHaveText([
-    "claude-a", "claude-b", "codex-a", "antigravity-a", "Grok Build",
+    "claude-a", "claude-b", "codex-a", "antigravity-a", "claude-c", "claude-d", "Grok Build",
   ]);
   await expect(page.locator(".usage-card .usage-provider")).toHaveText([
-    "Claude Code", "Claude Code", "Codex", "Antigravity",
+    "Claude Code", "Claude Code", "Codex", "Antigravity", "Claude Code", "Claude Code",
   ]);
+  await expect(page.locator('.usage-card[data-account="claude-c"] .bar.stale')).toHaveCount(1);
   await expect(page.locator('.usage-card[data-account="antigravity-a"]')).toContainText("no reading");
   await expect(page.locator('.usage-card[data-account="claude-a"]')).toContainText("5h 64%");
   await expect(page.locator("table.loops").first().locator("thead th")).toHaveText([
@@ -155,7 +156,7 @@ test("work lists coordinators with their lanes and opens a lane read-only", asyn
 
 test("accounts lists every provider with usage bars", async ({ page, request }) => {
   await open(page, request, "accounts");
-  await expect(page.locator("tr[data-account]")).toHaveCount(5);
+  await expect(page.locator("tr[data-account]")).toHaveCount(7);
   await expect(accountCell(page, "claude-a", 0)).toHaveText("64%");
   await expect(accountCell(page, "claude-a", 3)).toContainText("9%/h");
   await expect(accountCell(page, "claude-a", 4)).toContainText("2d · week");
@@ -165,6 +166,31 @@ test("accounts lists every provider with usage bars", async ({ page, request }) 
   await expect(page.locator(".note-pop:popover-open")).toHaveText(
     "No usage reader for this provider yet.",
   );
+});
+
+test("a reading that is not updating is faded, aged, gives no verdict and says why", async ({ page, request }, testInfo) => {
+  await open(page, request, "accounts");
+  await expect(page.locator(".page-sub")).toContainText("2 not updating");
+  const frozen = page.locator('tr[data-account="claude-c"]');
+  await expect(frozen).toHaveAttribute("data-stale", "");
+  await expect(frozen.locator("[data-update-state]")).toContainText("not updating · program missing");
+  await expect(frozen.locator("td.win.stale .win-value")).toHaveText("100%");
+  await expect(frozen.locator("td.win.stale .win-age")).toHaveText("1h old");
+  await expect(frozen).not.toContainText("used up");
+  await expect(frozen.locator('[data-account-action="review_selection"]')).toHaveCount(0);
+  const review = page.locator('tr[data-account="claude-d"]');
+  await expect(review.locator("[data-update-state]")).toContainText("not updating · review needed");
+  await expect(review.locator(".refresh-warn")).toHaveCount(0);
+  await expect(page.locator('tr[data-account="claude-a"] [data-update-state]')).toHaveCount(0);
+  await shoot(page, testInfo, "accounts-not-updating");
+  await noViolations(page);
+  await review.locator('[data-account-action="review_selection"]').click();
+  const dialog = page.locator("#review");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#review-summary")).toContainText("Review the selection for claude-d");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(review.locator('[data-account-action="review_selection"]')).toHaveCount(0);
 });
 
 test("memory searches, shows the record and changes nothing", async ({ page, request }) => {

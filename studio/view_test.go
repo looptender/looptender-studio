@@ -565,3 +565,80 @@ func TestBuildSchedulesFromDoc(t *testing.T) {
 		t.Fatalf("schedule item view = %+v", item)
 	}
 }
+
+func TestStaleReadingIsFadedWithItsAgeAndNoVerdict(t *testing.T) {
+	a := account(window("week", 100, 42*time.Hour, &Burn{State: "exhausted"}))
+	a.ID = "acct-frozen"
+	a.ObservedAt = ptr(testNow.Add(-70 * time.Minute))
+	a.Stale = true
+	a.FailedRefreshText = "The selected CLI context does not expose subscription quota."
+	a.Updates = &AccountUpdates{State: "not_running", Reason: "program_missing", Label: "program missing", Text: "The selected program is no longer there."}
+	v := buildAccount(a, []string{"week"}, testNow, &noteSet{})
+	if !v.Stale || v.Updating != "not updating · program missing" {
+		t.Fatalf("stale=%v updating=%q", v.Stale, v.Updating)
+	}
+	if v.UpdatingNote == nil || !strings.Contains(v.UpdatingNote.Text, "no longer there") || !strings.Contains(v.UpdatingNote.Text, "subscription quota") {
+		t.Fatalf("note = %+v", v.UpdatingNote)
+	}
+	if v.RefreshWarning != "" {
+		t.Fatalf("refresh warning shown twice: %q", v.RefreshWarning)
+	}
+	w := v.Windows[0]
+	if w.Value != "100%" || w.Class != "stale" || w.Age != "1h old" || w.Bar == nil || w.Bar.Class != "stale" {
+		t.Fatalf("window = %+v bar=%+v", w, w.Bar)
+	}
+	if v.RunsOut.Value != dash || v.Burn.Value != dash || strings.Contains(v.RunsOut.Value, "used up") {
+		t.Fatalf("verdict drawn from a stale reading: burn=%+v runsOut=%+v", v.Burn, v.RunsOut)
+	}
+	if v.Read.Class != "stale" || v.Read.Value != "1h" {
+		t.Fatalf("read = %+v", v.Read)
+	}
+	if v.NeedsReview {
+		t.Fatal("no review offered for a missing program")
+	}
+}
+
+func TestNotUpdatingSelectionOffersReview(t *testing.T) {
+	a := account(window("5h", 40, time.Hour, nil))
+	a.ID = "acct-review"
+	a.ObservedAt = ptr(testNow.Add(-time.Minute))
+	a.Stale = true
+	a.Updates = &AccountUpdates{State: "not_running", Reason: "needs_review", Label: "review needed", Action: "review_selection"}
+	v := buildAccount(a, []string{"5h"}, testNow, &noteSet{})
+	if !v.NeedsReview || v.Updating != "not updating · review needed" {
+		t.Fatalf("needsReview=%v updating=%q", v.NeedsReview, v.Updating)
+	}
+}
+
+func TestCurrentReadingKeepsItsVerdict(t *testing.T) {
+	a := account(window("week", 100, 42*time.Hour, &Burn{State: "exhausted"}))
+	a.ObservedAt = ptr(testNow.Add(-5 * time.Minute))
+	a.Updates = &AccountUpdates{State: "running"}
+	v := buildAccount(a, []string{"week"}, testNow, &noteSet{})
+	if v.Stale || v.Updating != "" || v.RunsOut.Value != "used up" || v.Windows[0].Class != "limit" {
+		t.Fatalf("current reading changed: %+v", v)
+	}
+	c := usageCard(a)
+	if c.Bar.Class == "stale" {
+		t.Fatal("current usage card faded")
+	}
+	a.Stale = true
+	if c := usageCard(a); c.Bar.Class != "stale" || c.Parts[0].Class != "stale" {
+		t.Fatalf("stale usage card = %+v", c)
+	}
+}
+
+func TestNotUpdatingCountLeavesRetryingRowsOut(t *testing.T) {
+	stopped := account(window("5h", 40, time.Hour, nil))
+	stopped.Label, stopped.Stale = "stopped", true
+	stopped.ObservedAt = ptr(testNow.Add(-2 * time.Hour))
+	stopped.Updates = &AccountUpdates{State: "not_running", Label: "program missing"}
+	retrying := account(window("5h", 40, time.Hour, nil))
+	retrying.Label, retrying.Stale = "retrying", true
+	retrying.ObservedAt = ptr(testNow.Add(-2 * time.Hour))
+	retrying.Updates = &AccountUpdates{State: "retrying", Label: "last read failed"}
+	b := buildBoard(Snapshot{Accounts: AccountsPart{Items: []Account{stopped, retrying}}}, testNow, "")
+	if b.NotUpdating != 1 {
+		t.Fatalf("not updating = %d, want 1", b.NotUpdating)
+	}
+}

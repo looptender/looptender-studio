@@ -945,6 +945,12 @@ document.addEventListener("DOMContentLoaded", () => {
         openAccountReview(action, { account }, `Re-authenticate ${label}`);
         return;
       }
+      if (action === "review_selection") {
+        const account = accountButton.dataset.accountId;
+        const label = accountButton.dataset.accountLabel || account;
+        openAccountReview(action, { account }, `Review selection for ${label}`);
+        return;
+      }
     }
     const moveButton = event.target.closest("button[data-move]");
     if (moveButton && !moveButton.disabled) {

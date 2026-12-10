@@ -203,21 +203,31 @@ type Switching struct {
 }
 
 type Account struct {
-	ID                string     `json:"id,omitempty"`
-	Label             string     `json:"label"`
-	Provider          string     `json:"provider"`
-	ProviderName      string     `json:"providerName,omitempty"`
-	State             string     `json:"state"`
-	Text              string     `json:"text,omitempty"`
-	Freshness         string     `json:"freshness,omitempty"`
-	ObservedAt        *time.Time `json:"observedAt,omitempty"`
-	FailedRefreshAt   *time.Time `json:"failedRefreshAt,omitempty"`
-	FailedRefreshText string     `json:"failedRefreshText,omitempty"`
-	Windows           []Window   `json:"windows"`
-	Loops             []string   `json:"loops"`
-	Warning           string     `json:"warning,omitempty"`
-	ReservePercent    int        `json:"reservePercent,omitempty"`
-	CanReauth         bool       `json:"canReauth"`
+	ID                string          `json:"id,omitempty"`
+	Label             string          `json:"label"`
+	Provider          string          `json:"provider"`
+	ProviderName      string          `json:"providerName,omitempty"`
+	State             string          `json:"state"`
+	Text              string          `json:"text,omitempty"`
+	Freshness         string          `json:"freshness,omitempty"`
+	ObservedAt        *time.Time      `json:"observedAt,omitempty"`
+	FailedRefreshAt   *time.Time      `json:"failedRefreshAt,omitempty"`
+	FailedRefreshText string          `json:"failedRefreshText,omitempty"`
+	Windows           []Window        `json:"windows"`
+	Loops             []string        `json:"loops"`
+	Warning           string          `json:"warning,omitempty"`
+	ReservePercent    int             `json:"reservePercent,omitempty"`
+	CanReauth         bool            `json:"canReauth"`
+	Updates           *AccountUpdates `json:"updates,omitempty"`
+	Stale             bool            `json:"stale,omitempty"`
+}
+
+type AccountUpdates struct {
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+	Label  string `json:"label,omitempty"`
+	Text   string `json:"text,omitempty"`
+	Action string `json:"action,omitempty"`
 }
 
 type Window struct {
