@@ -15,9 +15,8 @@ function applyTheme(theme) {
   } else {
     root.setAttribute("data-theme", theme);
   }
-  for (const button of document.querySelectorAll("[data-theme-toggle]")) {
-    button.textContent = themeNames[theme];
-    button.setAttribute("aria-label", `Theme: ${themeNames[theme]}`);
+  for (const name of document.querySelectorAll("[data-theme-toggle] [data-theme-name]")) {
+    name.textContent = themeNames[theme];
   }
 }
 
@@ -4641,15 +4640,78 @@ async function loadSettings() {
       headers: { Accept: "application/json" },
     });
     if (!res.ok) {
-      root.replaceChildren(
-        el("p", "error-line", `Settings could not be read (HTTP ${res.status}).`),
-      );
+      settingsFailed(root, `Settings could not be read (HTTP ${res.status}).`);
       return;
     }
     const doc = await res.json();
     renderSettings(doc);
   } catch {
-    root.replaceChildren(el("p", "error-line", "Looptender did not answer."));
+    settingsFailed(root, "Looptender did not answer.");
+  }
+}
+
+function settingsFailed(root, message) {
+  root.replaceChildren(el("p", "error-line", message), ...root.querySelectorAll("[data-settings-presence]"));
+}
+
+function presenceStatus(doc, refusal) {
+  if (!doc || typeof doc.presenceAvailable !== "boolean") {
+    return { label: "Unknown", cls: "muted", reason: refusal || "Availability could not be read from Looptender." };
+  }
+  if (doc.presenceAvailable) {
+    return { label: "Available", cls: "good", reason: "" };
+  }
+  return {
+    label: "Unavailable",
+    cls: "warn",
+    reason: String(doc.presenceReason || "").trim() || "Not available on this device.",
+  };
+}
+
+function renderPresenceStatus(doc, refusal) {
+  const stateEl = document.querySelector("[data-presence-state]");
+  const reasonEl = document.querySelector("[data-presence-reason]");
+  if (!stateEl) return;
+  const status = presenceStatus(doc, refusal);
+  stateEl.className = `chip ${status.cls}`;
+  stateEl.textContent = status.label;
+  if (status.reason) {
+    stateEl.title = status.reason;
+  } else {
+    stateEl.removeAttribute("title");
+  }
+  if (reasonEl) {
+    reasonEl.textContent = status.reason;
+  }
+}
+
+async function refusalText(res) {
+  const text = (await res.text().catch(() => "")).trim();
+  if ((res.headers.get("Content-Type") || "").includes("application/json")) {
+    try {
+      const body = JSON.parse(text);
+      return body && typeof body.error === "string" ? body.error.trim() : "";
+    } catch {
+      return "";
+    }
+  }
+  return text.length <= 200 && !text.startsWith("<") ? text : "";
+}
+
+async function loadPresenceStatus() {
+  if (!document.querySelector("[data-presence-state]")) return;
+  try {
+    const res = await fetch(new URL("approvals", api), {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (res.ok) {
+      renderPresenceStatus(await res.json());
+      return;
+    }
+    renderPresenceStatus(null, await refusalText(res));
+  } catch {
+    renderPresenceStatus(null);
   }
 }
 
@@ -4663,6 +4725,7 @@ function schedulesAndSettingsInit() {
     }
   } else if (v === "settings") {
     loadSettings();
+    loadPresenceStatus();
   } else if (v === "routes") {
     routesInit();
   } else if (v === "overview") {
