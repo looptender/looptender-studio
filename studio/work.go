@@ -107,6 +107,7 @@ type WorkCoordinatorDetail struct {
 	State        Cell
 	Reason       string
 	NoteAge      string
+	Reviews      int
 	Route        []string
 	Facts        []Cell
 	Close        string
@@ -400,6 +401,7 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 		}
 		if q.lane == "" {
 			v.Coordinator = coordinatorDetail(l, needNoteAges(snap.NeedsYou, now)[l.Key], q, now)
+			v.Coordinator.Reviews = approvalsFor(snap.NeedsYou, l.Key)
 			continue
 		}
 		for _, ln := range it.Lanes {
@@ -479,6 +481,16 @@ func workLaneLabel(l WorkLane) string {
 		return "Failed"
 	}
 	return workLanePhrase(l)
+}
+
+func approvalsFor(needs []Need, key string) int {
+	n := 0
+	for _, need := range needs {
+		if need.Key == key && (need.Kind == "handoff_approval" || need.Kind == "local_claim_approval") {
+			n++
+		}
+	}
+	return n
 }
 
 func coordinatorDetail(l Loop, noteAge string, q workQuery, now time.Time) *WorkCoordinatorDetail {

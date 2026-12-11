@@ -1112,6 +1112,11 @@ td.limit,
   font-size: 14px;
 }
 
+.ld-review {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
 .ld-facts {
   display: flex;
   flex-wrap: wrap;

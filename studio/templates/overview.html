@@ -1,7 +1,7 @@
 {{define "overview"}}
 <div class="wrap">
 <header class="page-head">
-<div><h1>Overview</h1><p class="page-sub">{{.Board.Counts}}{{if .WorkNow}}{{if .Board.Counts}} · {{end}}<a class="needs-link" href="work?filter=needs" data-needs-link>Needs you <b>{{.WorkNow}}</b><span aria-hidden="true"> →</span></a>{{else if .Board.Holds}}{{if .Board.Counts}} · {{end}}<span data-needs-link>Needs you <b>{{.Board.Holds}}</b></span>{{end}}</p></div>
+<div><h1>Overview</h1><p class="page-sub">{{.Board.Counts}}{{if .WorkNow}}{{if .Board.Counts}} · {{end}}<a class="needs-link" href="work?filter=needs" data-needs-link>Needs you <b>{{.WorkNow}}</b><span aria-hidden="true"> →</span></a>{{else if .Board.Holds}}{{if .Board.Counts}} · {{end}}<a class="needs-link" href="#h-loops" data-needs-link>Needs you <b>{{.Board.Holds}}</b><span aria-hidden="true"> →</span></a>{{end}}</p></div>
 {{template "ask-button"}}
 </header>
 {{template "status" .Board}}
