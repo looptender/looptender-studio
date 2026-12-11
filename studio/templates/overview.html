@@ -36,9 +36,11 @@
 <ul class="usage-strip">
 {{range .Board.Usage}}
 <li class="usage-card" data-account="{{.Label}}">
-<span class="usage-name">{{.Label}}</span>{{with .Provider}}<span class="usage-provider">{{.}}</span>{{end}}
-<span class="usage-parts">{{if .Reading}}{{range $i, $p := .Parts}}{{if $i}} · {{end}}{{$p.Label}} <b class="{{$p.Class}}">{{$p.Value}}{{if $p.Ended}} ended{{end}}</b>{{end}}{{else}}no reading{{end}}</span>
-{{template "bar" .Bar}}
+<span class="usage-name">{{.Label}}</span>
+<span class="usage-provider">{{.Provider}}</span>
+<ul class="usage-windows">
+{{range .Windows}}<li class="usage-window{{if .Empty}} empty{{end}}"><span class="uw-label">{{if .Tip}}<button type="button" class="hint" popovertarget="{{.Tip.ID}}" title="{{.Tip.Text}}">{{.Label}}</button>{{else}}{{.Label}}{{end}}</span>{{with .Tip}}<span id="{{.ID}}" class="note-pop" popover>{{.Text}}</span>{{end}}{{if .Value}}<b class="uw-value {{.Class}}">{{.Value}}{{if .Ended}} ended{{end}}</b>{{end}}{{template "bar" .Bar}}</li>
+{{end}}</ul>
 </li>
 {{end}}
 </ul>
