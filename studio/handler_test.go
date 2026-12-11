@@ -241,7 +241,7 @@ func TestEachSectionHasItsPage(t *testing.T) {
 		"/memory":              {"private · loopback", "Re-check codex-a", "Confirm on your device · nothing changed", "Recent decisions", "MEMORY.md"},
 		"/?loop=k-api":         {`class="loop-detail"`, "Wakes used <strong>59</strong> of 200", "it stops at the cap", `data-action="pause"`},
 		"/board?view=accounts": {`id="board-meta"`, "Runs out"},
-		"/skills":              {"4 skills · 2 in more than one place · 1 with differing copies · 1 broken link", "copies differ", "sha256:3f2a9c0d41be", "Codex · you", "Claude Code · example-app", "read-only"},
+		"/skills":              {"4 skills · 2 in several folders · 1 differ · 1 broken link", "2 Folders · Contents Differ", `<span class="nowrap">~/.claude/skills</span> · <span class="nowrap">~/.agents/skills</span>`, "example-app/.claude/skills", "Content hash sha256:3f2a9c0d41be, from SKILL.md only.", "Your Folder", "read-only"},
 	}
 	for path, wants := range cases {
 		body := get(t, h, path).Body.String()
@@ -318,7 +318,7 @@ func TestMemoryEventsCarryOnlyTheCounts(t *testing.T) {
 func TestSkillsPageShowsNoPathsAndLiesInTheNav(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	body := get(t, h, "/skills").Body.String()
-	for _, bad := range []string{"~/.claude/skills", "/work/example-app", "/archive"} {
+	for _, bad := range []string{"SKILL.md</", "/deploy/SKILL.md", "/work/example-app", "/archive", "Variant", " digests", ">digest", "copies differ", "· you"} {
 		if strings.Contains(body, bad) {
 			t.Errorf("skills page shows the path %q without identifiers", bad)
 		}
@@ -343,8 +343,8 @@ func TestSkillsFiltersSearchAndDetailSelection(t *testing.T) {
 	if !strings.Contains(differing, `data-skill="deploy"`) || strings.Contains(differing, `data-skill="changelog-entry"`) {
 		t.Errorf("differing filter did not isolate differing skills")
 	}
-	if !strings.Contains(differing, "2 distinct digests across 2 copies") {
-		t.Errorf("differing detail lacks digest comparison summary")
+	if !strings.Contains(differing, "Contents Differ · Newest in ~/.claude/skills") || !strings.Contains(differing, `<span class="chip good">Newest</span>`) || !strings.Contains(differing, "Modified 2d ago") {
+		t.Errorf("differing detail does not say the contents differ and which copy is newest")
 	}
 	multiple := get(t, h, "/skills?filter=multiple").Body.String()
 	for _, want := range []string{`data-skill="deploy"`, `data-skill="review"`} {
@@ -360,8 +360,8 @@ func TestSkillsFiltersSearchAndDetailSelection(t *testing.T) {
 		t.Errorf("search query did not filter skills")
 	}
 	selected := get(t, h, "/skills?skill=review").Body.String()
-	if !strings.Contains(selected, "All 2 copies share the same digest") || !strings.Contains(selected, "sha256:b81f60c2e7a3") {
-		t.Errorf("selected skill detail lacks matching digest summary")
+	if !strings.Contains(selected, "Identical in 2 Folders") || !strings.Contains(selected, ">Identical</button>") || !strings.Contains(selected, "sha256:b81f60c2e7a3") || strings.Contains(selected, `class="chip good">Newest`) {
+		t.Errorf("selected skill detail does not say its copies are identical, with the hash only behind a button")
 	}
 }
 
@@ -708,5 +708,33 @@ func TestOlderCoreNeedsYouLinksToTheLoopsTable(t *testing.T) {
 	body := get(t, studio.New(brokenBackend{snapshot: older}), "/").Body.String()
 	if !strings.Contains(body, `<a class="needs-link" href="#h-loops" data-needs-link>Needs you <b>`) {
 		t.Error("with no Work data, Needs you does not link to the loops table")
+	}
+}
+
+type partialSkills struct{ brokenBackend }
+
+func (partialSkills) Skills(context.Context, bool) (json.RawMessage, error) {
+	return json.Marshal(studio.Skills{SchemaVersion: studio.SchemaVersion, Coverage: "incomplete", Discovery: "not_verified", Ownership: "unknown", Comparison: "skill_md_bytes_only",
+		Roots: []studio.SkillRoot{
+			{Harness: "Claude Code", Scope: "user", Folder: "~/.claude/skills", State: "observed"},
+			{Harness: "Gemini", Scope: "user", Folder: "~/.gemini/skills", State: "missing"},
+			{Harness: "Codex", Scope: "user", Folder: "~/.codex/skills", State: "unreadable"},
+			{Harness: "Agents", Scope: "project", Project: "example-app", State: "changed_during_scan"},
+		},
+		Skills: []studio.SkillGroup{}})
+}
+
+func TestPartialSkillsReadNamesTheFoldersNotRead(t *testing.T) {
+	raw, err := fixturecore.New(nil).Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := get(t, studio.New(partialSkills{brokenBackend{snapshot: raw}}), "/skills").Body.String()
+	want := `Not read: <span class="mono nowrap">~/.codex/skills</span> · <span class="mono nowrap">Agents · example-app</span>.`
+	if !strings.Contains(body, want) {
+		t.Errorf("the partial read does not name the folders not read")
+	}
+	if strings.Contains(body, "~/.gemini/skills") {
+		t.Error("a folder that does not exist is named as not read")
 	}
 }
