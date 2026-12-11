@@ -30,7 +30,7 @@ func (n *noteSet) note(parts ...string) *Note {
 type Cell struct {
 	Label string
 	Name  string
-	Title string
+	Tip   *Note
 	Value string
 	Class string
 	Note  *Note
@@ -83,7 +83,7 @@ type UsageCard struct {
 
 type UsageWindow struct {
 	Label string
-	Title string
+	Tip   *Note
 	Value string
 	Class string
 	Ended bool
@@ -260,7 +260,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		av.CanMoveUp = i > 0
 		av.CanMoveDown = i+1 < totalAccounts
 		b.Accounts = append(b.Accounts, av)
-		b.Usage = append(b.Usage, usageCard(a))
+		b.Usage = append(b.Usage, usageCard(a, notes))
 		switch {
 		case a.Updates != nil && (a.Updates.State == "running" || a.Updates.State == "starting" || a.Updates.State == "retrying"):
 			b.Updating++
@@ -359,7 +359,7 @@ func providerName(a Account) string {
 
 const cardWindows = 2
 
-func usageCard(a Account) UsageCard {
+func usageCard(a Account, notes *noteSet) UsageCard {
 	c := UsageCard{Label: a.Label}
 	if p := providerName(a); !strings.EqualFold(p, a.Label) {
 		c.Provider = p
@@ -370,7 +370,7 @@ func usageCard(a Account) UsageCard {
 				break
 			}
 			cell := windowCell(w)
-			uw := UsageWindow{Label: windowLabel(w.Name), Title: windowPhrase(w.Name), Value: cell.Value, Class: cell.Class, Ended: w.Ended}
+			uw := UsageWindow{Label: windowLabel(w.Name), Tip: notes.note(windowPhrase(w.Name)), Value: cell.Value, Class: cell.Class, Ended: w.Ended}
 			if b := windowBar(w); b != nil {
 				uw.Bar = *b
 			}
@@ -440,10 +440,16 @@ func windowLabel(name string) string {
 var windowKinds = map[string]string{"5h": "5-hour", "week": "weekly", "weekly": "weekly", "month": "monthly"}
 
 func windowPhrase(name string) string {
+	if strings.TrimSpace(strings.ReplaceAll(name, "_", " ")) == "" {
+		return "Usage window"
+	}
 	label := windowLabel(name)
 	parts := strings.Fields(label)
 	kind, ok := windowKinds[strings.ToLower(parts[len(parts)-1])]
 	if !ok {
+		if strings.EqualFold(parts[len(parts)-1], "window") {
+			return label
+		}
 		return label + " window"
 	}
 	phrase := windowLabel(kind) + " window"
@@ -643,7 +649,7 @@ func buildAccount(a Account, now time.Time, notes *noteSet) AccountView {
 		w := sorted[i]
 		cell := windowCell(w)
 		cell.Bar = windowBar(w)
-		cell.Name, cell.Title = windowLabel(w.Name), windowPhrase(w.Name)
+		cell.Name, cell.Tip = windowLabel(w.Name), notes.note(windowPhrase(w.Name))
 		if v.Stale {
 			cell = staleCell(cell, a.ObservedAt, now)
 		}

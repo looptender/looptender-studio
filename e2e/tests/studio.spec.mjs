@@ -57,8 +57,11 @@ test("overview shows needs, a usage strip for every account and the loops table"
   await expect(page.locator('.usage-card[data-account="antigravity-a"] .usage-window').first()).toContainText("No reading");
   const claudeA = page.locator('.usage-card[data-account="claude-a"] .usage-window');
   await expect(claudeA.locator(".uw-label")).toHaveText(["5h", "Week"]);
+  await claudeA.locator(".uw-label button").nth(1).click();
+  await expect(page.locator(".note-pop:popover-open")).toHaveText("Weekly window");
+  await page.keyboard.press("Escape");
   await expect(claudeA.first().locator(".uw-value")).toHaveText("64%");
-  await expect(claudeA.first()).toHaveAttribute("title", "5-hour window");
+  await expect(claudeA.first().locator(".uw-label button")).toHaveAttribute("title", "5-hour window");
   await expect(page.locator("table.loops").first().locator("thead th")).toHaveText([
     "Loop", "State", "Route", "Lanes", "Burn", "Checked",
   ]);
@@ -198,7 +201,13 @@ test("accounts lists every provider with usage bars", async ({ page, request }) 
   await expect(page.locator("table.accounts thead th").nth(1)).toHaveText("Tightest");
   await expect(page.locator("table.accounts thead th").nth(2)).toHaveText("Next");
   await expect(accountCell(page, "claude-a", 0).locator(".win-name")).toHaveText("5h");
-  await expect(accountCell(page, "claude-a", 0).locator(".win-name")).toHaveAttribute("title", "5-hour window");
+  await accountCell(page, "claude-a", 0).locator(".win-name button").click();
+  await expect(page.locator(".note-pop:popover-open")).toHaveText("5-hour window");
+  await page.keyboard.press("Escape");
+  await accountCell(page, "codex-a", 0).locator(".win-name button").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".note-pop:popover-open")).toHaveText("Weekly window");
+  await page.keyboard.press("Escape");
   await expect(accountCell(page, "claude-a", 0).locator(".win-value")).toHaveText("64%");
   await expect(accountCell(page, "codex-a", 0).locator(".win-name")).toHaveText("Week");
   await expect(accountCell(page, "claude-a", 3)).toContainText("9%/h");

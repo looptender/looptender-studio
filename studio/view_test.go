@@ -278,7 +278,7 @@ func TestEndedWindowIsMutedInsteadOfLiveLimit(t *testing.T) {
 	if v.RunsOut.Value != dash {
 		t.Errorf("ended window runs out = %+v, want dash", v.RunsOut)
 	}
-	card := usageCard(a)
+	card := usageCard(a, &noteSet{})
 	if card.Windows[0].Bar.Class != "ended" || !card.Windows[0].Ended {
 		t.Errorf("ended usage card = %+v, want ended bar and part", card)
 	}
@@ -649,12 +649,12 @@ func TestCurrentReadingKeepsItsVerdict(t *testing.T) {
 	if v.Stale || v.Updating != "" || v.RunsOut.Value != "used up" || v.Windows[0].Class != "limit" {
 		t.Fatalf("current reading changed: %+v", v)
 	}
-	c := usageCard(a)
+	c := usageCard(a, &noteSet{})
 	if c.Windows[0].Bar.Class == "stale" {
 		t.Fatal("current usage card faded")
 	}
 	a.Stale = true
-	if c := usageCard(a); c.Windows[0].Bar.Class != "stale" || c.Windows[0].Class != "stale" {
+	if c := usageCard(a, &noteSet{}); c.Windows[0].Bar.Class != "stale" || c.Windows[0].Class != "stale" {
 		t.Fatalf("stale usage card = %+v", c)
 	}
 }
@@ -697,25 +697,28 @@ func TestWindowsAreLabelledByWhatTheyAreTightestFirst(t *testing.T) {
 		window("Gemini week", 41, 72*time.Hour, nil),
 		window("Other week", 7, 96*time.Hour, nil),
 	)
-	c := usageCard(a)
+	c := usageCard(a, &noteSet{})
 	if len(c.Windows) != 2 || c.Windows[0].Label != "Gemini 5h" || c.Windows[0].Value != "99%" || c.Windows[1].Label != "Gemini week" {
 		t.Fatalf("card = %+v, want Gemini 5h then Gemini week", c.Windows)
 	}
-	if c.Windows[0].Title != "5-hour window for Gemini models" {
-		t.Errorf("title = %q", c.Windows[0].Title)
+	if c.Windows[0].Tip == nil || c.Windows[0].Tip.Text != "5-hour window for Gemini models" {
+		t.Errorf("tip = %+v", c.Windows[0].Tip)
 	}
 	v := buildAccount(a, testNow, &noteSet{})
 	if v.Windows[0].Label != "Tightest" || v.Windows[0].Name != "Gemini 5h" || v.Windows[1].Label != "Next" || v.Windows[1].Name != "Gemini week" {
 		t.Errorf("account columns = %+v", v.Windows)
 	}
 	for name, want := range map[string]string{
-		"5h":          "5-hour window",
-		"Week":        "Weekly window",
-		"Month":       "Monthly window",
-		"Other week":  "Weekly window for other models",
-		"Opus week":   "Weekly window for Opus models",
-		"primary":     "Primary window",
-		"daily_spend": "Daily spend window",
+		"5h":           "5-hour window",
+		"Week":         "Weekly window",
+		"Month":        "Monthly window",
+		"Other week":   "Weekly window for other models",
+		"Opus week":    "Weekly window for Opus models",
+		"primary":      "Primary window",
+		"daily_spend":  "Daily spend window",
+		"":             "Usage window",
+		"window":       "Window",
+		"Spend window": "Spend window",
 	} {
 		if got := windowPhrase(name); got != want {
 			t.Errorf("windowPhrase(%q) = %q, want %q", name, got, want)
