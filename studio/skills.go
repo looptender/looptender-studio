@@ -213,7 +213,7 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 	v.Filters = []SkillFilterView{
 		{Key: "", Label: "All", Count: len(allGroups), Href: skillsHref("", q.query, ""), Current: q.filter == ""},
 		{Key: "differing", Label: "Differ", Count: differ, Href: skillsHref("differing", q.query, ""), Current: q.filter == "differing"},
-		{Key: "multiple", Label: "In several folders", Count: dup, Href: skillsHref("multiple", q.query, ""), Current: q.filter == "multiple"},
+		{Key: "multiple", Label: "In Several Folders", Count: dup, Href: skillsHref("multiple", q.query, ""), Current: q.filter == "multiple"},
 	}
 
 	needle := strings.ToLower(q.query)
@@ -351,32 +351,39 @@ func skillGroupView(g SkillGroup, filter, query string, now time.Time, notes *no
 	}
 	switch {
 	case g.Conflict && newest >= 0:
-		gv.Contents, gv.ContentClass = "Contents differ · newest in "+gv.Copies[newest].Folder, "info"
+		gv.Contents, gv.ContentClass = "Contents Differ · Newest in "+gv.Copies[newest].Folder, "info"
 	case g.Conflict:
-		gv.Contents, gv.ContentClass = "Contents differ", "info"
+		gv.Contents, gv.ContentClass = "Contents Differ", "info"
 	case len(digests) == 1 && gv.CopyCount > 1:
-		gv.Contents, gv.ContentClass = "Identical in "+plural(gv.CopyCount, "folder"), "match"
+		gv.Contents, gv.ContentClass = "Identical in "+titlePlural(gv.CopyCount, "Folder"), "match"
 	case len(digests) == 1:
-		gv.Contents, gv.ContentClass = "One readable copy", "muted"
+		gv.Contents, gv.ContentClass = "One Readable Copy", "muted"
 	default:
-		gv.Contents, gv.ContentClass = "Could not be read", "warn"
+		gv.Contents, gv.ContentClass = "Could Not Be Read", "warn"
 	}
 	if g.Duplicate {
-		state, class := "identical", "muted"
+		state, class := "Identical", "muted"
 		if g.Conflict {
-			state, class = "contents differ", "info"
+			state, class = "Contents Differ", "info"
 		}
-		gv.Tags = append(gv.Tags, Cell{Value: plural(len(g.Installations), "folder") + " · " + state, Class: class})
+		gv.Tags = append(gv.Tags, Cell{Value: titlePlural(len(g.Installations), "Folder") + " · " + state, Class: class})
 	}
 	if g.Broken > 0 {
-		gv.Flags = append(gv.Flags, Cell{Value: plural(g.Broken, "broken link"), Class: "warn"})
+		gv.Flags = append(gv.Flags, Cell{Value: titlePlural(g.Broken, "Broken Link"), Class: "warn"})
 	}
 	if gv.Unnamed {
-		gv.Flags = append(gv.Flags, Cell{Value: "no name", Class: "muted"})
+		gv.Flags = append(gv.Flags, Cell{Value: "No Name", Class: "muted"})
 	}
 	gv.Tags = append(gv.Tags, gv.Flags...)
 	gv.SearchText = strings.ToLower(strings.Join(searchParts, " "))
 	return gv
+}
+
+func titlePlural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return strconv.Itoa(n) + " " + word + "s"
 }
 
 func skillContentLabel(same, distinct, total int) string {
@@ -386,7 +393,7 @@ func skillContentLabel(same, distinct, total int) string {
 	case distinct == 1:
 		return "Identical"
 	case same > 1:
-		return "Same as " + plural(same-1, "other")
+		return "Same as " + titlePlural(same-1, "Other")
 	}
 	return "Differs"
 }
@@ -398,14 +405,14 @@ func skillFolder(folder, harness, scope, project string) string {
 	if scope == "project" {
 		return harness + " · " + firstNonEmpty(project, "project")
 	}
-	return harness + " · your folder"
+	return harness + " · Your Folder"
 }
 
 func skillScopeLabel(in SkillInstallation) string {
 	if in.Scope == "project" {
 		return "Project · " + firstNonEmpty(in.Project, "project")
 	}
-	return "Your folder"
+	return "Your Folder"
 }
 
 var skillStates = map[string]Cell{

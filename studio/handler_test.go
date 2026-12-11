@@ -241,7 +241,7 @@ func TestEachSectionHasItsPage(t *testing.T) {
 		"/memory":              {"private · loopback", "Re-check codex-a", "Confirm on your device · nothing changed", "Recent decisions", "MEMORY.md"},
 		"/?loop=k-api":         {`class="loop-detail"`, "Wakes used <strong>59</strong> of 200", "it stops at the cap", `data-action="pause"`},
 		"/board?view=accounts": {`id="board-meta"`, "Runs out"},
-		"/skills":              {"4 skills · 2 in several folders · 1 differ · 1 broken link", "2 folders · contents differ", `<span class="nowrap">~/.claude/skills</span> · <span class="nowrap">~/.agents/skills</span>`, "example-app/.claude/skills", "Content hash sha256:3f2a9c0d41be, from SKILL.md only.", "Your folder", "read-only"},
+		"/skills":              {"4 skills · 2 in several folders · 1 differ · 1 broken link", "2 Folders · Contents Differ", `<span class="nowrap">~/.claude/skills</span> · <span class="nowrap">~/.agents/skills</span>`, "example-app/.claude/skills", "Content hash sha256:3f2a9c0d41be, from SKILL.md only.", "Your Folder", "read-only"},
 	}
 	for path, wants := range cases {
 		body := get(t, h, path).Body.String()
@@ -343,7 +343,7 @@ func TestSkillsFiltersSearchAndDetailSelection(t *testing.T) {
 	if !strings.Contains(differing, `data-skill="deploy"`) || strings.Contains(differing, `data-skill="changelog-entry"`) {
 		t.Errorf("differing filter did not isolate differing skills")
 	}
-	if !strings.Contains(differing, "Contents differ · newest in ~/.claude/skills") || !strings.Contains(differing, `<span class="chip good">Newest</span>`) || !strings.Contains(differing, "Modified 2d ago") {
+	if !strings.Contains(differing, "Contents Differ · Newest in ~/.claude/skills") || !strings.Contains(differing, `<span class="chip good">Newest</span>`) || !strings.Contains(differing, "Modified 2d ago") {
 		t.Errorf("differing detail does not say the contents differ and which copy is newest")
 	}
 	multiple := get(t, h, "/skills?filter=multiple").Body.String()
@@ -360,7 +360,7 @@ func TestSkillsFiltersSearchAndDetailSelection(t *testing.T) {
 		t.Errorf("search query did not filter skills")
 	}
 	selected := get(t, h, "/skills?skill=review").Body.String()
-	if !strings.Contains(selected, "Identical in 2 folders") || !strings.Contains(selected, ">Identical</button>") || !strings.Contains(selected, "sha256:b81f60c2e7a3") || strings.Contains(selected, `class="chip good">Newest`) {
+	if !strings.Contains(selected, "Identical in 2 Folders") || !strings.Contains(selected, ">Identical</button>") || !strings.Contains(selected, "sha256:b81f60c2e7a3") || strings.Contains(selected, `class="chip good">Newest`) {
 		t.Errorf("selected skill detail does not say its copies are identical, with the hash only behind a button")
 	}
 }
@@ -413,6 +413,23 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("linked /accounts lacks %q", want)
 		}
+	}
+}
+
+func TestAccountsMarkInUseAndNext(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	body := get(t, h, "/accounts").Body.String()
+	for _, want := range []string{`data-account-use="in_use">in use</span>`, `data-account-use="next">next</span>`, `data-provider-use="claude-code"><strong>Claude Code</strong> · In use: claude-a. Next in order: claude-b.`, `data-provider-use="codex"><strong>Codex</strong> · In use: unknown. Next: unknown.`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/accounts lacks %q", want)
+		}
+	}
+	if strings.Count(body, `data-account-use=`) != 2 {
+		t.Errorf("more than the two marked accounts carry a chip")
+	}
+	a, b := strings.Index(body, `data-account-id="acct-1"`), strings.Index(body, `data-account-id="acct-2"`)
+	if a < 0 || b < 0 || a > b {
+		t.Errorf("the person's order changed")
 	}
 }
 

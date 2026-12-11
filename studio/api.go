@@ -190,12 +190,26 @@ type Lane struct {
 }
 
 type AccountsPart struct {
-	State             string     `json:"state"`
-	Complete          bool       `json:"complete"`
-	DefaultRouteOrder bool       `json:"defaultRouteOrder,omitempty"`
-	Switching         *Switching `json:"switching,omitempty"`
-	Items             []Account  `json:"items"`
-	Omitted           int        `json:"omitted,omitempty"`
+	State             string        `json:"state"`
+	Complete          bool          `json:"complete"`
+	DefaultRouteOrder bool          `json:"defaultRouteOrder,omitempty"`
+	Switching         *Switching    `json:"switching,omitempty"`
+	Providers         []ProviderUse `json:"providers,omitempty"`
+	Items             []Account     `json:"items"`
+	Omitted           int           `json:"omitted,omitempty"`
+}
+
+type ProviderUse struct {
+	Provider     string   `json:"provider"`
+	ProviderName string   `json:"providerName"`
+	InUse        []string `json:"inUse"`
+	InUseBasis   string   `json:"inUseBasis"`
+	Router       string   `json:"servedByRouter,omitempty"`
+	Next         string   `json:"next,omitempty"`
+	NextState    string   `json:"nextState"`
+	NextBasis    string   `json:"nextBasis,omitempty"`
+	Skipped      []string `json:"skipped,omitempty"`
+	Text         string   `json:"text"`
 }
 
 type Switching struct {
@@ -218,6 +232,7 @@ type Account struct {
 	FailedRefreshText string          `json:"failedRefreshText,omitempty"`
 	Windows           []Window        `json:"windows"`
 	Loops             []string        `json:"loops"`
+	Use               string          `json:"use,omitempty"`
 	Warning           string          `json:"warning,omitempty"`
 	ReservePercent    int             `json:"reservePercent,omitempty"`
 	CanReauth         bool            `json:"canReauth"`

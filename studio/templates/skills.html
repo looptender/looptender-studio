@@ -9,7 +9,7 @@
 {{if $s.Incomplete}}
 <div class="partial-banner" role="status">
 <span class="partial-icon">{{template "icon" "warn"}}</span>
-<div class="partial-body"><span class="partial-title">Partial read</span><span class="partial-desc">{{if $s.Unread}}Not read: {{range $i, $f := $s.Unread}}{{if $i}} · {{end}}<span class="mono nowrap">{{$f}}</span>{{end}}. {{end}}Counts cover the folders that were read.</span></div>
+<div class="partial-body"><span class="partial-title">Partial Read</span><span class="partial-desc">{{if $s.Unread}}Not read: {{range $i, $f := $s.Unread}}{{if $i}} · {{end}}<span class="mono nowrap">{{$f}}</span>{{end}}. {{end}}Counts cover the folders that were read.</span></div>
 </div>
 {{end}}
 <div class="skills-toolbar">

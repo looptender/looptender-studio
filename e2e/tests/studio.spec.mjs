@@ -712,17 +712,17 @@ for (const scheme of ["light", "dark"]) {
     await expect(page.locator(".page-sub")).toHaveText("4 skills · 2 in several folders · 1 differ · 1 broken link");
     await expect(page.locator(".skill .skill-name")).toHaveText(["changelog-entry", "deploy", "old-release", "review"]);
     const deploy = page.locator('.skill[data-skill="deploy"]');
-    await expect(deploy.locator(".chip")).toHaveText(["2 folders · contents differ"]);
+    await expect(deploy.locator(".chip")).toHaveText(["2 Folders · Contents Differ"]);
     await expect(deploy.locator(".skill-where")).toHaveText("~/.claude/skills · ~/.agents/skills");
-    await expect(page.locator('.skill[data-skill="review"] .chip')).toHaveText(["2 folders · identical"]);
+    await expect(page.locator('.skill[data-skill="review"] .chip')).toHaveText(["2 Folders · Identical"]);
     await deploy.locator("a.skill-row").click();
     const detail = page.locator(".skills-detail");
     await expect(detail.locator("#skill-detail-title")).toHaveText("deploy");
     await expect(detail.locator(".skill-detail-meta")).toHaveText("In 2 folders · 2 harnesses");
-    await expect(detail.locator(".digest-summary")).toHaveText("Contents differ · newest in ~/.claude/skills");
+    await expect(detail.locator(".digest-summary")).toHaveText("Contents Differ · Newest in ~/.claude/skills");
     await expect(detail.locator(".skill-copy-folder")).toHaveText(["~/.claude/skills", "~/.agents/skills"]);
     await expect(detail.locator(".skill-copy-item").first().locator(".chip")).toHaveText("Newest");
-    await expect(detail.locator(".skill-copy-meta").first()).toHaveText("Claude Code · Your folder · Modified 2d ago · Differs");
+    await expect(detail.locator(".skill-copy-meta").first()).toHaveText("Claude Code · Your Folder · Modified 2d ago · Differs");
     expect(await detail.innerText()).not.toContain("sha256");
     await detail.locator(".skill-copy-meta button").first().click();
     await expect(page.locator(".note-pop:popover-open")).toHaveText("Content hash sha256:3f2a9c0d41be, from SKILL.md only.");
@@ -731,7 +731,7 @@ for (const scheme of ["light", "dark"]) {
     await page.keyboard.press("Enter");
     await expect(page.locator(".note-pop:popover-open")).toContainText("Being in a folder does not prove a harness loads the skill.");
     await page.keyboard.press("Escape");
-    await expect(page.locator('.skill[data-skill="old-release"] .chip.warn')).toHaveText("1 broken link");
+    await expect(page.locator('.skill[data-skill="old-release"] .chip.warn')).toHaveText("1 Broken Link");
     expect(await page.locator("main").innerText()).not.toMatch(/Variant|digest|copies differ|sha256/);
     await expect(page.locator("main [data-action], main [data-account-action], main form[method='post']")).toHaveCount(0);
     await noViolations(page);
@@ -739,7 +739,7 @@ for (const scheme of ["light", "dark"]) {
 
     await page.locator('.skill[data-skill="review"] a.skill-row').click();
     await expect(detail.locator("#skill-detail-title")).toHaveText("review");
-    await expect(detail.locator(".digest-summary")).toHaveText("Identical in 2 folders");
+    await expect(detail.locator(".digest-summary")).toHaveText("Identical in 2 Folders");
     await expect(detail.locator(".skill-copy-meta button")).toHaveText(["Identical", "Identical"]);
     await expect(detail.locator(".skill-copy-folder")).toHaveText(["~/.codex/skills", "example-app/.claude/skills"]);
 
@@ -747,7 +747,7 @@ for (const scheme of ["light", "dark"]) {
     await expect(page).toHaveURL(/skills\?filter=differing$/);
     await expect(page.locator(".skill .skill-name")).toHaveText(["deploy"]);
 
-    await page.locator(".skills-filters a", { hasText: "In several folders" }).click();
+    await page.locator(".skills-filters a", { hasText: "In Several Folders" }).click();
     await expect(page).toHaveURL(/skills\?filter=multiple$/);
     await expect(page.locator(".skill .skill-name")).toHaveText(["deploy", "review"]);
 
