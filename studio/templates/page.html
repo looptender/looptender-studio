@@ -47,6 +47,11 @@
 <details id="review-details" class="review-details" hidden><summary>Details</summary><ul id="review-details-lines" class="review-lines"></ul></details>
 <p id="review-presence" class="review-presence" role="note" hidden></p>
 <div id="review-reauth" class="reauth-box" hidden></div>
+<form id="review-remedy" class="review-remedy" novalidate hidden>
+<label for="review-remedy-name" id="review-remedy-label">Account name</label>
+<input id="review-remedy-name" name="label" type="text" maxlength="120" autocomplete="off" spellcheck="false">
+<button type="submit" class="btn" id="review-remedy-go">Add this computer's default Claude Code login as an account</button>
+</form>
 <p id="review-result" class="review-result" role="status"></p>
 <div class="dialog-actions">
 <button type="button" class="btn" id="review-cancel">Cancel</button>

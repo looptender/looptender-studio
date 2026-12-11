@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,6 +37,7 @@ type pending struct {
 	reserveBefore int
 	reserveAfter  int
 	defaultBefore bool
+	label         string
 	workNew       *pendingWorkNew
 }
 
@@ -47,6 +49,8 @@ type Core struct {
 	defaultRouteOrder   bool
 	switching           bool
 	routerService       bool
+	defaultLoginMissing bool
+	defaultLoginOutside bool
 	accountsRevision    int
 	form                string
 	nextForm            int
@@ -112,6 +116,8 @@ func (c *Core) Reset() {
 	c.defaultRouteOrder = false
 	c.switching = false
 	c.routerService = false
+	c.defaultLoginMissing = false
+	c.defaultLoginOutside = false
 	c.accountsRevision = 0
 	c.form = "form-session-1"
 	c.revisions = map[string]int{}
@@ -686,7 +692,20 @@ func parseAccountAction(body json.RawMessage, isPrepare bool) (studio.AccountAct
 	if err := json.Unmarshal(body, &req); err != nil {
 		return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "The body is not an account action."}
 	}
+	if req.Label != "" && !(isPrepare && req.Action == "add_default_login") {
+		return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Only add_default_login takes a label."}
+	}
 	switch req.Action {
+	case "add_to_router_set":
+		if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
+			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid add_to_router_set request."}
+		}
+		return req, nil
+	case "add_default_login":
+		if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil || (isPrepare && req.Label == "") {
+			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid add_default_login request."}
+		}
+		return req, nil
 	case "set_default_route_order", "set_subscription_switching":
 		if isPrepare {
 			if req.Enabled == nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
@@ -780,6 +799,12 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 		if c.switching == want {
 			return refused("unchanged", "Subscription switching is already in that state. Nothing was changed.", false)
 		}
+		if want && c.defaultLoginOutside {
+			return refused("needs_router_set", "Not turned on yet: the account example-default holds this computer's default Claude Code login but is not in the router's set; add it to the set from the switch. Nothing was changed.", false)
+		}
+		if want && c.defaultLoginMissing {
+			return refused("needs_default_login", "Not turned on yet: this computer's default Claude Code login (the example directory) is not an account yet, so its sessions have no home to come back to; add it as an account from the switch. Nothing was changed.", false)
+		}
 		p.enabled = want
 		if want {
 			title, confirm = "Turn on subscription switching?", "Turn on"
@@ -797,6 +822,40 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 				{{T: "Sessions go back to their own subscription at once."}},
 				{{T: "The router service stays installed and idle, so turning switching on again needs no setup."}},
 			}
+		}
+	case "add_default_login":
+		if !c.person {
+			return refused("refused", "Only a person can add an account for subscription switching. Nothing was changed.", false)
+		}
+		if !c.defaultLoginMissing {
+			return refused("refused", "Switching no longer needs this. Turn the switch on again to see what it needs. Nothing was changed.", false)
+		}
+		if strings.TrimSpace(req.Label) != req.Label || len(req.Label) > 120 {
+			return refused("name_refused", "Give the account a name: plain text of at most 120 bytes (a letter outside English can take two to four), with no space at either end. Nothing was changed.", false)
+		}
+		for _, a := range c.accounts {
+			if a.Label == req.Label {
+				return refused("name_refused", "Another account is already named "+req.Label+". Choose another name. Nothing was changed.", false)
+			}
+		}
+		p.label = req.Label
+		title, confirm = "Add this computer's default Claude Code login as an account?", "Add account"
+		lines = [][]studio.TextPart{
+			{{T: "Adds a Claude Code account named " + req.Label + " for this computer's default login, with CLAUDE_CONFIG_DIR unset (selection inherited)."}},
+			{{T: "Reads no credential and signs nothing in."}},
+			{{T: "Switching stays off. Next, the review for turning it on opens."}},
+		}
+	case "add_to_router_set":
+		if !c.person {
+			return refused("refused", "Only a person can add an account for subscription switching. Nothing was changed.", false)
+		}
+		if !c.defaultLoginOutside {
+			return refused("refused", "Switching no longer needs this. Turn the switch on again to see what it needs. Nothing was changed.", false)
+		}
+		title, confirm = "Add this account to the router's set?", "Add to the set"
+		lines = [][]studio.TextPart{
+			{{T: "Adds example-default to the router's set, so switching can bring this computer's default Claude Code sessions back to it."}},
+			{{T: "Switching stays off. Next, the review for turning it on opens."}},
 		}
 	case "set_account_order":
 		if !c.person {
@@ -1006,6 +1065,22 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 	text := ""
 	var connect *studio.AccountConnect
 	switch req.Action {
+	case "add_default_login":
+		if !c.person {
+			c.mu.Unlock()
+			return refused("refused", "Only a person can add an account for subscription switching. Nothing was changed.", false)
+		}
+		c.defaultLoginMissing = false
+		c.accountsRevision++
+		text = "Added " + p.label + " as this computer's default Claude Code login."
+	case "add_to_router_set":
+		if !c.person {
+			c.mu.Unlock()
+			return refused("refused", "Only a person can add an account for subscription switching. Nothing was changed.", false)
+		}
+		c.defaultLoginOutside = false
+		c.accountsRevision++
+		text = "Added example-default to the router's set."
 	case "set_subscription_switching":
 		if !c.person {
 			c.mu.Unlock()
@@ -1292,7 +1367,25 @@ func (c *Core) Advance() {
 	c.broadcast()
 }
 
+func (c *Core) SetDefaultLoginMissing(missing bool) {
+	c.mu.Lock()
+	c.defaultLoginMissing = missing
+	c.mu.Unlock()
+}
+
+func (c *Core) SetDefaultLoginOutsideSet(outside bool) {
+	c.mu.Lock()
+	c.defaultLoginOutside = outside
+	c.mu.Unlock()
+}
+
 func (c *Core) switchingPart() *studio.Switching {
+	if c.defaultLoginOutside && !c.switching {
+		return &studio.Switching{Text: "Off. To turn it on: the account example-default holds this computer's default Claude Code login but is not in the router's set; add it to the set from the switch."}
+	}
+	if c.defaultLoginMissing && !c.switching {
+		return &studio.Switching{Text: "Off. To turn it on: this computer's default Claude Code login (the example directory) is not an account yet, so its sessions have no home to come back to; add it as an account from the switch."}
+	}
 	if c.switching {
 		return &studio.Switching{On: true, Available: true, Text: "On for Claude Code sessions in the example directory. Order: claude-a, claude-b."}
 	}

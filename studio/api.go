@@ -277,6 +277,7 @@ type AccountActionRequest struct {
 	IDs            []string `json:"ids,omitempty"`
 	Account        string   `json:"account,omitempty"`
 	ReservePercent *int     `json:"reservePercent,omitempty"`
+	Label          string   `json:"label,omitempty"`
 }
 
 type AccountRefreshRequest struct {

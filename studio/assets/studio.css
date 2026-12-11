@@ -1916,6 +1916,7 @@ dialog h2 {
 }
 
 .review-result[data-outcome="refused"],
+.review-result[data-outcome="name_refused"],
 .review-result[data-outcome="failed"],
 .review-result[data-outcome="error"] {
   background: var(--warn-soft);
@@ -3813,6 +3814,30 @@ table.accounts tbody tr:hover .ghost-refresh,
   background: var(--warn-soft);
   border-color: var(--warn);
   color: var(--warn);
+}
+
+.review-remedy {
+  margin-top: var(--space-3);
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--bg-quiet);
+  display: grid;
+  gap: 8px;
+}
+
+.review-remedy[hidden],
+.review-remedy [hidden] {
+  display: none;
+}
+
+.review-remedy input {
+  font: inherit;
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--bg);
+  color: inherit;
 }
 
 .reauth-box {
