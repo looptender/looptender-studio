@@ -22,6 +22,7 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 | `POST /fixture/advance` | move usage on by half an hour of burn |
 | `POST /fixture/person?value=false` | treat the session as not a person's, so resume is refused |
 | `POST /fixture/touch?key=k-site` | change a loop's control record, so an open review must be redone |
+| `POST /fixture/move-check?key=k-api&outcome=moved` | stand in for the loop's next check taking a waiting move: `moved`, `not_moved`, `held`, `failed` or `refused` |
 | `POST /fixture/reauth-complete?attempt=<id>` | finish a pending Re-auth sign-in successfully |
 | `POST /fixture/reauth-fail?attempt=<id>&reason=<reason>` | fail a pending Re-auth sign-in with that reason |
 

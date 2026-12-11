@@ -95,7 +95,9 @@ function swapBoard(html, force = false) {
   const active = document.activeElement;
   let focusKey = null;
   if (active && board.contains(active)) {
-    if (active.dataset.key) {
+    if (active.dataset.key && active.dataset.route) {
+      focusKey = `[data-key="${CSS.escape(active.dataset.key)}"][data-route="${CSS.escape(active.dataset.route)}"]`;
+    } else if (active.dataset.key) {
       focusKey = `[data-key="${CSS.escape(active.dataset.key)}"][data-action="${CSS.escape(active.dataset.action || "")}"]`;
     } else if (active.matches("[data-account-refresh]") && active.dataset.accountId) {
       focusKey = `[data-account-refresh][data-account-id="${CSS.escape(active.dataset.accountId)}"]`;
@@ -379,6 +381,7 @@ const reviewActionTitles = {
   unarchive: "Unignore",
   own: "Pin to own list",
   follow_standard: "Follow default order",
+  move: "Move",
 };
 
 function reviewParts() {
@@ -598,7 +601,7 @@ async function prepare() {
         ? review.prepareBody
         : review.scope === "accounts"
           ? { action: review.action, ...(review.payload || {}) }
-          : { action: review.action };
+          : { action: review.action, ...(review.payload || {}) };
     const reply = await post(preparePath, prepareBody, info.form);
     if (reply.preview) {
       review.preview = reply.preview;
@@ -743,7 +746,9 @@ async function confirmChange() {
     const confirmBody =
       review.scope === "proposal"
         ? review.confirmBody
-        : { action: review.action };
+        : review.scope === "loop"
+          ? { action: review.action, ...(review.payload || {}) }
+          : { action: review.action };
     const reply = await post(
       confirmPath,
       confirmBody,
@@ -792,7 +797,7 @@ function openReview(button) {
   review.loop = button.dataset.loop || "";
   review.internalName = button.dataset.internalName || "";
   review.title = "";
-  review.payload = null;
+  review.payload = button.dataset.route ? { route: button.dataset.route } : null;
   review.preparePath = "";
   review.confirmPath = "";
   review.prepareBody = null;

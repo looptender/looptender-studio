@@ -297,6 +297,11 @@ func (c *Core) Controls() http.Handler {
 		case "default-login":
 			c.SetDefaultLoginMissing(r.URL.Query().Get("value") == "missing")
 			c.SetDefaultLoginOutsideSet(r.URL.Query().Get("value") == "outside-set")
+		case "move-check":
+			if err := c.SettleMove(r.URL.Query().Get("key"), r.URL.Query().Get("outcome")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
 		case "touch":
 			if err := c.Touch(r.URL.Query().Get("key")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)

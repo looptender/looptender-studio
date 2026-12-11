@@ -39,10 +39,13 @@ type pending struct {
 	defaultBefore bool
 	label         string
 	workNew       *pendingWorkNew
+	route         string
+	replaces      string
 }
 
 type Core struct {
 	mu                  sync.Mutex
+	moveRoutes          map[string]string
 	now                 func() time.Time
 	person              bool
 	changes             string
@@ -121,6 +124,7 @@ func (c *Core) Reset() {
 	c.accountsRevision = 0
 	c.form = "form-session-1"
 	c.revisions = map[string]int{}
+	c.moveRoutes = map[string]string{}
 	c.pending = map[string]pending{}
 	c.accounts = []studio.Account{
 		{
@@ -207,6 +211,7 @@ func (c *Core) Reset() {
 			Key: "k-api", Name: "Example API · Coordinator", InternalName: "example-api", Project: "example-api", NameSource: "display_name", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
 			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-opus-5-5", CheckedAt: at(now.Add(-time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, RouteMode: "standard", RouteCan: []string{"own"}, Sends: &studio.Sends{Used: 59, Max: 200}, Account: "claude-a",
+			MoveTo: []studio.MoveTarget{{ID: "claude-b-thread", Mode: "new_thread"}, {ID: "claude-in-place", Mode: "in_place"}, {ID: "codex-headless", Mode: "own_session"}},
 			Limits: []studio.LoopLimit{
 				{Label: "Send allowance", Phrase: "59 of 200 used", Used: i64(59), Max: i64(200), Effect: "Stops sending when reached."},
 				{Label: "Context handoff threshold", Phrase: "110k of 160k tokens", Used: i64(110000), Max: i64(160000)},
@@ -239,7 +244,9 @@ func (c *Core) Reset() {
 			Key: "k-docs", Name: "example-docs", InternalName: "example-docs", NameSource: "slug", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
 			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-4 * time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, RouteMode: "own", RouteCan: []string{"follow_standard"}, Sends: &studio.Sends{Used: 186, Max: 200}, Account: "claude-a",
-			Lanes: noLanes,
+			MoveTo:      []studio.MoveTarget{{ID: "codex-headless", Mode: "own_session"}},
+			MoveOutcome: &studio.MoveOutcome{Route: "codex-headless", Outcome: "refused", Text: "the network is down, so the move to codex-headless was dropped", At: now.Add(-12 * time.Minute)},
+			Lanes:       noLanes,
 		},
 		{
 			Key: "k-site", Name: "example-site COORDINATOR", InternalName: "example-site-coordinator-2", Project: "example-site", NameSource: "display_name", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Its own thread asked for a person.",
@@ -251,7 +258,8 @@ func (c *Core) Reset() {
 			Key: "k-held", Name: "Example held", InternalName: "example-held", NameSource: "display_name", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Held by a person.",
 			NeedsYou: true, Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-3 * time.Minute)), Supervisor: "not_asked",
 			Can: []string{"resume", "stop"}, RouteMode: "own", RouteCan: []string{"follow_standard"}, Account: "claude-b",
-			Lanes: noLanes,
+			MoveTo: []studio.MoveTarget{{ID: "codex-headless", Mode: "own_session"}},
+			Lanes:  noLanes,
 		},
 		{
 			Key: "k-batch", Name: "Nightly report", InternalName: "example-batch", NameSource: "display_name", State: "waiting_on_limit", Phrase: "Waiting on a limit", Reason: "The provider reported a rate limit; the next try is scheduled.",
@@ -400,16 +408,24 @@ func (c *Core) loopIndex(key string) int {
 	return slices.IndexFunc(c.loops, func(l studio.Loop) bool { return l.Key == key })
 }
 
-func parseAction(body json.RawMessage) (string, error) {
+func parseAction(body json.RawMessage) (string, string, error) {
 	var req studio.ActionRequest
 	if err := json.Unmarshal(body, &req); err != nil {
-		return "", &Refusal{Status: http.StatusBadRequest, Text: "The body is not an action."}
+		return "", "", &Refusal{Status: http.StatusBadRequest, Text: "The body is not an action."}
 	}
 	switch req.Action {
+	case "move":
+		if req.Route == "" || req.Route == "primary" || len(req.Route) > 128 {
+			return "", "", &Refusal{Status: http.StatusBadRequest, Text: "refused"}
+		}
+		return req.Action, req.Route, nil
 	case "pause", "stop", "resume", "own", "follow_standard", "archive", "unarchive", "ignore", "unignore":
-		return req.Action, nil
+		if req.Route != "" {
+			return "", "", &Refusal{Status: http.StatusBadRequest, Text: "Only move takes a route."}
+		}
+		return req.Action, "", nil
 	}
-	return "", &Refusal{Status: http.StatusBadRequest, Text: "Unknown action."}
+	return "", "", &Refusal{Status: http.StatusBadRequest, Text: "Unknown action."}
 }
 
 func reply(r studio.ChangeReply) (json.RawMessage, error) {
@@ -434,7 +450,7 @@ var verbs = map[string]string{
 }
 
 func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMessage, form string) (json.RawMessage, error) {
-	action, err := parseAction(body)
+	action, route, err := parseAction(body)
 	if err != nil {
 		return nil, err
 	}
@@ -442,6 +458,9 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 	defer c.mu.Unlock()
 	if form != c.form {
 		return nil, &Refusal{Status: http.StatusForbidden, Text: "The form value does not belong to this session."}
+	}
+	if action == "move" {
+		return c.prepareMove(key, route)
 	}
 	if key == "all" {
 		if action != "pause" && action != "stop" {
@@ -577,7 +596,7 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 }
 
 func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMessage, form string) (json.RawMessage, error) {
-	action, err := parseAction(body)
+	action, route, err := parseAction(body)
 	if err != nil {
 		return nil, err
 	}
@@ -587,6 +606,14 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 	if !ok {
 		c.mu.Unlock()
 		return refused("review_again", "This review was already used or has expired.", true)
+	}
+	if action == "move" || p.action == "move" {
+		out, err := c.confirmMove(key, route, action, p)
+		c.mu.Unlock()
+		if err == nil {
+			c.broadcast()
+		}
+		return out, err
 	}
 	if p.key != key || p.action != action {
 		c.mu.Unlock()

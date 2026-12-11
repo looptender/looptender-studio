@@ -174,6 +174,9 @@ type LoopView struct {
 	RouteMode      string
 	RouteModeLabel string
 	RouteActions   []ActionView
+	MoveTargets    []MoveTargetView
+	MoveWaiting    *MoveWaitingView
+	MoveOutcome    *MoveOutcomeView
 	Account        Cell
 	State          Cell
 	Cadence        []string
@@ -192,6 +195,72 @@ type LoopView struct {
 	Omitted        int
 	Actions        []ActionView
 	Selected       bool
+}
+
+type MoveTargetView struct {
+	ID        string
+	ModeLabel string
+	Loop      string
+}
+
+type MoveWaitingView struct {
+	Route string
+	Age   string
+}
+
+type MoveOutcomeView struct {
+	Route   string
+	Outcome string
+	Label   string
+	Class   string
+	Text    string
+	Age     string
+}
+
+var moveModeLabels = map[string]string{
+	"new_thread":  "Starts a new BB thread",
+	"in_place":    "Switches this thread in place",
+	"own_session": "Briefs its own session",
+}
+
+var moveOutcomeLabels = map[string][2]string{
+	"moved":     {"Moved", "good"},
+	"not_moved": {"Not moved", "calm"},
+	"held":      {"Held for you", "attn"},
+	"failed":    {"Failed", "warn"},
+	"refused":   {"Dropped", "calm"},
+}
+
+func buildMove(v *LoopView, l Loop, now time.Time) {
+	for _, t := range l.MoveTo {
+		label, ok := moveModeLabels[t.Mode]
+		if !ok || t.ID == "" {
+			continue
+		}
+		v.MoveTargets = append(v.MoveTargets, MoveTargetView{ID: t.ID, ModeLabel: label, Loop: l.Name})
+	}
+	if w := l.MoveWaiting; w != nil && w.Route != "" {
+		v.MoveWaiting = &MoveWaitingView{Route: w.Route, Age: age(now, w.RequestedAt)}
+	}
+	if o := l.MoveOutcome; o != nil {
+		if label, ok := moveOutcomeLabels[o.Outcome]; ok {
+			v.MoveOutcome = &MoveOutcomeView{Route: o.Route, Outcome: o.Outcome, Label: label[0], Class: label[1], Text: sentence(o.Text), Age: age(now, o.At)}
+		}
+	}
+}
+
+func sentence(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	r := []rune(text)
+	r[0] = unicode.ToUpper(r[0])
+	text = string(r)
+	if !strings.HasSuffix(text, ".") {
+		text += "."
+	}
+	return text
 }
 
 type Wakes struct {
@@ -928,6 +997,7 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 	if l.CheckedAt != nil {
 		v.Checked = Cell{Value: age(now, *l.CheckedAt)}
 	}
+	buildMove(&v, l, now)
 	if l.Sends != nil {
 		v.Wakes = &Wakes{Used: l.Sends.Used, Max: l.Sends.Max, Note: notes.note(wakesHint)}
 		if nearWakeCap(l.Sends) {

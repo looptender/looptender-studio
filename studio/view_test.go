@@ -750,3 +750,34 @@ func TestNeedsShowTheLoopsDisplayNameRouteAndNoteAge(t *testing.T) {
 		t.Errorf("selected = %+v, want the note's age", b.Selected)
 	}
 }
+
+func TestLoopMoveShowsTargetsWaitingAndOutcomeFromCore(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	l := Loop{Key: "k-example", Name: "Example", MoveTo: []MoveTarget{
+		{ID: "example-thread", Mode: "new_thread"},
+		{ID: "example-place", Mode: "in_place"},
+		{ID: "example-own", Mode: "own_session"},
+		{ID: "example-future", Mode: "teleport"},
+	}, MoveWaiting: &MoveWaiting{Route: "example-own", From: "primary", RequestedAt: now.Add(-2 * time.Minute)},
+		MoveOutcome: &MoveOutcome{Route: "example-place", Outcome: "failed", Text: "the move to example-place failed: [path] could not be written", At: now.Add(-5 * time.Minute)}}
+	v := buildLoop(l, nil, nil, now, &noteSet{})
+	if len(v.MoveTargets) != 3 || v.MoveTargets[0].ModeLabel != "Starts a new BB thread" || v.MoveTargets[1].ModeLabel != "Switches this thread in place" || v.MoveTargets[2].ModeLabel != "Briefs its own session" {
+		t.Fatalf("targets = %+v", v.MoveTargets)
+	}
+	if v.MoveWaiting == nil || v.MoveWaiting.Route != "example-own" || v.MoveWaiting.Age != "2m" {
+		t.Fatalf("waiting = %+v", v.MoveWaiting)
+	}
+	if o := v.MoveOutcome; o == nil || o.Label != "Failed" || o.Class != "warn" || o.Text != "The move to example-place failed: [path] could not be written." || o.Age != "5m" {
+		t.Fatalf("outcome = %+v", o)
+	}
+	for outcome, label := range map[string]string{"moved": "Moved", "not_moved": "Not moved", "held": "Held for you", "refused": "Dropped"} {
+		l.MoveOutcome = &MoveOutcome{Outcome: outcome, Text: "x", At: now}
+		if v := buildLoop(l, nil, nil, now, &noteSet{}); v.MoveOutcome == nil || v.MoveOutcome.Label != label {
+			t.Errorf("%s: %+v", outcome, v.MoveOutcome)
+		}
+	}
+	l.MoveOutcome = &MoveOutcome{Outcome: "unheard_of", Text: "x", At: now}
+	if v := buildLoop(l, nil, nil, now, &noteSet{}); v.MoveOutcome != nil {
+		t.Errorf("an unknown outcome is shown: %+v", v.MoveOutcome)
+	}
+}
