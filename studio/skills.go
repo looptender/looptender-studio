@@ -28,12 +28,15 @@ type Skills struct {
 }
 
 type SkillRoot struct {
-	Harness string `json:"harness"`
-	Scope   string `json:"scope"`
-	Project string `json:"project,omitempty"`
-	Folder  string `json:"folder,omitempty"`
-	Path    string `json:"path,omitempty"`
-	State   string `json:"state"`
+	Harness string   `json:"harness"`
+	Scope   string   `json:"scope"`
+	Project string   `json:"project,omitempty"`
+	Folder  string   `json:"folder,omitempty"`
+	Path    string   `json:"path,omitempty"`
+	State   string   `json:"state"`
+	Skills  int      `json:"skills"`
+	Skipped []string `json:"skipped,omitempty"`
+	Stopped string   `json:"stoppedAt,omitempty"`
 }
 
 type SkillGroup struct {
@@ -50,6 +53,7 @@ type SkillInstallation struct {
 	Scope       string     `json:"scope"`
 	Project     string     `json:"project,omitempty"`
 	Folder      string     `json:"folder,omitempty"`
+	Location    string     `json:"location,omitempty"`
 	Path        string     `json:"path,omitempty"`
 	State       string     `json:"state"`
 	Description string     `json:"description,omitempty"`
@@ -94,6 +98,7 @@ type SkillsView struct {
 	Summary    string
 	Incomplete bool
 	Unread     []string
+	Harnesses  []SkillHarnessView
 	Omitted    int
 	Filter     string
 	Query      string
@@ -103,6 +108,13 @@ type SkillsView struct {
 	Groups     []SkillGroupView
 	Selected   *SkillGroupView
 	Caveat     *Note
+}
+
+type SkillHarnessView struct {
+	Harness string
+	Value   string
+	Class   string
+	Note    *Note
 }
 
 type SkillFilterView struct {
@@ -186,10 +198,17 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 	v.Incomplete = s.Coverage != "complete_selected_scope"
 	for _, r := range s.Roots {
 		if r.State != "observed" && r.State != "missing" {
-			v.Unread = append(v.Unread, skillFolder(r.Folder, r.Harness, r.Scope, r.Project))
+			v.Unread = append(v.Unread, skillUnread(r))
 		}
 	}
 	notes := &noteSet{next: 2000}
+	v.Harnesses = skillHarnesses(s.Roots, notes)
+	found := 0
+	for _, r := range s.Roots {
+		if r.State != "missing" {
+			found++
+		}
+	}
 	v.Caveat = notes.note("Compares SKILL.md only, never the rest of the skill folder. Being in a folder does not prove a harness loads the skill.")
 	v.Omitted = s.Omitted
 	v.TotalCount = len(s.Skills)
@@ -265,8 +284,98 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 	if broken > 0 {
 		parts = append(parts, plural(broken, "broken link"))
 	}
+	if len(s.Roots) > 0 {
+		parts = append(parts, strconv.Itoa(found)+" of "+plural(len(s.Roots), "folder")+" found")
+	}
 	v.Summary = strings.Join(parts, " · ")
 	return v
+}
+
+var skillReasons = map[string]string{
+	"depth_limit":         "too deep",
+	"entry_limit":         "too many entries",
+	"unreadable":          "no permission",
+	"path_limit":          "path too long",
+	"changed_during_scan": "changed while read",
+}
+
+func skillReason(state string) string {
+	if r, ok := skillReasons[state]; ok {
+		return r
+	}
+	return words(state)
+}
+
+func skillUnread(r SkillRoot) string {
+	at := skillFolder(r.Folder, r.Harness, r.Scope, r.Project)
+	if r.Stopped != "" && r.Folder != "" {
+		at += "/" + r.Stopped
+	}
+	return at + " (" + skillReason(r.State) + ")"
+}
+
+func skillRootDetail(r SkillRoot) string {
+	at := skillFolder(r.Folder, r.Harness, r.Scope, r.Project)
+	var d string
+	switch {
+	case r.State == "missing":
+		d = "missing"
+	case r.State != "observed":
+		d = plural(r.Skills, "skill") + ", partial: " + skillReason(r.State)
+		if r.Stopped != "" {
+			d += " at " + r.Stopped
+		}
+	case r.Skills == 0:
+		d = "empty"
+	default:
+		d = plural(r.Skills, "skill")
+	}
+	if len(r.Skipped) > 0 {
+		d += ", skipped " + strings.Join(r.Skipped, ", ")
+	}
+	return at + ": " + d
+}
+
+func skillHarnesses(roots []SkillRoot, notes *noteSet) []SkillHarnessView {
+	type acc struct {
+		skills, found int
+		partial       bool
+		detail        []string
+	}
+	order := []string{}
+	by := map[string]*acc{}
+	for _, r := range roots {
+		a := by[r.Harness]
+		if a == nil {
+			a = &acc{}
+			by[r.Harness] = a
+			order = append(order, r.Harness)
+		}
+		a.skills += r.Skills
+		if r.State != "missing" {
+			a.found++
+		}
+		if r.State != "observed" && r.State != "missing" {
+			a.partial = true
+		}
+		a.detail = append(a.detail, skillRootDetail(r))
+	}
+	out := []SkillHarnessView{}
+	for _, h := range order {
+		a := by[h]
+		hv := SkillHarnessView{Harness: h, Value: strconv.Itoa(a.skills), Class: ""}
+		switch {
+		case a.partial:
+			hv.Value, hv.Class = hv.Value+" · partial", "warn"
+		case a.found == 0:
+			hv.Value, hv.Class = "missing", "muted"
+		case a.skills == 0:
+			hv.Class = "muted"
+		}
+		hv.Note = notes.note(strings.Join(a.detail, " · "))
+		out = append(out, hv)
+	}
+	return out
 }
 
 func skillGroupView(g SkillGroup, filter, query string, now time.Time, notes *noteSet) SkillGroupView {
@@ -305,6 +414,7 @@ func skillGroupView(g SkillGroup, filter, query string, now time.Time, notes *no
 		}
 	}
 	seenWhere := map[string]bool{}
+	locations := map[string]bool{}
 	harnesses := map[string]bool{}
 	searchParts := []string{g.Name}
 	for i, in := range g.Installations {
@@ -315,6 +425,8 @@ func skillGroupView(g SkillGroup, filter, query string, now time.Time, notes *no
 			searchParts = append(searchParts, folder, in.Harness)
 		}
 		harnesses[in.Harness] = true
+		location := firstNonEmpty(in.Location, folder)
+		locations[location] = true
 		if gv.Description == "" {
 			gv.Description = in.Description
 		}
@@ -326,7 +438,7 @@ func skillGroupView(g SkillGroup, filter, query string, now time.Time, notes *no
 			description = ""
 		}
 		c := SkillCopyView{
-			Folder:      folder,
+			Folder:      location,
 			Harness:     in.Harness,
 			Scope:       skillScopeLabel(in),
 			Path:        in.Path,
@@ -345,9 +457,9 @@ func skillGroupView(g SkillGroup, filter, query string, now time.Time, notes *no
 		gv.Copies = append(gv.Copies, c)
 	}
 	gv.HarnessCount = len(harnesses)
-	gv.Meta = "In " + plural(len(seenWhere), "folder") + " · " + plural(gv.HarnessCount, "harness")
+	gv.Meta = "In " + plural(len(locations), "folder") + " · " + plural(gv.HarnessCount, "harness")
 	if gv.HarnessCount != 1 {
-		gv.Meta = "In " + plural(len(seenWhere), "folder") + " · " + strconv.Itoa(gv.HarnessCount) + " harnesses"
+		gv.Meta = "In " + plural(len(locations), "folder") + " · " + strconv.Itoa(gv.HarnessCount) + " harnesses"
 	}
 	switch {
 	case g.Conflict && newest >= 0:

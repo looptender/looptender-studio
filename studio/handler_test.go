@@ -241,7 +241,7 @@ func TestEachSectionHasItsPage(t *testing.T) {
 		"/memory":              {"private · loopback", "Re-check codex-a", "Confirm on your device · nothing changed", "Recent decisions", "MEMORY.md"},
 		"/?loop=k-api":         {`class="loop-detail"`, "Wakes used <strong>59</strong> of 200", "it stops at the cap", `data-action="pause"`},
 		"/board?view=accounts": {`id="board-meta"`, "Runs out"},
-		"/skills":              {"4 skills · 2 in several folders · 1 differ · 1 broken link", "2 Folders · Contents Differ", `<span class="nowrap">~/.claude/skills</span> · <span class="nowrap">~/.agents/skills</span>`, "example-app/.claude/skills", "Content hash sha256:3f2a9c0d41be, from SKILL.md only.", "Your Folder", "read-only"},
+		"/skills":              {"5 skills · 3 in several folders · 1 differ · 1 broken link · 6 of 8 folders found", "2 Folders · Contents Differ", `<span class="nowrap">~/.claude/skills</span> · <span class="nowrap">~/.agents/skills</span>`, "example-app/.claude/skills", "Content hash sha256:3f2a9c0d41be, from SKILL.md only.", "Your Folder", "read-only"},
 	}
 	for path, wants := range cases {
 		body := get(t, h, path).Body.String()
@@ -789,6 +789,7 @@ func (partialSkills) Skills(context.Context, bool) (json.RawMessage, error) {
 			{Harness: "Gemini", Scope: "user", Folder: "~/.gemini/skills", State: "missing"},
 			{Harness: "Codex", Scope: "user", Folder: "~/.codex/skills", State: "unreadable"},
 			{Harness: "Agents", Scope: "project", Project: "example-app", State: "changed_during_scan"},
+			{Harness: "Grok Build", Scope: "user", Folder: "~/.cursor/skills", State: "depth_limit", Skills: 2, Stopped: "team/aaaaaaaa…/deep"},
 		},
 		Skills: []studio.SkillGroup{}})
 }
@@ -799,12 +800,37 @@ func TestPartialSkillsReadNamesTheFoldersNotRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := get(t, studio.New(partialSkills{brokenBackend{snapshot: raw}}), "/skills").Body.String()
-	want := `Not read: <span class="mono nowrap">~/.codex/skills</span> · <span class="mono nowrap">Agents · example-app</span>.`
+	want := `Not read: <span class="mono nowrap">~/.codex/skills (no permission)</span> · <span class="mono nowrap">Agents · example-app (changed while read)</span> · <span class="mono nowrap">~/.cursor/skills/team/aaaaaaaa…/deep (too deep)</span>.`
 	if !strings.Contains(body, want) {
-		t.Errorf("the partial read does not name the folders not read")
+		t.Errorf("the partial read does not name the folders not read and why")
 	}
-	if strings.Contains(body, "~/.gemini/skills") {
+	if strings.Contains(body, "Not read: <span class=\"mono nowrap\">~/.gemini/skills") || strings.Contains(body, "· <span class=\"mono nowrap\">~/.gemini/skills") {
 		t.Error("a folder that does not exist is named as not read")
+	}
+	for _, chip := range []string{`Claude Code <b>0</b>`, `Gemini <b>missing</b>`, `Codex <b>0 · partial</b>`, `Grok Build <b>2 · partial</b>`} {
+		if !strings.Contains(body, chip) {
+			t.Errorf("harness chips lack %q", chip)
+		}
+	}
+	if !strings.Contains(body, "~/.cursor/skills: 2 skills, partial: too deep at team/aaaaaaaa…/deep") || !strings.Contains(body, "~/.gemini/skills: missing") || !strings.Contains(body, "~/.claude/skills: empty") {
+		t.Error("harness tooltips do not say what each folder held")
+	}
+}
+
+func TestSkillsHarnessChipsAndCopiesInOneFolderAreToldApart(t *testing.T) {
+	body := get(t, studio.New(fixturecore.New(nil)), "/skills?skill=pdf").Body.String()
+	for _, want := range []string{
+		`Claude Code <b>5</b>`, `Gemini <b>missing</b>`, `Grok Build <b>missing</b>`, `Copilot <b>0</b>`,
+		"~/.claude/skills: 3 skills, skipped .trash",
+		"~/.copilot/skills: empty",
+		"6 of 8 folders found",
+		`<span class="skill-copy-folder mono">~/.claude/skills/synced/aaaaaaaa…</span>`,
+		`<span class="skill-copy-folder mono">~/.claude/skills/synced/bbbbbbbb…</span>`,
+		"In 2 folders · 1 harness",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("skills page lacks %q", want)
+		}
 	}
 }
 

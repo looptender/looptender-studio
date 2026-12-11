@@ -20,18 +20,25 @@ func (c *Core) Skills(_ context.Context, identifiers bool) (json.RawMessage, err
 		at := now.Add(-modified)
 		return studio.SkillInstallation{Harness: harness, Scope: scope, Project: project, Folder: folder, Path: path(p), State: "observed", Description: description, Digest: digest, ModifiedAt: &at}
 	}
+	synced := func(in studio.SkillInstallation, location string) studio.SkillInstallation {
+		in.Location = location
+		return in
+	}
+	pdf := "Fill and read example forms."
 	deploy := "Ship the example app to its staging host and check the health page."
 	review := "Review a pull request in two passes: correctness, then wording."
 	s := studio.Skills{
 		SchemaVersion: studio.SchemaVersion, ReadAt: now, Coverage: "complete_selected_scope", Discovery: "not_verified",
 		Ownership: "unknown", Comparison: "skill_md_bytes_only", Identifiers: identifiers,
 		Roots: []studio.SkillRoot{
-			{Harness: "Claude Code", Scope: "user", Folder: "~/.claude/skills", Path: path("~/.claude/skills"), State: "observed"},
-			{Harness: "Codex", Scope: "user", Folder: "~/.codex/skills", Path: path("~/.codex/skills"), State: "observed"},
+			{Harness: "Claude Code", Scope: "user", Folder: "~/.claude/skills", Path: path("~/.claude/skills"), State: "observed", Skills: 3, Skipped: []string{".trash"}},
+			{Harness: "Codex", Scope: "user", Folder: "~/.codex/skills", Path: path("~/.codex/skills"), State: "observed", Skills: 1},
 			{Harness: "Gemini", Scope: "user", Folder: "~/.gemini/skills", Path: path("~/.gemini/skills"), State: "missing"},
-			{Harness: "Antigravity", Scope: "user", Folder: "~/.gemini/antigravity-cli/skills", Path: path("~/.gemini/antigravity-cli/skills"), State: "observed"},
-			{Harness: "Agents", Scope: "user", Folder: "~/.agents/skills", Path: path("~/.agents/skills"), State: "observed"},
-			{Harness: "Claude Code", Scope: "project", Project: "example-app", Folder: "example-app/.claude/skills", Path: path("/work/example-app/.claude/skills"), State: "observed"},
+			{Harness: "Antigravity", Scope: "user", Folder: "~/.gemini/antigravity-cli/skills", Path: path("~/.gemini/antigravity-cli/skills"), State: "observed", Skills: 1},
+			{Harness: "Agents", Scope: "user", Folder: "~/.agents/skills", Path: path("~/.agents/skills"), State: "observed", Skills: 1},
+			{Harness: "Grok Build", Scope: "user", Folder: "~/.cursor/skills", Path: path("~/.cursor/skills"), State: "missing"},
+			{Harness: "Copilot", Scope: "user", Folder: "~/.copilot/skills", Path: path("~/.copilot/skills"), State: "observed"},
+			{Harness: "Claude Code", Scope: "project", Project: "example-app", Folder: "example-app/.claude/skills", Path: path("/work/example-app/.claude/skills"), State: "observed", Skills: 2},
 		},
 		Skills: []studio.SkillGroup{
 			{Name: "changelog-entry", NameDeclared: true, Installations: []studio.SkillInstallation{
@@ -43,6 +50,10 @@ func (c *Core) Skills(_ context.Context, identifiers bool) (json.RawMessage, err
 			}},
 			{Name: "old-release", NameDeclared: false, Broken: 1, Installations: []studio.SkillInstallation{
 				{Harness: "Antigravity", Scope: "user", Folder: "~/.gemini/antigravity-cli/skills", Path: path("~/.gemini/antigravity-cli/skills/old-release"), State: "broken_link", LinkTarget: path("/archive/old-release")},
+			}},
+			{Name: "pdf", NameDeclared: true, Duplicate: true, Installations: []studio.SkillInstallation{
+				synced(install("Claude Code", "user", "", "~/.claude/skills", "~/.claude/skills/synced/aaaaaaaa-1111-2222-3333-444444444444/pdf/SKILL.md", pdf, "sha256:0c7d2e9a5f13", 3*24*time.Hour), "~/.claude/skills/synced/aaaaaaaa…"),
+				synced(install("Claude Code", "user", "", "~/.claude/skills", "~/.claude/skills/synced/bbbbbbbb-1111-2222-3333-444444444444/pdf/SKILL.md", pdf, "sha256:0c7d2e9a5f13", 3*24*time.Hour), "~/.claude/skills/synced/bbbbbbbb…"),
 			}},
 			{Name: "review", NameDeclared: true, Duplicate: true, Installations: []studio.SkillInstallation{
 				install("Codex", "user", "", "~/.codex/skills", "~/.codex/skills/review/SKILL.md", review, "sha256:b81f60c2e7a3", 5*24*time.Hour),
