@@ -31,6 +31,7 @@ type SkillRoot struct {
 	Harness string `json:"harness"`
 	Scope   string `json:"scope"`
 	Project string `json:"project,omitempty"`
+	Folder  string `json:"folder,omitempty"`
 	Path    string `json:"path,omitempty"`
 	State   string `json:"state"`
 }
@@ -45,14 +46,16 @@ type SkillGroup struct {
 }
 
 type SkillInstallation struct {
-	Harness     string `json:"harness"`
-	Scope       string `json:"scope"`
-	Project     string `json:"project,omitempty"`
-	Path        string `json:"path,omitempty"`
-	State       string `json:"state"`
-	Description string `json:"description,omitempty"`
-	Digest      string `json:"digest,omitempty"`
-	LinkTarget  string `json:"linkTarget,omitempty"`
+	Harness     string     `json:"harness"`
+	Scope       string     `json:"scope"`
+	Project     string     `json:"project,omitempty"`
+	Folder      string     `json:"folder,omitempty"`
+	Path        string     `json:"path,omitempty"`
+	State       string     `json:"state"`
+	Description string     `json:"description,omitempty"`
+	Digest      string     `json:"digest,omitempty"`
+	ModifiedAt  *time.Time `json:"modifiedAt,omitempty"`
+	LinkTarget  string     `json:"linkTarget,omitempty"`
 }
 
 type skillsQuery struct {
@@ -90,6 +93,7 @@ type SkillsView struct {
 	Error      string
 	Summary    string
 	Incomplete bool
+	Unread     []string
 	Omitted    int
 	Filter     string
 	Query      string
@@ -98,6 +102,7 @@ type SkillsView struct {
 	ShownCount int
 	Groups     []SkillGroupView
 	Selected   *SkillGroupView
+	Caveat     *Note
 }
 
 type SkillFilterView struct {
@@ -109,43 +114,38 @@ type SkillFilterView struct {
 }
 
 type SkillGroupView struct {
-	Name            string
-	Unnamed         bool
-	Description     string
-	Where           []string
-	Tags            []Cell
-	Copies          []SkillCopyView
-	ByHarness       []SkillHarnessGroupView
-	CopyCount       int
-	HarnessCount    int
-	Duplicate       bool
-	Conflict        bool
-	Broken          int
-	DistinctDigests int
-	DigestSummary   string
-	DigestClass     string
-	Href            string
-	Selected        bool
-	SearchText      string
-}
-
-type SkillHarnessGroupView struct {
-	Harness string
-	Count   int
-	Copies  []SkillCopyView
+	Name         string
+	Unnamed      bool
+	Description  string
+	Where        []string
+	Tags         []Cell
+	Flags        []Cell
+	Copies       []SkillCopyView
+	CopyCount    int
+	HarnessCount int
+	Meta         string
+	Duplicate    bool
+	Conflict     bool
+	Broken       int
+	Contents     string
+	ContentClass string
+	Href         string
+	Selected     bool
+	SearchText   string
 }
 
 type SkillCopyView struct {
-	Harness       string
-	Scope         string
-	ScopeLabel    string
-	Where         string
-	Path          string
-	Description   string
-	Digest        string
-	DigestVariant string
-	DigestClass   string
-	State         Cell
+	Folder      string
+	Harness     string
+	Scope       string
+	Path        string
+	Description string
+	Modified    string
+	Newest      bool
+	Content     string
+	ContentNote *Note
+	State       Cell
+	Readable    bool
 }
 
 func skillsHref(filter, query, skill string) string {
@@ -184,13 +184,20 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 	}
 	v.Available = true
 	v.Incomplete = s.Coverage != "complete_selected_scope"
+	for _, r := range s.Roots {
+		if r.State != "observed" && r.State != "missing" {
+			v.Unread = append(v.Unread, skillFolder(r.Folder, r.Harness, r.Scope, r.Project))
+		}
+	}
+	notes := &noteSet{next: 2000}
+	v.Caveat = notes.note("Compares SKILL.md only, never the rest of the skill folder. Being in a folder does not prove a harness loads the skill.")
 	v.Omitted = s.Omitted
 	v.TotalCount = len(s.Skills)
 
 	dup, differ, broken := 0, 0, 0
 	allGroups := make([]SkillGroupView, 0, len(s.Skills))
 	for _, g := range s.Skills {
-		gv := skillGroupView(g, q.filter, q.query)
+		gv := skillGroupView(g, q.filter, q.query, s.ReadAt, notes)
 		if g.Duplicate {
 			dup++
 		}
@@ -205,8 +212,8 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 
 	v.Filters = []SkillFilterView{
 		{Key: "", Label: "All", Count: len(allGroups), Href: skillsHref("", q.query, ""), Current: q.filter == ""},
-		{Key: "differing", Label: "Differing copies", Count: differ, Href: skillsHref("differing", q.query, ""), Current: q.filter == "differing"},
-		{Key: "multiple", Label: "Multiple copies", Count: dup, Href: skillsHref("multiple", q.query, ""), Current: q.filter == "multiple"},
+		{Key: "differing", Label: "Differ", Count: differ, Href: skillsHref("differing", q.query, ""), Current: q.filter == "differing"},
+		{Key: "multiple", Label: "In several folders", Count: dup, Href: skillsHref("multiple", q.query, ""), Current: q.filter == "multiple"},
 	}
 
 	needle := strings.ToLower(q.query)
@@ -250,10 +257,10 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 
 	parts := []string{plural(len(s.Skills)+s.Omitted, "skill")}
 	if dup > 0 {
-		parts = append(parts, strconv.Itoa(dup)+" in more than one place")
+		parts = append(parts, strconv.Itoa(dup)+" in several folders")
 	}
 	if differ > 0 {
-		parts = append(parts, strconv.Itoa(differ)+" with differing copies")
+		parts = append(parts, strconv.Itoa(differ)+" differ")
 	}
 	if broken > 0 {
 		parts = append(parts, plural(broken, "broken link"))
@@ -262,7 +269,7 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 	return v
 }
 
-func skillGroupView(g SkillGroup, filter, query string) SkillGroupView {
+func skillGroupView(g SkillGroup, filter, query string, now time.Time, notes *noteSet) SkillGroupView {
 	gv := SkillGroupView{
 		Name:      g.Name,
 		Unnamed:   !g.NameDeclared,
@@ -272,35 +279,42 @@ func skillGroupView(g SkillGroup, filter, query string) SkillGroupView {
 		Broken:    g.Broken,
 		Href:      skillsHref(filter, query, g.Name),
 	}
-
-	digestIndex := map[string]int{}
-	digestCounts := map[string]int{}
-	digestOrder := []string{}
+	digests := map[string]int{}
 	for _, in := range g.Installations {
-		if in.Digest == "" {
-			continue
+		if in.Digest != "" {
+			digests[in.Digest]++
 		}
-		if _, exists := digestIndex[in.Digest]; !exists {
-			digestIndex[in.Digest] = len(digestOrder)
-			digestOrder = append(digestOrder, in.Digest)
-		}
-		digestCounts[in.Digest]++
 	}
-	gv.DistinctDigests = len(digestOrder)
-
-	seenWhere := map[string]bool{}
-	harnessOrder := []string{}
-	harnessMap := map[string][]SkillCopyView{}
-	var searchParts []string
-	searchParts = append(searchParts, g.Name)
-
-	for _, in := range g.Installations {
-		where := skillWhere(in)
-		if !seenWhere[where] {
-			seenWhere[where] = true
-			gv.Where = append(gv.Where, where)
-			searchParts = append(searchParts, where)
+	newest := -1
+	if g.Conflict {
+		var at time.Time
+		tie := false
+		for i, in := range g.Installations {
+			if in.ModifiedAt == nil {
+				continue
+			}
+			switch {
+			case in.ModifiedAt.After(at):
+				newest, at, tie = i, *in.ModifiedAt, false
+			case in.ModifiedAt.Equal(at):
+				tie = true
+			}
 		}
+		if tie {
+			newest = -1
+		}
+	}
+	seenWhere := map[string]bool{}
+	harnesses := map[string]bool{}
+	searchParts := []string{g.Name}
+	for i, in := range g.Installations {
+		folder := skillFolder(in.Folder, in.Harness, in.Scope, in.Project)
+		if !seenWhere[folder] {
+			seenWhere[folder] = true
+			gv.Where = append(gv.Where, folder)
+			searchParts = append(searchParts, folder, in.Harness)
+		}
+		harnesses[in.Harness] = true
 		if gv.Description == "" {
 			gv.Description = in.Description
 		}
@@ -311,104 +325,87 @@ func skillGroupView(g SkillGroup, filter, query string) SkillGroupView {
 		if description == gv.Description {
 			description = ""
 		}
-
-		variant, digestClass := skillDigestBadge(in.Digest, digestIndex, digestCounts, len(digestOrder), len(g.Installations))
-		copyView := SkillCopyView{
-			Harness:       in.Harness,
-			Scope:         in.Scope,
-			ScopeLabel:    skillScopeLabel(in),
-			Where:         where,
-			Path:          in.Path,
-			Description:   description,
-			Digest:        firstNonEmpty(in.Digest, dash),
-			DigestVariant: variant,
-			DigestClass:   digestClass,
-			State:         skillState(in.State),
+		c := SkillCopyView{
+			Folder:      folder,
+			Harness:     in.Harness,
+			Scope:       skillScopeLabel(in),
+			Path:        in.Path,
+			Description: description,
+			Newest:      i == newest,
+			State:       skillState(in.State),
+			Readable:    in.State == "observed",
 		}
-		gv.Copies = append(gv.Copies, copyView)
-		if _, ok := harnessMap[in.Harness]; !ok {
-			harnessOrder = append(harnessOrder, in.Harness)
+		if in.ModifiedAt != nil {
+			c.Modified = "Modified " + age(now, *in.ModifiedAt) + " ago"
 		}
-		harnessMap[in.Harness] = append(harnessMap[in.Harness], copyView)
+		if in.Digest != "" {
+			c.Content = skillContentLabel(digests[in.Digest], len(digests), len(g.Installations))
+			c.ContentNote = notes.note("Content hash " + in.Digest + ", from SKILL.md only.")
+		}
+		gv.Copies = append(gv.Copies, c)
 	}
-
-	for _, h := range harnessOrder {
-		copies := harnessMap[h]
-		gv.ByHarness = append(gv.ByHarness, SkillHarnessGroupView{
-			Harness: h,
-			Count:   len(copies),
-			Copies:  copies,
-		})
+	gv.HarnessCount = len(harnesses)
+	gv.Meta = "In " + plural(len(seenWhere), "folder") + " · " + plural(gv.HarnessCount, "harness")
+	if gv.HarnessCount != 1 {
+		gv.Meta = "In " + plural(len(seenWhere), "folder") + " · " + strconv.Itoa(gv.HarnessCount) + " harnesses"
 	}
-	gv.HarnessCount = len(harnessOrder)
-
 	switch {
-	case gv.Conflict && gv.DistinctDigests > 1:
-		gv.DigestSummary = strconv.Itoa(gv.DistinctDigests) + " distinct digests across " + strconv.Itoa(gv.CopyCount) + " copies"
-		gv.DigestClass = "info"
-	case gv.CopyCount > 1 && gv.DistinctDigests == 1:
-		gv.DigestSummary = "All " + strconv.Itoa(gv.CopyCount) + " copies share the same digest"
-		gv.DigestClass = "match"
-	case gv.DistinctDigests == 1:
-		gv.DigestSummary = "Single readable copy"
-		gv.DigestClass = "muted"
+	case g.Conflict && newest >= 0:
+		gv.Contents, gv.ContentClass = "Contents differ · newest in "+gv.Copies[newest].Folder, "info"
+	case g.Conflict:
+		gv.Contents, gv.ContentClass = "Contents differ", "info"
+	case len(digests) == 1 && gv.CopyCount > 1:
+		gv.Contents, gv.ContentClass = "Identical in "+plural(gv.CopyCount, "folder"), "match"
+	case len(digests) == 1:
+		gv.Contents, gv.ContentClass = "One readable copy", "muted"
 	default:
-		gv.DigestSummary = "No readable digest"
-		gv.DigestClass = "warn"
+		gv.Contents, gv.ContentClass = "Could not be read", "warn"
 	}
-
-	if g.Conflict {
-		gv.Tags = append(gv.Tags, Cell{Value: "copies differ", Class: "info"})
-	} else if g.Duplicate {
-		gv.Tags = append(gv.Tags, Cell{Value: strconv.Itoa(len(g.Installations)) + " copies", Class: "muted"})
+	if g.Duplicate {
+		state, class := "identical", "muted"
+		if g.Conflict {
+			state, class = "contents differ", "info"
+		}
+		gv.Tags = append(gv.Tags, Cell{Value: plural(len(g.Installations), "folder") + " · " + state, Class: class})
 	}
 	if g.Broken > 0 {
-		gv.Tags = append(gv.Tags, Cell{Value: plural(g.Broken, "broken link"), Class: "warn"})
+		gv.Flags = append(gv.Flags, Cell{Value: plural(g.Broken, "broken link"), Class: "warn"})
 	}
 	if gv.Unnamed {
-		gv.Tags = append(gv.Tags, Cell{Value: "no name", Class: "muted"})
+		gv.Flags = append(gv.Flags, Cell{Value: "no name", Class: "muted"})
 	}
+	gv.Tags = append(gv.Tags, gv.Flags...)
 	gv.SearchText = strings.ToLower(strings.Join(searchParts, " "))
 	return gv
 }
 
-func skillDigestBadge(digest string, index map[string]int, counts map[string]int, distinct int, total int) (string, string) {
-	if digest == "" {
-		return "no digest", "warn"
+func skillContentLabel(same, distinct, total int) string {
+	switch {
+	case total == 1:
+		return "Hash"
+	case distinct == 1:
+		return "Identical"
+	case same > 1:
+		return "Same as " + plural(same-1, "other")
 	}
-	if distinct > 1 {
-		letter := digestVariantLabel(index[digest])
-		if counts[digest] > 1 {
-			return "Variant " + letter + " · " + strconv.Itoa(counts[digest]) + " match", "info"
-		}
-		return "Variant " + letter + " · differs", "attn"
-	}
-	if total > 1 {
-		return "matches", "good"
-	}
-	return "", "muted"
+	return "Differs"
 }
 
-func digestVariantLabel(i int) string {
-	if i >= 0 && i < 26 {
-		return string(rune('A' + i))
+func skillFolder(folder, harness, scope, project string) string {
+	if folder != "" {
+		return folder
 	}
-	return strconv.Itoa(i + 1)
+	if scope == "project" {
+		return harness + " · " + firstNonEmpty(project, "project")
+	}
+	return harness + " · your folder"
 }
 
 func skillScopeLabel(in SkillInstallation) string {
 	if in.Scope == "project" {
-		return "project · " + firstNonEmpty(in.Project, "project")
+		return "Project · " + firstNonEmpty(in.Project, "project")
 	}
-	return "you"
-}
-
-func skillWhere(in SkillInstallation) string {
-	where := in.Harness
-	if in.Scope == "project" {
-		return where + " · " + firstNonEmpty(in.Project, "project")
-	}
-	return where + " · you"
+	return "Your folder"
 }
 
 var skillStates = map[string]Cell{

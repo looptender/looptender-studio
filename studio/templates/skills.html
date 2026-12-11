@@ -9,7 +9,7 @@
 {{if $s.Incomplete}}
 <div class="partial-banner" role="status">
 <span class="partial-icon">{{template "icon" "warn"}}</span>
-<div class="partial-body"><span class="partial-title">Partial read</span><span class="partial-desc">Some harness folders could not be read completely. Shown counts reflect only readable folders.</span></div>
+<div class="partial-body"><span class="partial-title">Partial read</span><span class="partial-desc">{{if $s.Unread}}Not read: {{range $i, $f := $s.Unread}}{{if $i}} · {{end}}<span class="mono nowrap">{{$f}}</span>{{end}}. {{end}}Counts cover the folders that were read.</span></div>
 </div>
 {{end}}
 <div class="skills-toolbar">
@@ -17,7 +17,7 @@
 {{if $s.Filter}}<input type="hidden" name="filter" value="{{$s.Filter}}">{{end}}
 <label for="skills-q" class="visually-hidden">Search skills</label>
 {{template "icon" "search"}}
-<input id="skills-q" name="q" type="search" value="{{$s.Query}}" placeholder="Filter by skill name, harness or description…" autocomplete="off" data-skills-search>
+<input id="skills-q" name="q" type="search" value="{{$s.Query}}" placeholder="Filter by skill, folder or description…" autocomplete="off" data-skills-search>
 <span class="chip mono" data-skills-count>{{$s.ShownCount}} of {{$s.TotalCount}}</span>
 </form>
 <nav class="filters skills-filters" aria-label="Filter skills">
@@ -33,10 +33,9 @@
 <a class="skill-row{{if .Selected}} selected{{end}}" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}>
 <span class="skill-row-top">
 <span class="skill-head"><span class="skill-name{{if .Unnamed}} muted{{end}}">{{.Name}}</span>{{range .Tags}}<span class="chip {{.Class}}">{{.Value}}</span>{{end}}</span>
-<span class="skill-count mono">{{.CopyCount}}{{if eq .CopyCount 1}} copy{{else}} copies{{end}}</span>
 </span>
 {{if .Description}}<span class="skill-desc">{{.Description}}</span>{{end}}
-<span class="skill-where">{{range $i, $w := .Where}}{{if $i}} · {{end}}<span class="nowrap">{{$w}}</span>{{end}}</span>
+<span class="skill-where mono">{{range $i, $w := .Where}}{{if $i}} · {{end}}<span class="nowrap">{{$w}}</span>{{end}}</span>
 </a>
 </li>
 {{end}}
@@ -48,42 +47,32 @@
 {{with $s.Selected}}
 <div class="skill-detail-head">
 <h2 id="skill-detail-title" class="record-title{{if .Unnamed}} muted{{end}}" tabindex="-1">{{.Name}}</h2>
-{{if .Tags}}<p class="chips">{{range .Tags}}<span class="chip {{.Class}}">{{.Value}}</span>{{end}}</p>{{end}}
-<p class="skill-detail-meta mono">{{.CopyCount}}{{if eq .CopyCount 1}} copy{{else}} copies{{end}} · {{.HarnessCount}}{{if eq .HarnessCount 1}} harness{{else}} harnesses{{end}}{{if gt .DistinctDigests 0}} · {{.DistinctDigests}}{{if eq .DistinctDigests 1}} digest{{else}} digests{{end}}{{end}}</p>
+{{if .Flags}}<p class="chips">{{range .Flags}}<span class="chip {{.Class}}">{{.Value}}</span>{{end}}</p>{{end}}
+<p class="skill-detail-meta">{{.Meta}}</p>
 </div>
 <h3>Description</h3>
 {{if .Description}}<p class="skill-detail-desc">{{.Description}}</p>{{else}}<p class="muted skill-detail-desc">No description declared.</p>{{end}}
-<h3>Digest comparison</h3>
-<p class="digest-summary {{.DigestClass}}">{{.DigestSummary}}</p>
-<h3>Copies by harness and scope</h3>
-<div class="skill-harness-groups">
-{{range .ByHarness}}
-<div class="skill-harness-group">
-<div class="skill-harness-head"><span class="skill-harness-name">{{.Harness}}</span><span class="mono muted">{{.Count}}{{if eq .Count 1}} copy{{else}} copies{{end}}</span></div>
+<h3 class="with-note">Contents{{template "note" $s.Caveat}}</h3>
+<p class="digest-summary {{.ContentClass}}">{{.Contents}}</p>
+<h3>Folders</h3>
 <ul class="skill-copy-list">
-{{range .Copies}}
+{{range .Copies}}{{$c := .}}
 <li class="skill-copy-item">
 <div class="skill-copy-top">
-<span class="skill-copy-scope">{{.ScopeLabel}}</span>
-<span class="skill-copy-where visually-hidden">{{.Where}}</span>
-<span class="skill-copy-state {{.State.Class}}">{{.State.Value}}</span>
+<span class="skill-copy-folder mono">{{.Folder}}</span>
+{{if .Newest}}<span class="chip good">Newest</span>{{end}}
+{{if not .Readable}}<span class="skill-copy-state {{.State.Class}}">{{.State.Value}}</span>{{end}}
 </div>
-<div class="skill-copy-digest-row">
-<span class="mono skill-digest">{{.Digest}}</span>
-{{if .DigestVariant}}<span class="chip {{.DigestClass}}">{{.DigestVariant}}</span>{{end}}
-</div>
+<p class="skill-copy-meta"><span>{{.Harness}}</span> · <span>{{.Scope}}</span>{{with .Modified}} · <span>{{.}}</span>{{end}}{{with .ContentNote}} · <button type="button" class="hint" popovertarget="{{.ID}}" title="{{.Text}}">{{$c.Content}}</button>{{end}}</p>
+{{with .ContentNote}}<span id="{{.ID}}" class="note-pop" popover>{{.Text}}</span>{{end}}
 {{with .Path}}<p class="sub mono skill-copy-path">{{.}}</p>{{end}}
 {{with .Description}}<p class="skill-copy-desc">{{.}}</p>{{end}}
 </li>
 {{end}}
 </ul>
-</div>
-{{end}}
-</div>
-<p class="ld-note">Read-only. Digests compare SKILL.md bytes only; raw skill text is never shown. Being in a folder does not prove a harness loads it.</p>
 {{else}}
 <h2 id="skill-detail-title" class="record-title">Skill detail</h2>
-<p class="muted">Select a skill to inspect its full description, harness copies and digest comparison.</p>
+<p class="muted">Select a skill to see its folders and whether their contents match.</p>
 {{end}}
 </aside>
 </div>
