@@ -1826,19 +1826,22 @@ async function workNewPopulateParents() {
   if (!select) return;
   let options = [];
   try {
-    const response = await fetch(new URL("snapshot", api), {
-      credentials: "same-origin",
-      headers: { Accept: "application/json" },
-    });
+    const [response, dir] = await Promise.all([
+      fetch(new URL("snapshot", api), {
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      }),
+      loadLoopDirectory(),
+    ]);
     if (response.ok) {
       const snap = await response.json();
-      options = (snap.loops || [])
-        .filter((l) => !l.archived)
-        .map((l) => {
-          const hint = [l.model || l.providerName || l.provider, l.phrase || l.state]
-            .filter(Boolean)
-            .join(" · ");
-          return { key: l.key, label: hint ? `${l.name} · ${hint}` : l.name };
+      const loops = (snap.loops || []).filter((l) => !l.archived);
+      options = orderedLoops(loops, dir)
+        .filter((entry) => !entry.retired)
+        .map((entry) => {
+          const l = entry.loop;
+          const hint = [l.model || l.providerName || l.provider, l.phrase || l.state].filter(Boolean).join(" · ");
+          return { key: l.key, label: hint ? `${entry.title} · ${hint}` : entry.title, group: dir ? entry.group : "", name: entry.name };
         });
     }
   } catch {}
@@ -1849,14 +1852,27 @@ async function workNewPopulateParents() {
     }));
   }
   const current = select.value;
-  select.replaceChildren(
-    ...options.map((item) => {
-      const opt = document.createElement("option");
-      opt.value = item.key;
-      opt.textContent = item.label;
-      return opt;
-    }),
-  );
+  const nodes = [];
+  const groups = new Map();
+  for (const item of options) {
+    const opt = document.createElement("option");
+    opt.value = item.key;
+    opt.textContent = item.label;
+    if (item.name) opt.title = `Loop name: ${item.name}`;
+    if (!item.group) {
+      nodes.push(opt);
+      continue;
+    }
+    let group = groups.get(item.group);
+    if (!group) {
+      group = document.createElement("optgroup");
+      group.label = item.group;
+      groups.set(item.group, group);
+      nodes.push(group);
+    }
+    group.append(opt);
+  }
+  select.replaceChildren(...nodes);
   if (current && options.some((o) => o.key === current)) {
     select.value = current;
   }
@@ -4843,7 +4859,53 @@ const routesState = {
   doc: null,
   canEdit: false,
   isRemote: false,
+  showRetired: false,
 };
+
+async function loadLoopDirectory() {
+  try {
+    const response = await fetch(new URL("loops", document.baseURI), {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) return null;
+    const dir = await response.json();
+    return dir && Array.isArray(dir.loops) ? dir : null;
+  } catch {
+    return null;
+  }
+}
+
+function orderedLoops(loops, dir) {
+  const byKey = new Map(loops.map((lp) => [lp.key, lp]));
+  const out = [];
+  for (const choice of dir && Array.isArray(dir.loops) ? dir.loops : []) {
+    const lp = byKey.get(choice.key);
+    if (!lp) continue;
+    byKey.delete(choice.key);
+    out.push({ loop: lp, title: choice.title || lp.name, name: choice.name || "", group: choice.group, retired: Boolean(choice.retired), reason: choice.reason || "" });
+  }
+  for (const lp of byKey.values()) {
+    out.push({ loop: lp, title: lp.name, name: "", group: "Other loops", retired: false, reason: "" });
+  }
+  return out;
+}
+
+function retiredToggle(count, onChange) {
+  const label = el("label", "retired-toggle");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.checked = routesState.showRetired;
+  box.dataset.showRetired = "";
+  box.addEventListener("change", () => onChange(box.checked));
+  label.append(box, el("span", "", `Show Retired (${count})`));
+  return label;
+}
+
+function setShowRetired(on) {
+  routesState.showRetired = on;
+  if (routesState.doc) renderRoutes(routesState.doc, routesState.canEdit, routesState.isRemote);
+}
 
 function formatRouteSwitchPct(v) {
   if (v === undefined || v === null || Number(v) <= 0) return "—";
@@ -4952,13 +5014,31 @@ function syncPreviewControls(doc) {
   stdOpt.value = "standard";
   stdOpt.textContent = "Standard route order";
   opts.push(stdOpt);
-  for (const lp of Array.isArray(doc.loops) ? doc.loops : []) {
+  const entries = orderedLoops(Array.isArray(doc.loops) ? doc.loops : [], routesState.dir);
+  const groups = new Map();
+  let retired = 0;
+  for (const entry of entries) {
+    if (entry.retired) retired++;
+    const value = `loop:${entry.loop.key}`;
+    if (entry.retired && !routesState.showRetired && value !== prevScope) continue;
+    let group = groups.get(entry.group);
+    if (!group) {
+      group = document.createElement("optgroup");
+      group.label = entry.group;
+      groups.set(entry.group, group);
+      opts.push(group);
+    }
     const opt = document.createElement("option");
-    opt.value = `loop:${lp.key}`;
-    opt.textContent = `Loop: ${lp.name}`;
-    opts.push(opt);
+    opt.value = value;
+    opt.textContent = entry.retired ? `${entry.title} (${entry.reason})` : entry.title;
+    if (entry.name) opt.title = `Loop name: ${entry.name}`;
+    group.append(opt);
   }
   scopeEl.replaceChildren(...opts);
+  const toggleSlot = document.querySelector("[data-rp-retired]");
+  if (toggleSlot) {
+    toggleSlot.replaceChildren(...(retired > 0 ? [retiredToggle(retired, setShowRetired)] : []));
+  }
   if ([...scopeEl.options].some((o) => o.value === prevScope)) {
     scopeEl.value = prevScope;
   }
@@ -5348,17 +5428,32 @@ function renderRoutes(doc, canEdit, isRemote) {
 
   const loopsBody = root.querySelector("[data-routes-loops-body]");
   if (loopsBody) {
-    const loops = Array.isArray(doc.loops) ? doc.loops : [];
-    if (loops.length === 0) {
-      loopsBody.replaceChildren(el("p", "calm-line", "No registered loops."));
+    const entries = orderedLoops(Array.isArray(doc.loops) ? doc.loops : [], routesState.dir);
+    const retiredCount = entries.filter((entry) => entry.retired).length;
+    const loopsToggle = root.querySelector("[data-routes-loops-retired]");
+    if (loopsToggle) {
+      loopsToggle.replaceChildren(...(retiredCount > 0 ? [retiredToggle(retiredCount, setShowRetired)] : []));
+    }
+    const shown = entries.filter((entry) => routesState.showRetired || !entry.retired);
+    if (shown.length === 0) {
+      loopsBody.replaceChildren(el("p", "calm-line", entries.length === 0 ? "No registered loops." : "No live loops."));
     } else {
       const ul = el("ul", "routes-loop-list");
-      for (const lp of loops) {
-        const li = el("li", "routes-loop-row");
+      let lastGroup = null;
+      for (const entry of shown) {
+        const lp = entry.loop;
+        if (entry.group !== lastGroup) {
+          lastGroup = entry.group;
+          ul.append(el("li", "routes-loop-group", entry.group));
+        }
+        const li = el("li", entry.retired ? "routes-loop-row retired" : "routes-loop-row");
         li.dataset.routeLoop = lp.key;
         const head = el("div", "routes-loop-head");
         const title = el("div", "routes-loop-title");
-        title.append(el("span", "routes-loop-name", lp.name));
+        const nameEl = el("span", "routes-loop-name", entry.title);
+        if (entry.name) nameEl.title = `Loop name: ${entry.name}`;
+        title.append(nameEl);
+        if (entry.retired) title.append(el("span", "chip muted", entry.reason || "Retired"));
         const modeCls = lp.mode === "standard" ? "good" : lp.mode === "own" ? "attn" : "muted";
         const modeLabel = lp.mode === "standard" ? "Following standard" : lp.mode === "own" ? "Own route list" : "No fallbacks";
         title.append(el("span", `chip ${modeCls}`, modeLabel));
@@ -5548,7 +5643,8 @@ async function loadRoutes() {
       root.replaceChildren(el("p", "error-line", `Routes could not be read (HTTP ${routesRes.status}).`));
       return;
     }
-    const doc = await routesRes.json();
+    const [doc, dir] = await Promise.all([routesRes.json(), loadLoopDirectory()]);
+    routesState.dir = dir;
     renderRoutes(doc, canEdit, isRemote);
   } catch {
     root.replaceChildren(el("p", "error-line", "Looptender did not answer."));

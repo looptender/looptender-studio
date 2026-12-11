@@ -20,6 +20,7 @@ var workFilters = []struct{ key, label string }{
 	{"needs", "Needs you"},
 	{"settled", "Settled"},
 	{"earlier", "Earlier lanes"},
+	{"retired", "Retired"},
 }
 
 var harnessNames = map[string]string{
@@ -269,6 +270,9 @@ func laneMatches(filter string, loop Loop, l WorkLane) bool {
 		return false
 	}
 	switch filter {
+	case "retired":
+		retired, _ := loopRetired(loop)
+		return retired
 	case "running":
 		return laneRunning(l)
 	case "needs":
@@ -287,6 +291,21 @@ func loopMatches(filter string, l Loop) bool {
 		return l.NeedsYou
 	case "settled", "earlier":
 		return false
+	case "retired":
+		retired, _ := loopRetired(l)
+		return retired
+	}
+	return true
+}
+
+func retiredQuiet(l Loop, it WorkItem) bool {
+	if retired, _ := loopRetired(l); !retired {
+		return false
+	}
+	for _, ln := range it.Lanes {
+		if !staleLane(l, ln) && (laneRunning(ln) || laneNeedsYou(ln)) {
+			return false
+		}
 	}
 	return true
 }
@@ -347,8 +366,11 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 	coordinators, lanes := 0, 0
 	for _, it := range order {
 		l := loops[it.Loop]
-		coordinators++
-		counts[""]++
+		quiet := retiredQuiet(l, it)
+		if !quiet {
+			coordinators++
+			counts[""]++
+		}
 		for _, f := range workFilters[1:] {
 			if loopMatches(f.key, l) {
 				counts[f.key]++
@@ -360,8 +382,10 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 				lanes++
 				continue
 			}
-			lanes++
-			counts[""]++
+			if !quiet {
+				lanes++
+				counts[""]++
+			}
 			for _, f := range workFilters[1:] {
 				if laneMatches(f.key, l, ln) {
 					counts[f.key]++
@@ -371,13 +395,16 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 	}
 	v.Counts = joinNonEmpty(" · ", plural(coordinators, "coordinator"), lanesText(lanes, counts["earlier"]), needsText(counts["needs"]))
 	for _, f := range workFilters {
-		if f.key == "earlier" && counts[f.key] == 0 && q.filter != f.key {
+		if (f.key == "earlier" || f.key == "retired") && counts[f.key] == 0 && q.filter != f.key {
 			continue
 		}
 		v.Filters = append(v.Filters, FilterView{Label: f.label, Count: counts[f.key], Href: workHref(f.key, "", "", false), Current: f.key == q.filter})
 	}
 	for _, it := range order {
 		l := loops[it.Loop]
+		if q.filter == "" && q.loop != l.Key && retiredQuiet(l, it) {
+			continue
+		}
 		row := coordinatorRow(l, it, q, now)
 		for _, ln := range it.Lanes {
 			if !laneMatches(q.filter, l, ln) {

@@ -18,7 +18,7 @@ func TestWorkListsCoordinatorsAndTheirLanes(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	body := get(t, h, "/work").Body.String()
 	for _, want := range []string{
-		`aria-current="page"`, ">Work<", "7 coordinators · 12 lanes (3 earlier) · 5 needs you",
+		`aria-current="page"`, ">Work<", "6 coordinators · 12 lanes (3 earlier) · 5 needs you", ">Retired <b>1</b>",
 		"Example API · Coordinator", "docs-page", "usage-reading", "#3 review", "Error · auth", "No handoff",
 		`class="chip info">complete`, `class="chip attn">waiting`, `class="chip">missing`, "wakes 59/200",
 		"A dash means no reading.", "Dimmed: nothing for 24h, or never active and not live.", `data-work-new-open`, "New lane…", `id="work-new-dialog"`,
@@ -150,11 +150,14 @@ func TestWorkLaneCheckpointStatusAndReserveBanner(t *testing.T) {
 
 func TestWorkGroupsByRecencyAndDimsQuietRows(t *testing.T) {
 	body := get(t, studio.New(fixturecore.New(nil)), "/work").Body.String()
-	live, paused, handed := strings.Index(body, ">Live <b>5</b>"), strings.Index(body, ">Paused or idle <b>1</b>"), strings.Index(body, ">Handed off <b>1</b>")
-	if live < 0 || paused < live || handed < paused {
-		t.Fatalf("groups out of order: live=%d paused=%d handed=%d", live, paused, handed)
+	live, paused := strings.Index(body, ">Live <b>5</b>"), strings.Index(body, ">Paused or idle <b>1</b>")
+	if live < 0 || paused < live {
+		t.Fatalf("groups out of order: live=%d paused=%d", live, paused)
 	}
-	order := []string{"example-api", "example-held", "example-docs", "example-batch", "example-site", "example-paused", "example-old"}
+	if strings.Contains(body, ">Handed off <b>") || strings.Contains(body, `data-key="k-old"`) {
+		t.Error("the default list shows a retired coordinator with nothing running")
+	}
+	order := []string{"example-api", "example-held", "example-docs", "example-batch", "example-site", "example-paused"}
 	last := -1
 	for _, name := range order {
 		i := strings.Index(body, ">"+name+"<")
@@ -172,7 +175,7 @@ func TestWorkGroupsByRecencyAndDimsQuietRows(t *testing.T) {
 	if !strings.Contains(body, `class="lane" data-lane="api-review"`) {
 		t.Error("a lane that needs a person is dimmed")
 	}
-	if !strings.Contains(body, ">All <b>16</b>") {
+	if !strings.Contains(body, ">All <b>15</b>") {
 		t.Error("the All count does not match the rows the All list shows")
 	}
 	for _, hidden := range []string{"migrate the settings page", "flaky test triage", "Had failed"} {
@@ -246,5 +249,19 @@ func TestWorkNeverDimsALaneThatNeedsYou(t *testing.T) {
 	earlier := get(t, studio.New(allLanesQuiet{fixturecore.New(nil)}), "/work?filter=earlier").Body.String()
 	if !strings.Contains(earlier, `class="lane quiet" data-lane="bb-1"`) {
 		t.Error("an earlier failed lane is not dimmed")
+	}
+}
+
+func TestWorkRetiredFilterShowsRetiredCoordinators(t *testing.T) {
+	body := get(t, studio.New(fixturecore.New(nil)), "/work?filter=retired").Body.String()
+	if !strings.Contains(body, ">Handed off <b>1</b>") || !strings.Contains(body, `data-key="k-old"`) {
+		t.Error("the retired filter lacks the handed-off coordinator")
+	}
+	if strings.Contains(body, `data-key="k-api"`) {
+		t.Error("the retired filter shows a live coordinator")
+	}
+	detail := get(t, studio.New(fixturecore.New(nil)), "/work?loop=k-old").Body.String()
+	if !strings.Contains(detail, `data-key="k-old"`) {
+		t.Error("a retired coordinator's detail is not reachable from the default list")
 	}
 }
