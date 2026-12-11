@@ -430,6 +430,22 @@ test("a read-only lane says so and links to its coordinator's controls", async (
   await expect(page.locator('.work-detail button[data-action="pause"]')).toBeVisible();
 });
 
+test("a coordinator with a pending approval links from Work to To review", async ({ page, request }, testInfo) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/approvals?state=pending");
+  await page.goto(studio + "work?loop=k-api");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  const link = page.locator(".work-detail .ld-review a");
+  await expect(link).toHaveText("To review 1 →");
+  await noViolations(page);
+  await shoot(page, testInfo, "work-to-review");
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#h-review$/);
+  await expect(page.locator("#h-review")).toBeInViewport();
+  await expect(page.locator('li.need.approval[data-approval-kind="handoff"]')).toBeVisible();
+});
+
 test("loops are titled by project and role, with the internal name only in the detail", async ({ page, request, context }, testInfo) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await open(page, request);

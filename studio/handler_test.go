@@ -660,3 +660,36 @@ func TestLoopDetailsShowTheInternalNameToCopy(t *testing.T) {
 		t.Error("loops with the same title are not told apart by route")
 	}
 }
+
+func TestWorkCoordinatorWithAnApprovalLinksToReview(t *testing.T) {
+	core := fixturecore.New(nil)
+	core.SetApprovalsState("pending")
+	h := studio.New(core)
+	body := get(t, h, "/work?loop=k-api").Body.String()
+	if !strings.Contains(body, `<p class="ld-review"><a class="needs-link" href="./#h-review">To review <b>1</b>`) {
+		t.Error("a coordinator with a pending approval has no link to To review")
+	}
+	if strings.Contains(get(t, h, "/work?loop=k-held").Body.String(), `class="ld-review"`) {
+		t.Error("a coordinator without an approval links to To review")
+	}
+}
+
+func TestOlderCoreNeedsYouLinksToTheLoopsTable(t *testing.T) {
+	raw, err := fixturecore.New(nil).Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snap map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		t.Fatal(err)
+	}
+	delete(snap, "work")
+	older, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := get(t, studio.New(brokenBackend{snapshot: older}), "/").Body.String()
+	if !strings.Contains(body, `<a class="needs-link" href="#h-loops" data-needs-link>Needs you <b>`) {
+		t.Error("with no Work data, Needs you does not link to the loops table")
+	}
+}

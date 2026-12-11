@@ -183,6 +183,7 @@
 <a class="icon-btn" href="{{.Close}}" data-nav data-close aria-label="Close {{.Name}}">{{template "icon" "close"}}</a>
 </div>
 {{if .Reason}}<p class="ld-reason">{{.Reason}}{{with .NoteAge}} <span class="age">note from {{.}} ago</span>{{end}}</p>{{end}}
+{{with .Reviews}}<p class="ld-review"><a class="needs-link" href="./#h-review">To review <b>{{.}}</b><span aria-hidden="true"> →</span></a></p>{{end}}
 <dl class="ld-facts">
 {{range .Facts}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}
 </dl>
