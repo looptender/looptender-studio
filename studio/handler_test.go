@@ -419,7 +419,7 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 func TestAccountsMarkInUseAndNext(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	body := get(t, h, "/accounts").Body.String()
-	for _, want := range []string{`data-account-use="in_use">in use</span>`, `data-account-use="next">next</span>`, `data-provider-use="claude-code"><strong>Claude Code</strong> · In use: claude-a. Next in order: claude-b (no switching).`, `data-provider-use="codex"><strong>Codex</strong> · In use: unknown. Next: unknown.`} {
+	for _, want := range []string{`data-account-use="in_use">in use</span>`, `data-account-use="next">next</span>`, `data-provider-use="claude-code"><strong>Claude Code</strong> · In use: claude-a. Next in order: claude-b.`, `data-provider-use="codex"><strong>Codex</strong> · In use: unknown. Next: unknown.`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/accounts lacks %q", want)
 		}
