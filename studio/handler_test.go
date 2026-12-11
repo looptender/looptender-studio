@@ -456,7 +456,7 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 func TestAccountsMarkInUseAndNext(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	body := get(t, h, "/accounts").Body.String()
-	for _, want := range []string{`data-account-use="in_use">in use</span>`, `data-account-use="next">next</span>`, `data-provider-use="claude-code"><strong>Claude Code</strong> · In use: claude-a. Next in order: claude-b.`, `data-provider-use="codex"><strong>Codex</strong> · In use: unknown. Next: unknown.`} {
+	for _, want := range []string{`data-account-use="in_use">in use</span>`, `data-account-use="next">next</span>`, `data-provider-use="claude-code"><strong>Claude Code</strong> · In use: claude-a. Next in order: claude-b.`, `data-provider-use="codex" data-unknown-reasons="no_entry bb_unreachable"><strong>Codex</strong> · In use: unknown (no saved account: 2 loops; BB not read: 1 loop). Next: unknown.`, `title="no saved account (no_entry): nightly-report, usage-reader. What was observed matches no saved account. BB not read (bb_unreachable): docs-page. bb could not be run, or did not report exactly one machine, so BB&#39;s settings were not read."`, `data-provider-use="antigravity"><strong>Antigravity</strong> · In use: no loop runs on it. Next: unknown.</p>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/accounts lacks %q", want)
 		}
