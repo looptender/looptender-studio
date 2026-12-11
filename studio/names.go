@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-var titleSeparators = []string{" · ", " — ", " – ", " - ", " | ", ": "}
+var titleSeparators = []string{" · ", " — ", " – ", " - ", " | "}
 
 func loopTitle(l Loop) string {
 	name := strings.TrimSpace(l.Name)
@@ -116,10 +116,36 @@ func projectCase(s string) string {
 }
 
 func roleCase(s string) string {
-	if oneCase(s) {
-		return upperFirst(strings.ToLower(s))
+	if !oneCase(s) {
+		return upperFirst(s)
 	}
-	return upperFirst(s)
+	words := strings.Split(s, " ")
+	for i, w := range words {
+		if !isAcronym(w) {
+			words[i] = strings.ToLower(w)
+		}
+	}
+	return upperFirst(strings.Join(words, " "))
+}
+
+func isAcronym(w string) bool {
+	letters := 0
+	for _, r := range w {
+		switch {
+		case unicode.IsLower(r):
+			return false
+		case unicode.IsUpper(r):
+			letters++
+		}
+	}
+	return letters >= 2 && letters <= 4
+}
+
+func projectRank(s string) int {
+	if s != strings.ToUpper(s) {
+		return 1
+	}
+	return 0
 }
 
 func upperCount(s string) int {
@@ -149,7 +175,7 @@ func titleLoops(loops []Loop) {
 		if titleKey(p) != k {
 			continue
 		}
-		if c, ok := canon[k]; !ok || upperCount(p) > upperCount(c) {
+		if c, ok := canon[k]; !ok || projectRank(p) > projectRank(c) || (projectRank(p) == projectRank(c) && upperCount(p) > upperCount(c)) {
 			canon[k] = p
 		}
 	}
@@ -165,14 +191,18 @@ func titleLoops(loops []Loop) {
 		}
 		count[titleKey(titles[i])]++
 	}
+	routed := map[string]int{}
 	for i, l := range loops {
 		if count[titleKey(titles[i])] > 1 {
 			if route := firstNonEmpty(l.Account, l.ProviderName, harnessName(l.Provider), l.Model); route != "" {
 				titles[i] += " · " + route
 			}
 		}
-		if loops[i].InternalName == "" {
-			loops[i].InternalName = l.Name
+		routed[titleKey(titles[i])]++
+	}
+	for i, l := range loops {
+		if routed[titleKey(titles[i])] > 1 && l.InternalName != "" {
+			titles[i] += " · " + l.InternalName
 		}
 		loops[i].Name = titles[i]
 	}

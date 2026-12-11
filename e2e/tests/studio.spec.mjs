@@ -399,6 +399,12 @@ test("loops are titled by project and role, with the internal name only in the d
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("example-site-coordinator-2");
   await noViolations(page);
   await shoot(page, testInfo, "loop-titles");
+  await page.locator('.loop-detail button[data-action="resume"]').click();
+  await expect(page.locator("#review-confirm")).toHaveText("Resume");
+  await expect(page.locator("#review-title")).toContainText("Example-site · Coordinator");
+  await expect(page.locator("#review-subtitle")).toHaveText("Loop name: example-site-coordinator-2");
+  await noViolations(page);
+  await page.locator("#review-cancel").click();
   await open(page, request, "work?loop=k-site");
   await expect(page.locator(".work-detail #loop-title")).toHaveText("Example-site · Coordinator");
   await expect(page.locator(".work-detail .ld-id code")).toHaveText("example-site-coordinator-2");

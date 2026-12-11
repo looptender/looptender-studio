@@ -384,6 +384,7 @@ const reviewActionTitles = {
 function reviewParts() {
   return {
     title: document.getElementById("review-title"),
+    subtitle: document.getElementById("review-subtitle"),
     summary: document.getElementById("review-summary"),
     lines: document.getElementById("review-lines"),
     details: document.getElementById("review-details"),
@@ -556,6 +557,7 @@ async function prepare() {
   parts.title.textContent =
     review.title ||
     `${reviewActionTitles[review.action] || review.action} ${review.loop}`.trim();
+  showReviewSubtitle(parts, review.scope === "loop" ? review.internalName : "");
   parts.result.textContent = "";
   delete parts.result.dataset.outcome;
   if (parts.presence) {
@@ -622,10 +624,28 @@ async function prepare() {
   }
 }
 
+function showReviewSubtitle(parts, name) {
+  if (!parts.subtitle) return;
+  parts.subtitle.textContent = name ? `Loop name: ${name}` : "";
+  parts.subtitle.hidden = !name;
+}
+
 function withLoopTitle(text) {
   const value = String(text || "");
-  if (review.scope !== "loop" || !review.internalName || !review.loop || review.internalName === review.loop) return value;
-  return value.split(review.internalName).join(review.loop);
+  const name = review.internalName;
+  if (review.scope !== "loop" || !name || !review.loop || name === review.loop) return value;
+  const token = /[A-Za-z0-9_.-]/;
+  let out = "";
+  let from = 0;
+  for (let at = value.indexOf(name); at !== -1; at = value.indexOf(name, at + 1)) {
+    const before = at === 0 ? "" : value[at - 1];
+    const after = value[at + name.length] || "";
+    const afterWord = after === "." ? value[at + name.length + 1] || "" : after;
+    if (at < from || (before && token.test(before)) || (afterWord && token.test(afterWord))) continue;
+    out += value.slice(from, at) + review.loop;
+    from = at + name.length;
+  }
+  return out + value.slice(from);
 }
 
 async function confirmChange() {
@@ -2745,6 +2765,7 @@ async function workActionPrepare() {
   review.workReply = null;
   review.mode = "confirm";
   parts.title.textContent = review.title || "Review lane action";
+  showReviewSubtitle(parts, "");
   parts.result.textContent = "";
   delete parts.result.dataset.outcome;
   showLines([[{ t: "Reviewing…" }]]);
