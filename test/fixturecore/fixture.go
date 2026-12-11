@@ -800,10 +800,17 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			return refused("unchanged", "Subscription switching is already in that state. Nothing was changed.", false)
 		}
 		if want && c.defaultLoginOutside {
-			return refused("needs_router_set", "Not turned on yet: the account example-default holds this computer's default Claude Code login but is not in the router's set; add it to the set from the switch. Nothing was changed.", false)
+			return refused("needs_router_set", "Not turned on yet: example-default holds the login the claude command uses by default on this computer, but it is not in the router's set. Nothing was changed.", false)
 		}
 		if want && c.defaultLoginMissing {
-			return refused("needs_default_login", "Not turned on yet: this computer's default Claude Code login (the example directory) is not an account yet, so its sessions have no home to come back to; add it as an account from the switch. Nothing was changed.", false)
+			return reply(studio.ChangeReply{Result: &studio.Result{
+				Outcome: "needs_default_login",
+				Text:    "Switching moves a session to another subscription at its limit, and back again. Each Claude login needs a name in Accounts for that, and the login the claude command uses by default on this computer has none yet.",
+				Lines: []string{
+					"Login folder: /home/example/.claude",
+					"Not compared with the accounts already listed: no sign-in check runs before it is added. If it is the same subscription as one of them, it is listed twice and switching treats the two as separate subscriptions.",
+				},
+			}})
 		}
 		p.enabled = want
 		if want {
@@ -1381,10 +1388,10 @@ func (c *Core) SetDefaultLoginOutsideSet(outside bool) {
 
 func (c *Core) switchingPart() *studio.Switching {
 	if c.defaultLoginOutside && !c.switching {
-		return &studio.Switching{Text: "Off. To turn it on: the account example-default holds this computer's default Claude Code login but is not in the router's set; add it to the set from the switch."}
+		return &studio.Switching{Text: "Off · 1 step left: add example-default to the router's set"}
 	}
 	if c.defaultLoginMissing && !c.switching {
-		return &studio.Switching{Text: "Off. To turn it on: this computer's default Claude Code login (the example directory) is not an account yet, so its sessions have no home to come back to; add it as an account from the switch."}
+		return &studio.Switching{Text: "Off · 1 step left: name the default login"}
 	}
 	if c.switching {
 		return &studio.Switching{On: true, Available: true, Text: "On for Claude Code sessions in the example directory. Order: claude-a, claude-b."}
