@@ -158,6 +158,9 @@ type Loop struct {
 	Can            []string         `json:"can"`
 	RouteMode      string           `json:"routeMode,omitempty"`
 	RouteCan       []string         `json:"routeCan,omitempty"`
+	MoveTo         []MoveTarget     `json:"moveTo,omitempty"`
+	MoveWaiting    *MoveWaiting     `json:"moveWaiting,omitempty"`
+	MoveOutcome    *MoveOutcome     `json:"moveOutcome,omitempty"`
 	Sends          *Sends           `json:"sends,omitempty"`
 	Limits         []LoopLimit      `json:"limits,omitempty"`
 	BuildFreshness *BuildFreshness  `json:"buildFreshness,omitempty"`
@@ -280,6 +283,28 @@ type Burn struct {
 
 type ActionRequest struct {
 	Action string `json:"action"`
+	Route  string `json:"route,omitempty"`
+}
+
+type MoveTarget struct {
+	ID   string `json:"id"`
+	Mode string `json:"mode"`
+}
+
+type MoveWaiting struct {
+	Route       string    `json:"route,omitempty"`
+	From        string    `json:"from,omitempty"`
+	RequestedAt time.Time `json:"requestedAt"`
+	Drop        string    `json:"drop,omitempty"`
+	Text        string    `json:"text"`
+}
+
+type MoveOutcome struct {
+	Route   string    `json:"route,omitempty"`
+	Outcome string    `json:"outcome"`
+	Reason  string    `json:"reason"`
+	Text    string    `json:"text"`
+	At      time.Time `json:"at"`
 }
 
 type AccountActionRequest struct {

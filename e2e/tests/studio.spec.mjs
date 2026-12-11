@@ -31,6 +31,12 @@ async function shoot(page, testInfo, name) {
   }
 }
 
+async function shootPart(locator, testInfo, name) {
+  if (!process.env.SCREENSHOT_DIR) return;
+  mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true });
+  await locator.screenshot({ path: join(process.env.SCREENSHOT_DIR, `${testInfo.project.name}-${name}-part.png`) });
+}
+
 function accountCell(page, account, index) {
   return page.locator(`tr[data-account="${account}"] td`).nth(index);
 }
@@ -2805,3 +2811,170 @@ for (const scheme of ["light", "dark"]) {
     }
   });
 }
+
+test("loop detail moves a loop to another route through core's review and shows only what core reports", async ({ page, request }, testInfo) => {
+  await open(page, request, "?loop=k-api");
+  const detail = page.locator(".loop-detail");
+  const pick = detail.locator(".ld-move-pick");
+  await expect(detail.locator("[data-move-waiting]")).toHaveCount(0);
+  await expect(detail.locator("[data-move-outcome]")).toHaveCount(0);
+  await pick.locator("summary").click();
+  await expect(pick.locator(".ld-move-route")).toHaveText(["claude-in-place", "codex-headless"]);
+  await expect(pick.locator(".ld-move-mode")).toHaveText(["Switches this thread in place", "Briefs its own session"]);
+  await expect(pick.locator('button[data-route="claude-b-thread"]')).toHaveCount(0);
+  await noViolations(page);
+  await shoot(page, testInfo, "move-pick");
+  await shootPart(detail, testInfo, "move-pick");
+
+  await pick.locator('button[data-route="codex-headless"]').click();
+  await expect(page.locator("#review")).toBeVisible();
+  await expect(page.locator("#review-title")).toHaveText("Move Example API · Coordinator to codex-headless?");
+  await expect(page.locator("#review-lines")).toContainText("Moves from primary to codex-headless on the loop's next check, at most once.");
+  await expect(page.locator("#review-lines")).toContainText("Briefs the route's own session.");
+  await expect(page.locator("#review-lines")).toContainText("The conversation it leaves is not stopped, archived or messaged.");
+  await expect(page.locator("#review-confirm")).toHaveText("Move");
+  await noViolations(page);
+  await shoot(page, testInfo, "move-review");
+  await shootPart(page.locator("#review"), testInfo, "move-review");
+  await page.locator("#review-cancel").click();
+  await expect(detail.locator("[data-move-waiting]")).toHaveCount(0);
+
+  await pick.locator('button[data-route="codex-headless"]').click();
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#review")).toBeHidden();
+  await expect(page.locator("#toast")).toContainText("Example API · Coordinator moves to codex-headless on its next check.");
+  const waiting = detail.locator("[data-move-waiting]");
+  await expect(waiting.locator(".chip")).toHaveText("Waiting");
+  await expect(waiting).toContainText("Move to codex-headless: Waits for the loop's next check.");
+  await expect(detail.locator("[data-move-outcome]")).toHaveCount(0);
+  await noViolations(page);
+  await shoot(page, testInfo, "move-waiting");
+  await shootPart(detail, testInfo, "move-waiting");
+
+  await request.post("/fixture/move-check?key=k-api&outcome=moved");
+  await expect(detail.locator("[data-move-waiting]")).toHaveCount(0);
+  const outcome = detail.locator('[data-move-outcome="moved"]');
+  await expect(outcome.locator(".chip")).toHaveText("Moved");
+  await expect(outcome).toContainText("Move to codex-headless: Moved as a person asked.");
+  await expect(detail.locator(".ld-route")).toContainText("codex-headless");
+  await detail.locator(".ld-move-pick summary").click();
+  await expect(detail.locator('.ld-move-pick button[data-route="codex-headless"]')).toHaveCount(0);
+  await noViolations(page);
+  await shoot(page, testInfo, "move-moved");
+  await shootPart(detail, testInfo, "move-moved");
+});
+
+test("a move core refuses shows the reason and records nothing", async ({ page, request }) => {
+  await open(page, request, "?loop=k-api");
+  const detail = page.locator(".loop-detail");
+  await detail.locator(".ld-move-pick summary").click();
+  await request.post("/fixture/move-block?key=k-api&reason=network_down");
+  await detail.locator('button[data-route="codex-headless"]').click();
+  await expect(page.locator("#review-result")).toHaveText("The network is down, so the move to codex-headless was dropped. Nothing was asked.");
+  await expect(page.locator("#review-confirm")).toBeHidden();
+  await page.locator("#review-cancel").click();
+  await expect(detail.locator("[data-move-waiting]")).toHaveCount(0);
+
+  await page.goto(studio + "?loop=k-held");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator(".loop-detail [data-loop-move]")).toHaveCount(0);
+  await expect(page.locator(".loop-detail .ld-move-pick")).toHaveCount(0);
+});
+
+test("a waiting move the next check will drop says so", async ({ page, request }, testInfo) => {
+  await open(page, request, "?loop=k-api");
+  const detail = page.locator(".loop-detail");
+  await detail.locator(".ld-move-pick summary").click();
+  await detail.locator('button[data-route="codex-headless"]').click();
+  await page.locator("#review-confirm").click();
+  await expect(detail.locator("[data-move-waiting]")).toContainText("Waits for the loop's next check.");
+  await request.post("/fixture/move-drop?key=k-api&drop=expired");
+  const waiting = detail.locator("[data-move-waiting][data-move-dropping]");
+  await expect(waiting.locator(".chip")).toHaveText("Will be dropped");
+  await expect(waiting).toContainText("It has waited more than 30 minutes, so the next check drops it.");
+  await expect(waiting).not.toContainText("Waits for the loop's next check.");
+  await noViolations(page);
+  await shootPart(detail, testInfo, "move-dropping");
+});
+
+test("the move menu and its review work from the keyboard", async ({ page, request }) => {
+  await open(page, request, "?loop=k-api");
+  const pick = page.locator(".loop-detail .ld-move-pick");
+  const summary = pick.locator("summary");
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(pick).toHaveAttribute("open", "");
+  await page.keyboard.press("Space");
+  await expect(pick).not.toHaveAttribute("open", "");
+  await page.keyboard.press("Space");
+  await expect(pick).toHaveAttribute("open", "");
+  await page.keyboard.press("Tab");
+  await expect(pick.locator('button[data-route="claude-in-place"]')).toBeFocused();
+  await page.keyboard.press("Tab");
+  const target = pick.locator('button[data-route="codex-headless"]');
+  await expect(target).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#review")).toBeVisible();
+  await expect(page.locator("#review-title")).toHaveText("Move Example API · Coordinator to codex-headless?");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#review")).toBeHidden();
+  await expect(target).toBeFocused();
+  await expect(page.locator(".loop-detail [data-move-waiting]")).toHaveCount(0);
+});
+
+for (const [outcome, label, text] of [
+  ["not_moved", "Not moved", "The route could not take over, so nothing moved."],
+  ["held", "Held for you", "The move's outcome is unknown, so the loop holds for you."],
+  ["failed", "Failed", "The move failed; the loop's log has the error."],
+  ["refused", "Dropped", "The check decided something other than waiting, so the move was dropped."],
+]) {
+  test(`a move's ${outcome} outcome shows as core reports it`, async ({ page, request }, testInfo) => {
+    await open(page, request, "?loop=k-api");
+    const detail = page.locator(".loop-detail");
+    await detail.locator(".ld-move-pick summary").click();
+    await detail.locator('button[data-route="codex-headless"]').click();
+    await page.locator("#review-confirm").click();
+    await expect(detail.locator("[data-move-waiting]")).toBeVisible();
+    await request.post(`/fixture/move-check?key=k-api&outcome=${outcome}`);
+    const shown = detail.locator(`[data-move-outcome="${outcome}"]`);
+    await expect(shown.locator(".chip")).toHaveText(label);
+    await expect(shown).toContainText(text);
+    await expect(detail.locator("[data-move-waiting]")).toHaveCount(0);
+    await expect(detail.locator(".ld-route")).not.toContainText("codex-headless");
+    if (outcome === "failed") {
+      await noViolations(page);
+      await shoot(page, testInfo, "move-failed");
+      await shootPart(detail, testInfo, "move-failed");
+    }
+  });
+}
+
+test("the move list is not rendered in remote and controls-only sessions, with the outcome still shown", async ({ page, request }) => {
+  for (const [setup, ready] of [["/fixture/changes?value=remote", 'body[data-mode="remote"]'], ["/fixture/changes?value=controls", 'body[data-changes="controls"]']]) {
+    await request.post("/fixture/reset");
+    await request.post(setup);
+    await page.goto(studio + "?loop=k-docs");
+    await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+    await expect(page.locator(ready)).toHaveCount(1);
+    await expect(page.locator(".loop-detail .ld-move-pick")).toHaveCount(0);
+    await expect(page.locator(".loop-detail button[data-action=\"move\"]")).toHaveCount(0);
+    await expect(page.locator('.loop-detail [data-move-outcome="refused"]')).toBeVisible();
+  }
+});
+
+test("the move list is a person's: not rendered for a non-person session or a read-only panel", async ({ page, request }) => {
+  await open(page, request, "?loop=k-docs");
+  const detail = page.locator(".loop-detail");
+  await expect(detail.locator(".ld-move-pick")).toBeVisible();
+  await expect(detail.locator('[data-move-outcome="refused"]')).toContainText("Move to codex-headless: The network was down, so the move was dropped.");
+  await request.post("/fixture/person?value=false");
+  await page.goto(studio + "?loop=k-docs");
+  await expect(page.locator('body[data-person="false"]')).toHaveCount(1);
+  await expect(page.locator(".loop-detail .ld-move-pick")).toHaveCount(0);
+  await expect(page.locator('.loop-detail [data-move-outcome="refused"]')).toBeVisible();
+  await request.post("/fixture/person?value=true");
+  await request.post("/fixture/changes?value=off");
+  await page.goto(studio + "?loop=k-docs");
+  await expect(page.locator('body[data-person="false"]')).toHaveCount(1);
+  await expect(page.locator(".loop-detail .ld-move-pick")).toHaveCount(0);
+});

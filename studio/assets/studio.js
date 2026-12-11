@@ -4,6 +4,7 @@ const themeKey = "looptender-studio-theme";
 const themes = ["system", "light", "dark"];
 const themeNames = { system: "System", light: "Light", dark: "Dark" };
 const api = new URL("../api/v2/", document.baseURI);
+let canMove = false;
 const finished = new Set(["done", "succeeded"]);
 const autosave = { entries: new Map(), holding: false, deferred: null };
 const navigable = new Set(["overview", "work", "skills"]);
@@ -100,7 +101,9 @@ function swapBoard(html, force = false) {
   const active = document.activeElement;
   let focusKey = null;
   if (active && board.contains(active)) {
-    if (active.dataset.key) {
+    if (active.dataset.key && active.dataset.route) {
+      focusKey = `[data-key="${CSS.escape(active.dataset.key)}"][data-route="${CSS.escape(active.dataset.route)}"]`;
+    } else if (active.dataset.key) {
       focusKey = `[data-key="${CSS.escape(active.dataset.key)}"][data-action="${CSS.escape(active.dataset.action || "")}"]`;
     } else if (active.matches("[data-account-refresh]") && active.dataset.accountId) {
       focusKey = `[data-account-refresh][data-account-id="${CSS.escape(active.dataset.accountId)}"]`;
@@ -124,6 +127,7 @@ function swapBoard(html, force = false) {
   }
   clearDragState();
   board.innerHTML = html;
+  mountMovePicks();
   for (const id of open) {
     const details = document.getElementById(id);
     if (details) details.open = true;
@@ -387,6 +391,7 @@ const reviewActionTitles = {
   unarchive: "Unignore",
   own: "Pin to own list",
   follow_standard: "Follow default order",
+  move: "Move",
 };
 
 function reviewParts() {
@@ -606,7 +611,7 @@ async function prepare() {
         ? review.prepareBody
         : review.scope === "accounts"
           ? { action: review.action, ...(review.payload || {}) }
-          : { action: review.action };
+          : { action: review.action, ...(review.payload || {}) };
     const reply = await post(preparePath, prepareBody, info.form);
     if (reply.preview) {
       review.preview = reply.preview;
@@ -787,7 +792,9 @@ async function confirmChange() {
     const confirmBody =
       review.scope === "proposal"
         ? review.confirmBody
-        : { action: review.action };
+        : review.scope === "loop"
+          ? { action: review.action, ...(review.payload || {}) }
+          : { action: review.action };
     const reply = await post(
       confirmPath,
       confirmBody,
@@ -837,7 +844,7 @@ function openReview(button) {
   review.internalName = button.dataset.internalName || "";
   review.title = "";
   review.titlePrefix = "";
-  review.payload = null;
+  review.payload = button.dataset.route ? { route: button.dataset.route } : null;
   review.preparePath = "";
   review.confirmPath = "";
   review.prepareBody = null;
@@ -871,7 +878,16 @@ async function detectMode() {
     } else {
       delete document.body.dataset.person;
     }
+    canMove = info.person === true && info.changes === "all";
+    mountMovePicks();
   } catch {}
+}
+
+function mountMovePicks() {
+  if (!canMove) return;
+  for (const pick of document.querySelectorAll("#board template[data-move-pick]")) {
+    pick.replaceWith(pick.content.cloneNode(true));
+  }
 }
 
 function openAccountReview(action, payload, title) {
