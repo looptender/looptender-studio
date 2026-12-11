@@ -290,3 +290,55 @@ func TestMemoryRecordFragmentParagraphsEscapingAndSelection(t *testing.T) {
 		t.Fatalf("unexpected empty memory record fragment:\n%s", emptyFrag.Body.String())
 	}
 }
+
+func TestSharedViewMarksReceiptsAndProjectsWithout(t *testing.T) {
+	now := time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)
+	doc := MemoryShared{File: "RULES.md", Title: "Shared rules", Revision: "4", RevisedOn: "2030-01-01", ModifiedAt: now.Add(-3 * time.Hour),
+		Rules:    []SharedRule{{Number: 1, Title: "One", Summary: "First.", Text: "First.\n\nSecond paragraph."}, {Number: 2, Title: "Two", Summary: "Next.", Text: "Next."}},
+		Receipts: &SharedReceipts{File: "record.md", Projects: []SharedReceipt{{Project: "Example Alpha", Revision: "4", ReadOn: "2030-01-02"}, {Project: "beta", Revision: "3", ReadOn: "2029-12-30"}}}}
+	stores := []MemoryStoreOption{{Slug: "example-alpha", Name: "example-alpha"}, {Slug: "beta", Name: "beta"}, {Slug: "gamma", Name: "gamma"}}
+	v := sharedView(doc, "beta", 1, stores, now)
+	if v.Meta != "Rev 4 · 2030-01-01 · edited 3h ago" {
+		t.Errorf("meta = %q", v.Meta)
+	}
+	got := []string{}
+	for _, r := range v.Receipts {
+		got = append(got, r.Project+":"+r.Class)
+	}
+	if strings.Join(got, ",") != "Example Alpha:good,beta:older,gamma:muted" {
+		t.Errorf("receipts = %v", got)
+	}
+	if v.Rule == nil || v.Rule.Number != 1 || len(v.Rule.Paragraphs) != 2 || v.Rules[0].Href != "memory?project=beta&rule=1&shared=1" || v.Rules[1].Selected {
+		t.Errorf("selected rule = %+v, rules = %+v", v.Rule, v.Rules)
+	}
+	doc.Receipts = nil
+	if v := sharedView(doc, "", 9, stores, now); !v.NoRecord || v.Receipts != nil || v.Rule != nil {
+		t.Errorf("without a record: %+v", v)
+	}
+}
+
+func TestClaimLinksTheSharedRulesFileOnlyWhenMarked(t *testing.T) {
+	text := "Read shared/memory/RULES.md first.\n\nThen shared/memory/RULES.md again"
+	marked := claimParagraphs(text, "memory?shared=1")
+	if len(marked) != 2 || len(marked[0].Parts) != 3 || marked[0].Parts[1] != (ClaimPart{Text: "Shared rules", Href: "memory?shared=1"}) || len(marked[1].Parts) != 3 {
+		t.Errorf("marked = %+v", marked)
+	}
+	plain := claimParagraphs(text, "")
+	if len(plain) != 2 || len(plain[0].Parts) != 1 || plain[0].Parts[0].Href != "" {
+		t.Errorf("plain = %+v", plain)
+	}
+}
+
+func TestSharedQueryNeedsTheSharedFlag(t *testing.T) {
+	if q := parseMemoryQuery(url.Values{"rule": {"3"}}); q.shared || q.rule != 0 {
+		t.Errorf("rule without shared: %+v", q)
+	}
+	if q := parseMemoryQuery(url.Values{"shared": {"1"}, "rule": {"3"}}); !q.shared || q.rule != 3 {
+		t.Errorf("shared rule: %+v", q)
+	}
+	for _, bad := range []string{"0", "-1", "x", "1000"} {
+		if q := parseMemoryQuery(url.Values{"shared": {"1"}, "rule": {bad}}); q.rule != 0 {
+			t.Errorf("rule %q kept as %d", bad, q.rule)
+		}
+	}
+}

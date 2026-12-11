@@ -160,6 +160,19 @@ var memoryRecords = []memoryRecord{
 		},
 	},
 	{
+		summary: "At takeover, read the shared rules in full and record a receipt.",
+		record: studio.MemoryRecord{
+			ID: "takeover-reads-shared-rules", Kind: "reference", Status: "current",
+			Title:       "Takeover reads the shared rules",
+			Claim:       "At takeover, read shared/memory/RULES.md in full, then record a receipt with the revision and the date in shared-owner-rules-record.md.",
+			SharedRules: true,
+			Provenance: studio.Provenance{
+				Source: "owner, in conversation", RecordedAt: day("2026-12-09T08:15:00Z"), By: "coordinator",
+				File: "takeover-reads-shared-rules.md", Digest: "sha256:5d0e…91c4",
+			},
+		},
+	},
+	{
 		summary: "Coordinator handoffs report by pointer in at most five lines.",
 		line:    "reference 2026-11-18: lanes report by pointer with path, commit and checks run",
 		indexed: true,
@@ -273,6 +286,36 @@ var memoryRecords = []memoryRecord{
 	},
 }
 
+var sharedRules = studio.MemoryShared{
+	File:      "RULES.md",
+	Title:     "Shared owner rules — every project",
+	Intro:     "Rules the owner has given that apply to every example project. One short file, read in full at takeover and before briefing a lane.\n\nNothing here grants permission, lifts a hold or approves an action.",
+	Revision:  "3",
+	RevisedOn: "2026-12-09",
+	Rules: []studio.SharedRule{
+		{Number: 1, Title: "Models", Summary: "Coordinators and new lanes run the model the owner last chose for coordinating work.", Text: "Coordinators and new lanes run the model the owner last chose for coordinating work. Switch a model in place, never by starting a new thread.\n\nOwner, 2026-12-09: \"keep coordinators on one model so reports compare\"."},
+		{Number: 2, Title: "One lane per task", Summary: "One lane per pull request or bounded task, and a fresh lane rather than a reused one.", Text: "One lane per pull request or bounded task, and a fresh lane rather than a reused one. Lanes wait for checks in one blocking command and report when a pull request opens, when blocked, or when done."},
+		{Number: 3, Title: "Record owner decisions when made", Summary: "A durable owner decision goes into the project's memory in the same turn, quoted and dated.", Text: "A durable owner decision goes into the project's memory in the same turn, quoted and dated. A request to do a task is not a decision."},
+		{Number: 4, Title: "No AI attribution, anywhere", Summary: "No AI trailer, footer or credit in commits, pull requests, comments or release notes.", Text: "No AI trailer, footer or credit in commits, pull requests, comments or release notes."},
+		{Number: 5, Title: "Takeover checklist", Summary: "A coordinator that takes over reads this file, records a receipt and reports, in that order.", Text: "A coordinator that takes over does these in its first turn, in order:\n- read this file and record a receipt;\n- take over the loop and rename the thread;\n- report to the coordinating project."},
+	},
+	Receipts: &studio.SharedReceipts{
+		File: "shared-owner-rules-record.md",
+		Projects: []studio.SharedReceipt{
+			{Project: "Example Project", Revision: "3", ReadOn: "2026-12-09"},
+			{Project: "Example Docs", Revision: "2", ReadOn: "2026-12-06"},
+		},
+	},
+}
+
+func (c *Core) MemoryShared(context.Context) (json.RawMessage, error) {
+	doc := sharedRules
+	doc.SchemaVersion = studio.SchemaVersion
+	doc.ReadAt = c.now().UTC().Truncate(time.Second)
+	doc.ModifiedAt = doc.ReadAt.Add(-26 * time.Hour)
+	return memoryReply(doc)
+}
+
 func memoryReply(v any) (json.RawMessage, error) {
 	return json.Marshal(v)
 }
@@ -284,6 +327,7 @@ func (c *Core) MemoryIndex(context.Context) (json.RawMessage, error) {
 		Store:         studio.MemoryStore{Name: "example-project", Records: len(memoryRecords), Reach: "loopback"},
 		File:          "MEMORY.md",
 		Entries:       []studio.IndexEntry{},
+		SharedRules:   &studio.SharedRulesLink{Title: "Shared owner rules — every project", Line: "read in full at takeover; one file for every project"},
 	}
 	for _, m := range memoryRecords {
 		if m.indexed {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -34,6 +35,50 @@ type MemoryView struct {
 	Index       []LinkView
 	Record      *RecordView
 	RecordError string
+	SharedHref  string
+	SharedOn    bool
+	Shared      *SharedView
+	SharedLink  *LinkView
+}
+
+type SharedView struct {
+	Error    string
+	Title    string
+	File     string
+	Revision string
+	Meta     string
+	Intro    []string
+	Rules    []SharedRuleView
+	Rule     *SharedRuleView
+	Omitted  int
+	Receipts []ReceiptView
+	Unread   bool
+	NoRecord bool
+}
+
+type SharedRuleView struct {
+	Number     int
+	Title      string
+	Summary    string
+	Href       string
+	Selected   bool
+	Paragraphs []string
+}
+
+type ReceiptView struct {
+	Project string
+	Detail  string
+	Class   string
+	Tip     string
+}
+
+type ClaimParagraph struct {
+	Parts []ClaimPart
+}
+
+type ClaimPart struct {
+	Text string
+	Href string
 }
 
 type StoreTabView struct {
@@ -77,7 +122,7 @@ type RecordView struct {
 	Status          string
 	Title           string
 	Claim           string
-	ClaimParagraphs []string
+	ClaimParagraphs []ClaimParagraph
 	Words           string
 	Provenance      []Cell
 	Supersedes      []LinkView
@@ -89,6 +134,8 @@ type memoryQuery struct {
 	project string
 	q       string
 	record  string
+	shared  bool
+	rule    int
 }
 
 func parseMemoryQuery(values url.Values) memoryQuery {
@@ -104,7 +151,14 @@ func parseMemoryQuery(values url.Values) memoryQuery {
 	if !recordID.MatchString(id) {
 		id = ""
 	}
-	return memoryQuery{project: project, q: q, record: id}
+	out := memoryQuery{project: project, q: q, record: id}
+	if values.Get("shared") == "1" {
+		out.shared = true
+		if n, err := strconv.Atoi(values.Get("rule")); err == nil && n > 0 && n < 1000 {
+			out.rule = n
+		}
+	}
+	return out
 }
 
 func capQuery(q string) string {
@@ -128,6 +182,20 @@ func memoryHref(project, q, id string) string {
 	}
 	if len(v) == 0 {
 		return "memory"
+	}
+	return "memory?" + v.Encode()
+}
+
+const sharedRulesToken = "shared/memory/RULES.md"
+
+func sharedHref(project string, rule int) string {
+	v := url.Values{}
+	if project != "" {
+		v.Set("project", project)
+	}
+	v.Set("shared", "1")
+	if rule > 0 {
+		v.Set("rule", strconv.Itoa(rule))
 	}
 	return "memory?" + v.Encode()
 }
@@ -219,6 +287,28 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *
 		for _, e := range idx.Entries {
 			v.Index = append(v.Index, LinkView{ID: e.ID, Href: memoryHref(v.Project, q.q, e.ID), Title: e.Title, Line: e.Line})
 		}
+		if idx.SharedRules != nil {
+			v.SharedLink = &LinkView{Href: sharedHref(v.Project, 0), Title: idx.SharedRules.Title, Line: idx.SharedRules.Line}
+		}
+	}
+	if sb, ok := b.(MemorySharedBackend); ok {
+		var shared MemoryShared
+		err := decodeInto(&shared)(sb.MemoryShared(ctx))
+		if err == nil {
+			v.SharedOn = true
+			v.SharedHref = sharedHref(v.Project, 0)
+		}
+		if q.shared {
+			if err != nil {
+				v.Shared = &SharedView{Error: err.Error()}
+			} else {
+				v.Shared = sharedView(shared, v.Project, q.rule, idx.Stores, now)
+			}
+			for i := range v.Stores {
+				v.Stores[i].Selected = false
+			}
+			return v
+		}
 	}
 	var due MemoryDue
 	if err := decodeInto(&due)(m.due(ctx)); err != nil {
@@ -291,6 +381,84 @@ func buildMemoryRecord(ctx context.Context, b Backend, q memoryQuery) *MemoryVie
 	return v
 }
 
+func sharedView(d MemoryShared, project string, rule int, stores []MemoryStoreOption, now time.Time) *SharedView {
+	v := &SharedView{Title: d.Title, File: d.File, Revision: d.Revision, Intro: splitParagraphs(d.Intro), Omitted: d.Omitted}
+	revision := ""
+	if d.Revision != "" {
+		revision = "Rev " + d.Revision
+	}
+	modified := ""
+	if !d.ModifiedAt.IsZero() {
+		modified = "edited " + age(now, d.ModifiedAt) + " ago"
+	}
+	v.Meta = joinNonEmpty(" · ", revision, d.RevisedOn, modified)
+	for _, r := range d.Rules {
+		rv := SharedRuleView{Number: r.Number, Title: r.Title, Summary: r.Summary, Href: sharedHref(project, r.Number), Selected: r.Number == rule}
+		if rv.Selected {
+			rv.Paragraphs = splitParagraphs(r.Text)
+			sel := rv
+			v.Rule = &sel
+		}
+		v.Rules = append(v.Rules, rv)
+	}
+	if d.Receipts == nil {
+		v.NoRecord = true
+		return v
+	}
+	seen := map[string]bool{}
+	for _, r := range d.Receipts.Projects {
+		rc := ReceiptView{Project: r.Project, Detail: joinNonEmpty(" · ", "rev "+r.Revision, r.ReadOn), Class: "good", Tip: "Receipt for the current revision"}
+		if d.Revision != "" && r.Revision != d.Revision {
+			rc.Class = "older"
+			rc.Tip = "Latest receipt is for revision " + r.Revision + ", not " + d.Revision
+		}
+		seen[receiptKey(r.Project)] = true
+		v.Receipts = append(v.Receipts, rc)
+	}
+	for _, st := range stores {
+		name := firstNonEmpty(st.Name, st.Slug)
+		if seen[receiptKey(name)] || seen[receiptKey(st.Slug)] {
+			continue
+		}
+		v.Receipts = append(v.Receipts, ReceiptView{Project: name, Detail: "no receipt", Class: "muted", Tip: "No receipt in " + d.Receipts.File})
+	}
+	return v
+}
+
+func receiptKey(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func claimParagraphs(text string, link string) []ClaimParagraph {
+	var out []ClaimParagraph
+	for _, p := range splitParagraphs(text) {
+		var parts []ClaimPart
+		rest := p
+		for link != "" {
+			before, after, ok := strings.Cut(rest, sharedRulesToken)
+			if !ok {
+				break
+			}
+			if before != "" {
+				parts = append(parts, ClaimPart{Text: before})
+			}
+			parts = append(parts, ClaimPart{Text: "Shared rules", Href: link})
+			rest = after
+		}
+		if rest != "" {
+			parts = append(parts, ClaimPart{Text: rest})
+		}
+		out = append(out, ClaimParagraph{Parts: parts})
+	}
+	return out
+}
+
 func dueView(d DueItem, now time.Time) DueView {
 	v := DueView{ID: d.ID, Title: d.Title, Label: d.Label, Class: "calm", Actions: d.Actions}
 	if d.State == "due" {
@@ -343,7 +511,7 @@ func recordView(r MemoryRecord, project, q string) *RecordView {
 		Status:          r.Status,
 		Title:           r.Title,
 		Claim:           r.Claim,
-		ClaimParagraphs: splitParagraphs(r.Claim),
+		ClaimParagraphs: claimParagraphs(r.Claim, sharedLinkFor(r, project)),
 		Words:           r.Words,
 		Provenance: []Cell{
 			{Label: "Source", Value: r.Provenance.Source},
@@ -356,6 +524,13 @@ func recordView(r MemoryRecord, project, q string) *RecordView {
 		SupersededBy: links(r.SupersededBy),
 		Related:      links(r.Related),
 	}
+}
+
+func sharedLinkFor(r MemoryRecord, project string) string {
+	if !r.SharedRules {
+		return ""
+	}
+	return sharedHref(project, 0)
 }
 
 func dateText(t time.Time) string {

@@ -2,7 +2,7 @@
 {{$m := .Memory}}
 <div class="wrap wide">
 <header class="page-head">
-<div><h1>Memory</h1><p class="page-sub">Cortex{{if $m.Store}} · {{$m.Store}} · {{$m.Records}} records{{end}}</p></div>
+<div><h1>Memory</h1><p class="page-sub">Cortex{{if $m.Shared}} · Shared rules{{with $m.Shared}}{{if .Rules}} · {{len .Rules}} rules{{end}}{{end}}{{else if $m.Store}} · {{$m.Store}} · {{$m.Records}} records{{end}}</p></div>
 <div class="head-tools">
 {{if $m.Reach}}<span class="chip" title="Memory is read on this device only; another device would need a passkey sign-in.">{{template "icon" "lock"}}private · {{$m.Reach}}</span>{{end}}
 {{template "ask-button"}}
@@ -12,11 +12,15 @@
 <p class="calm-line">This Looptender core does not serve memory reads yet.</p>
 {{else}}
 {{if $m.Error}}<p class="error-line" role="alert">Can't read memory. <span class="sub">{{$m.Error}}</span></p>{{end}}
-{{if gt (len $m.Stores) 1}}
+{{if or (gt (len $m.Stores) 1) $m.SharedOn}}
 <nav class="mem-stores" aria-label="Memory stores">
+{{if $m.SharedOn}}<a class="mem-store mem-shared{{if $m.Shared}} active{{end}}" href="{{$m.SharedHref}}"{{if $m.Shared}} aria-current="page"{{end}} title="Rules for every project · read-only">Shared</a>{{end}}
 {{range $m.Stores}}<a class="mem-store{{if .Selected}} active{{end}}" href="{{.Href}}"{{if .Selected}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
 </nav>
 {{end}}
+{{if $m.Shared}}
+{{template "memory-shared" $m.Shared}}
+{{else}}
 <form class="search" role="search" action="memory" method="get">
 {{if $m.Project}}<input type="hidden" name="project" value="{{$m.Project}}">{{end}}
 <label for="memory-q" class="visually-hidden">Search memory</label>
@@ -79,8 +83,9 @@
 
 <section aria-labelledby="h-index">
 <div class="section-head"><h2 id="h-index">Index</h2><span class="hint-line">{{$m.IndexFile}}</span></div>
-{{if $m.Index}}
+{{if or $m.Index $m.SharedLink}}
 <ul class="index">
+{{with $m.SharedLink}}<li class="index-item"><a class="index-card" href="{{.Href}}"><span class="index-title">{{.Title}} <span class="chip">Shared</span></span>{{if .Line}}<span class="index-line">{{.Line}}</span>{{end}}</a></li>{{end}}
 {{range $m.Index}}<li class="index-item{{if .Selected}} selected{{end}}" data-record="{{.ID}}"><a class="index-card" href="{{.Href}}" data-memory-record="{{.ID}}"{{if .Selected}} aria-current="true"{{end}}><span class="index-title">{{.Title}}</span>{{if .Line}}<span class="index-line">{{.Line}}</span>{{end}}</a></li>{{end}}
 </ul>
 {{else}}<p class="calm-line">The index is empty.</p>{{end}}
@@ -90,6 +95,42 @@
 {{template "memory-record" .}}
 </div>
 {{end}}
+{{end}}
+</div>
+{{end}}
+
+{{define "memory-shared"}}
+<div class="mem-grid">
+<div class="mem-l">
+<section aria-labelledby="h-shared">
+<div class="section-head"><h2 id="h-shared">Shared rules</h2>{{if .Meta}}<span class="hint-line" title="Read-only{{if .File}} · {{.File}}{{end}}">{{.Meta}}</span>{{end}}</div>
+{{if .Error}}<p class="error-line" role="alert">Can't read the shared rules. <span class="sub">{{.Error}}</span></p>
+{{else}}
+{{if .Receipts}}<div class="receipts" role="group" aria-label="Read receipts"><span class="receipts-label">Receipts</span>{{range .Receipts}}<span class="chip {{.Class}}" title="{{.Tip}}">{{.Project}}<span class="receipt-detail">{{.Detail}}</span></span>{{end}}</div>
+{{else if .NoRecord}}<p class="hint-line" title="Receipts come from shared-owner-rules-record.md in a project's memory">No receipts record</p>{{end}}
+{{if .Rules}}
+<ol class="index shared-rules">
+{{range .Rules}}<li class="index-item{{if .Selected}} selected{{end}}"><a class="index-card" href="{{.Href}}"{{if .Selected}} aria-current="true"{{end}}><span class="index-title"><span class="rule-no">{{.Number}}</span>{{.Title}}</span>{{if .Summary}}<span class="index-line">{{.Summary}}</span>{{end}}</a></li>{{end}}
+</ol>
+{{if .Omitted}}<p class="hint-line">{{.Omitted}} more not shown</p>{{end}}
+{{else}}<p class="calm-line">No numbered rules in this file.</p>{{end}}
+{{end}}
+</section>
+</div>
+<aside class="mem-r" tabindex="0" aria-labelledby="record-title">
+{{if .Rule}}{{with .Rule}}
+<p class="chips"><span class="chip info">rule {{.Number}}</span><span class="chip">read-only</span></p>
+<h2 id="record-title" class="record-title">{{.Title}}</h2>
+<div class="claim">
+{{range .Paragraphs}}<p>{{.}}</p>{{end}}
+</div>
+{{end}}{{else}}
+<p class="chips"><span class="chip">read-only</span>{{if .Revision}}<span class="chip">revision {{.Revision}}</span>{{end}}</p>
+<h2 id="record-title" class="record-title">{{if .Title}}{{.Title}}{{else}}Shared rules{{end}}</h2>
+{{if .Intro}}<div class="claim">{{range .Intro}}<p>{{.}}</p>{{end}}</div>{{end}}
+<p class="muted">Pick a rule to read it in full.</p>
+{{end}}
+</aside>
 </div>
 {{end}}
 
@@ -101,7 +142,7 @@
 <h2 id="record-title" class="record-title">{{.Title}}</h2>
 <h3>Claim</h3>
 <div class="claim">
-{{range .ClaimParagraphs}}<p>{{.}}</p>{{end}}
+{{range .ClaimParagraphs}}<p>{{range .Parts}}{{if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}</p>{{end}}
 </div>
 {{if .Words}}<h3>Owner's words</h3><blockquote class="words">“{{.Words}}”</blockquote>{{end}}
 <h3>Provenance</h3>

@@ -27,7 +27,7 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 
 The fixture core also serves the read-only Work lane documents (without route, repository or branch names, which the core withholds) at `/s/dev/api/v2/work/<loop>/lanes/<lane>` and `…/report`, with fictional lanes under `example-api` and `example-site`.
 
-The fixture core also serves the proposed read-only memory documents at `/s/dev/api/v2/memory/index`, `memory/recall?q=`, `memory/due`, `memory/decisions` and `memory/record/<id>`, from a small fictional store.
+The fixture core also serves the proposed read-only memory documents at `/s/dev/api/v2/memory/index`, `memory/recall?q=`, `memory/due`, `memory/decisions`, `memory/shared` and `memory/record/<id>`, from a small fictional store.
 
 ## Contract
 

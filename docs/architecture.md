@@ -20,7 +20,7 @@ Studio never handles authentication, cookies or the listener. A request for `/s/
 | --- | --- |
 | `/` | Overview; `?loop=<key>` adds that loop's detail |
 | `/accounts` | Accounts |
-| `/memory` | Memory; `?q=` searches, `?record=<id>` shows a record |
+| `/memory` | Memory; `?q=` searches, `?record=<id>` shows a record, `?shared=1` shows the shared rules and `&rule=<n>` one rule |
 | `/board?view=…&loop=…` | a view's live content alone, for a refresh or an in-page move to a loop's detail |
 | `/events?view=…&loop=…` | `event: board` frames with freshly rendered content: once at connect, after each snapshot from `Subscribe`, and every 15 seconds so ages stay current; `: keep-alive` every 25 seconds; `retry: 5000`. For Memory a frame carries only the counts the sidebar shows. |
 | `/assets/…` | `tokens.css`, `studio.css`, `studio.js` |
@@ -29,7 +29,7 @@ Every other method than `GET` and `HEAD` is answered with `405`. Studio serves n
 
 ### Memory reads
 
-A backend that also implements `studio.MemoryBackend` (`MemoryIndex`, `MemoryRecall`, `MemoryDue`, `MemoryDecisions`, `MemoryRecord`) feeds the Memory page. Their payloads are the proposed read-only `memory/*` documents of the core's Studio API; the fixture core implements them, and `test/contract/schema.json` carries their definitions. A backend without them gets a Memory page that says the core does not serve memory reads yet. Studio asks only for record ids that match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`, drops invalid UTF-8 from a search and cuts it to 200 bytes on a character boundary.
+A backend that also implements `studio.MemoryBackend` (`MemoryIndex`, `MemoryRecall`, `MemoryDue`, `MemoryDecisions`, `MemoryRecord`) feeds the Memory page. Their payloads are the proposed read-only `memory/*` documents of the core's Studio API; the fixture core implements them, and `test/contract/schema.json` carries their definitions. A backend without them gets a Memory page that says the core does not serve memory reads yet. A backend that also implements `studio.MemorySharedBackend` (`MemoryShared`) adds a Shared entry before the project chips: the shared owner rules from `memory/shared`, read-only, one card per numbered rule, the full rule beside them, the revision and when the file was edited, and each project's latest read receipt (current revision, older revision, or none for a known project). An index line or a record that the core marks as pointing at the shared rules file links to that view, and a record's `shared/memory/RULES.md` reads "Shared rules" as a link. Studio asks only for record ids that match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`, drops invalid UTF-8 from a search and cuts it to 200 bytes on a character boundary.
 
 ## Changing: straight to the core
 
