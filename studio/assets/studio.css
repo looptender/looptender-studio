@@ -5228,3 +5228,53 @@ table.accounts tbody tr:hover .ghost-refresh,
     padding-right: 12px;
   }
 }
+
+.mem-store.mem-shared {
+  font-family: var(--sans);
+  font-weight: 600;
+}
+
+.receipts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0 0 14px;
+}
+
+.receipts-label {
+  color: var(--muted);
+  font: 600 11px/1.4 var(--sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.receipts .chip {
+  font-family: var(--sans);
+}
+
+.receipt-detail {
+  font-family: var(--mono);
+}
+
+.shared-rules .index-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.rule-no {
+  flex: none;
+  min-width: 20px;
+  color: var(--muted);
+  font: 500 12px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.shared-rules .index-line {
+  padding-left: 28px;
+}
+
+.record-title + .claim {
+  margin-top: 10px;
+}

@@ -278,6 +278,43 @@ func TestMemorySearchShowsResultsAndTheRecord(t *testing.T) {
 	}
 }
 
+func TestMemorySharedRulesView(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	body := get(t, h, "/memory").Body.String()
+	for _, want := range []string{`class="mem-store mem-shared" href="memory?shared=1"`, `<span class="index-title">Shared owner rules — every project <span class="chip">Shared</span></span>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("memory page lacks %q", want)
+		}
+	}
+	body = get(t, h, "/memory?shared=1").Body.String()
+	for _, want := range []string{
+		`aria-current="page" title="Rules for every project · read-only">Shared</a>`,
+		"Cortex · Shared rules · 5 rules",
+		"Rev 3 · 2026-12-09 · edited 26h ago",
+		`<span class="rule-no">5</span>Takeover checklist`,
+		`title="Receipt for the current revision">Example Project<span class="receipt-detail">rev 3 · 2026-12-09</span>`,
+		`class="chip older" title="Latest receipt is for revision 2, not 3">Example Docs`,
+		"Pick a rule to read it in full.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("shared view lacks %q", want)
+		}
+	}
+	if strings.Contains(body, `role="search"`) || strings.Contains(body, `id="h-due"`) {
+		t.Error("the shared view shows project search or due items")
+	}
+	body = get(t, h, "/memory?shared=1&rule=5").Body.String()
+	for _, want := range []string{`<li class="index-item selected"><a class="index-card" href="memory?rule=5&amp;shared=1" aria-current="true">`, `<span class="chip info">rule 5</span>`, "- read this file and record a receipt;"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("selected rule lacks %q", want)
+		}
+	}
+	body = get(t, h, "/memory?record=takeover-reads-shared-rules").Body.String()
+	if !strings.Contains(body, `<p>At takeover, read <a href="memory?shared=1">Shared rules</a> in full, then record`) || strings.Contains(body, "shared/memory/RULES.md") {
+		t.Error("a record that names the shared rules file does not link to the Shared view")
+	}
+}
+
 func TestMemoryWithoutAMemoryBackendSaysSo(t *testing.T) {
 	b := brokenBackend{Backend: fixturecore.New(nil), snapshot: mustSnapshot(t)}
 	body := get(t, studio.New(b), "/memory").Body.String()

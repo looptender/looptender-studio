@@ -342,6 +342,27 @@ test("memory searches, shows the record and changes nothing", async ({ page, req
   await expect(due).toHaveCount(1);
 });
 
+test("shared rules open beside the project memory, read-only", async ({ page, request }, testInfo) => {
+  await open(page, request, "memory");
+  await page.locator(".index-card", { hasText: "Shared owner rules — every project" }).click();
+  await expect(page).toHaveURL(/memory\?shared=1$/);
+  await expect(page.locator(".mem-store.mem-shared")).toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".shared-rules .index-item")).toHaveCount(5);
+  await expect(page.locator(".receipts .chip.good")).toContainText("Example Project");
+  await expect(page.locator(".receipts .chip.older")).toContainText("rev 2");
+  await expect(page.locator("#memory-q")).toHaveCount(0);
+  await shoot(page, testInfo, "memory-shared");
+  await page.locator(".shared-rules .index-card", { hasText: "Takeover checklist" }).click();
+  await expect(page).toHaveURL(/rule=5/);
+  await expect(page.locator(".record-title")).toHaveText("Takeover checklist");
+  await expect(page.locator(".mem-r .claim")).toContainText("record a receipt");
+  await noViolations(page);
+  await shoot(page, testInfo, "memory-shared-rule");
+  await open(page, request, "memory?record=takeover-reads-shared-rules");
+  await page.locator(".mem-r .claim a", { hasText: "Shared rules" }).click();
+  await expect(page).toHaveURL(/memory\?shared=1$/);
+});
+
 for (const scheme of ["light", "dark"]) {
   test(`no accessibility violations in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
@@ -356,6 +377,7 @@ for (const scheme of ["light", "dark"]) {
       ["work-coordinator", "work?loop=k-site"],
       ["accounts", "accounts"],
       ["memory", "memory?q=route+order"],
+      ["memory-shared", "memory?shared=1&rule=5"],
       ["skills", "skills"],
       ["schedules", "schedules"],
       ["settings", "settings"],

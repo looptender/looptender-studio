@@ -352,6 +352,47 @@ type MemoryProjectBackend interface {
 	MemoryRecordFor(ctx context.Context, project, id string) (json.RawMessage, error)
 }
 
+type MemorySharedBackend interface {
+	MemoryShared(ctx context.Context) (json.RawMessage, error)
+}
+
+type MemoryShared struct {
+	SchemaVersion int             `json:"schemaVersion"`
+	ReadAt        time.Time       `json:"readAt"`
+	File          string          `json:"file"`
+	Title         string          `json:"title"`
+	Intro         string          `json:"intro"`
+	Revision      string          `json:"revision,omitempty"`
+	RevisedOn     string          `json:"revisedOn,omitempty"`
+	ModifiedAt    time.Time       `json:"modifiedAt"`
+	Rules         []SharedRule    `json:"rules"`
+	Omitted       int             `json:"omitted"`
+	Receipts      *SharedReceipts `json:"receipts,omitempty"`
+}
+
+type SharedRule struct {
+	Number  int    `json:"number"`
+	Title   string `json:"title"`
+	Summary string `json:"summary"`
+	Text    string `json:"text"`
+}
+
+type SharedReceipts struct {
+	File     string          `json:"file"`
+	Projects []SharedReceipt `json:"projects"`
+}
+
+type SharedReceipt struct {
+	Project  string `json:"project"`
+	Revision string `json:"revision"`
+	ReadOn   string `json:"readOn"`
+}
+
+type SharedRulesLink struct {
+	Title string `json:"title"`
+	Line  string `json:"line"`
+}
+
 type MemoryStoreOption struct {
 	Slug string `json:"slug"`
 	Name string `json:"name"`
@@ -372,6 +413,7 @@ type MemoryIndex struct {
 	File          string              `json:"file"`
 	Entries       []IndexEntry        `json:"entries"`
 	Omitted       int                 `json:"omitted"`
+	SharedRules   *SharedRulesLink    `json:"sharedRules,omitempty"`
 }
 
 type IndexEntry struct {
@@ -434,6 +476,7 @@ type MemoryRecord struct {
 	Title         string      `json:"title"`
 	Claim         string      `json:"claim"`
 	Words         string      `json:"words,omitempty"`
+	SharedRules   bool        `json:"sharedRules,omitempty"`
 	Provenance    Provenance  `json:"provenance"`
 	Supersedes    []RecordRef `json:"supersedes"`
 	SupersededBy  []RecordRef `json:"supersededBy"`

@@ -48,6 +48,8 @@ func (c *Core) API() http.Handler {
 			respond(w)(c.MemoryDue(r.Context()))
 		case "memory/decisions":
 			respond(w)(c.MemoryDecisions(r.Context()))
+		case "memory/shared":
+			respond(w)(c.MemoryShared(r.Context()))
 		case "skills":
 			respond(w)(c.Skills(r.Context(), r.URL.Query().Get("identifiers") == "1"))
 		case "schedules":

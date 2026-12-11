@@ -224,6 +224,7 @@ func TestMemoryPayloadsMatchTheContract(t *testing.T) {
 	valid(t, "memoryIndex")(c.MemoryIndex(ctx))
 	valid(t, "memoryDue")(c.MemoryDue(ctx))
 	valid(t, "memoryDecisions")(c.MemoryDecisions(ctx))
+	valid(t, "memoryShared")(c.MemoryShared(ctx))
 	for _, q := range []string{"route order", "", "nothing-matches"} {
 		valid(t, "memoryRecall")(c.MemoryRecall(ctx, q))
 	}
@@ -262,6 +263,7 @@ func TestMemoryHTTPReadsOnly(t *testing.T) {
 		{"/memory/recall?q=route", "memoryRecall"},
 		{"/memory/due", "memoryDue"},
 		{"/memory/decisions", "memoryDecisions"},
+		{"/memory/shared", "memoryShared"},
 		{"/memory/record/route-order-example-batch", "memoryRecord"},
 	}
 	for _, read := range reads {
