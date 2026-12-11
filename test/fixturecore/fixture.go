@@ -1312,7 +1312,7 @@ func personOnlyAccountAction(action string) bool {
 
 func fixtureProviderUse() []studio.ProviderUse {
 	return []studio.ProviderUse{
-		{Provider: "claude-code", ProviderName: "Claude Code", InUse: []string{"acct-1"}, InUseBasis: "loops", Next: "acct-2", NextState: "account", Text: "In use: claude-a. Next: claude-b."},
+		{Provider: "claude-code", ProviderName: "Claude Code", InUse: []string{"acct-1"}, InUseBasis: "loops", Next: "acct-2", NextState: "account", NextBasis: "order", Text: "In use: claude-a. Next in order: claude-b (no switching)."},
 		{Provider: "codex", ProviderName: "Codex", InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", Text: "In use: unknown. Next: unknown."},
 		{Provider: "antigravity", ProviderName: "Antigravity", InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", Text: "In use: unknown. Next: unknown."},
 	}

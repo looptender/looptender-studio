@@ -207,6 +207,7 @@ type ProviderUse struct {
 	Router       string   `json:"servedByRouter,omitempty"`
 	Next         string   `json:"next,omitempty"`
 	NextState    string   `json:"nextState"`
+	NextBasis    string   `json:"nextBasis,omitempty"`
 	Skipped      []string `json:"skipped,omitempty"`
 	Text         string   `json:"text"`
 }
