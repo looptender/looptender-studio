@@ -142,6 +142,8 @@ type Loop struct {
 	Key            string           `json:"key"`
 	Name           string           `json:"name"`
 	InternalName   string           `json:"internalName,omitempty"`
+	Distinct       string           `json:"-"`
+	Twin           bool             `json:"-"`
 	Project        string           `json:"project,omitempty"`
 	NameSource     string           `json:"nameSource,omitempty"`
 	State          string           `json:"state"`

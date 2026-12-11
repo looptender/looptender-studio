@@ -10,6 +10,7 @@ type LoopChoice struct {
 	Key     string `json:"key"`
 	Title   string `json:"title"`
 	Name    string `json:"name,omitempty"`
+	Detail  string `json:"detail,omitempty"`
 	Group   string `json:"group"`
 	Retired bool   `json:"retired,omitempty"`
 	Reason  string `json:"reason,omitempty"`
@@ -43,6 +44,13 @@ func loopGroup(title string) string {
 	return otherLoops
 }
 
+func (c LoopChoice) CardTitle() string {
+	if rest, ok := strings.CutPrefix(c.Title, c.Group+" · "); ok && rest != "" {
+		return rest
+	}
+	return c.Title
+}
+
 func loopDirectory(loops []Loop) LoopDirectory {
 	type entry struct {
 		c  LoopChoice
@@ -53,7 +61,7 @@ func loopDirectory(loops []Loop) LoopDirectory {
 	groupLive := map[string]bool{}
 	d := LoopDirectory{Loops: []LoopChoice{}}
 	for _, l := range loops {
-		c := LoopChoice{Key: l.Key, Title: l.Name, Group: loopGroup(l.Name)}
+		c := LoopChoice{Key: l.Key, Title: l.Name, Detail: l.Distinct, Group: loopGroup(l.Name)}
 		if l.InternalName != "" && l.InternalName != l.Name {
 			c.Name = l.InternalName
 		}

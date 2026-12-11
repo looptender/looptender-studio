@@ -165,6 +165,8 @@ type RepositoryView struct {
 type LoopView struct {
 	Key            string
 	Name           string
+	Distinct       string
+	Tip            string
 	InternalName   string
 	Reason         string
 	NoteAge        string
@@ -891,6 +893,8 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 		Key:            l.Key,
 		Name:           l.Name,
 		InternalName:   l.InternalName,
+		Distinct:       l.Distinct,
+		Tip:            twinTip(l),
 		Reason:         l.Reason,
 		Route:          nonEmpty(l.Account, firstNonEmpty(l.Model, l.ProviderName, l.Provider)),
 		RouteMode:      l.RouteMode,

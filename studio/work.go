@@ -16,8 +16,8 @@ var (
 
 var workFilters = []struct{ key, label string }{
 	{"", "All"},
-	{"running", "Running"},
 	{"needs", "Needs you"},
+	{"running", "Running"},
 	{"settled", "Settled"},
 	{"earlier", "Earlier lanes"},
 	{"retired", "Retired"},
@@ -76,6 +76,7 @@ type FilterView struct {
 type WorkCoordinatorRow struct {
 	Key      string
 	Name     string
+	Tip      string
 	Href     string
 	Sub      string
 	State    Cell
@@ -460,6 +461,20 @@ func needsText(n int) string {
 	return strconv.Itoa(n) + " needs you"
 }
 
+func distinctSub(harness, distinct string) string {
+	if distinct == "" || distinct == harness {
+		return harness
+	}
+	return strings.Join(nonEmpty(harness, distinct), " · ")
+}
+
+func twinTip(l Loop) string {
+	if !l.Twin {
+		return ""
+	}
+	return "Loop name: " + l.InternalName
+}
+
 func coordinatorRoute(l Loop) []string {
 	return nonEmpty(l.Account, firstNonEmpty(l.Model, l.Provider))
 }
@@ -469,7 +484,8 @@ func coordinatorRow(l Loop, it WorkItem, q workQuery, now time.Time) WorkCoordin
 		Key:      l.Key,
 		Name:     l.Name,
 		Href:     workHref(q.filter, l.Key, "", false),
-		Sub:      firstNonEmpty(l.ProviderName, harnessName(l.Provider)),
+		Sub:      distinctSub(firstNonEmpty(l.ProviderName, harnessName(l.Provider)), l.Distinct),
+		Tip:      twinTip(l),
 		State:    Cell{Value: firstNonEmpty(l.Phrase, words(l.State)), Class: stateClass(stateGroups, l.State)},
 		Route:    coordinatorRoute(l),
 		Usage:    muted,
