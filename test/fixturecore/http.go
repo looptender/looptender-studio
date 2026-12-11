@@ -302,6 +302,16 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
+		case "move-block":
+			if err := c.BlockMove(r.URL.Query().Get("key"), r.URL.Query().Get("reason")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+		case "move-drop":
+			if err := c.DropMove(r.URL.Query().Get("key"), r.URL.Query().Get("drop")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
 		case "touch":
 			if err := c.Touch(r.URL.Query().Get("key")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)

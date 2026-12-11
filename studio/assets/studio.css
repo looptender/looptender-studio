@@ -5311,6 +5311,10 @@ table.accounts tbody tr:hover .ghost-refresh,
   margin: var(--space-3) 0 0;
 }
 
+.ld-move:not(:has(> :not(template))) {
+  display: none;
+}
+
 .ld-move-status {
   display: flex;
   flex-wrap: wrap;

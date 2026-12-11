@@ -4,6 +4,7 @@ const themeKey = "looptender-studio-theme";
 const themes = ["system", "light", "dark"];
 const themeNames = { system: "System", light: "Light", dark: "Dark" };
 const api = new URL("../api/v2/", document.baseURI);
+let canMove = false;
 const finished = new Set(["done", "succeeded"]);
 const autosave = { entries: new Map(), holding: false, deferred: null };
 const navigable = new Set(["overview", "work", "skills"]);
@@ -126,6 +127,7 @@ function swapBoard(html, force = false) {
   }
   clearDragState();
   board.innerHTML = html;
+  mountMovePicks();
   for (const id of open) {
     const details = document.getElementById(id);
     if (details) details.open = true;
@@ -837,7 +839,16 @@ async function detectMode() {
     } else {
       delete document.body.dataset.person;
     }
+    canMove = info.person === true && info.changes === "all";
+    mountMovePicks();
   } catch {}
+}
+
+function mountMovePicks() {
+  if (!canMove) return;
+  for (const pick of document.querySelectorAll("#board template[data-move-pick]")) {
+    pick.replaceWith(pick.content.cloneNode(true));
+  }
 }
 
 function openAccountReview(action, payload, title) {

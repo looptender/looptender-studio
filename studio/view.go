@@ -204,8 +204,10 @@ type MoveTargetView struct {
 }
 
 type MoveWaitingView struct {
-	Route string
-	Age   string
+	Route    string
+	Text     string
+	Dropping bool
+	Age      string
 }
 
 type MoveOutcomeView struct {
@@ -239,28 +241,14 @@ func buildMove(v *LoopView, l Loop, now time.Time) {
 		}
 		v.MoveTargets = append(v.MoveTargets, MoveTargetView{ID: t.ID, ModeLabel: label, Loop: l.Name})
 	}
-	if w := l.MoveWaiting; w != nil && w.Route != "" {
-		v.MoveWaiting = &MoveWaitingView{Route: w.Route, Age: age(now, w.RequestedAt)}
+	if w := l.MoveWaiting; w != nil {
+		v.MoveWaiting = &MoveWaitingView{Route: w.Route, Text: strings.TrimSpace(w.Text), Dropping: w.Drop != "", Age: age(now, w.RequestedAt)}
 	}
 	if o := l.MoveOutcome; o != nil {
 		if label, ok := moveOutcomeLabels[o.Outcome]; ok {
-			v.MoveOutcome = &MoveOutcomeView{Route: o.Route, Outcome: o.Outcome, Label: label[0], Class: label[1], Text: sentence(o.Text), Age: age(now, o.At)}
+			v.MoveOutcome = &MoveOutcomeView{Route: o.Route, Outcome: o.Outcome, Label: label[0], Class: label[1], Text: strings.TrimSpace(o.Text), Age: age(now, o.At)}
 		}
 	}
-}
-
-func sentence(text string) string {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return ""
-	}
-	r := []rune(text)
-	r[0] = unicode.ToUpper(r[0])
-	text = string(r)
-	if !strings.HasSuffix(text, ".") {
-		text += "."
-	}
-	return text
 }
 
 type Wakes struct {

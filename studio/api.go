@@ -292,14 +292,17 @@ type MoveTarget struct {
 }
 
 type MoveWaiting struct {
-	Route       string    `json:"route"`
+	Route       string    `json:"route,omitempty"`
 	From        string    `json:"from,omitempty"`
 	RequestedAt time.Time `json:"requestedAt"`
+	Drop        string    `json:"drop,omitempty"`
+	Text        string    `json:"text"`
 }
 
 type MoveOutcome struct {
 	Route   string    `json:"route,omitempty"`
 	Outcome string    `json:"outcome"`
+	Reason  string    `json:"reason"`
 	Text    string    `json:"text"`
 	At      time.Time `json:"at"`
 }

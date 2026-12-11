@@ -73,15 +73,17 @@
 {{end}}
 {{if or .MoveTargets .MoveWaiting .MoveOutcome}}
 <div class="ld-move" data-loop-move>
-{{with .MoveWaiting}}<p class="ld-move-status" data-move-waiting><span class="chip">Waiting</span><span class="ld-move-text">Move to <span class="ld-move-route">{{.Route}}</span> on the next check <span class="age">asked {{.Age}} ago</span></span></p>{{end}}
-{{with .MoveOutcome}}<p class="ld-move-status" data-move-outcome="{{.Outcome}}"><span class="chip {{.Class}}">{{.Label}}</span><span class="ld-move-text">{{.Text}} <span class="age">{{.Age}} ago</span></span></p>{{end}}
+{{with .MoveWaiting}}<p class="ld-move-status" data-move-waiting{{if .Dropping}} data-move-dropping{{end}}>{{if .Dropping}}<span class="chip warn">Will be dropped</span>{{else}}<span class="chip">Waiting</span>{{end}}<span class="ld-move-text">{{with .Route}}Move to <span class="ld-move-route">{{.}}</span>: {{end}}{{.Text}} <span class="age">asked {{.Age}} ago</span></span></p>{{end}}
+{{with .MoveOutcome}}<p class="ld-move-status" data-move-outcome="{{.Outcome}}"><span class="chip {{.Class}}">{{.Label}}</span><span class="ld-move-text">{{with .Route}}Move to <span class="ld-move-route">{{.}}</span>: {{end}}{{.Text}} <span class="age">{{.Age}} ago</span></span></p>{{end}}
 {{if .MoveTargets}}
+<template data-move-pick>
 <details class="ld-move-pick" id="ld-move-{{.Key}}">
 <summary class="btn quiet">Move to…{{template "icon" "chevron"}}</summary>
 <ul class="ld-move-list" aria-label="Routes {{.Name}} can move to">
 {{range .MoveTargets}}<li><button type="button" class="ld-move-target" data-action="move" data-key="{{$.Key}}" data-route="{{.ID}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}><span class="ld-move-route">{{.ID}}</span><span class="ld-move-mode">{{.ModeLabel}}</span></button></li>{{end}}
 </ul>
 </details>
+</template>
 {{end}}
 </div>
 {{end}}

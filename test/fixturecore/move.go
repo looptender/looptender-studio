@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/looptender/looptender-studio/studio"
@@ -14,12 +13,35 @@ import (
 
 const movePersonOnly = "Only a person's local Studio session can move a loop to another route. Nothing was asked."
 
-var moveSettled = map[string]string{
-	"moved":     "moved to %s as a person asked",
-	"not_moved": "the move to %s did not happen (its probe did not confirm it could take over)",
-	"held":      "the move to %s holds the loop for a person: a BB thread creation with an unknown outcome is on record",
-	"failed":    "the move to %s failed: [path] could not be written",
-	"refused":   "this check decided something other than waiting, so the move to %s was dropped (await_user: the provider reported an authentication error)",
+const moveWaitsText = "Waits for the loop's next check."
+
+var moveDropText = map[string]string{
+	"expired":  "It has waited more than 30 minutes, so the next check drops it.",
+	"stopped":  "Stop was requested, so the next check drops it.",
+	"held":     "The loop is paused, off, completed or holding for you, so the next check drops it.",
+	"inactive": "No check has read this loop recently, so nothing will take it.",
+}
+
+var moveSettledReason = map[string]string{
+	"moved":     "moved",
+	"not_moved": "not_moved",
+	"held":      "held",
+	"failed":    "failed",
+	"refused":   "check_held",
+}
+
+var moveReasonText = map[string]string{
+	"moved":        "Moved as a person asked.",
+	"not_moved":    "The route could not take over, so nothing moved.",
+	"held":         "The move's outcome is unknown, so the loop holds for you.",
+	"failed":       "The move failed; the loop's log has the error.",
+	"check_held":   "The check decided something other than waiting, so the move was dropped.",
+	"network_down": "The network was down, so the move was dropped.",
+}
+
+var moveBlockText = map[string]string{
+	"network_down": "The network is down, so the move to %s was dropped. Nothing was asked.",
+	"held":         "The loop is paused, disabled, completed or holding for a person, so the move to %s was dropped. Nothing was asked.",
 }
 
 func moveTarget(loop studio.Loop, route string) (studio.MoveTarget, bool) {
@@ -51,14 +73,14 @@ func (c *Core) prepareMove(key, route string) ([]byte, error) {
 	}
 	loop := c.loops[i]
 	if slices.Contains(loop.Can, "resume") {
-		return refused("refused", "The loop is paused, disabled, completed or holding for a person, so the move to "+route+" was dropped. Nothing was asked.", false)
+		return refused("refused", fmt.Sprintf(moveBlockText["held"], route), false)
+	}
+	if block := c.moveBlocked[key]; block != "" {
+		return refused("refused", fmt.Sprintf(moveBlockText[block], route), false)
 	}
 	target, ok := moveTarget(loop, route)
 	if !ok {
-		return refused("refused", strings.ToUpper(route[:1])+route[1:]+" is not an enabled route of this loop, so nothing moved. Nothing was asked.", false)
-	}
-	if target.Mode == "new_thread" && loop.Key == "k-api" {
-		return refused("refused", strings.ToUpper(route[:1])+route[1:]+" starts a new BB thread and this loop has started its maximum; nothing moved. Nothing was asked.", false)
+		return refused("refused", "The route "+route+" is not an enabled route of this loop, so nothing moved. Nothing was asked.", false)
 	}
 	lines := [][]studio.TextPart{{{T: "Moves from " + c.moveCurrent(key) + " to " + route + " on the loop's next check, at most once."}}}
 	replaces := ""
@@ -117,12 +139,12 @@ func (c *Core) confirmMove(key, route, action string, p pending) ([]byte, error)
 		return refused("review_again", "The loop's route, this route's settings, the threads it has started or the move already waiting changed since this review. Review again; nothing was asked.", true)
 	}
 	c.revisions[key]++
-	loop.MoveWaiting = &studio.MoveWaiting{Route: route, From: c.moveCurrent(key), RequestedAt: c.now().UTC()}
+	loop.MoveWaiting = &studio.MoveWaiting{Route: route, From: c.moveCurrent(key), RequestedAt: c.now().UTC(), Text: moveWaitsText}
 	return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: loop.InternalName + " moves to " + route + " on its next check."}})
 }
 
 func (c *Core) SettleMove(key, outcome string) error {
-	format, ok := moveSettled[outcome]
+	reason, ok := moveSettledReason[outcome]
 	if !ok {
 		return errors.New("unknown outcome")
 	}
@@ -136,7 +158,7 @@ func (c *Core) SettleMove(key, outcome string) error {
 	route := loop.MoveWaiting.Route
 	from := c.moveCurrent(key)
 	loop.MoveWaiting = nil
-	loop.MoveOutcome = &studio.MoveOutcome{Route: route, Outcome: outcome, Text: fmt.Sprintf(format, route), At: c.now().UTC()}
+	loop.MoveOutcome = &studio.MoveOutcome{Route: route, Outcome: outcome, Reason: reason, Text: moveReasonText[reason], At: c.now().UTC()}
 	if outcome == "moved" {
 		c.moveRoutes[key] = route
 		loop.Model = route
@@ -146,6 +168,38 @@ func (c *Core) SettleMove(key, outcome string) error {
 		}
 	}
 	c.revisions[key]++
+	c.mu.Unlock()
+	c.broadcast()
+	return nil
+}
+
+func (c *Core) BlockMove(key, reason string) error {
+	if _, ok := moveBlockText[reason]; !ok && reason != "" {
+		return errors.New("unknown reason")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.loopIndex(key) < 0 {
+		return errors.New("no such loop")
+	}
+	c.moveBlocked[key] = reason
+	return nil
+}
+
+func (c *Core) DropMove(key, drop string) error {
+	text, ok := moveDropText[drop]
+	if !ok {
+		return errors.New("unknown drop")
+	}
+	c.mu.Lock()
+	i := c.loopIndex(key)
+	if i < 0 || c.loops[i].MoveWaiting == nil {
+		c.mu.Unlock()
+		return errors.New("no move waiting")
+	}
+	w := *c.loops[i].MoveWaiting
+	w.Drop, w.Text = drop, text
+	c.loops[i].MoveWaiting = &w
 	c.mu.Unlock()
 	c.broadcast()
 	return nil

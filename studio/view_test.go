@@ -758,16 +758,16 @@ func TestLoopMoveShowsTargetsWaitingAndOutcomeFromCore(t *testing.T) {
 		{ID: "example-place", Mode: "in_place"},
 		{ID: "example-own", Mode: "own_session"},
 		{ID: "example-future", Mode: "teleport"},
-	}, MoveWaiting: &MoveWaiting{Route: "example-own", From: "primary", RequestedAt: now.Add(-2 * time.Minute)},
-		MoveOutcome: &MoveOutcome{Route: "example-place", Outcome: "failed", Text: "the move to example-place failed: [path] could not be written", At: now.Add(-5 * time.Minute)}}
+	}, MoveWaiting: &MoveWaiting{Route: "example-own", From: "primary", RequestedAt: now.Add(-2 * time.Minute), Text: "Waits for the loop's next check."},
+		MoveOutcome: &MoveOutcome{Route: "example-place", Outcome: "failed", Reason: "failed", Text: "The move failed; the loop's log has the error.", At: now.Add(-5 * time.Minute)}}
 	v := buildLoop(l, nil, nil, now, &noteSet{})
 	if len(v.MoveTargets) != 3 || v.MoveTargets[0].ModeLabel != "Starts a new BB thread" || v.MoveTargets[1].ModeLabel != "Switches this thread in place" || v.MoveTargets[2].ModeLabel != "Briefs its own session" {
 		t.Fatalf("targets = %+v", v.MoveTargets)
 	}
-	if v.MoveWaiting == nil || v.MoveWaiting.Route != "example-own" || v.MoveWaiting.Age != "2m" {
+	if v.MoveWaiting == nil || v.MoveWaiting.Route != "example-own" || v.MoveWaiting.Text != "Waits for the loop's next check." || v.MoveWaiting.Dropping || v.MoveWaiting.Age != "2m" {
 		t.Fatalf("waiting = %+v", v.MoveWaiting)
 	}
-	if o := v.MoveOutcome; o == nil || o.Label != "Failed" || o.Class != "warn" || o.Text != "The move to example-place failed: [path] could not be written." || o.Age != "5m" {
+	if o := v.MoveOutcome; o == nil || o.Label != "Failed" || o.Class != "warn" || o.Route != "example-place" || o.Text != "The move failed; the loop's log has the error." || o.Age != "5m" {
 		t.Fatalf("outcome = %+v", o)
 	}
 	for outcome, label := range map[string]string{"moved": "Moved", "not_moved": "Not moved", "held": "Held for you", "refused": "Dropped"} {
@@ -779,5 +779,13 @@ func TestLoopMoveShowsTargetsWaitingAndOutcomeFromCore(t *testing.T) {
 	l.MoveOutcome = &MoveOutcome{Outcome: "unheard_of", Text: "x", At: now}
 	if v := buildLoop(l, nil, nil, now, &noteSet{}); v.MoveOutcome != nil {
 		t.Errorf("an unknown outcome is shown: %+v", v.MoveOutcome)
+	}
+	l.MoveOutcome = &MoveOutcome{Outcome: "refused", Reason: "check_held", Text: "example-place is not capitalised by Studio", At: now}
+	if v := buildLoop(l, nil, nil, now, &noteSet{}); v.MoveOutcome == nil || v.MoveOutcome.Text != "example-place is not capitalised by Studio" {
+		t.Errorf("core's text is changed: %+v", v.MoveOutcome)
+	}
+	l.MoveWaiting = &MoveWaiting{RequestedAt: now.Add(-40 * time.Minute), Drop: "expired", Text: "It has waited more than 30 minutes, so the next check drops it."}
+	if v := buildLoop(l, nil, nil, now, &noteSet{}); v.MoveWaiting == nil || !v.MoveWaiting.Dropping || v.MoveWaiting.Route != "" || v.MoveWaiting.Text != l.MoveWaiting.Text {
+		t.Errorf("a waiting move without a route or with a drop: %+v", v.MoveWaiting)
 	}
 }

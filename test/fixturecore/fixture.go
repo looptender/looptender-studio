@@ -46,6 +46,7 @@ type pending struct {
 type Core struct {
 	mu                  sync.Mutex
 	moveRoutes          map[string]string
+	moveBlocked         map[string]string
 	now                 func() time.Time
 	person              bool
 	changes             string
@@ -125,6 +126,7 @@ func (c *Core) Reset() {
 	c.form = "form-session-1"
 	c.revisions = map[string]int{}
 	c.moveRoutes = map[string]string{}
+	c.moveBlocked = map[string]string{}
 	c.pending = map[string]pending{}
 	c.accounts = []studio.Account{
 		{
@@ -211,7 +213,7 @@ func (c *Core) Reset() {
 			Key: "k-api", Name: "Example API · Coordinator", InternalName: "example-api", Project: "example-api", NameSource: "display_name", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
 			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-opus-5-5", CheckedAt: at(now.Add(-time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, RouteMode: "standard", RouteCan: []string{"own"}, Sends: &studio.Sends{Used: 59, Max: 200}, Account: "claude-a",
-			MoveTo: []studio.MoveTarget{{ID: "claude-b-thread", Mode: "new_thread"}, {ID: "claude-in-place", Mode: "in_place"}, {ID: "codex-headless", Mode: "own_session"}},
+			MoveTo: []studio.MoveTarget{{ID: "claude-in-place", Mode: "in_place"}, {ID: "codex-headless", Mode: "own_session"}},
 			Limits: []studio.LoopLimit{
 				{Label: "Send allowance", Phrase: "59 of 200 used", Used: i64(59), Max: i64(200), Effect: "Stops sending when reached."},
 				{Label: "Context handoff threshold", Phrase: "110k of 160k tokens", Used: i64(110000), Max: i64(160000)},
@@ -245,7 +247,7 @@ func (c *Core) Reset() {
 			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-4 * time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, RouteMode: "own", RouteCan: []string{"follow_standard"}, Sends: &studio.Sends{Used: 186, Max: 200}, Account: "claude-a",
 			MoveTo:      []studio.MoveTarget{{ID: "codex-headless", Mode: "own_session"}},
-			MoveOutcome: &studio.MoveOutcome{Route: "codex-headless", Outcome: "refused", Text: "the network is down, so the move to codex-headless was dropped", At: now.Add(-12 * time.Minute)},
+			MoveOutcome: &studio.MoveOutcome{Route: "codex-headless", Outcome: "refused", Reason: "network_down", Text: "The network was down, so the move was dropped.", At: now.Add(-12 * time.Minute)},
 			Lanes:       noLanes,
 		},
 		{
@@ -258,8 +260,7 @@ func (c *Core) Reset() {
 			Key: "k-held", Name: "Example held", InternalName: "example-held", NameSource: "display_name", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Held by a person.",
 			NeedsYou: true, Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-3 * time.Minute)), Supervisor: "not_asked",
 			Can: []string{"resume", "stop"}, RouteMode: "own", RouteCan: []string{"follow_standard"}, Account: "claude-b",
-			MoveTo: []studio.MoveTarget{{ID: "codex-headless", Mode: "own_session"}},
-			Lanes:  noLanes,
+			Lanes: noLanes,
 		},
 		{
 			Key: "k-batch", Name: "Nightly report", InternalName: "example-batch", NameSource: "display_name", State: "waiting_on_limit", Phrase: "Waiting on a limit", Reason: "The provider reported a rate limit; the next try is scheduled.",
