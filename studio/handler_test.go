@@ -509,10 +509,10 @@ func TestAccountsSwitchingOffersTheDefaultLoginInTheDialog(t *testing.T) {
 	core.SetDefaultLoginMissing(true)
 	h := studio.New(core)
 	body := get(t, h, "/accounts").Body.String()
-	if !strings.Contains(body, "is not an account yet") || strings.Contains(body, "accounts add") {
-		t.Errorf("/accounts does not offer the default login without a terminal command")
+	if !strings.Contains(body, "Off · 1 step left: name the default login") || strings.Contains(body, "accounts add") || strings.Contains(body, "no home to come back to") {
+		t.Errorf("/accounts does not show the short step state without a terminal command")
 	}
-	for _, want := range []string{`id="review-remedy"`, `id="review-remedy-name"`, `default Claude Code login as an account`} {
+	for _, want := range []string{`id="review-remedy"`, `id="review-remedy-name"`, `Display name for this login`, `>Add to Accounts<`, `Next · Step 2 of 2`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/accounts lacks %q", want)
 		}
@@ -548,7 +548,7 @@ func TestAccountsSwitchingOffersTheRoutersSetInTheDialog(t *testing.T) {
 	core.SetDefaultLoginOutsideSet(true)
 	h := studio.New(core)
 	body := get(t, h, "/accounts").Body.String()
-	if !strings.Contains(body, "is not in the router&#39;s set") || strings.Contains(body, "router account add") {
+	if !strings.Contains(body, "Off · 1 step left: add example-default to the router&#39;s set") || strings.Contains(body, "router account add") {
 		t.Errorf("/accounts does not offer the router's set without a terminal command")
 	}
 	ctx := context.Background()

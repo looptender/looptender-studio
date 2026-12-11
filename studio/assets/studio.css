@@ -3945,6 +3945,39 @@ table.accounts tbody tr:hover .ghost-refresh,
   display: none;
 }
 
+.review-remedy p {
+  margin: 0;
+}
+
+.review-remedy-why {
+  color: var(--fg);
+}
+
+.review-remedy-field {
+  display: grid;
+  gap: 4px;
+}
+
+.review-remedy-field label {
+  font-weight: 600;
+}
+
+.review-remedy-hint,
+.review-remedy-only,
+.review-remedy-next {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.review-remedy-compare {
+  font-size: 12px;
+  color: var(--attn);
+}
+
+.review-remedy #review-remedy-go {
+  justify-self: start;
+}
+
 .review-remedy input {
   font: inherit;
   padding: 6px 8px;

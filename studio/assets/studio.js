@@ -364,6 +364,8 @@ const review = {
   confirmBody: null,
   presenceNote: "",
   onConfirmed: null,
+  titlePrefix: "",
+  remedyInfo: null,
   preview: null,
   workLoop: "",
   workLane: "",
@@ -613,7 +615,7 @@ async function prepare() {
     const reply = await post(preparePath, prepareBody, info.form);
     if (reply.preview) {
       review.preview = reply.preview;
-      parts.title.textContent = withLoopTitle(reply.preview.title);
+      parts.title.textContent = (review.titlePrefix || "") + withLoopTitle(reply.preview.title);
       showPreviewDetails(
         reply.preview.summary || "",
         reply.preview.lines || [],
@@ -633,7 +635,7 @@ async function prepare() {
     const result = reply.result || reply;
     showResult(result);
     if (review.scope === "accounts" && review.action === "set_subscription_switching") {
-      showSwitchingRemedy(result && result.outcome);
+      showSwitchingRemedy(result && result.outcome, result);
     } else if (review.scope === "accounts" && review.action === "add_default_login" && result && result.outcome === "name_refused") {
       showSwitchingRemedy("needs_default_login");
     }
@@ -646,8 +648,8 @@ async function prepare() {
 const switchingRemedies = {
   needs_default_login: {
     action: "add_default_login",
-    button: "Add this computer's default Claude Code login as an account",
-    title: "Add this computer's default Claude Code login as an account",
+    button: "Add to Accounts",
+    title: "Step 1 of 2 · Name your default Claude Code login",
     named: true,
   },
   needs_router_set: {
@@ -665,19 +667,51 @@ function hideSwitchingRemedy() {
   delete box.dataset.outcome;
 }
 
-function showSwitchingRemedy(outcome) {
+function suggestedLoginName() {
+  const taken = new Set(
+    [...document.querySelectorAll("#board tr[data-account]")].map((row) => row.dataset.account),
+  );
+  let name = "Default login";
+  for (let n = 2; taken.has(name); n += 1) name = `Default login ${n}`;
+  return name;
+}
+
+function showSwitchingRemedy(outcome, result) {
   const remedy = switchingRemedies[outcome];
   const box = document.getElementById("review-remedy");
   if (!remedy || !box) return;
   box.dataset.outcome = outcome;
-  const label = document.getElementById("review-remedy-label");
+  const parts = reviewParts();
   const name = document.getElementById("review-remedy-name");
-  label.hidden = !remedy.named;
-  name.hidden = !remedy.named;
+  if (remedy.named && result && result.text) {
+    const lines = Array.isArray(result.lines) ? result.lines.map(String) : [];
+    review.remedyInfo = { why: result.text, folder: lines[0] || "", compare: lines[1] || "" };
+    parts.result.textContent = "";
+    delete parts.result.dataset.outcome;
+  }
+  const info = (remedy.named && review.remedyInfo) || { why: "", folder: "", compare: "" };
+  if (remedy.named) parts.title.textContent = remedy.title;
+  const why = document.getElementById("review-remedy-why");
+  why.textContent = info.why;
+  if (info.folder) why.title = info.folder;
+  else why.removeAttribute("title");
+  why.hidden = !info.why;
+  const compare = document.getElementById("review-remedy-compare");
+  compare.textContent = info.compare;
+  compare.hidden = !info.compare;
+  document.getElementById("review-remedy-field").hidden = !remedy.named;
+  document.getElementById("review-remedy-only").hidden = !remedy.named;
+  document.getElementById("review-remedy-next").hidden = !remedy.named;
   name.required = remedy.named;
+  if (remedy.named && !name.value) name.value = suggestedLoginName();
   document.getElementById("review-remedy-go").textContent = remedy.button;
   box.hidden = false;
-  (remedy.named ? name : document.getElementById("review-remedy-go")).focus();
+  if (remedy.named) {
+    name.focus();
+    name.select();
+  } else {
+    document.getElementById("review-remedy-go").focus();
+  }
 }
 
 function startSwitchingRemedy(event) {
@@ -690,7 +724,7 @@ function startSwitchingRemedy(event) {
     const name = document.getElementById("review-remedy-name");
     const value = name.value.trim();
     const problem = !value
-      ? "Enter a name for the account."
+      ? "Enter a display name."
       : new TextEncoder().encode(value).length > 120
         ? "The name can be at most 120 bytes; a letter outside English can take two to four."
         : "";
@@ -704,8 +738,12 @@ function startSwitchingRemedy(event) {
   review.action = remedy.action;
   review.payload = payload;
   review.title = remedy.title;
-  review.onConfirmed = () =>
-    openAccountReview("set_subscription_switching", { enabled: true }, "Turn on subscription switching");
+  review.titlePrefix = remedy.named ? "Step 1 of 2 · " : "";
+  const step = remedy.named ? "Step 2 of 2 · " : "";
+  review.onConfirmed = () => {
+    openAccountReview("set_subscription_switching", { enabled: true }, `${step}Turn on subscription switching`);
+    review.titlePrefix = step;
+  };
   prepare();
 }
 
@@ -805,6 +843,7 @@ function openReview(button) {
   review.loop = button.dataset.loop || "";
   review.internalName = button.dataset.internalName || "";
   review.title = "";
+  review.titlePrefix = "";
   review.payload = button.dataset.route ? { route: button.dataset.route } : null;
   review.preparePath = "";
   review.confirmPath = "";
@@ -865,6 +904,12 @@ function openAccountReview(action, payload, title) {
   review.confirmBody = null;
   review.presenceNote = "";
   review.onConfirmed = null;
+  review.titlePrefix = "";
+  if (action === "set_subscription_switching") {
+    review.remedyInfo = null;
+    const name = document.getElementById("review-remedy-name");
+    if (name && !review.dialog.open) name.value = "";
+  }
   review.dialog.showModal();
   prepare();
 }
@@ -887,6 +932,7 @@ function openProposalReview(exID, proposal, card) {
   review.confirmPath = apiRelPath(proposal.confirmPath);
   review.prepareBody = proposal.prepareBody;
   review.confirmBody = proposal.confirmBody;
+  review.titlePrefix = "";
   review.presenceNote = "";
   review.onConfirmed = (result) => {
     const note = (result && result.text) || "Confirmed on this device.";
@@ -1933,10 +1979,17 @@ function askTurnNode(ex) {
     a.append(...ex.answer.parts.map(askPartNode));
   } else {
     a.dataset.state = "problem";
-    let text = askOutcomes[ex.outcome] || "Ask could not answer.";
-    if (ex.outcome === "limit" && ex.limitResetsAt) text += ` The first resets at ${clockText(ex.limitResetsAt)}.`;
-    if (ex.outcome === "unknown" && ex.errorClass) text += ` (${ex.errorClass})`;
+    let text = ex.reason || askOutcomes[ex.outcome] || "Ask could not answer.";
+    if (ex.outcome === "limit" && ex.limitResetsAt) text += ex.reason ? ` · resets ${clockText(ex.limitResetsAt)}` : ` The first resets at ${clockText(ex.limitResetsAt)}.`;
+    if (!ex.reason && ex.outcome === "unknown" && ex.errorClass) text += ` (${ex.errorClass})`;
     a.textContent = text;
+    if (ex.detail) {
+      a.title = ex.detail;
+      const why = document.createElement("span");
+      why.className = "visually-hidden";
+      why.textContent = `: ${ex.detail}`;
+      a.append(why);
+    }
   }
   item.append(a);
   if (ex.outcome === "answered" && ex.answer && validAskProposal(ex.answer.prepare)) {
@@ -4525,6 +4578,7 @@ function openStudioActionReview(config) {
   review.confirmBody = config.confirmBody;
   review.presenceNote = config.presenceNote || "";
   review.onConfirmed = config.onConfirmed || null;
+  review.titlePrefix = "";
   review.dialog.showModal();
   prepare();
 }
