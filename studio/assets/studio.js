@@ -623,7 +623,7 @@ async function prepare() {
     showResult(result);
     if (review.scope === "accounts" && review.action === "set_subscription_switching") {
       showSwitchingRemedy(result && result.outcome);
-    } else if (review.scope === "accounts" && review.action === "add_default_login" && result && result.outcome === "refused") {
+    } else if (review.scope === "accounts" && review.action === "add_default_login" && result && result.outcome === "name_refused") {
       showSwitchingRemedy("needs_default_login");
     }
   } catch {
@@ -753,7 +753,7 @@ async function confirmChange() {
       outcome: "error",
       text: "Looptender gave no result.",
     });
-    if (finished.has(result.outcome)) {
+    if (finished.has(result.outcome) || (review.scope === "accounts" && result.outcome === "added_not_in_set")) {
       const done = review.onConfirmed;
       review.onConfirmed = null;
       review.dialog.close();

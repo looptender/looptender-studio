@@ -1916,6 +1916,7 @@ dialog h2 {
 }
 
 .review-result[data-outcome="refused"],
+.review-result[data-outcome="name_refused"],
 .review-result[data-outcome="failed"],
 .review-result[data-outcome="error"] {
   background: var(--warn-soft);

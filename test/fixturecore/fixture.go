@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -819,9 +820,12 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 		if !c.defaultLoginMissing {
 			return refused("refused", "Switching no longer needs this. Turn the switch on again to see what it needs. Nothing was changed.", false)
 		}
+		if strings.TrimSpace(req.Label) != req.Label || len(req.Label) > 120 {
+			return refused("name_refused", "Give the account a name: plain text of at most 120 bytes (a letter outside English can take two to four), with no space at either end. Nothing was changed.", false)
+		}
 		for _, a := range c.accounts {
 			if a.Label == req.Label {
-				return refused("refused", "Another account is already named "+req.Label+". Choose another name. Nothing was changed.", false)
+				return refused("name_refused", "Another account is already named "+req.Label+". Choose another name. Nothing was changed.", false)
 			}
 		}
 		p.label = req.Label

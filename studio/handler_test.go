@@ -488,6 +488,10 @@ func TestAccountsSwitchingOffersTheDefaultLoginInTheDialog(t *testing.T) {
 	if _, err := core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"set_subscription_switching","enabled":true,"label":"x"}`), "form-session-1"); err == nil {
 		t.Fatal("a label on another action was accepted")
 	}
+	raw, err = core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"add_default_login","label":"claude-a"}`), "form-session-1")
+	if err != nil || !strings.Contains(string(raw), `"outcome":"name_refused"`) {
+		t.Fatalf("a taken name: %s %v", raw, err)
+	}
 	raw, err = core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"add_default_login","label":"Example default"}`), "form-session-1")
 	var prep studio.ChangeReply
 	if err != nil || json.Unmarshal(raw, &prep) != nil || prep.Preview == nil {
