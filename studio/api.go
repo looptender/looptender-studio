@@ -141,6 +141,9 @@ type LoopRepository struct {
 type Loop struct {
 	Key            string           `json:"key"`
 	Name           string           `json:"name"`
+	InternalName   string           `json:"internalName,omitempty"`
+	Project        string           `json:"project,omitempty"`
+	NameSource     string           `json:"nameSource,omitempty"`
 	State          string           `json:"state"`
 	Phrase         string           `json:"phrase"`
 	Reason         string           `json:"reason"`

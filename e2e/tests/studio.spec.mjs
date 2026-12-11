@@ -72,7 +72,7 @@ test("overview shows needs, a usage strip for every account and the loops table"
 test("a loop near its wake cap needs you and opens its detail", async ({ page, request }, testInfo) => {
   await open(page, request);
   const need = page.locator('li.need[data-key="k-docs"]');
-  await expect(need).toContainText("example-docs is close to its wake limit (186/200).");
+  await expect(need).toContainText("Example docs is close to its wake limit (186/200).");
   await need.getByRole("link", { name: "Review…" }).click();
   await expect(page).toHaveURL(/\?loop=k-docs$/);
   const detail = page.locator(".loop-detail");
@@ -87,7 +87,7 @@ test("loop detail is a pane on wide windows and closes with Escape", async ({ pa
   await page.locator('a.loop-link[href="?loop=k-api"]').click();
   const detail = page.locator(".loop-detail");
   await expect(detail).toBeVisible();
-  await expect(detail.locator("#loop-title")).toHaveText("example-api");
+  await expect(detail.locator("#loop-title")).toHaveText("Example API · Coordinator");
   await expect(detail.locator(".ld-lanes li")).toHaveCount(3);
   await detail.locator(".hint").click();
   await expect(page.locator(".note-pop:popover-open")).toHaveText(
@@ -270,11 +270,11 @@ test("resume goes through review and confirm, and the page updates live", async 
   await page.locator('.loop-detail button[data-action="resume"]').click();
   const dialog = page.locator("#review");
   await expect(dialog).toBeVisible();
-  await expect(page.locator("#review-title")).toHaveText("Resume example-site");
+  await expect(page.locator("#review-title")).toHaveText("Resume Example-site · Coordinator");
   await expect(page.locator("#review-lines")).toContainText("Clears: Its own thread asked for a person.");
   await page.locator("#review-confirm").click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator("#toast")).toHaveText("Resumed example-site.");
+  await expect(page.locator("#toast")).toHaveText("Resumed Example-site · Coordinator.");
   await expect(page.locator(".loop-detail .ld-state")).toContainText("Supervising");
   await expect(needs(page)).toHaveText("4");
   await expect(page.locator('[data-badge="work"] [data-badge-count]')).toHaveText("4");
@@ -284,9 +284,9 @@ test("resume goes through review and confirm, and the page updates live", async 
 test("pause from the loop detail goes through review", async ({ page, request }) => {
   await open(page, request, "?loop=k-api");
   await page.locator('.loop-detail button[data-action="pause"]').click();
-  await expect(page.locator("#review-title")).toHaveText("Pause example-api");
+  await expect(page.locator("#review-title")).toHaveText("Pause Example API · Coordinator");
   await page.locator("#review-confirm").click();
-  await expect(page.locator("#toast")).toHaveText("Paused example-api.");
+  await expect(page.locator("#toast")).toHaveText("Paused Example API · Coordinator.");
   await expect(page.locator(".loop-detail .ld-state")).toContainText("Paused");
 });
 
@@ -329,7 +329,7 @@ test("work coordinator detail resumes a held loop through review and confirm", a
   await open(page, request, "work?filter=needs");
   await page.locator('tr.loop[data-key="k-site"] a.loop-link').click();
   const detail = page.locator(".work-detail");
-  await expect(detail.locator("#loop-title")).toHaveText("example-site");
+  await expect(detail.locator("#loop-title")).toHaveText("Example-site · Coordinator");
   await expect(detail.locator(".ld-actions button")).toHaveText(["Resume…", "Stop…", "Ignore…"]);
   await expect(detail.locator(".ld-reason .age")).toHaveText("note from 41h ago");
   await expect(detail).not.toContainText("in Overview");
@@ -337,11 +337,11 @@ test("work coordinator detail resumes a held loop through review and confirm", a
   await noViolations(page);
   await shoot(page, testInfo, "work-controls");
   await detail.locator('button[data-action="resume"]').click();
-  await expect(page.locator("#review-title")).toHaveText("Resume example-site");
+  await expect(page.locator("#review-title")).toHaveText("Resume Example-site · Coordinator");
   await expect(page.locator("#review-lines")).toContainText("Clears: Its own thread asked for a person.");
   await noViolations(page);
   await page.locator("#review-confirm").click();
-  await expect(page.locator("#toast")).toHaveText("Resumed example-site.");
+  await expect(page.locator("#toast")).toHaveText("Resumed Example-site · Coordinator.");
   await expect(page.locator('[data-badge="work"] [data-badge-count]')).toHaveText("4");
 });
 
@@ -350,15 +350,15 @@ test("work coordinator detail pauses, stops and ignores through the same review"
   const detail = page.locator(".work-detail");
   await expect(detail.locator(".ld-actions button")).toHaveText(["Pause", "Stop…", "Ignore…"]);
   await detail.locator('button[data-action="pause"]').click();
-  await expect(page.locator("#review-title")).toHaveText("Pause example-api");
+  await expect(page.locator("#review-title")).toHaveText("Pause Example API · Coordinator");
   await page.locator("#review-confirm").click();
-  await expect(page.locator("#toast")).toHaveText("Paused example-api.");
+  await expect(page.locator("#toast")).toHaveText("Paused Example API · Coordinator.");
   await expect(detail.locator(".ld-state")).toContainText("Paused");
   await detail.locator('button[data-action="stop"]').click();
-  await expect(page.locator("#review-title")).toHaveText("Stop example-api");
+  await expect(page.locator("#review-title")).toHaveText("Stop Example API · Coordinator");
   await page.locator("#review-cancel").click();
   await detail.locator('button[data-action="ignore"]').click();
-  await expect(page.locator("#review-title")).toContainText("example-api");
+  await expect(page.locator("#review-title")).toContainText("Example API · Coordinator");
   await page.locator("#review-cancel").click();
   await expect(detail.locator(".ld-state")).toContainText("Paused");
 });
@@ -385,6 +385,25 @@ test("a read-only lane says so and links to its coordinator's controls", async (
   await expect(page.locator('.work-detail button[data-action="pause"]')).toBeVisible();
 });
 
+test("loops are titled by project and role, with the internal name only in the detail", async ({ page, request, context }, testInfo) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await open(page, request);
+  await expect(page.locator('tr.loop[data-key="k-site"] a.loop-link')).toHaveText("Example-site · Coordinator");
+  await expect(page.locator('tr.loop[data-key="k-batch"] a.loop-link')).toHaveText("Nightly report · codex-a");
+  await expect(page.locator("main")).not.toContainText("example-site-coordinator-2");
+  await page.locator('tr.loop[data-key="k-site"] a.loop-link').click();
+  const id = page.locator(".loop-detail .ld-id");
+  await expect(id.locator("code")).toHaveText("example-site-coordinator-2");
+  await id.getByRole("button", { name: "Copy loop name" }).click();
+  await expect(page.locator("#toast")).toHaveText("Loop name copied.");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("example-site-coordinator-2");
+  await noViolations(page);
+  await shoot(page, testInfo, "loop-titles");
+  await open(page, request, "work?loop=k-site");
+  await expect(page.locator(".work-detail #loop-title")).toHaveText("Example-site · Coordinator");
+  await expect(page.locator(".work-detail .ld-id code")).toHaveText("example-site-coordinator-2");
+});
+
 test("a refusal from the core is shown and nothing changes", async ({ page, request }) => {
   await open(page, request, "?loop=k-held");
   await request.post("/fixture/person?value=false");
@@ -409,7 +428,7 @@ test("a loop that changed after review asks for a fresh review", async ({ page, 
   await page.locator("#review-confirm").click();
   await expect(page.locator("#review-confirm")).toHaveText("Resume");
   await page.locator("#review-confirm").click();
-  await expect(page.locator("#toast")).toHaveText("Resumed example-site.");
+  await expect(page.locator("#toast")).toHaveText("Resumed Example-site · Coordinator.");
 });
 
 test("usage changes arrive over the live stream", async ({ page, request }) => {
@@ -718,7 +737,7 @@ test("loop detail pins to own list and switches back to default route order thro
   await expect(detail.locator(".route-mode-chip")).toHaveText("Follows default route order");
   await detail.locator('button[data-action="own"]').click();
   await expect(page.locator("#review")).toBeVisible();
-  await expect(page.locator("#review-title")).toContainText("Pin example-api to its own route list");
+  await expect(page.locator("#review-title")).toContainText("Pin Example API · Coordinator to its own route list");
   await page.locator("#review-confirm").click();
   await expect(page.locator("#review")).toBeHidden();
   await expect(detail.locator(".route-mode-chip")).toHaveText("Pinned to own route list");
@@ -726,7 +745,7 @@ test("loop detail pins to own list and switches back to default route order thro
 
   await detail.locator('button[data-action="follow_standard"]').click();
   await expect(page.locator("#review")).toBeVisible();
-  await expect(page.locator("#review-title")).toContainText("Follow the Accounts default route order for example-api");
+  await expect(page.locator("#review-title")).toContainText("Follow the Accounts default route order for Example API · Coordinator");
   await page.locator("#review-confirm").click();
   await expect(page.locator("#review")).toBeHidden();
   await expect(detail.locator(".route-mode-chip")).toHaveText("Follows default route order");
@@ -1108,14 +1127,14 @@ for (const scheme of ["light", "dark"]) {
     await page.locator("#work-new-prepare").click();
 
     await expect(page.locator("#work-new-review")).toBeVisible();
-    await expect(page.locator("#work-new-review-title")).toHaveText("Start lane docs-polish under example-api?");
+    await expect(page.locator("#work-new-review-title")).toHaveText("Start lane docs-polish under Example API · Coordinator?");
     await expect(page.locator("#work-new-stronger")).toBeHidden();
     await expect(page.locator("#work-new-confirm")).toBeEnabled();
     await noViolations(page);
     await page.locator("#work-new-confirm").click();
 
     await expect(dialog).toBeHidden();
-    await expect(page.locator("#toast")).toHaveText("Started lane docs-polish under example-api.");
+    await expect(page.locator("#toast")).toHaveText("Started lane docs-polish under Example API · Coordinator.");
     await expect(page.locator('tr.lane[data-lane="docs-polish"]')).toBeVisible();
 
     await openBtn.click();
@@ -1625,7 +1644,7 @@ for (const scheme of ["light", "dark"]) {
     await expect(dialog).toBeVisible();
     await dialog.locator("#review-confirm").click();
     await expect(dialog).toBeHidden();
-    await expect(page.locator("#toast")).toHaveText("Ignored example-api.");
+    await expect(page.locator("#toast")).toHaveText("Ignored Example API · Coordinator.");
     await expect(detail.locator("[data-loop-ignored]")).toHaveText("Ignored");
     await expect(detail.locator(".ld-ignore-btn")).toHaveText("Unignore…");
 
@@ -1633,7 +1652,7 @@ for (const scheme of ["light", "dark"]) {
     await expect(dialog).toBeVisible();
     await dialog.locator("#review-confirm").click();
     await expect(dialog).toBeHidden();
-    await expect(page.locator("#toast")).toHaveText("Unignored example-api.");
+    await expect(page.locator("#toast")).toHaveText("Unignored Example API · Coordinator.");
 
     await detail.locator("[data-close]").click();
     await expect(detail).toBeHidden();

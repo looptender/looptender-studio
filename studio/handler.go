@@ -188,6 +188,7 @@ func decodeSnapshot(raw json.RawMessage) (Snapshot, error) {
 	if snap.SchemaVersion < OldestSchemaVersion || snap.SchemaVersion > SchemaVersion {
 		return Snapshot{}, fmt.Errorf("snapshot schema %d; this Studio reads %d to %d", snap.SchemaVersion, OldestSchemaVersion, SchemaVersion)
 	}
+	titleLoops(snap.Loops)
 	return snap, nil
 }
 

@@ -198,7 +198,7 @@ func (c *Core) Reset() {
 	noLanes := studio.LanesPart{Availability: "none", Items: []studio.Lane{}, Usage: "not_reported"}
 	c.loops = []studio.Loop{
 		{
-			Key: "k-api", Name: "example-api", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
+			Key: "k-api", Name: "Example API · Coordinator", InternalName: "example-api", Project: "example-api", NameSource: "display_name", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
 			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-opus-5-5", CheckedAt: at(now.Add(-time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, RouteMode: "standard", RouteCan: []string{"own"}, Sends: &studio.Sends{Used: 59, Max: 200}, Account: "claude-a",
 			Limits: []studio.LoopLimit{
@@ -230,25 +230,25 @@ func (c *Core) Reset() {
 			}},
 		},
 		{
-			Key: "k-docs", Name: "example-docs", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
+			Key: "k-docs", Name: "example-docs", InternalName: "example-docs", NameSource: "slug", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
 			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-4 * time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, RouteMode: "own", RouteCan: []string{"follow_standard"}, Sends: &studio.Sends{Used: 186, Max: 200}, Account: "claude-a",
 			Lanes: noLanes,
 		},
 		{
-			Key: "k-site", Name: "example-site", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Its own thread asked for a person.",
+			Key: "k-site", Name: "example-site COORDINATOR", InternalName: "example-site-coordinator-2", Project: "example-site", NameSource: "display_name", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Its own thread asked for a person.",
 			NeedsYou: true, Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-opus-5-5", CheckedAt: at(now.Add(-2 * time.Minute)), Supervisor: "not_asked",
 			Can: []string{"resume", "stop"}, RouteMode: "standard", RouteCan: []string{"own"}, Sends: &studio.Sends{Used: 141, Max: 200}, Account: "claude-b",
 			Lanes: noLanes,
 		},
 		{
-			Key: "k-held", Name: "example-held", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Held by a person.",
+			Key: "k-held", Name: "Example held", InternalName: "example-held", NameSource: "display_name", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Held by a person.",
 			NeedsYou: true, Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-3 * time.Minute)), Supervisor: "not_asked",
 			Can: []string{"resume", "stop"}, RouteMode: "own", RouteCan: []string{"follow_standard"}, Account: "claude-b",
 			Lanes: noLanes,
 		},
 		{
-			Key: "k-batch", Name: "example-batch", State: "waiting_on_limit", Phrase: "Waiting on a limit", Reason: "The provider reported a rate limit; the next try is scheduled.",
+			Key: "k-batch", Name: "Nightly report", InternalName: "example-batch", NameSource: "display_name", State: "waiting_on_limit", Phrase: "Waiting on a limit", Reason: "The provider reported a rate limit; the next try is scheduled.",
 			Provider: "codex", ProviderName: "Codex", CheckedAt: at(now.Add(-6 * time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, RouteMode: "standard", RouteCan: []string{"own"}, Sends: &studio.Sends{Used: 12, Max: 100}, Account: "codex-a",
 			Lanes: studio.LanesPart{Availability: "partial", Usage: "not_reported", Omitted: 2, Items: []studio.Lane{
@@ -256,7 +256,7 @@ func (c *Core) Reset() {
 			}},
 		},
 		{
-			Key: "k-paused", Name: "example-paused", State: "paused", Phrase: "Paused", Reason: "Paused by a person.",
+			Key: "k-paused", Name: "Nightly report", InternalName: "example-paused", NameSource: "display_name", State: "paused", Phrase: "Paused", Reason: "Paused by a person.",
 			Provider: "antigravity", ProviderName: "Antigravity", CheckedAt: at(now.Add(-26 * time.Hour)), Supervisor: "answering",
 			Can: []string{"resume", "stop"}, RouteMode: "none",
 			Lanes: studio.LanesPart{Availability: "stale", Usage: "not_reported", Items: []studio.Lane{
@@ -266,7 +266,7 @@ func (c *Core) Reset() {
 			}},
 		},
 		{
-			Key: "k-old", Name: "example-old", State: "off", Phrase: "Off", Reason: "Turned off by a person.",
+			Key: "k-old", Name: "example-old", InternalName: "example-old", NameSource: "slug", State: "off", Phrase: "Off", Reason: "Turned off by a person.",
 			Provider: "claude-code", ProviderName: "Claude Code", CheckedAt: at(now.Add(-9 * 24 * time.Hour)), Supervisor: "none_recorded",
 			Can: []string{}, Inactive: true, Lanes: noLanes,
 		},
@@ -478,20 +478,20 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 		}
 		wantIgnore := action == "archive" || action == "ignore"
 		if wantIgnore && (loop.Archived || loop.Ignored) {
-			return refused("unchanged", loop.Name+" is already ignored. Nothing was changed.", false)
+			return refused("unchanged", loop.InternalName+" is already ignored. Nothing was changed.", false)
 		}
 		if !wantIgnore && !loop.Archived && !loop.Ignored {
-			return refused("unchanged", loop.Name+" is not ignored. Nothing was changed.", false)
+			return refused("unchanged", loop.InternalName+" is not ignored. Nothing was changed.", false)
 		}
 		now := c.now().UTC()
 		c.nextForm++
 		token := "review-" + strconv.Itoa(c.nextForm)
 		c.pending[token] = pending{key: key, action: action, revision: c.revisions[key], expires: now.Add(2 * time.Minute)}
-		title := "Ignore " + loop.Name + "?"
-		lines := [][]studio.TextPart{{{T: "Moves " + loop.Name + " to the ignored/archived list."}}}
+		title := "Ignore " + loop.InternalName + "?"
+		lines := [][]studio.TextPart{{{T: "Moves " + loop.InternalName + " to the ignored/archived list."}}}
 		if !wantIgnore {
-			title = "Unignore " + loop.Name + "?"
-			lines = [][]studio.TextPart{{{T: "Returns " + loop.Name + " to the active loops list."}}}
+			title = "Unignore " + loop.InternalName + "?"
+			lines = [][]studio.TextPart{{{T: "Returns " + loop.InternalName + " to the active loops list."}}}
 		}
 		return reply(studio.ChangeReply{Preview: &studio.Preview{
 			Action:    action,
@@ -517,13 +517,13 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 		c.nextForm++
 		token := "review-" + strconv.Itoa(c.nextForm)
 		c.pending[token] = pending{key: key, action: action, revision: c.revisions[key], expires: now.Add(2 * time.Minute)}
-		title := "Follow the Accounts default route order for " + loop.Name + "?"
+		title := "Follow the Accounts default route order for " + loop.InternalName + "?"
 		lines := [][]studio.TextPart{
 			{{T: "Switches this loop to loop.routes: standard so it follows the default route order on its next check."}},
 			{{T: "Holds, budgets, handoff settings, and conversation-creation limits stay unchanged."}},
 		}
 		if action == "own" {
-			title = "Pin " + loop.Name + " to its own route list?"
+			title = "Pin " + loop.InternalName + " to its own route list?"
 			lines = [][]studio.TextPart{
 				{{T: "Copies the resolved routes into fallbacks.yaml beside this loop's configuration."}},
 				{{T: "Future Accounts page reorders will not affect this loop."}},
@@ -540,7 +540,7 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 		}})
 	}
 	if !slices.Contains(loop.Can, action) {
-		return refused("refused", "That change is not available for "+loop.Name+" now.", false)
+		return refused("refused", "That change is not available for "+loop.InternalName+" now.", false)
 	}
 	if action == "resume" && !c.person {
 		return refused("refused", "Resume needs a person's session on a panel a person started.", false)
@@ -549,7 +549,7 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 	c.nextForm++
 	token := "review-" + strconv.Itoa(c.nextForm)
 	c.pending[token] = pending{key: key, action: action, revision: c.revisions[key], expires: now.Add(2 * time.Minute)}
-	lines := [][]studio.TextPart{{{T: "Loop: " + loop.Name}}}
+	lines := [][]studio.TextPart{{{T: "Loop: " + loop.InternalName}}}
 	if action == "resume" {
 		lines = append(lines,
 			[]studio.TextPart{{T: "Clears: " + loop.Reason}},
@@ -562,7 +562,7 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 	return reply(studio.ChangeReply{Preview: &studio.Preview{
 		Action:    action,
 		Key:       key,
-		Title:     verbs[action] + " " + loop.Name,
+		Title:     verbs[action] + " " + loop.InternalName,
 		Lines:     lines,
 		Confirm:   verbs[action],
 		Form:      token,
@@ -635,23 +635,23 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 	case "resume":
 		loop.State, loop.Phrase, loop.Reason, loop.NeedsYou = "supervising", "Supervising", "Resumed by a person.", false
 		loop.Can = []string{"pause", "stop"}
-		text = "Resumed " + loop.Name + "."
+		text = "Resumed " + loop.InternalName + "."
 	case "pause":
 		loop.State, loop.Phrase, loop.Reason = "paused", "Paused", "Paused by a person."
 		loop.Can = []string{"resume", "stop"}
-		text = "Paused " + loop.Name + "."
+		text = "Paused " + loop.InternalName + "."
 	case "stop":
 		loop.State, loop.Phrase, loop.Reason, loop.NeedsYou = "stopped", "Stopped", "Stopped by a person.", false
 		loop.Can = []string{"resume"}
-		text = "Stopped " + loop.Name + "."
+		text = "Stopped " + loop.InternalName + "."
 	case "own":
 		loop.RouteMode = "own"
 		loop.RouteCan = []string{"follow_standard"}
-		text = loop.Name + " is now pinned to its own fallbacks.yaml."
+		text = loop.InternalName + " is now pinned to its own fallbacks.yaml."
 	case "follow_standard":
 		loop.RouteMode = "standard"
 		loop.RouteCan = []string{"own"}
-		text = loop.Name + " now follows the default route list."
+		text = loop.InternalName + " now follows the default route list."
 	case "archive", "ignore":
 		if c.changes != "all" {
 			c.mu.Unlock()
@@ -661,7 +661,7 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 		loop.Ignored = true
 		loop.State, loop.Phrase, loop.Reason, loop.NeedsYou = "archived", "Archived", "Ignored by a person.", false
 		loop.Can = []string{}
-		text = "Ignored " + loop.Name + "."
+		text = "Ignored " + loop.InternalName + "."
 	case "unarchive", "unignore":
 		if c.changes != "all" {
 			c.mu.Unlock()
@@ -671,7 +671,7 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 		loop.Ignored = false
 		loop.State, loop.Phrase, loop.Reason = "paused", "Paused", "Unignored by a person."
 		loop.Can = []string{"resume", "stop"}
-		text = "Unignored " + loop.Name + "."
+		text = "Unignored " + loop.InternalName + "."
 	}
 	if !loop.NeedsYou {
 		c.needs = slices.DeleteFunc(c.needs, func(n studio.Need) bool { return n.Key == key })

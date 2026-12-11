@@ -33,7 +33,7 @@ func TestPageShowsTheFixtureFleet(t *testing.T) {
 		t.Fatalf("status %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"example-site", `href="work?filter=needs"`, "claude-a", "9%/h", "antigravity-a", "Grok Build", "no reading", "Inactive 1 · archived 1", "near wake limit", "Ask is off", "Don't keep history"} {
+	for _, want := range []string{"Example-site · Coordinator", `href="work?filter=needs"`, "claude-a", "9%/h", "antigravity-a", "Grok Build", "no reading", "Inactive 1 · archived 1", "near wake limit", "Ask is off", "Don't keep history"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -638,5 +638,25 @@ func TestOverviewListsOnlyReviewsAndLinksHoldsToWork(t *testing.T) {
 	}
 	if !strings.Contains(body, `class="need wake" data-key="k-docs"`) || !strings.Contains(body, `data-needs="1"`) {
 		t.Error("the wake-limit item must stay listed and counted on Overview")
+	}
+}
+
+func TestLoopDetailsShowTheInternalNameToCopy(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	for _, path := range []string{"/?loop=k-site", "/work?loop=k-site"} {
+		body := get(t, h, path).Body.String()
+		if !strings.Contains(body, `<h2 id="loop-title" tabindex="-1">Example-site · Coordinator</h2>`) {
+			t.Errorf("%s: detail title is not the project and role", path)
+		}
+		if !strings.Contains(body, `<code title="Loop name for the looptender CLI">example-site-coordinator-2</code>`) || !strings.Contains(body, `data-copy-loop-name="example-site-coordinator-2">Copy<span class="visually-hidden"> loop name</span>`) {
+			t.Errorf("%s: detail lacks the copyable internal name", path)
+		}
+	}
+	body := get(t, h, "/").Body.String()
+	if strings.Contains(body, "example-site-coordinator-2") {
+		t.Error("the internal name shows outside the detail panel")
+	}
+	if !strings.Contains(body, "Nightly report · codex-a") || !strings.Contains(body, "Nightly report · Antigravity") {
+		t.Error("loops with the same title are not told apart by route")
 	}
 }
