@@ -74,8 +74,17 @@ func TestWorkLaneDetailShowsTheReportOnlyOnRequest(t *testing.T) {
 	if body := get(t, h, "/work?loop=k-api&lane=bb-3").Body.String(); !strings.Contains(body, "stay in BB") || strings.Contains(body, "prompt.md") || strings.Contains(body, "data-work-transcript") {
 		t.Error("BB lane detail")
 	}
-	if body := get(t, h, "/work?loop=k-site").Body.String(); !strings.Contains(body, "Pause, stop or resume in Overview") || strings.Contains(body, "data-action") {
-		t.Error("coordinator detail must link to Overview and offer no action")
+	body = get(t, h, "/work?loop=k-site").Body.String()
+	for _, want := range []string{`data-action="resume" data-key="k-site"`, `data-action="stop" data-key="k-site"`, `data-action="ignore" data-key="k-site"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("coordinator detail lacks %s", want)
+		}
+	}
+	if strings.Contains(body, `data-action="pause" data-key="k-site"`) || strings.Contains(body, "in Overview") || strings.Contains(body, "Nothing here changes a loop") {
+		t.Error("coordinator detail offers an action the loop cannot take or keeps the read-only note")
+	}
+	if body := get(t, h, "/work?loop=k-api&lane=bb-3").Body.String(); !strings.Contains(body, "Read-only lane.") || !strings.Contains(body, `href="work?loop=k-api"`) || strings.Contains(body, "data-action") {
+		t.Error("a read-only lane must say so and link to its coordinator's controls")
 	}
 	if body := get(t, h, "/work?loop=k-api&lane=../x&report=1").Body.String(); strings.Contains(body, "› lane") {
 		t.Error("a malformed lane id opened a detail")

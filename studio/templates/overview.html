@@ -1,20 +1,20 @@
 {{define "overview"}}
 <div class="wrap">
 <header class="page-head">
-<div><h1>Overview</h1>{{if .Board.Counts}}<p class="page-sub">{{.Board.Counts}}</p>{{end}}</div>
+<div><h1>Overview</h1><p class="page-sub">{{.Board.Counts}}{{if .WorkNow}}{{if .Board.Counts}} · {{end}}<a class="needs-link" href="work?filter=needs" data-needs-link>Needs you <b>{{.WorkNow}}</b><span aria-hidden="true"> →</span></a>{{else if .Board.Holds}}{{if .Board.Counts}} · {{end}}<span data-needs-link>Needs you <b>{{.Board.Holds}}</b></span>{{end}}</p></div>
 {{template "ask-button"}}
 </header>
 {{template "status" .Board}}
 
-<section aria-labelledby="h-needs" class="needs">
-<h2 id="h-needs">Needs you <span class="count-badge{{if .Board.Needs}} attn{{end}}">{{len .Board.Needs}}</span></h2>
-{{if .Board.Needs}}
+{{with .Board.Reviews}}
+<section aria-labelledby="h-review" class="needs">
+<h2 id="h-review">To review <span class="count-badge">{{len .}}</span></h2>
 <ul class="need-list">
-{{range $n := .Board.Needs}}
+{{range $n := .}}
 <li class="need {{$n.Class}}" data-key="{{$n.Key}}"{{if $n.Approval}} data-need-kind="{{$n.Kind}}" data-approval-kind="{{$n.ApprovalKind}}" data-approval-subkind="{{$n.ApprovalSubkind}}"{{if $n.ApprovalID}} data-approval-id="{{$n.ApprovalID}}"{{end}}{{if $n.Digest}} data-approval-digest="{{$n.Digest}}"{{end}} data-approval-grants="{{$n.Grants}}" data-requires-presence="{{$n.RequiresPresence}}"{{end}}>
-<span class="need-icon">{{if $n.Approval}}{{if $n.RequiresPresence}}{{template "icon" "lock"}}{{else}}{{template "icon" "check"}}{{end}}{{else}}{{template "icon" "pause"}}{{end}}</span>
+<span class="need-icon">{{if $n.Approval}}{{if $n.RequiresPresence}}{{template "icon" "lock"}}{{else}}{{template "icon" "check"}}{{end}}{{else}}{{template "icon" "warn"}}{{end}}</span>
 <div class="need-body">
-<div class="need-head"><span class="need-loop">{{$n.Loop}}</span><span class="chip attn">{{$n.Label}}</span>{{if $n.RequiresPresence}}<span class="chip muted">Touch ID / password</span>{{end}}{{if ne $n.Age "—"}}<span class="age">{{$n.Age}}</span>{{end}}{{if $n.Expires}}<span class="age">expires in {{$n.Expires}}</span>{{end}}</div>
+<div class="need-head"><span class="need-loop"{{if $n.RawLoop}} title="{{$n.RawLoop}}"{{end}}>{{$n.Loop}}</span>{{with $n.Route}}<span class="need-route">{{.}}</span>{{end}}<span class="chip">{{$n.Label}}</span>{{if $n.RequiresPresence}}<span class="chip muted">Touch ID / password</span>{{end}}{{if ne $n.Age "—"}}<span class="age">{{$n.Age}} ago</span>{{end}}{{if $n.Expires}}<span class="age">expires in {{$n.Expires}}</span>{{end}}</div>
 <p class="reason">{{$n.Reason}}</p>
 {{if or $n.Principal $n.ActionNote}}<p class="need-note">{{if $n.Principal}}Principal <code>{{$n.Principal}}</code>{{if $n.Generation}} · gen {{$n.Generation}}{{end}}{{if $n.ActionNote}} · {{end}}{{end}}{{$n.ActionNote}}</p>{{end}}
 {{if $n.Approval}}<p class="need-presence-note" data-approval-note hidden></p>{{end}}
@@ -27,10 +27,8 @@
 <summary>Approval details <span class="muted" data-approvals-summary></span></summary>
 <div class="approvals-drawer-body" data-approvals-detail></div>
 </details>
-{{else}}
-<p class="calm-line">Nothing needs you.</p>
-{{end}}
 </section>
+{{end}}
 
 <section aria-labelledby="h-usage">
 <div class="section-head"><h2 id="h-usage">Usage</h2><a class="more" href="accounts">Accounts →</a></div>

@@ -728,3 +728,25 @@ func TestWindowsAreLabelledByWhatTheyAreTightestFirst(t *testing.T) {
 		t.Error("an older core's window name is not title-cased")
 	}
 }
+
+func TestNeedsShowTheLoopsDisplayNameRouteAndNoteAge(t *testing.T) {
+	snap := Snapshot{
+		Loops: []Loop{{Key: "k-coord", Name: "Example · Coordinator", State: "waiting_for_you", NeedsYou: true, Account: "claude-a", Model: "claude-opus-5-5", Reason: "Asked a person."}},
+		NeedsYou: []Need{
+			{Key: "k-coord", Loop: "example-coordinator-2", Kind: "waiting", Waiting: "asked", Reason: "Asked a person.", Since: ptr(testNow.Add(-72 * time.Hour)), Actions: []string{"resume"}},
+			{Key: "k-coord", Loop: "example-coordinator-2", Kind: "handoff_approval", ApprovalID: "ap-1", Reason: "Hand off."},
+		},
+	}
+	b := buildBoard(snap, testNow, "k-coord")
+	for _, n := range b.Needs {
+		if n.Loop != "Example · Coordinator" || n.RawLoop != "example-coordinator-2" || n.Route != "claude-a · claude-opus-5-5" {
+			t.Errorf("need = %+v, want the display name, raw name aside and route", n)
+		}
+	}
+	if len(b.Reviews()) != 1 || !b.Reviews()[0].Approval || b.Holds() != 1 {
+		t.Errorf("reviews = %+v holds = %d, want only the approval listed", b.Reviews(), b.Holds())
+	}
+	if b.Selected == nil || b.Selected.NoteAge != "3d" {
+		t.Errorf("selected = %+v, want the note's age", b.Selected)
+	}
+}

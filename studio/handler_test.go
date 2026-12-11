@@ -33,7 +33,7 @@ func TestPageShowsTheFixtureFleet(t *testing.T) {
 		t.Fatalf("status %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"example-site", "Resume…", "claude-a", "9%/h", "antigravity-a", "Grok Build", "No reading", "Inactive 1 · archived 1", "near wake limit", "Ask is off", "Don't keep history"} {
+	for _, want := range []string{"example-site", `href="work?filter=needs"`, "claude-a", "9%/h", "antigravity-a", "Grok Build", "No reading", "Inactive 1 · archived 1", "near wake limit", "Ask is off", "Don't keep history"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -578,7 +578,7 @@ func TestRoutesPageAndApprovalsInNeedsYouRenderCleanly(t *testing.T) {
 	}
 }
 
-var siteNeed = regexp.MustCompile(`class="need[^"]*" data-key="k-site"`)
+var siteNeed = regexp.MustCompile(`(?s)<tr class="loop[^"]*" data-key="k-site">.{0,400}?Waiting for you`)
 
 type changeDuringFirstRead struct {
 	*fixturecore.Core
@@ -625,5 +625,18 @@ func TestEventsDoNotLoseAChangeMadeWhileTheFirstBoardIsRead(t *testing.T) {
 	}
 	if next := readBoard(t, r); siteNeed.MatchString(next) {
 		t.Error("the board after the change still lists the resumed loop as needing you")
+	}
+}
+
+func TestOverviewListsOnlyReviewsAndLinksHoldsToWork(t *testing.T) {
+	body := get(t, studio.New(fixturecore.New(nil)), "/").Body.String()
+	if strings.Contains(body, `class="need attn" data-key="k-site"`) || strings.Contains(body, `class="need attn" data-key="k-held"`) {
+		t.Error("held loops are still listed on Overview")
+	}
+	if !strings.Contains(body, `<a class="needs-link" href="work?filter=needs" data-needs-link>Needs you <b>5</b>`) {
+		t.Error("Overview lacks the Needs you link to Work")
+	}
+	if !strings.Contains(body, `class="need wake" data-key="k-docs"`) || !strings.Contains(body, `data-needs="1"`) {
+		t.Error("the wake-limit item must stay listed and counted on Overview")
 	}
 }

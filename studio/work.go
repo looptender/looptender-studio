@@ -100,15 +100,17 @@ type WorkLaneRow struct {
 }
 
 type WorkCoordinatorDetail struct {
-	Key      string
-	Name     string
-	Sub      string
-	State    Cell
-	Reason   string
-	Route    []string
-	Facts    []Cell
-	Close    string
-	Overview string
+	Key          string
+	Name         string
+	Sub          string
+	State        Cell
+	Reason       string
+	NoteAge      string
+	Route        []string
+	Facts        []Cell
+	Close        string
+	Actions      []ActionView
+	IgnoreAction *ActionView
 }
 
 type WorkLaneDetail struct {
@@ -132,6 +134,7 @@ type WorkLaneDetail struct {
 	Transcript  string
 	Checkpoint  *LaneCheckpointView
 	Close       string
+	LoopHref    string
 }
 
 type LaneCheckpointView struct {
@@ -395,7 +398,7 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 			continue
 		}
 		if q.lane == "" {
-			v.Coordinator = coordinatorDetail(l, q, now)
+			v.Coordinator = coordinatorDetail(l, needNoteAges(snap.NeedsYou, now)[l.Key], q, now)
 			continue
 		}
 		for _, ln := range it.Lanes {
@@ -477,16 +480,18 @@ func workLaneLabel(l WorkLane) string {
 	return workLanePhrase(l)
 }
 
-func coordinatorDetail(l Loop, q workQuery, now time.Time) *WorkCoordinatorDetail {
+func coordinatorDetail(l Loop, noteAge string, q workQuery, now time.Time) *WorkCoordinatorDetail {
 	d := &WorkCoordinatorDetail{
-		Key:      l.Key,
-		Name:     l.Name,
-		Sub:      firstNonEmpty(l.ProviderName, harnessName(l.Provider)),
-		State:    Cell{Value: firstNonEmpty(l.Phrase, words(l.State)), Class: stateClass(stateGroups, l.State)},
-		Reason:   l.Reason,
-		Route:    coordinatorRoute(l),
-		Close:    workHref(q.filter, "", "", false),
-		Overview: "./?loop=" + url.QueryEscape(l.Key),
+		Key:          l.Key,
+		Name:         l.Name,
+		Sub:          firstNonEmpty(l.ProviderName, harnessName(l.Provider)),
+		State:        Cell{Value: firstNonEmpty(l.Phrase, words(l.State)), Class: stateClass(stateGroups, l.State)},
+		Reason:       l.Reason,
+		NoteAge:      noteAge,
+		Route:        coordinatorRoute(l),
+		Close:        workHref(q.filter, "", "", false),
+		Actions:      loopActions(l),
+		IgnoreAction: loopIgnoreAction(l),
 	}
 	checked := dash
 	if l.CheckedAt != nil {
@@ -512,6 +517,7 @@ func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery
 		State:       Cell{Value: workLaneLabel(ln), Class: workLaneClass(ln)},
 		Reason:      ln.Reason,
 		Close:       workHref(q.filter, "", "", false),
+		LoopHref:    workHref(q.filter, l.Key, "", false),
 	}
 	started := dash
 	if ln.StartedAt != nil {
