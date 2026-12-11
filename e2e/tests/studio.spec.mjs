@@ -222,6 +222,40 @@ test("accounts lists every provider with usage bars", async ({ page, request }) 
   );
 });
 
+test("turning switching on adds the default Claude Code login from the same dialog", async ({ page, request }, testInfo) => {
+  await open(page, request, "accounts");
+  await request.post("/fixture/default-login?value=missing");
+  await page.reload();
+  await expect(page.locator(".accounts-switching")).toContainText("is not an account yet");
+  await expect(page.locator(".accounts-switching")).not.toContainText("looptender accounts add");
+  await page.locator('[data-account-action="set_subscription_switching"]').click();
+  const dialog = page.locator("#review");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#review-result")).toContainText("is not an account yet");
+  await expect(dialog.locator("#review-confirm")).toBeHidden();
+  const remedy = dialog.locator("#review-remedy");
+  await expect(remedy).toBeVisible();
+  await noViolations(page);
+  await shoot(page, testInfo, "switching-needs-default-login");
+  await remedy.locator("#review-remedy-go").click();
+  await expect(dialog.locator("#review-title")).toContainText("Turn on subscription switching");
+  await remedy.locator("#review-remedy-name").fill("claude-a");
+  await remedy.locator("#review-remedy-go").click();
+  await expect(dialog.locator("#review-result")).toContainText("already named claude-a");
+  await expect(remedy).toBeVisible();
+  await remedy.locator("#review-remedy-name").fill("Example default");
+  await remedy.locator("#review-remedy-go").click();
+  await expect(dialog.locator("#review-title")).toHaveText("Add this computer's default Claude Code login as an account?");
+  await expect(dialog.locator("#review-lines")).toContainText("Reads no credential and signs nothing in.");
+  await expect(remedy).toBeHidden();
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog.locator("#review-title")).toHaveText("Turn on subscription switching?");
+  await expect(dialog.locator("#review-lines")).toContainText("First installs the router service");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".accounts-switching")).toHaveAttribute("data-subscription-switching", "true");
+});
+
 test("a reading that is not updating is faded, aged, gives no verdict and says why", async ({ page, request }, testInfo) => {
   await open(page, request, "accounts");
   await expect(page.locator(".page-sub")).toContainText("2 not updating");

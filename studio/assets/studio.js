@@ -391,6 +391,7 @@ function reviewParts() {
     detailsLines: document.getElementById("review-details-lines"),
     presence: document.getElementById("review-presence"),
     reauth: document.getElementById("review-reauth"),
+    remedy: document.getElementById("review-remedy"),
     result: document.getElementById("review-result"),
     confirm: document.getElementById("review-confirm"),
   };
@@ -552,6 +553,7 @@ async function prepare() {
   }
   const parts = reviewParts();
   clearReauthBox();
+  hideSwitchingRemedy();
   review.preview = null;
   review.mode = "confirm";
   parts.title.textContent =
@@ -617,11 +619,77 @@ async function prepare() {
       return;
     }
     showPreviewDetails("", [], []);
-    showResult(reply.result || reply);
+    const result = reply.result || reply;
+    showResult(result);
+    if (review.scope === "accounts" && review.action === "set_subscription_switching") {
+      showSwitchingRemedy(result && result.outcome);
+    } else if (review.scope === "accounts" && review.action === "add_default_login" && result && result.outcome === "refused") {
+      showSwitchingRemedy("needs_default_login");
+    }
   } catch {
     showPreviewDetails("", [], []);
     showResult({ outcome: "error", text: "Looptender did not answer." });
   }
+}
+
+const switchingRemedies = {
+  needs_default_login: {
+    action: "add_default_login",
+    button: "Add this computer's default Claude Code login as an account",
+    title: "Add this computer's default Claude Code login as an account",
+    named: true,
+  },
+  needs_router_set: {
+    action: "add_to_router_set",
+    button: "Add it to the router's set",
+    title: "Add this account to the router's set",
+    named: false,
+  },
+};
+
+function hideSwitchingRemedy() {
+  const box = document.getElementById("review-remedy");
+  if (!box) return;
+  box.hidden = true;
+  delete box.dataset.outcome;
+}
+
+function showSwitchingRemedy(outcome) {
+  const remedy = switchingRemedies[outcome];
+  const box = document.getElementById("review-remedy");
+  if (!remedy || !box) return;
+  box.dataset.outcome = outcome;
+  const label = document.getElementById("review-remedy-label");
+  const name = document.getElementById("review-remedy-name");
+  label.hidden = !remedy.named;
+  name.hidden = !remedy.named;
+  name.required = remedy.named;
+  document.getElementById("review-remedy-go").textContent = remedy.button;
+  box.hidden = false;
+  (remedy.named ? name : document.getElementById("review-remedy-go")).focus();
+}
+
+function startSwitchingRemedy(event) {
+  event.preventDefault();
+  const box = document.getElementById("review-remedy");
+  const remedy = box && switchingRemedies[box.dataset.outcome];
+  if (!remedy) return;
+  const payload = {};
+  if (remedy.named) {
+    const name = document.getElementById("review-remedy-name");
+    const value = name.value.trim();
+    if (!value) {
+      name.focus();
+      return;
+    }
+    payload.label = value;
+  }
+  review.action = remedy.action;
+  review.payload = payload;
+  review.title = remedy.title;
+  review.onConfirmed = () =>
+    openAccountReview("set_subscription_switching", { enabled: true }, "Turn on subscription switching");
+  prepare();
 }
 
 function showReviewSubtitle(parts, name) {
@@ -869,6 +937,8 @@ document.addEventListener("DOMContentLoaded", () => {
   detectMode();
   review.dialog = document.getElementById("review");
   review.dialog.addEventListener("close", clearReauthBox);
+  review.dialog.addEventListener("close", hideSwitchingRemedy);
+  document.getElementById("review-remedy").addEventListener("submit", startSwitchingRemedy);
   for (const button of document.querySelectorAll("[data-theme-toggle]")) {
     button.addEventListener("click", cycleTheme);
   }

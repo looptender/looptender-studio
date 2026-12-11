@@ -467,6 +467,41 @@ func TestAccountsSubscriptionSwitchingSwitch(t *testing.T) {
 	}
 }
 
+func TestAccountsSwitchingOffersTheDefaultLoginInTheDialog(t *testing.T) {
+	core := fixturecore.New(nil)
+	core.SetDefaultLoginMissing(true)
+	h := studio.New(core)
+	body := get(t, h, "/accounts").Body.String()
+	if !strings.Contains(body, "is not an account yet") || strings.Contains(body, "accounts add") {
+		t.Errorf("/accounts does not offer the default login without a terminal command")
+	}
+	for _, want := range []string{`id="review-remedy"`, `id="review-remedy-name"`, `default Claude Code login as an account`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/accounts lacks %q", want)
+		}
+	}
+	ctx := context.Background()
+	raw, err := core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"set_subscription_switching","enabled":true}`), "form-session-1")
+	if err != nil || !strings.Contains(string(raw), `"outcome":"needs_default_login"`) {
+		t.Fatalf("switching prepare: %s %v", raw, err)
+	}
+	if _, err := core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"set_subscription_switching","enabled":true,"label":"x"}`), "form-session-1"); err == nil {
+		t.Fatal("a label on another action was accepted")
+	}
+	raw, err = core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"add_default_login","label":"Example default"}`), "form-session-1")
+	var prep studio.ChangeReply
+	if err != nil || json.Unmarshal(raw, &prep) != nil || prep.Preview == nil {
+		t.Fatalf("add prepare: %s %v", raw, err)
+	}
+	if _, err := core.ConfirmAccount(ctx, "s", json.RawMessage(`{"action":"add_default_login"}`), prep.Preview.Form); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"set_subscription_switching","enabled":true}`), "form-session-1")
+	if err != nil || !strings.Contains(string(raw), "First installs the router service") {
+		t.Fatalf("switching prepare after adding: %s %v", raw, err)
+	}
+}
+
 func TestLoopDetailRendersRoutePinControls(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	apiBody := get(t, h, "/?loop=k-api").Body.String()

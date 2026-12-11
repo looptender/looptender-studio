@@ -292,6 +292,8 @@ func (c *Core) Controls() http.Handler {
 			c.SetPerson(r.URL.Query().Get("value") != "false")
 		case "changes":
 			c.SetChanges(r.URL.Query().Get("value"))
+		case "default-login":
+			c.SetDefaultLoginMissing(r.URL.Query().Get("value") == "missing")
 		case "touch":
 			if err := c.Touch(r.URL.Query().Get("key")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)
