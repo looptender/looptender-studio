@@ -164,7 +164,7 @@
 {{else}}
 <h3>Transcript</h3>
 <p class="muted">{{.Transcript}}</p>
-<p class="ld-note">Read-only. Nothing here changes a lane.</p>
+<p class="ld-note">Read-only lane. <a class="open-link" href="{{.LoopHref}}" data-nav>{{.LoopName}} controls →</a></p>
 {{end}}
 </aside>
 </div>
@@ -182,14 +182,13 @@
 </div>
 <a class="icon-btn" href="{{.Close}}" data-nav data-close aria-label="Close {{.Name}}">{{template "icon" "close"}}</a>
 </div>
-{{if .Reason}}<p class="ld-reason">{{.Reason}}</p>{{end}}
+{{if .Reason}}<p class="ld-reason">{{.Reason}}{{with .NoteAge}} <span class="age">note from {{.}} ago</span>{{end}}</p>{{end}}
 <dl class="ld-facts">
 {{range .Facts}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}
 </dl>
 <h3>Route</h3>
 <p class="ld-route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</p>
-<p><a class="open-link" href="{{.Overview}}">Pause, stop or resume in Overview →</a></p>
-<p class="ld-note">Read-only. Nothing here changes a loop.</p>
+{{template "loop-actions" .}}
 </aside>
 </div>
 {{end}}

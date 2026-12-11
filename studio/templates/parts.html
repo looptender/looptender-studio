@@ -56,7 +56,7 @@
 </div>
 <a class="icon-btn" href="./" data-nav data-close aria-label="Close {{.Name}}">{{template "icon" "close"}}</a>
 </div>
-{{if .Reason}}<p class="ld-reason">{{.Reason}}</p>{{end}}
+{{if .Reason}}<p class="ld-reason">{{.Reason}}{{with .NoteAge}} <span class="age">note from {{.}} ago</span>{{end}}</p>{{end}}
 <dl class="ld-facts">
 <div><dt>Checked</dt><dd>{{if eq .Checked.Value "—"}}—{{else}}{{.Checked.Value}} ago{{end}}</dd></div>
 <div><dt>Burn</dt><dd>{{.Burn.Value}}</dd></div>
@@ -106,14 +106,16 @@
 {{if .Paths}}<ul class="ld-repo-paths">{{range .Paths}}<li><code>{{.}}</code></li>{{end}}</ul>{{else if .Path}}<p class="ld-repo-path"><code>{{.Path}}</code></p>{{end}}
 </div>
 {{end}}
-{{if or .Actions .IgnoreAction}}
-<div class="ld-actions">
-{{range .Actions}}<button type="button" class="btn{{if .Primary}} primary{{end}}" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}">{{.Label}}</button>{{end}}
-{{with .IgnoreAction}}<button type="button" class="btn quiet ld-ignore-btn" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}">{{.Label}}</button>{{end}}
-</div>
-{{end}}
+{{template "loop-actions" .}}
 </aside>
 </div>
 {{end}}
 
 {{define "detail-lane"}}<li><span>{{if .WorkHref}}<a class="lane-link" href="{{.WorkHref}}" data-nav>{{.Name}}</a>{{else}}{{.Name}}{{end}}</span><span class="state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></span>{{with .Reason}}<span class="lane-reason">{{.}}</span>{{end}}</li>{{end}}
+
+{{define "loop-actions"}}{{if or .Actions .IgnoreAction}}
+<div class="ld-actions" role="group" aria-label="{{.Name}} controls">
+{{range .Actions}}<button type="button" class="btn{{if .Primary}} primary{{end}}" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}">{{.Label}}</button>{{end}}
+{{with .IgnoreAction}}<button type="button" class="btn quiet ld-ignore-btn" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}">{{.Label}}</button>{{end}}
+</div>
+{{end}}{{end}}

@@ -428,8 +428,8 @@ h3 {
   margin: 0;
   padding: 0;
   list-style: none;
-  background: var(--attn-soft);
-  border: 1px solid var(--attn-line);
+  background: var(--surface);
+  border: 1px solid var(--rule);
   border-radius: var(--radius-panel);
 }
 
@@ -442,12 +442,21 @@ h3 {
 }
 
 .need + .need {
-  border-top: 1px solid var(--attn-line);
+  border-top: 1px solid var(--rule);
 }
 
 .need-icon {
-  color: var(--attn);
+  color: var(--muted);
   display: grid;
+}
+
+.needs-link {
+  color: var(--fg);
+  text-underline-offset: 3px;
+}
+
+.needs-link b {
+  font-weight: 600;
 }
 
 .need-head {
@@ -459,6 +468,11 @@ h3 {
 
 .need-loop {
   font-weight: 600;
+}
+
+.need-route {
+  font: 400 12px/1.2 var(--mono);
+  color: var(--muted);
 }
 
 .age {
@@ -4931,4 +4945,9 @@ table.accounts tbody tr:hover .ghost-refresh,
     flex: 1 1 100%;
     min-width: 0;
   }
+}
+
+.ld-reason .age {
+  display: block;
+  margin-top: 2px;
 }
