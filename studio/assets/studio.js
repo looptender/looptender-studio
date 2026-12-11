@@ -1476,7 +1476,7 @@ async function askRefresh() {
     askEl("ask-privacy").hidden = true;
     return;
   }
-  settingsButton.hidden = false;
+  settingsButton.hidden = state.state === "off";
   const route = state.route || "";
   const texts = {
     off: "Ask is off · choose a route",
@@ -1500,12 +1500,11 @@ async function askLoadSettings() {
     ask.settings = null;
     if (reply && !reply.ok) {
       ask.settingsError =
-        reply.error ||
-        (reply.status === 403
-          ? "Ask settings require a person's local session."
-          : `Could not load Ask settings (HTTP ${reply.status}).`);
+        reply.status === 403
+          ? reply.error || "Ask settings require a person's local session."
+          : `Ask settings could not be read: ${reply.error || `HTTP ${reply.status}`}.`;
     } else {
-      ask.settingsError = "Could not load Ask settings.";
+      ask.settingsError = "Ask settings could not be read.";
     }
     return;
   }
@@ -1587,7 +1586,9 @@ async function askOpenSettings(open) {
     ? held.length
       ? `Ask cannot answer on ${held.join(", ")} yet.`
       : ""
-    : "No account Ask can answer on is set up yet. Add one in Accounts.";
+    : held.length
+      ? `None of your accounts can answer Ask yet: ${held.join(", ")}. Ask answers on Claude Code accounts.`
+      : "No accounts are set up yet. Add one in Accounts.";
   askFillModels();
   askEl("ask-cap-calls").value = s.config.caps.toolCalls;
   askEl("ask-cap-seconds").value = s.config.caps.seconds;
@@ -1829,7 +1830,8 @@ function askInit() {
     if (button && ask.conv && !ask.pending) askSend({ conversation: ask.conv, larger: button.dataset.larger });
   });
   askEl("ask-settings-open").addEventListener("click", () => {
-    askOpenSettings(askEl("ask-setup").hidden);
+    const off = ask.info && ask.info.ask && ask.info.ask.state === "off";
+    askOpenSettings(off || askEl("ask-setup").hidden);
   });
   askEl("ask-account").addEventListener("change", askFillModels);
   askEl("ask-setup").addEventListener("submit", (event) => {

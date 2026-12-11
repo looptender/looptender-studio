@@ -692,6 +692,81 @@ test("ask turns on from a suggested route, answers with checked sources and rend
   await shoot(page, testInfo, "ask-answered");
 });
 
+async function askSettingsPage(page, { ask, settings }) {
+  await page.route(/\/api\/v2\/$/, (route) =>
+    route.fulfill({ json: { schemaVersion: 2, changes: "controls", person: true, presence: false, form: "f", ask: ask() } }),
+  );
+  await page.route(/\/api\/v2\/ask\/settings$/, (route) => route.fulfill(settings()));
+  await page.route(/\/api\/v2\/ask$/, (route) => route.fulfill({ json: { state: ask().state, byAccount: [], today: 0, perDay: 60 } }));
+}
+
+const askConfig = (routes) => ({
+  version: 1,
+  routes,
+  caps: { toolCalls: 8, seconds: 120, perDay: 60 },
+  retention: { days: 30, conversations: 500, dontKeep: false },
+});
+
+for (const [name, settings, note] of [
+  ["no accounts", { json: { config: askConfig([]), choices: [], status: {} } }, "No accounts are set up yet. Add one in Accounts."],
+  [
+    "only accounts Ask cannot answer on",
+    {
+      json: {
+        config: askConfig([]),
+        choices: [
+          { account: "acct-c", label: "Example C", provider: "codex", supported: false, models: [] },
+          { account: "acct-d", label: "Example D", provider: "antigravity", supported: false, models: [] },
+        ],
+        status: {},
+      },
+    },
+    "None of your accounts can answer Ask yet: Example C, Example D. Ask answers on Claude Code accounts.",
+  ],
+  [
+    "a settings read that failed",
+    { status: 500, json: { error: "the accounts list could not be read, so Ask cannot offer an account; check Accounts" } },
+    "Ask settings could not be read: the accounts list could not be read, so Ask cannot offer an account; check Accounts.",
+  ],
+]) {
+  test(`ask that is off says why with ${name} and keeps its settings open`, async ({ page, request }) => {
+    await askSettingsPage(page, { ask: () => ({ state: "off" }), settings: () => settings });
+    await open(page, request, "accounts#ask");
+    await expect(page.locator("#ask")).toContainText("Ask is off · choose a route");
+    await expect(page.locator("#ask-setup")).toBeVisible();
+    await expect(page.locator("#ask-setup-note")).toHaveText(note);
+    await expect(page.locator("#ask-settings-open")).toBeHidden();
+    await expect(page.locator("#ask-save")).toBeDisabled();
+    await noViolations(page);
+  });
+}
+
+test("ask settings open and close from the Settings button once Ask is on", async ({ page, request }) => {
+  await askSettingsPage(page, {
+    ask: () => ({ state: "ready", route: "Haiku 5.5 · Example A" }),
+    settings: () => ({
+      json: {
+        config: askConfig([{ account: "acct-a", model: "claude-haiku-5-5", effort: "low" }]),
+        choices: [{ account: "acct-a", label: "Example A", provider: "claude-code", supported: true, models: ["claude-haiku-5-5"] }],
+        status: {},
+      },
+    }),
+  });
+  await open(page, request, "accounts#ask");
+  const button = page.locator("#ask-settings-open");
+  await expect(page.locator("#ask")).toContainText("Ready · Haiku 5.5 · Example A");
+  await expect(button).toBeVisible();
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#ask-setup")).toBeHidden();
+  await button.click();
+  await expect(page.locator("#ask-setup")).toBeVisible();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#ask-account")).toHaveValue("acct-a");
+  await button.click();
+  await expect(page.locator("#ask-setup")).toBeHidden();
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+});
+
 for (const scheme of ["light", "dark"]) {
 test(`lanes show their titles and fold finished or failed ones behind a count in ${scheme}`, async ({ page, request }, testInfo) => {
   await page.emulateMedia({ colorScheme: scheme });
