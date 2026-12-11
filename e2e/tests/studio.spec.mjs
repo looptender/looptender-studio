@@ -831,6 +831,11 @@ test("accounts name every provider, with no reading where there is none", async 
   await expect(page.locator('tr[data-account="antigravity-a"] th .sub')).toHaveText("Antigravity");
   await expect(page.locator('tr[data-account="Grok Build"] th .sub')).toHaveCount(0);
   await expect(page.locator("table.accounts")).not.toContainText("Cursor");
+  const codex = page.locator('[data-provider-use="codex"]');
+  await expect(codex).toHaveAttribute("data-unknown-reasons", "no_entry bb_unreachable");
+  await expect(codex.locator(".note")).toHaveAttribute("title", /BB not read \(bb_unreachable\): docs-page\./);
+  await expect(page.locator('[data-provider-use="antigravity"]')).toContainText("no loop runs on it");
+  await noViolations(page);
   await shoot(page, testInfo, "accounts-providers");
 });
 
@@ -938,14 +943,34 @@ for (const scheme of ["light", "dark"]) {
   });
 }
 
+function confirmsOf(page, action) {
+  const seen = [];
+  page.on("request", (req) => {
+    if (req.method() !== "POST" || !req.url().endsWith("/api/v2/accounts/confirm")) return;
+    const body = req.postDataJSON();
+    if (body && body.action === action) seen.push(body);
+  });
+  return seen;
+}
+
 for (const scheme of ["light", "dark"]) {
-  test(`accounts default route order, reorder and personal reserve go through review in ${scheme}`, async ({ page, request }, testInfo) => {
+  test(`accounts reorder and reserve save on change; route order changes go through review in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, request, "accounts");
+    const orders = confirmsOf(page, "set_account_order");
     const toggle = page.locator('button[role="switch"][data-account-action="set_default_route_order"]');
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     await expect(toggle).toContainText("Off");
+    await expect(page.locator("main").getByRole("button", { name: /save|apply/i })).toHaveCount(0);
     await noViolations(page);
+
+    await page.locator('button[aria-label="Move claude-a down"]').click();
+    await expect(page.locator("#review")).toBeHidden();
+    await expect(page.locator("table.accounts tbody tr").nth(0)).toHaveAttribute("data-account", "claude-b");
+    await expect(page.locator("table.accounts tbody tr").nth(1)).toHaveAttribute("data-account", "claude-a");
+    await expect(page.locator('tr[data-account="claude-a"] [data-autosave-state="order"]')).toHaveText("Saved");
+    await expect(page.locator('button[aria-label="Move claude-a down"]')).toBeFocused();
+    expect(orders).toHaveLength(1);
 
     await toggle.click();
     await expect(page.locator("#review")).toBeVisible();
@@ -955,39 +980,154 @@ for (const scheme of ["light", "dark"]) {
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await expect(toggle).toContainText("Linked");
 
-    await page.locator('button[aria-label="Move claude-a down"]').click();
+    await page.locator('button[aria-label="Move claude-a up"]').click();
     await expect(page.locator("#review")).toBeVisible();
     await expect(page.locator("#review-title")).toContainText("Save new account priority order");
     await page.locator("#review-confirm").click();
     await expect(page.locator("#review")).toBeHidden();
-    await expect(page.locator("table.accounts tbody tr").nth(0)).toHaveAttribute("data-account", "claude-b");
-    await expect(page.locator("table.accounts tbody tr").nth(1)).toHaveAttribute("data-account", "claude-a");
+    await expect(page.locator("table.accounts tbody tr").nth(0)).toHaveAttribute("data-account", "claude-a");
 
-    await page.locator('tr[data-account="codex-a"] .drag-handle').dragTo(page.locator('tr[data-account="claude-b"]'));
+    await page.locator('tr[data-account="codex-a"] .drag-handle').dragTo(page.locator('tr[data-account="claude-a"]'));
     await expect(page.locator("#review")).toBeVisible();
     await page.locator("#review-confirm").click();
     await expect(page.locator("#review")).toBeHidden();
     await expect(page.locator("table.accounts tbody tr").nth(0)).toHaveAttribute("data-account", "codex-a");
 
+    const reserves = confirmsOf(page, "set_account_reserve");
     const claudeRow = page.locator('tr[data-account="claude-a"]');
     const slider = claudeRow.locator("[data-reserve-slider]");
-    const save = claudeRow.locator('[data-account-action="set_account_reserve"]');
     await expect(slider).toHaveValue("15");
-    await expect(save).toBeHidden();
     await slider.fill("35");
     await expect(claudeRow.locator("[data-reserve-value]")).toHaveText("35%");
-    await expect(save).toBeVisible();
-    await save.click();
-    await expect(page.locator("#review")).toBeVisible();
-    await expect(page.locator("#review-lines")).toContainText("15% → 35%");
-    await page.locator("#review-confirm").click();
+    await expect(claudeRow.locator('[data-autosave-state="reserve"]')).toHaveText("Saved");
     await expect(page.locator("#review")).toBeHidden();
-    await expect(claudeRow.locator("[data-reserve-slider]")).toHaveValue("35");
-    await expect(claudeRow.locator('[data-account-action="set_account_reserve"]')).toBeHidden();
+    await expect(slider).toHaveValue("35");
+    expect(reserves).toHaveLength(1);
+    await expect(page.locator("main").getByRole("button", { name: /save|apply/i })).toHaveCount(0);
     await noViolations(page);
     await shoot(page, testInfo, `${scheme}-accounts-routing`);
   });
 }
+
+test("reserve slider saves once from the keyboard, announces it and keeps the row still", async ({ page, request }, testInfo) => {
+  await open(page, request, "accounts");
+  const reserves = confirmsOf(page, "set_account_reserve");
+  const row = page.locator('tr[data-account="claude-a"]');
+  const slider = row.locator("[data-reserve-slider]");
+  const state = row.locator('[data-autosave-state="reserve"]');
+  await expect(state).toHaveAttribute("role", "status");
+  await slider.scrollIntoViewIfNeeded();
+  const rowBefore = await row.boundingBox();
+  const cellBefore = await row.locator(".reserve-cell").boundingBox();
+  const controlBefore = await row.locator(".reserve-control").boundingBox();
+  const sliderBefore = await slider.boundingBox();
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(row.locator("[data-reserve-value]")).toHaveText("20%");
+  await expect(state).toHaveText("Saved");
+  await expect(slider).toHaveValue("20");
+  await expect(slider).toBeFocused();
+  expect(reserves).toEqual([{ action: "set_account_reserve" }]);
+  expect(await row.boundingBox()).toEqual(rowBefore);
+  expect(await row.locator(".reserve-cell").boundingBox()).toEqual(cellBefore);
+  expect(await row.locator(".reserve-control").boundingBox()).toEqual(controlBefore);
+  expect(await slider.boundingBox()).toEqual(sliderBefore);
+  await shoot(page, testInfo, "accounts-reserve-saved");
+  await page.reload();
+  await expect(page.locator('tr[data-account="claude-a"] [data-reserve-slider]')).toHaveValue("20");
+});
+
+test("pointer-dragging the reserve slider saves once on release without dragging the table row", async ({ page, request }, testInfo) => {
+  test.skip(isPhone(testInfo), "desktop pointer drag check");
+  await open(page, request, "accounts");
+  const prepares = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().endsWith("/api/v2/accounts/prepare")) prepares.push(req.postDataJSON());
+  });
+  const reserves = confirmsOf(page, "set_account_reserve");
+  const row = page.locator('tr[data-account="claude-a"]');
+  const slider = row.locator("[data-reserve-slider]");
+  await expect(row).not.toHaveAttribute("draggable", "true");
+  await expect(row.locator(".drag-handle")).toHaveAttribute("draggable", "true");
+  const rowBefore = await row.boundingBox();
+  const before = Number(await slider.inputValue());
+  const box = await slider.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.85, box.y + box.height / 2, { steps: 6 });
+  expect(prepares).toHaveLength(0);
+  await page.mouse.up();
+  const after = Number(await slider.inputValue());
+  expect(after).toBeGreaterThan(before);
+  await expect(row.locator('[data-autosave-state="reserve"]')).toHaveText("Saved");
+  await expect(row).not.toHaveClass(/dragging/);
+  await expect(page.locator("#review")).toBeHidden();
+  expect(prepares).toHaveLength(1);
+  expect(prepares[0]).toMatchObject({ action: "set_account_reserve", reservePercent: after });
+  expect(reserves).toHaveLength(1);
+  expect(await row.boundingBox()).toEqual(rowBefore);
+});
+
+test("a reserve change made while an earlier one is in flight wins, and the stale review is never confirmed", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  let held = 0;
+  await page.route(/\/api\/v2\/accounts\/prepare$/, async (route) => {
+    if (held === 0) {
+      held += 1;
+      await gate;
+    }
+    await route.continue();
+  });
+  const reserves = confirmsOf(page, "set_account_reserve");
+  const row = page.locator('tr[data-account="claude-a"]');
+  const slider = row.locator("[data-reserve-slider]");
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(row.locator('[data-autosave-state="reserve"]')).toHaveText("Saving…");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(row.locator("[data-reserve-value]")).toHaveText("30%");
+  release();
+  await expect(row.locator('[data-autosave-state="reserve"]')).toHaveText("Saved");
+  await expect(slider).toHaveValue("30");
+  expect(reserves).toHaveLength(1);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.reload();
+  await expect(page.locator('tr[data-account="claude-a"] [data-reserve-slider]')).toHaveValue("30");
+});
+
+test("a reserve save that fails puts the slider back and says why", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  await page.route(/\/api\/v2\/accounts\/confirm$/, (route) =>
+    route.fulfill({
+      json: {
+        schemaVersion: 2,
+        result: {
+          outcome: "review_again",
+          text: "The personal usage reserve changed since this review. Review again; nothing was changed.",
+          retry: true,
+        },
+      },
+    }),
+  );
+  const row = page.locator('tr[data-account="claude-a"]');
+  const slider = row.locator("[data-reserve-slider]");
+  await slider.scrollIntoViewIfNeeded();
+  const rowBefore = await row.boundingBox();
+  const controlBefore = await row.locator(".reserve-control").boundingBox();
+  await slider.fill("40");
+  const state = row.locator('[data-autosave-state="reserve"]');
+  await expect(state).toContainText("Changed");
+  await expect(state).toHaveAttribute("title", /changed since this review/);
+  await expect(slider).toHaveValue("15");
+  await expect(row.locator("[data-reserve-value]")).toHaveText("15%");
+  await expect(page.locator("#review")).toBeHidden();
+  expect(await row.boundingBox()).toEqual(rowBefore);
+  expect(await row.locator(".reserve-control").boundingBox()).toEqual(controlBefore);
+});
 
 test("loop detail pins to own list and switches back to default route order through review", async ({ page, request }) => {
   await open(page, request, "?loop=k-api");
@@ -1022,21 +1162,20 @@ test("failing controls refuse non-person routing changes and read-only changes",
   await expect(toggle).toHaveAttribute("aria-checked", "false");
 
   await page.locator('button[aria-label="Move claude-a down"]').click();
-  await expect(page.locator("#review-result")).toContainText("Only a person");
-  await page.locator("#review-cancel").click();
+  await expect(page.locator('tr[data-account="claude-a"] [data-autosave-state="order"]')).toContainText("Person only");
+  await expect(page.locator("#review")).toBeHidden();
   await expect(page.locator("table.accounts tbody tr").nth(0)).toHaveAttribute("data-account", "claude-a");
 
   const claudeRow = page.locator('tr[data-account="claude-a"]');
+  const reserveState = claudeRow.locator('[data-autosave-state="reserve"]');
   await claudeRow.locator("[data-reserve-slider]").fill("5");
-  await claudeRow.locator('[data-account-action="set_account_reserve"]').click();
-  await expect(page.locator("#review-result")).toContainText("Only a person can lower");
-  await page.locator("#review-cancel").click();
+  await expect(reserveState).toContainText("Person only");
+  await expect(reserveState).toHaveAttribute("title", /Only a person can lower/);
+  await expect(claudeRow.locator("[data-reserve-slider]")).toHaveValue("15");
+  await expect(page.locator("#review")).toBeHidden();
 
   await claudeRow.locator("[data-reserve-slider]").fill("25");
-  await claudeRow.locator('[data-account-action="set_account_reserve"]').click();
-  await expect(page.locator("#review-confirm")).toBeVisible();
-  await page.locator("#review-confirm").click();
-  await expect(page.locator("#review")).toBeHidden();
+  await expect(reserveState).toHaveText("Saved");
   await expect(claudeRow.locator("[data-reserve-slider]")).toHaveValue("25");
 
   await page.goto("/s/dev/studio/?loop=k-api");
@@ -1098,27 +1237,6 @@ for (const viewport of [
     }
   });
 }
-
-test("pointer-dragging the reserve slider adjusts reserve without dragging the table row", async ({ page, request }, testInfo) => {
-  test.skip(isPhone(testInfo), "desktop pointer drag check");
-  await open(page, request, "accounts");
-  const row = page.locator('tr[data-account="claude-a"]');
-  const slider = row.locator("[data-reserve-slider]");
-  await expect(row).not.toHaveAttribute("draggable", "true");
-  await expect(row.locator(".drag-handle")).toHaveAttribute("draggable", "true");
-  const before = Number(await slider.inputValue());
-  const box = await slider.boundingBox();
-  expect(box).not.toBeNull();
-  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.85, box.y + box.height / 2, { steps: 6 });
-  await page.mouse.up();
-  const after = Number(await slider.inputValue());
-  expect(after).toBeGreaterThan(before);
-  await expect(row).not.toHaveClass(/dragging/);
-  await expect(page.locator("#review")).toBeHidden();
-  await expect(row.locator('[data-account-action="set_account_reserve"]')).toBeVisible();
-});
 
 test("confirmation modal surfaces refusal reason, detail and lines instead of bare refused", async ({ page, request }) => {
   let step = 0;

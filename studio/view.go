@@ -282,7 +282,7 @@ type Board struct {
 	WindowNames       []string
 	DefaultRouteOrder bool
 	Switching         *Switching
-	ProviderUse       []ProviderUse
+	ProviderUse       []ProviderUseView
 	Accounts          []AccountView
 	Updating          int
 	NotUpdating       int
@@ -344,7 +344,9 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	b.WindowNames = accountWindowColumns
 	b.DefaultRouteOrder = snap.Accounts.DefaultRouteOrder
 	b.Switching = snap.Accounts.Switching
-	b.ProviderUse = snap.Accounts.Providers
+	for _, pu := range snap.Accounts.Providers {
+		b.ProviderUse = append(b.ProviderUse, buildProviderUse(pu, notes))
+	}
 	totalAccounts := len(snap.Accounts.Items)
 	for i, a := range snap.Accounts.Items {
 		av := buildAccount(a, now, notes)
@@ -1354,4 +1356,39 @@ func duration(d time.Duration) string {
 	default:
 		return strconv.Itoa(int(d/(24*time.Hour))) + "d"
 	}
+}
+
+type ProviderUseView struct {
+	ProviderUse
+	Reasons string
+	Why     *Note
+}
+
+func buildProviderUse(pu ProviderUse, notes *noteSet) ProviderUseView {
+	v := ProviderUseView{ProviderUse: pu}
+	if len(pu.Unknown) == 0 {
+		return v
+	}
+	var order []string
+	loops := map[string][]string{}
+	words := map[string]UnknownLoop{}
+	for _, u := range pu.Unknown {
+		if _, ok := words[u.Reason]; !ok {
+			order = append(order, u.Reason)
+			words[u.Reason] = u
+		}
+		loops[u.Reason] = append(loops[u.Reason], u.Loop)
+	}
+	parts := make([]string, 0, len(order))
+	for _, r := range order {
+		u := words[r]
+		part := firstNonEmpty(u.Label, r) + " (" + r + "): " + strings.Join(loops[r], ", ") + "."
+		if u.Detail != "" {
+			part += " " + u.Detail
+		}
+		parts = append(parts, part)
+	}
+	v.Reasons = strings.Join(order, " ")
+	v.Why = notes.note(parts...)
+	return v
 }
