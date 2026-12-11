@@ -102,6 +102,7 @@ type WorkLaneRow struct {
 type WorkCoordinatorDetail struct {
 	Key          string
 	Name         string
+	InternalName string
 	Sub          string
 	State        Cell
 	Reason       string
@@ -484,6 +485,7 @@ func coordinatorDetail(l Loop, noteAge string, q workQuery, now time.Time) *Work
 	d := &WorkCoordinatorDetail{
 		Key:          l.Key,
 		Name:         l.Name,
+		InternalName: l.InternalName,
 		Sub:          firstNonEmpty(l.ProviderName, harnessName(l.Provider)),
 		State:        Cell{Value: firstNonEmpty(l.Phrase, words(l.State)), Class: stateClass(stateGroups, l.State)},
 		Reason:       l.Reason,

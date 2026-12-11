@@ -384,6 +384,7 @@ const reviewActionTitles = {
 function reviewParts() {
   return {
     title: document.getElementById("review-title"),
+    subtitle: document.getElementById("review-subtitle"),
     summary: document.getElementById("review-summary"),
     lines: document.getElementById("review-lines"),
     details: document.getElementById("review-details"),
@@ -556,6 +557,7 @@ async function prepare() {
   parts.title.textContent =
     review.title ||
     `${reviewActionTitles[review.action] || review.action} ${review.loop}`.trim();
+  showReviewSubtitle(parts, review.scope === "loop" ? review.internalName : "");
   parts.result.textContent = "";
   delete parts.result.dataset.outcome;
   if (parts.presence) {
@@ -598,7 +600,7 @@ async function prepare() {
     const reply = await post(preparePath, prepareBody, info.form);
     if (reply.preview) {
       review.preview = reply.preview;
-      parts.title.textContent = reply.preview.title;
+      parts.title.textContent = withLoopTitle(reply.preview.title);
       showPreviewDetails(
         reply.preview.summary || "",
         reply.preview.lines || [],
@@ -620,6 +622,30 @@ async function prepare() {
     showPreviewDetails("", [], []);
     showResult({ outcome: "error", text: "Looptender did not answer." });
   }
+}
+
+function showReviewSubtitle(parts, name) {
+  if (!parts.subtitle) return;
+  parts.subtitle.textContent = name ? `Loop name: ${name}` : "";
+  parts.subtitle.hidden = !name;
+}
+
+function withLoopTitle(text) {
+  const value = String(text || "");
+  const name = review.internalName;
+  if (review.scope !== "loop" || !name || !review.loop || name === review.loop) return value;
+  const token = /[A-Za-z0-9_.-]/;
+  let out = "";
+  let from = 0;
+  for (let at = value.indexOf(name); at !== -1; at = value.indexOf(name, at + 1)) {
+    const before = at === 0 ? "" : value[at - 1];
+    const after = value[at + name.length] || "";
+    const afterWord = after === "." ? value[at + name.length + 1] || "" : after;
+    if (at < from || (before && token.test(before)) || (afterWord && token.test(afterWord))) continue;
+    out += value.slice(from, at) + review.loop;
+    from = at + name.length;
+  }
+  return out + value.slice(from);
 }
 
 async function confirmChange() {
@@ -664,7 +690,7 @@ async function confirmChange() {
       review.onConfirmed = null;
       review.dialog.close();
       if (typeof done === "function") done(result);
-      showMessage(result.text);
+      showMessage(withLoopTitle(result.text));
       await refreshBoard();
       return;
     }
@@ -690,6 +716,7 @@ function openReview(button) {
   review.key = button.dataset.key;
   review.action = button.dataset.action;
   review.loop = button.dataset.loop || "";
+  review.internalName = button.dataset.internalName || "";
   review.title = "";
   review.payload = null;
   review.preparePath = "";
@@ -903,6 +930,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const newLaneButton = event.target.closest("button[data-work-new-open]");
     if (newLaneButton) {
       openWorkNewDialog();
+      return;
+    }
+    const copyName = event.target.closest("button[data-copy-loop-name]");
+    if (copyName) {
+      copyLoopName(copyName);
       return;
     }
     const button = event.target.closest("button[data-action]");
@@ -2733,6 +2765,7 @@ async function workActionPrepare() {
   review.workReply = null;
   review.mode = "confirm";
   parts.title.textContent = review.title || "Review lane action";
+  showReviewSubtitle(parts, "");
   parts.result.textContent = "";
   delete parts.result.dataset.outcome;
   showLines([[{ t: "Reviewing…" }]]);
@@ -2872,37 +2905,57 @@ async function workActionConfirm() {
 }
 
 
-async function copySignInLink(url, button) {
-  let copied = false;
+async function copyText(text) {
   try {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-      await navigator.clipboard.writeText(url);
-      copied = true;
+      await navigator.clipboard.writeText(text);
+      return true;
     }
   } catch {}
-  if (!copied) {
-    try {
-      const ta = document.createElement("textarea");
-      ta.value = url;
-      ta.setAttribute("readonly", "");
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.append(ta);
-      ta.select();
-      copied = document.execCommand("copy");
-      ta.remove();
-    } catch {}
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.append(ta);
+    ta.select();
+    const copied = document.execCommand("copy");
+    ta.remove();
+    return copied;
+  } catch {
+    return false;
   }
-  if (copied) {
-    if (button) {
-      button.textContent = "Copied";
-      setTimeout(() => {
-        if (button.isConnected) button.textContent = "Copy link";
-      }, 2000);
-    }
+}
+
+function flashCopied(button, label) {
+  if (!button) return;
+  button.textContent = "Copied";
+  setTimeout(() => {
+    if (button.isConnected) button.textContent = label;
+  }, 2000);
+}
+
+async function copySignInLink(url, button) {
+  if (await copyText(url)) {
+    flashCopied(button, "Copy link");
     showMessage("Sign-in link copied.");
   } else {
     showMessage("Could not copy sign-in link.");
+  }
+}
+
+async function copyLoopName(button) {
+  const name = button.dataset.copyLoopName || "";
+  if (!name) return;
+  if (await copyText(name)) {
+    button.firstChild.textContent = "Copied";
+    setTimeout(() => {
+      if (button.isConnected) button.firstChild.textContent = "Copy";
+    }, 2000);
+    showMessage("Loop name copied.");
+  } else {
+    showMessage("Could not copy the loop name.");
   }
 }
 
