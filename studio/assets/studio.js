@@ -5,6 +5,7 @@ const themes = ["system", "light", "dark"];
 const themeNames = { system: "System", light: "Light", dark: "Dark" };
 const api = new URL("../api/v2/", document.baseURI);
 const finished = new Set(["done", "succeeded"]);
+const autosave = { entries: new Map(), holding: false, deferred: null };
 const navigable = new Set(["overview", "work", "skills"]);
 const remoteLoopActions = new Set(["pause", "stop", "resume"]);
 
@@ -79,6 +80,10 @@ function applyMeta(meta) {
 }
 
 function swapBoard(html, force = false) {
+  if (autosave.holding) {
+    autosave.deferred = { html, force: force || Boolean(autosave.deferred && autosave.deferred.force) };
+    return;
+  }
   const board = document.getElementById("board");
   const next = document.createElement("template");
   next.innerHTML = html;
@@ -129,6 +134,7 @@ function swapBoard(html, force = false) {
   if (view() === "overview") {
     loadApprovals();
   }
+  autosaveSync();
   if (focusKey) {
     const again = board.querySelector(focusKey);
     if (again) again.focus();
@@ -891,7 +897,7 @@ function moveAccountOrder(id, direction) {
   if (target < 0 || target >= ids.length) return;
   const next = [...ids];
   [next[index], next[target]] = [next[target], next[index]];
-  openAccountReview("set_account_order", { ids: next }, "Save account priority order");
+  changeAccountOrder(id, next);
 }
 
 function reorderAccountRows(sourceID, targetID) {
@@ -902,7 +908,236 @@ function reorderAccountRows(sourceID, targetID) {
   const next = [...ids];
   const [moved] = next.splice(from, 1);
   next.splice(to, 0, moved);
-  openAccountReview("set_account_order", { ids: next }, "Save account priority order");
+  changeAccountOrder(sourceID, next);
+}
+
+function accountOrderLinked() {
+  const routing = document.querySelector("#board [data-default-route-order]");
+  return !routing || routing.dataset.defaultRouteOrder !== "false";
+}
+
+function changeAccountOrder(movedID, ids) {
+  if (document.body.dataset.mode === "remote") return;
+  if (accountOrderLinked()) {
+    openAccountReview("set_account_order", { ids }, "Save account priority order");
+    return;
+  }
+  const entry = autosaveEntry("order", accountRowIDs().join(","));
+  entry.where = movedID;
+  entry.want = ids.join(",");
+  const active = document.activeElement;
+  showAccountOrder(ids);
+  if (active && active.isConnected && document.activeElement !== active) active.focus();
+  runAutosave(entry, {
+    action: "set_account_order",
+    payload: (value) => ({ ids: value.split(",") }),
+    show: (value) => showAccountOrder(value.split(",")),
+  });
+}
+
+function showAccountOrder(ids) {
+  const tbody = document.querySelector("#board table.accounts tbody");
+  if (!tbody) return;
+  const rows = new Map(
+    [...tbody.querySelectorAll("tr[data-account-id]")].map((row) => [row.dataset.accountId, row]),
+  );
+  const slots = [...rows.values()].map((row) => {
+    const mark = document.createComment("");
+    row.replaceWith(mark);
+    return mark;
+  });
+  const placed = ids.filter((id) => rows.has(id));
+  for (const id of rows.keys()) if (!placed.includes(id)) placed.push(id);
+  slots.forEach((mark, i) => mark.replaceWith(rows.get(placed[i])));
+  const all = [...tbody.querySelectorAll("tr")];
+  all.forEach((row, i) => {
+    const rank = row.querySelector(".order-rank");
+    if (rank) rank.textContent = `#${i + 1}`;
+    const up = row.querySelector('[data-move="up"]');
+    const down = row.querySelector('[data-move="down"]');
+    if (up) up.disabled = i === 0;
+    if (down) down.disabled = i === all.length - 1;
+  });
+}
+
+function releaseAutosaveHold() {
+  if (!autosave.holding) return;
+  autosave.holding = false;
+  const deferred = autosave.deferred;
+  autosave.deferred = null;
+  if (deferred) setTimeout(() => swapBoard(deferred.html, deferred.force));
+}
+
+function autosaveEntry(key, saved) {
+  let entry = autosave.entries.get(key);
+  if (!entry) {
+    entry = { key, saved, want: saved, busy: false, state: "", label: "", reason: "", where: "", timer: null };
+    autosave.entries.set(key, entry);
+  }
+  return entry;
+}
+
+function autosaveStateElement(entry) {
+  if (entry.key === "order") {
+    if (!entry.where) return null;
+    return document.querySelector(
+      `#board tr[data-account-id="${CSS.escape(entry.where)}"] [data-autosave-state="order"]`,
+    );
+  }
+  const slider = reserveSlider(entry.key.slice("reserve:".length));
+  return slider && slider.closest(".reserve-control").querySelector('[data-autosave-state="reserve"]');
+}
+
+function showAutosaveState(entry) {
+  if (entry.key === "order") {
+    for (const el of document.querySelectorAll('#board [data-autosave-state="order"]')) {
+      if (el.dataset.state) {
+        el.textContent = "";
+        delete el.dataset.state;
+        el.removeAttribute("title");
+      }
+    }
+  }
+  const el = autosaveStateElement(entry);
+  if (!el) return;
+  el.textContent = entry.label;
+  if (entry.reason) {
+    const why = document.createElement("span");
+    why.className = "visually-hidden";
+    why.textContent = `: ${entry.reason}`;
+    el.append(why);
+    el.title = entry.reason;
+  } else {
+    el.removeAttribute("title");
+  }
+  if (entry.state) el.dataset.state = entry.state;
+  else delete el.dataset.state;
+}
+
+function setAutosaveState(entry, state, label, reason = "") {
+  clearTimeout(entry.timer);
+  entry.state = state;
+  entry.label = label;
+  entry.reason = reason;
+  showAutosaveState(entry);
+  if (state === "saved") {
+    entry.timer = setTimeout(() => {
+      if (entry.state !== "saved") return;
+      setAutosaveState(entry, "", "");
+    }, 4000);
+  }
+}
+
+function autosaveShortReason(result) {
+  const text = String((result && (result.text || result.reason)) || "");
+  if (/only a person/i.test(text)) return "Person only";
+  if (/read-only/i.test(text)) return "Read-only";
+  if (result && result.outcome === "review_again") return "Changed";
+  if (result && result.outcome === "uncertain") return "No answer";
+  return "Not saved";
+}
+
+async function autosaveRequest(action, payload, superseded) {
+  let stage = "prepare";
+  try {
+    const infoResponse = await fetch(api, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!infoResponse.ok) return { result: (await readReply(infoResponse)).result };
+    const info = await infoResponse.json();
+    if (info.changes === "off" || info.changes === "remote" || !info.form) {
+      return { result: { outcome: "refused", text: "This panel is read-only." } };
+    }
+    const prepared = await post("accounts/prepare", { action, ...payload }, info.form);
+    if (!prepared.preview) {
+      const result = prepared.result || prepared;
+      return { ok: result.outcome === "unchanged", result };
+    }
+    if (superseded()) return { superseded: true };
+    stage = "confirm";
+    const confirmed = await post("accounts/confirm", { action }, prepared.preview.form);
+    const result = confirmed.result || (confirmed.outcome ? confirmed : { outcome: "error", text: "Looptender gave no result." });
+    return { ok: finished.has(result.outcome), result };
+  } catch {
+    return {
+      result:
+        stage === "confirm"
+          ? { outcome: "uncertain", text: "Looptender did not answer; the value shown is read again." }
+          : { outcome: "error", text: "Looptender did not answer. Nothing was changed." },
+    };
+  }
+}
+
+async function runAutosave(entry, spec) {
+  if (entry.busy) return;
+  entry.busy = true;
+  let failed = null;
+  try {
+    while (entry.want !== entry.saved) {
+      const target = entry.want;
+      failed = null;
+      setAutosaveState(entry, "saving", "Saving…");
+      const reply = await autosaveRequest(spec.action, spec.payload(target), () => entry.want !== target);
+      if (reply.superseded) continue;
+      if (reply.ok) {
+        entry.saved = target;
+        continue;
+      }
+      failed = reply.result;
+      if (entry.want === target) entry.want = entry.saved;
+    }
+  } finally {
+    entry.busy = false;
+  }
+  if (failed) {
+    spec.show(entry.saved);
+    setAutosaveState(entry, "failed", autosaveShortReason(failed), failed.text || failed.reason || "Not saved.");
+  } else {
+    setAutosaveState(entry, "saved", "Saved");
+  }
+  await refreshBoard();
+}
+
+function reserveSlider(accountID) {
+  return document.querySelector(`#board [data-reserve-slider][data-account-id="${CSS.escape(accountID)}"]`);
+}
+
+function showReserveValue(slider, value) {
+  slider.value = value;
+  const output = slider.closest(".reserve-control")?.querySelector("[data-reserve-value]");
+  if (output) output.textContent = `${slider.value}%`;
+}
+
+function saveReserve(slider) {
+  if (document.body.dataset.mode === "remote") return;
+  const id = slider.dataset.accountId;
+  if (!id) return;
+  const entry = autosaveEntry(`reserve:${id}`, String(slider.dataset.saved));
+  entry.want = String(slider.value);
+  runAutosave(entry, {
+    action: "set_account_reserve",
+    payload: (value) => ({ account: id, reservePercent: Number(value) }),
+    show: (value) => {
+      const current = reserveSlider(id);
+      if (current) showReserveValue(current, value);
+    },
+  });
+}
+
+function autosaveSync() {
+  for (const entry of autosave.entries.values()) {
+    if (entry.key === "order") {
+      if (entry.busy) showAccountOrder(entry.want.split(","));
+      else entry.saved = entry.want = accountRowIDs().join(",");
+    } else {
+      const slider = reserveSlider(entry.key.slice("reserve:".length));
+      if (!slider) continue;
+      if (entry.busy) showReserveValue(slider, entry.want);
+      else entry.saved = entry.want = String(slider.dataset.saved);
+    }
+    showAutosaveState(entry);
+  }
 }
 
 let draggedAccountID = "";
@@ -1044,18 +1279,6 @@ document.addEventListener("DOMContentLoaded", () => {
         );
         return;
       }
-      if (action === "set_account_reserve") {
-        const control = accountButton.closest(".reserve-control");
-        const slider = control && control.querySelector("[data-reserve-slider]");
-        if (!slider) return;
-        const reservePercent = Number(slider.value);
-        openAccountReview(
-          action,
-          { account: accountButton.dataset.accountId, reservePercent },
-          `Change personal usage reserve for ${accountButton.dataset.accountLabel || accountButton.dataset.accountId}`,
-        );
-        return;
-      }
       if (action === "refresh_quota") {
         const account = accountButton.dataset.accountId;
         const label = accountButton.dataset.accountLabel || account;
@@ -1131,12 +1354,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const slider = event.target.closest("[data-reserve-slider]");
     if (!slider) return;
-    const control = slider.closest(".reserve-control");
-    if (!control) return;
-    const output = control.querySelector("[data-reserve-value]");
-    const save = control.querySelector('[data-account-action="set_account_reserve"]');
-    if (output) output.textContent = `${slider.value}%`;
-    if (save) save.hidden = Number(slider.value) === Number(slider.dataset.saved);
+    showReserveValue(slider, slider.value);
+  });
+  board.addEventListener("change", (event) => {
+    const slider = event.target.closest("[data-reserve-slider]");
+    if (slider) saveReserve(slider);
   });
   board.addEventListener("submit", (event) => {
     const wtForm = event.target.closest("[data-wt-form]");
@@ -1165,6 +1387,7 @@ document.addEventListener("DOMContentLoaded", () => {
     navigate(qs ? `skills?${qs}` : "skills", true);
   });
   board.addEventListener("pointerdown", (event) => {
+    if (event.target.closest("[data-reserve-slider]")) autosave.holding = true;
     const handle = event.target.closest(".drag-handle");
     if (!handle || document.body.dataset.mode === "remote") return;
     const row = handle.closest("table.accounts tbody tr[data-account-id]");
@@ -1175,7 +1398,9 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   document.addEventListener("pointerup", () => {
     if (!draggedAccountID) clearDragState();
+    releaseAutosaveHold();
   });
+  document.addEventListener("pointercancel", releaseAutosaveHold);
   board.addEventListener("dragstart", (event) => {
     const row = event.target.closest("table.accounts tbody tr[data-account-id]");
     const handle = event.target.closest(".drag-handle");
