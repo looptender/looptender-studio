@@ -36,7 +36,7 @@ function accountCell(page, account, index) {
 }
 
 function needs(page) {
-  return page.locator("#h-needs .count-badge");
+  return page.locator("a.needs-link b");
 }
 
 function isPhone(testInfo) {
@@ -45,8 +45,9 @@ function isPhone(testInfo) {
 
 test("overview shows needs, a usage strip for every account and the loops table", async ({ page, request }) => {
   await open(page, request);
-  await expect(needs(page)).toHaveText("3");
-  await expect(page.locator('[data-badge="needs"] [data-badge-count]')).toHaveText("3");
+  await expect(needs(page)).toHaveText("5");
+  await expect(page.locator('[data-badge="needs"] [data-badge-count]')).toHaveText("1");
+  await expect(page.locator('[data-badge="work"] [data-badge-count]')).toHaveText("5");
   await expect(page.locator(".usage-card .usage-name")).toHaveText([
     "claude-a", "claude-b", "codex-a", "antigravity-a", "claude-c", "claude-d", "Grok Build",
   ]);
@@ -253,8 +254,8 @@ for (const scheme of ["light", "dark"]) {
       await noViolations(page);
       await shoot(page, testInfo, `${scheme}-${name}`);
     }
-    await open(page, request);
-    await page.locator('li.need[data-key="k-site"] button[data-action="resume"]').click();
+    await open(page, request, "?loop=k-site");
+    await page.locator('.loop-detail button[data-action="resume"]').click();
     await expect(page.locator("#review-confirm")).toBeEnabled();
     await noViolations(page);
     await shoot(page, testInfo, `${scheme}-review`);
@@ -262,11 +263,11 @@ for (const scheme of ["light", "dark"]) {
 }
 
 test("resume goes through review and confirm, and the page updates live", async ({ page, request }) => {
-  await open(page, request);
+  await open(page, request, "?loop=k-site");
   await page.evaluate(() => {
     window.sameDocument = true;
   });
-  await page.locator('li.need[data-key="k-site"] button[data-action="resume"]').click();
+  await page.locator('.loop-detail button[data-action="resume"]').click();
   const dialog = page.locator("#review");
   await expect(dialog).toBeVisible();
   await expect(page.locator("#review-title")).toHaveText("Resume example-site");
@@ -274,9 +275,9 @@ test("resume goes through review and confirm, and the page updates live", async 
   await page.locator("#review-confirm").click();
   await expect(dialog).toBeHidden();
   await expect(page.locator("#toast")).toHaveText("Resumed example-site.");
-  await expect(page.locator('li.need[data-key="k-site"]')).toHaveCount(0);
-  await expect(needs(page)).toHaveText("2");
-  await expect(page.locator('[data-badge="needs"] [data-badge-count]')).toHaveText("2");
+  await expect(page.locator(".loop-detail .ld-state")).toContainText("Supervising");
+  await expect(needs(page)).toHaveText("4");
+  await expect(page.locator('[data-badge="work"] [data-badge-count]')).toHaveText("4");
   expect(await page.evaluate(() => window.sameDocument)).toBe(true);
 });
 
@@ -289,22 +290,117 @@ test("pause from the loop detail goes through review", async ({ page, request })
   await expect(page.locator(".loop-detail .ld-state")).toContainText("Paused");
 });
 
-test("a refusal from the core is shown and nothing changes", async ({ page, request }) => {
+test("overview has no needs-you banner and reaches Needs you in Work by keyboard", async ({ page, request }, testInfo) => {
   await open(page, request);
+  await expect(page.locator("#h-needs")).toHaveCount(0);
+  await expect(page.locator('li.need[data-key="k-site"], li.need[data-key="k-held"]')).toHaveCount(0);
+  await expect(page.locator("li.need")).toHaveCount(1);
+  await expect(page.locator('li.need[data-key="k-docs"]')).toContainText("near wake limit");
+  for (const list of await page.locator(".need-list").all()) {
+    expect(await list.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+      await page.evaluate(() => {
+        const probe = document.createElement("div");
+        probe.style.background = "var(--surface)";
+        document.body.append(probe);
+        const value = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return value;
+      }),
+    );
+  }
+  const link = page.locator("a.needs-link");
+  await expect(link).toHaveAttribute("href", "work?filter=needs");
+  let reached = false;
+  for (let i = 0; i < 40 && !reached; i += 1) {
+    await page.keyboard.press("Tab");
+    reached = await link.evaluate((el) => el === document.activeElement);
+  }
+  expect(reached).toBe(true);
+  await noViolations(page);
+  await shoot(page, testInfo, "overview-no-banner");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/work\?filter=needs$/);
+  await expect(page.locator('.filters a[aria-current="true"]')).toContainText("Needs you");
+  await expect(page.locator('tr.loop[data-key="k-site"]')).toBeVisible();
+  await expect(page.locator('tr.loop[data-key="k-held"]')).toBeVisible();
+});
+
+test("work coordinator detail resumes a held loop through review and confirm", async ({ page, request }, testInfo) => {
+  await open(page, request, "work?filter=needs");
+  await page.locator('tr.loop[data-key="k-site"] a.loop-link').click();
+  const detail = page.locator(".work-detail");
+  await expect(detail.locator("#loop-title")).toHaveText("example-site");
+  await expect(detail.locator(".ld-actions button")).toHaveText(["Resume…", "Stop…", "Ignore…"]);
+  await expect(detail.locator(".ld-reason .age")).toHaveText("note from 41h ago");
+  await expect(detail).not.toContainText("in Overview");
+  await expect(detail).not.toContainText("Nothing here changes a loop");
+  await noViolations(page);
+  await shoot(page, testInfo, "work-controls");
+  await detail.locator('button[data-action="resume"]').click();
+  await expect(page.locator("#review-title")).toHaveText("Resume example-site");
+  await expect(page.locator("#review-lines")).toContainText("Clears: Its own thread asked for a person.");
+  await noViolations(page);
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#toast")).toHaveText("Resumed example-site.");
+  await expect(page.locator('[data-badge="work"] [data-badge-count]')).toHaveText("4");
+});
+
+test("work coordinator detail pauses, stops and ignores through the same review", async ({ page, request }) => {
+  await open(page, request, "work?loop=k-api");
+  const detail = page.locator(".work-detail");
+  await expect(detail.locator(".ld-actions button")).toHaveText(["Pause", "Stop…", "Ignore…"]);
+  await detail.locator('button[data-action="pause"]').click();
+  await expect(page.locator("#review-title")).toHaveText("Pause example-api");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#toast")).toHaveText("Paused example-api.");
+  await expect(detail.locator(".ld-state")).toContainText("Paused");
+  await detail.locator('button[data-action="stop"]').click();
+  await expect(page.locator("#review-title")).toHaveText("Stop example-api");
+  await page.locator("#review-cancel").click();
+  await detail.locator('button[data-action="ignore"]').click();
+  await expect(page.locator("#review-title")).toContainText("example-api");
+  await page.locator("#review-cancel").click();
+  await expect(detail.locator(".ld-state")).toContainText("Paused");
+});
+
+test("work coordinator detail shows the core's refusal and changes nothing", async ({ page, request }) => {
+  await open(page, request, "work?loop=k-held");
   await request.post("/fixture/person?value=false");
-  await page.locator('li.need[data-key="k-held"] button[data-action="resume"]').click();
+  await page.locator('.work-detail button[data-action="resume"]').click();
   await expect(page.locator("#review-result")).toHaveText(
     "Resume needs a person's session on a panel a person started.",
   );
   await expect(page.locator("#review-confirm")).toBeHidden();
   await page.locator("#review-cancel").click();
-  await expect(page.locator('li.need[data-key="k-held"]')).toHaveCount(1);
-  await expect(needs(page)).toHaveText("3");
+  await expect(page.locator(".work-detail .ld-state")).toContainText("Waiting for you");
+});
+
+test("a read-only lane says so and links to its coordinator's controls", async ({ page, request }) => {
+  await open(page, request, "work?loop=k-api&lane=bb-3");
+  const detail = page.locator(".work-detail");
+  await expect(detail.locator(".ld-note")).toContainText("Read-only lane.");
+  await expect(detail.locator("button[data-action]")).toHaveCount(0);
+  await detail.locator(".ld-note a").click();
+  await expect(page).toHaveURL(/work\?loop=k-api$/);
+  await expect(page.locator('.work-detail button[data-action="pause"]')).toBeVisible();
+});
+
+test("a refusal from the core is shown and nothing changes", async ({ page, request }) => {
+  await open(page, request, "?loop=k-held");
+  await request.post("/fixture/person?value=false");
+  await page.locator('.loop-detail button[data-action="resume"]').click();
+  await expect(page.locator("#review-result")).toHaveText(
+    "Resume needs a person's session on a panel a person started.",
+  );
+  await expect(page.locator("#review-confirm")).toBeHidden();
+  await page.locator("#review-cancel").click();
+  await expect(page.locator('.loop-detail button[data-action="resume"]')).toHaveCount(1);
+  await expect(needs(page)).toHaveText("5");
 });
 
 test("a loop that changed after review asks for a fresh review", async ({ page, request }) => {
-  await open(page, request);
-  await page.locator('li.need[data-key="k-site"] button[data-action="resume"]').click();
+  await open(page, request, "?loop=k-site");
+  await page.locator('.loop-detail button[data-action="resume"]').click();
   await expect(page.locator("#review-confirm")).toHaveText("Resume");
   await request.post("/fixture/touch?key=k-site");
   await page.locator("#review-confirm").click();
@@ -324,9 +420,9 @@ test("usage changes arrive over the live stream", async ({ page, request }) => {
 });
 
 test("primary actions are brand blue in both schemes", async ({ page, request }) => {
-  const resume = page.locator('li.need[data-key="k-site"] button[data-action="resume"]');
+  const resume = page.locator('.loop-detail button[data-action="resume"]');
   await page.emulateMedia({ colorScheme: "light" });
-  await open(page, request);
+  await open(page, request, "?loop=k-site");
   await expect(resume).toHaveCSS("background-color", "rgb(11, 101, 140)");
   await expect(resume).toHaveCSS("color", "rgb(255, 255, 255)");
   await page.emulateMedia({ colorScheme: "dark" });
@@ -509,9 +605,15 @@ test("a remote session shows Remote, hides Ask and sends actions to the passkey 
   await expect(page.locator("[data-work-new-open]")).toBeHidden();
   await noViolations(page);
 
-  await open(page, request);
+  await open(page, request, "?loop=k-site");
   await expect(page.locator("[data-mode-chip]:visible")).toHaveText("Remote");
-  await page.locator('li.need[data-key="k-site"] button[data-action="resume"]').click();
+  await page.locator('.loop-detail button[data-action="resume"]').click();
+  await expect(page).toHaveURL(/\/s\/dev\/loops\/k-site#resume$/);
+  await expect(page.locator("#review")).toHaveCount(0);
+
+  await open(page, request, "work?loop=k-site");
+  await expect(page.locator(".work-detail .ld-ignore-btn")).toBeHidden();
+  await page.locator('.work-detail button[data-action="resume"]').click();
   await expect(page).toHaveURL(/\/s\/dev\/loops\/k-site#resume$/);
   await expect(page.locator("#review")).toHaveCount(0);
 });
@@ -791,8 +893,8 @@ test("confirmation modal surfaces refusal reason, detail and lines instead of ba
     });
   });
 
-  await open(page, request);
-  const trigger = page.locator('li.need[data-key="k-site"] button[data-action="resume"]');
+  await open(page, request, "?loop=k-site");
+  const trigger = page.locator('.loop-detail button[data-action="resume"]');
 
   await trigger.click();
   await expect(page.locator("#review-result")).toHaveText(

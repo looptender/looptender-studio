@@ -198,7 +198,7 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 	} else {
 		p.Board = buildBoard(snap, h.now(), req.loop)
 	}
-	p.NeedsNow = len(p.Board.Needs)
+	p.NeedsNow = len(p.Board.Reviews())
 	p.WorkNow = workNeedsCount(snap)
 	if req.view == "work" {
 		p.Work = buildWork(ctx, h.backend, snap, err, req.work, h.now())

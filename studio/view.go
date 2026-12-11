@@ -43,6 +43,8 @@ type Bar struct {
 type NeedView struct {
 	Key              string
 	Loop             string
+	RawLoop          string
+	Route            string
 	Kind             string
 	Label            string
 	Class            string
@@ -149,6 +151,7 @@ type LoopView struct {
 	Key            string
 	Name           string
 	Reason         string
+	NoteAge        string
 	Route          []string
 	RouteMode      string
 	RouteModeLabel string
@@ -229,9 +232,22 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		accounts[a.Label] = a
 	}
 	b.Counts = countsLine(snap.Summary)
-	for _, n := range snap.NeedsYou {
-		b.Needs = append(b.Needs, buildNeed(n, now))
+	loopsByKey := map[string]Loop{}
+	for _, l := range snap.Loops {
+		loopsByKey[l.Key] = l
 	}
+	for _, n := range snap.NeedsYou {
+		v := buildNeed(n, now)
+		if l, ok := loopsByKey[n.Key]; ok {
+			v.Loop = l.Name
+			if n.Loop != l.Name {
+				v.RawLoop = n.Loop
+			}
+			v.Route = strings.Join(coordinatorRoute(l), " · ")
+		}
+		b.Needs = append(b.Needs, v)
+	}
+	noteAges := needNoteAges(snap.NeedsYou, now)
 	for _, l := range snap.Loops {
 		if n, ok := wakeNeed(l); ok {
 			b.Needs = append(b.Needs, n)
@@ -270,6 +286,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	}
 	for _, l := range snap.Loops {
 		v := buildLoop(l, accounts, workByLoop[l.Key], now, notes)
+		v.NoteAge = noteAges[l.Key]
 		if l.Key == selected && selected != "" {
 			v.Selected = true
 			detail := v
@@ -289,6 +306,33 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	}
 	b.CanBulk = b.CanPauseAll || b.CanStopAll
 	return b
+}
+
+func needNoteAges(needs []Need, now time.Time) map[string]string {
+	out := map[string]string{}
+	for _, n := range needs {
+		if n.Since == nil || n.Kind == "handoff_approval" || n.Kind == "local_claim_approval" {
+			continue
+		}
+		if _, seen := out[n.Key]; !seen {
+			out[n.Key] = age(now, *n.Since)
+		}
+	}
+	return out
+}
+
+func (b Board) Reviews() []NeedView {
+	var out []NeedView
+	for _, n := range b.Needs {
+		if n.Approval || n.Class == "wake" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func (b Board) Holds() int {
+	return len(b.Needs) - len(b.Reviews())
 }
 
 func (b Board) NoReadingText() string {
@@ -328,6 +372,7 @@ func wakeNeed(l Loop) (NeedView, bool) {
 	return NeedView{
 		Key:    l.Key,
 		Loop:   l.Name,
+		Route:  strings.Join(coordinatorRoute(l), " · "),
 		Label:  "near wake limit",
 		Class:  "wake",
 		Age:    dash,
