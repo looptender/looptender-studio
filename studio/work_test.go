@@ -199,7 +199,7 @@ func TestWorkGroupsByRecencyAndDimsQuietRows(t *testing.T) {
 
 func TestWorkEarlierLanesFilterShowsOnlyLanesListedBeforeAHold(t *testing.T) {
 	body := get(t, studio.New(fixturecore.New(nil)), "/work?filter=earlier").Body.String()
-	for _, want := range []string{"migrate the settings page", "flaky test triage", "Nightly report · Antigravity", `class="lane quiet" data-lane="bb-1"`, "30h"} {
+	for _, want := range []string{"migrate the settings page", "flaky test triage", ">Nightly report<", "Antigravity", `class="lane quiet" data-lane="bb-1"`, "30h"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("earlier filter lacks %q", want)
 		}

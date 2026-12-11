@@ -1919,7 +1919,9 @@ async function workNewPopulateParents() {
         .map((entry) => {
           const l = entry.loop;
           const hint = [l.model || l.providerName || l.provider, l.phrase || l.state].filter(Boolean).join(" · ");
-          return { key: l.key, label: hint ? `${entry.title} · ${hint}` : entry.title, group: dir ? entry.group : "", name: entry.name };
+          const name = dir ? cardTitle(entry) : entry.title;
+          const label = [name, entry.detail, hint].filter(Boolean).join(" · ");
+          return { key: l.key, label, group: dir ? entry.group : "", name: entry.name };
         });
     }
   } catch {}
@@ -4468,10 +4470,14 @@ function renderSchedules(doc, canEdit) {
     const tgt = item.target || {};
     const targetParts = [tgt.providerName || tgt.provider, tgt.model, tgt.effort].filter(Boolean);
     const targetNode = document.createDocumentFragment();
-    targetNode.append(document.createTextNode(targetParts.length ? targetParts.join(" · ") : "—"));
+    if (targetParts.length === 0) targetNode.append(document.createTextNode("—"));
+    targetParts.forEach((part, i) => {
+      if (i) targetNode.append(document.createTextNode(" · "));
+      targetNode.append(el("span", "nowrap", part));
+    });
     if (tgt.loop) {
       targetNode.append(document.createTextNode(" · "));
-      targetNode.append(el("span", "muted", tgt.loop));
+      targetNode.append(el("span", "muted nowrap", tgt.loop));
     }
     if (tgt.route) {
       targetNode.append(document.createTextNode(" · "));
@@ -4631,13 +4637,16 @@ function renderSettings(doc) {
   const canEdit = Boolean(doc.canEdit && !doc.remote);
   const modeNote = root.querySelector("[data-notify-mode-note]");
   if (modeNote) {
+    modeNote.className = "chip muted mode-chip-inline";
     if (canEdit) {
-      modeNote.textContent = "Changes require review and confirmation on this device.";
+      modeNote.textContent = "Review on this device";
+      modeNote.title = "Changes open a review here before anything changes.";
     } else if (doc.remote) {
-      modeNote.textContent = "Read-only in remote Studio sessions.";
+      modeNote.textContent = "Read-only";
+      modeNote.title = "Read-only in remote Studio sessions.";
     } else {
-      modeNote.textContent =
-        "Notification changes require a local person session with changes enabled.";
+      modeNote.textContent = "Read-only";
+      modeNote.title = "Notification changes need a local person session with changes on.";
     }
   }
 
@@ -4961,12 +4970,17 @@ function orderedLoops(loops, dir) {
     const lp = byKey.get(choice.key);
     if (!lp) continue;
     byKey.delete(choice.key);
-    out.push({ loop: lp, title: choice.title || lp.name, name: choice.name || "", group: choice.group, retired: Boolean(choice.retired), reason: choice.reason || "" });
+    out.push({ loop: lp, title: choice.title || lp.name, name: choice.name || "", detail: choice.detail || "", group: choice.group, retired: Boolean(choice.retired), reason: choice.reason || "" });
   }
   for (const lp of byKey.values()) {
-    out.push({ loop: lp, title: lp.name, name: "", group: "Other loops", retired: false, reason: "" });
+    out.push({ loop: lp, title: lp.name, name: "", detail: "", group: "Other loops", retired: false, reason: "" });
   }
   return out;
+}
+
+function cardTitle(entry) {
+  const prefix = `${entry.group} · `;
+  return entry.title.startsWith(prefix) && entry.title.length > prefix.length ? entry.title.slice(prefix.length) : entry.title;
 }
 
 function retiredToggle(count, onChange) {
@@ -5108,15 +5122,13 @@ function syncPreviewControls(doc) {
     }
     const opt = document.createElement("option");
     opt.value = value;
-    opt.textContent = entry.retired ? `${entry.title} (${entry.reason})` : entry.title;
+    const label = [cardTitle(entry), entry.detail].filter(Boolean).join(" · ");
+    opt.textContent = entry.retired ? `${label} (${entry.reason})` : label;
     if (entry.name) opt.title = `Loop name: ${entry.name}`;
     group.append(opt);
   }
   scopeEl.replaceChildren(...opts);
-  const toggleSlot = document.querySelector("[data-rp-retired]");
-  if (toggleSlot) {
-    toggleSlot.replaceChildren(...(retired > 0 ? [retiredToggle(retired, setShowRetired)] : []));
-  }
+
   if ([...scopeEl.options].some((o) => o.value === prevScope)) {
     scopeEl.value = prevScope;
   }
@@ -5292,15 +5304,19 @@ function renderRoutes(doc, canEdit, isRemote) {
   const root = document.querySelector("[data-routes-root]");
   if (!root) return;
 
-  const modeNote = root.querySelector("[data-routes-mode-note]");
+  const modeNote = document.querySelector("[data-routes-mode-note]");
   if (modeNote) {
     if (canEdit) {
-      modeNote.textContent = "Route, threshold, and timing changes require review and confirmation on this device.";
+      modeNote.textContent = "Review on this device";
+      modeNote.title = "Route, threshold and timing changes open a review here before anything changes.";
     } else if (isRemote) {
-      modeNote.textContent = "Read-only in remote Studio sessions.";
+      modeNote.textContent = "Read-only";
+      modeNote.title = "Remote Studio sessions only read routes.";
     } else {
-      modeNote.textContent = "Route edits require a local person session with changes enabled.";
+      modeNote.textContent = "Read-only";
+      modeNote.title = "Route edits need a local person session with changes on.";
     }
+    modeNote.hidden = false;
   }
 
   const sw = doc.timingSwitch || {};
@@ -5508,9 +5524,21 @@ function renderRoutes(doc, canEdit, isRemote) {
   if (loopsBody) {
     const entries = orderedLoops(Array.isArray(doc.loops) ? doc.loops : [], routesState.dir);
     const retiredCount = entries.filter((entry) => entry.retired).length;
-    const loopsToggle = root.querySelector("[data-routes-loops-retired]");
-    if (loopsToggle) {
-      loopsToggle.replaceChildren(...(retiredCount > 0 ? [retiredToggle(retiredCount, setShowRetired)] : []));
+    const retiredSlot = document.querySelector("[data-routes-retired]");
+    if (retiredSlot) {
+      retiredSlot.replaceChildren(...(retiredCount > 0 ? [retiredToggle(retiredCount, setShowRetired)] : []));
+    }
+    const sub = document.querySelector("[data-routes-sub]");
+    if (sub) {
+      const std = doc.standard && Array.isArray(doc.standard.routes) ? doc.standard.routes.length : 0;
+      const following = doc.standard && Array.isArray(doc.standard.followers) ? doc.standard.followers.length : 0;
+      const live = entries.length - retiredCount;
+      sub.textContent = [
+        `${std} standard ${std === 1 ? "route" : "routes"}`,
+        `${following} following`,
+        `${live} ${live === 1 ? "loop" : "loops"}`,
+        retiredCount > 0 ? `${retiredCount} retired` : "",
+      ].filter(Boolean).join(" · ");
     }
     const shown = entries.filter((entry) => routesState.showRetired || !entry.retired);
     if (shown.length === 0) {
@@ -5528,9 +5556,10 @@ function renderRoutes(doc, canEdit, isRemote) {
         li.dataset.routeLoop = lp.key;
         const head = el("div", "routes-loop-head");
         const title = el("div", "routes-loop-title");
-        const nameEl = el("span", "routes-loop-name", entry.title);
-        if (entry.name) nameEl.title = `Loop name: ${entry.name}`;
+        const nameEl = el("span", "routes-loop-name", cardTitle(entry));
+        if (entry.name) nameEl.title = `${entry.title} · Loop name: ${entry.name}`;
         title.append(nameEl);
+        if (entry.detail) title.append(el("span", "routes-loop-detail", entry.detail));
         if (entry.retired) title.append(el("span", "chip muted", entry.reason || "Retired"));
         const modeCls = lp.mode === "standard" ? "good" : lp.mode === "own" ? "attn" : "muted";
         const modeLabel = lp.mode === "standard" ? "Following standard" : lp.mode === "own" ? "Own route list" : "No fallbacks";
@@ -5631,7 +5660,10 @@ function renderRoutes(doc, canEdit, isRemote) {
                 onConfirmed: () => loadRoutes(),
               });
             });
-            group.append(el("span", "muted", "Allowance"), inp, btn);
+            inp.id = `allowance-${lp.key}`;
+            const lab = el("label", "routes-edit-label", "Allowance");
+            lab.htmlFor = inp.id;
+            group.append(lab, inp, btn);
             edits.append(group);
           }
           if (can.includes("set_timing_reserve")) {
@@ -5662,7 +5694,10 @@ function renderRoutes(doc, canEdit, isRemote) {
                 onConfirmed: () => loadRoutes(),
               });
             });
-            group.append(el("span", "muted", "Reserve"), inp, el("span", "muted", "%"), btn);
+            inp.id = `reserve-${lp.key}`;
+            const lab = el("label", "routes-edit-label", "Reserve %");
+            lab.htmlFor = inp.id;
+            group.append(lab, inp, btn);
             edits.append(group);
           }
           li.append(edits);

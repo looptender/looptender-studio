@@ -137,6 +137,7 @@ test("work lists coordinators with their lanes and opens a lane read-only", asyn
   await expect(page.locator(".work-table tr.group-head")).toHaveText([/Live\s*5/, /Paused or idle\s*1/]);
   await expect(page.locator(".work-table tr.coord.quiet")).toHaveCount(1);
   await expect(page.locator(".filters a", { hasText: "Retired" })).toHaveAttribute("href", "work?filter=retired");
+  await expect(page.locator(".filters a")).toHaveText([/^All/, /^Needs you/, /^Running/, /^Settled/, /^Earlier lanes/, /^Retired/]);
   await expect(page.locator('.work-table tr.coord[data-key="k-site"]')).not.toHaveClass(/quiet/);
   await expect(page.locator('.filters a[aria-current="true"] b')).toHaveText(String(await page.locator(".work-table tr.coord, .work-table tr.lane[data-lane]").count()));
   const laneColour = (key, lane) => page.locator(`.work-table tr.coord[data-key="${key}"] ~ tr.lane[data-lane="${lane}"] td.state .state-line > span`).first().evaluate((el) => getComputedStyle(el).color);
@@ -515,7 +516,9 @@ test("loops are titled by project and role, with the internal name only in the d
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await open(page, request);
   await expect(page.locator('tr.loop[data-key="k-site"] a.loop-link')).toHaveText("Example-site · Coordinator");
-  await expect(page.locator('tr.loop[data-key="k-batch"] a.loop-link')).toHaveText("Nightly report · codex-a");
+  await expect(page.locator('tr.loop[data-key="k-batch"] a.loop-link')).toHaveText("Nightly report");
+  await expect(page.locator('tr.loop[data-key="k-batch"] .name-sub')).toHaveText("codex-a");
+  await expect(page.locator('tr.loop[data-key="k-paused"] .name-sub')).toHaveText("Antigravity");
   await expect(page.locator("main")).not.toContainText("example-site-coordinator-2");
   await page.locator('tr.loop[data-key="k-site"] a.loop-link').click();
   const id = page.locator(".loop-detail .ld-id");
@@ -664,6 +667,7 @@ test("ask turns on from a suggested route, answers with checked sources and rend
   await expect(page.locator("#ask-setup")).toBeVisible();
   await expect(page.locator("#ask-account")).toHaveValue("acct-b");
   await expect(page.locator("#ask-account option:checked")).toHaveText("Example B · 82% of the week left");
+  await shoot(page, testInfo, "ask-setup");
   await expect(page.locator("#ask-model option:checked")).toHaveText("Haiku 5.5 (suggested)");
   await expect(page.locator("#ask-setup-note")).toHaveText("Ask cannot answer on Example C yet.");
   await noViolations(page);
@@ -2336,7 +2340,8 @@ test("settings hides write actions and identifiers toggle in remote mode", async
   await request.post("/fixture/reset");
   await request.post("/fixture/changes?value=remote");
   await page.goto(studio + "settings");
-  await expect(page.locator("[data-notify-mode-note]")).toContainText("Read-only in remote Studio sessions");
+  await expect(page.locator("[data-notify-mode-note]")).toHaveText("Read-only");
+  await expect(page.locator("[data-notify-mode-note]")).toHaveAttribute("title", "Read-only in remote Studio sessions.");
   await expect(page.locator("[data-settings-action]")).toHaveCount(0);
   await expect(page.locator("[data-ident-toggle]")).toHaveCount(0);
   await expect(page.locator("[data-ident-state]")).toHaveText("Withheld");
@@ -2430,27 +2435,28 @@ for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, request, "routes");
     const scope = page.locator("[data-rp-scope]");
-    await expect(scope.locator('optgroup[label="Example API"] option[value="loop:k-api"]')).toHaveText("Example API · Coordinator");
+    await expect(scope.locator('optgroup[label="Example API"] option[value="loop:k-api"]')).toHaveText("Coordinator");
     await expect(scope.locator('option[value="loop:k-api"]')).toHaveAttribute("title", "Loop name: example-api");
     await expect(scope.locator('option[value="loop:k-old"]')).toHaveCount(0);
     await expect(scope.locator("option", { hasText: "Loop: " })).toHaveCount(0);
     await expect(page.locator('[data-route-loop="k-old"]')).toHaveCount(0);
     await expect(page.locator(".routes-loop-group").first()).toHaveText("Example API");
-    await expect(page.locator("[data-routes-loops-retired] .retired-toggle")).toHaveText("Show Retired (1)");
+    await expect(page.locator(".retired-toggle")).toHaveCount(1);
+    await expect(page.locator("[data-routes-retired] .retired-toggle")).toHaveText("Show Retired (1)");
+    await expect(page.locator('[data-route-loop="k-api"] .routes-loop-name')).toHaveText("Coordinator");
     await noViolations(page);
     await shoot(page, testInfo, `routes-loops-${scheme}`);
 
-    await page.locator("[data-rp-retired] input").check();
+    await page.locator("[data-routes-retired] input").check();
     await expect(scope.locator('option[value="loop:k-old"]')).toHaveText("Example old (Off)");
     await expect(page.locator('[data-route-loop="k-old"]')).toContainText("Off");
-    await expect(page.locator("[data-routes-loops-retired] input")).toBeChecked();
     await noViolations(page);
     await shoot(page, testInfo, `routes-loops-retired-${scheme}`);
 
     await open(page, request, "work");
     await page.locator("[data-work-new-open]").click();
     const parent = page.locator("#work-new-parent");
-    await expect(parent.locator('optgroup[label="Example API"] option[value="k-api"]')).toContainText("Example API · Coordinator");
+    await expect(parent.locator('optgroup[label="Example API"] option[value="k-api"]')).toContainText("Coordinator");
     await expect(parent.locator('option[value="k-old"]')).toHaveCount(0);
   });
 }

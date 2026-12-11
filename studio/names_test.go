@@ -35,9 +35,10 @@ func TestSameTitlesAreToldApartByRoute(t *testing.T) {
 		{Key: "c", Name: "Docs", InternalName: "docs"},
 	}
 	titleLoops(loops)
-	want := []string{"Example App · Coordinator · claude-a", "Example App · Coordinator · Antigravity", "Docs"}
+	want := []string{"Example App · Coordinator", "Example App · Coordinator", "Docs"}
+	distinct := []string{"claude-a", "Antigravity", ""}
 	for i, l := range loops {
-		if l.Name != want[i] {
+		if l.Name != want[i] || l.Distinct != distinct[i] {
 			t.Errorf("loop %s title %q, want %q", l.Key, l.Name, want[i])
 		}
 	}
@@ -53,14 +54,11 @@ func TestSuccessorsOnTheSameRouteFallBackToTheInternalName(t *testing.T) {
 		{Key: "c", Name: "example-app-coordinator-3", InternalName: "example-app-coordinator-3", Project: "example-app", NameSource: "slug", Account: "codex-a"},
 	}
 	titleLoops(loops)
-	want := []string{
-		"Example app · Coordinator · claude-a · example-app-coordinator",
-		"Example app · Coordinator · claude-a · example-app-coordinator-2",
-		"Example app · Coordinator · codex-a",
-	}
+	want := []string{"claude-a", "claude-a", "codex-a"}
+	twin := []bool{true, true, false}
 	for i, l := range loops {
-		if l.Name != want[i] {
-			t.Errorf("loop %s title %q, want %q", l.Key, l.Name, want[i])
+		if l.Name != "Example app · Coordinator" || l.Distinct != want[i] || l.Twin != twin[i] {
+			t.Errorf("loop %s title %q distinct %q twin %t, want %q %t", l.Key, l.Name, l.Distinct, l.Twin, want[i], twin[i])
 		}
 	}
 }

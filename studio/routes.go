@@ -43,6 +43,8 @@ type LoopRoutesView struct {
 	Key           string
 	Name          string
 	InternalName  string
+	Title         string
+	Detail        string
 	Group         string
 	NewGroup      bool
 	Mode          string
@@ -97,7 +99,7 @@ func arrangeRouteLoops(v *RoutesView, d LoopDirectory) {
 			v.Retired++
 			continue
 		}
-		lv.Name, lv.InternalName, lv.Group = c.Title, c.Name, c.Group
+		lv.Name, lv.Title, lv.InternalName, lv.Detail, lv.Group = c.CardTitle(), c.Title, c.Name, c.Detail, c.Group
 		out = append(out, lv)
 	}
 	for _, lv := range v.Loops {

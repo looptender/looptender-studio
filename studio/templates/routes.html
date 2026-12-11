@@ -3,9 +3,11 @@
 <header class="page-head">
 <div>
 <h1>Routes</h1>
-<p class="page-sub" data-routes-sub>Standard route order, switch thresholds, timing, and per-loop arrangements.</p>
+<p class="page-sub" data-routes-sub>{{len .Routes.StandardRoutes}} standard routes · {{.Routes.FollowersCount}} following · {{len .Routes.Loops}} loops</p>
 </div>
 <div class="page-head-actions">
+<span class="chip muted" data-routes-mode-note hidden></span>
+<span class="retired-slot" data-routes-retired></span>
 <button type="button" class="btn quiet" id="routes-refresh" data-routes-refresh>{{template "icon" "refresh"}}Refresh</button>
 {{template "ask-button"}}
 </div>
@@ -14,15 +16,13 @@
 <p class="error-line" role="alert">{{.Routes.Error}}</p>
 {{end}}
 <div id="routes-root" class="routes-root" data-routes-root>
-<p class="settings-mode-note" data-routes-mode-note></p>
 
 <section class="routes-section" aria-labelledby="h-routes-timing">
 <div class="routes-timing-bar" data-routes-timing>
 <div class="routes-timing-copy">
-<h2 id="h-routes-timing" class="routes-timing-title">Device timing switch</h2>
+<h2 id="h-routes-timing" class="routes-timing-title">Device timing switch<button type="button" class="note" popovertarget="routes-timing-tip" aria-label="More about this" title="Reserve-based route switching for every loop on this device.">i</button><span id="routes-timing-tip" class="note-pop" popover>Reserve-based route switching for every loop on this device.</span></h2>
 <div class="routes-timing-meta">
 <span class="chip {{.Routes.TimingClass}}" data-routes-timing-chip>{{.Routes.TimingLabel}}</span>
-<span class="muted" data-routes-timing-note>Controls automatic reserve-based route switching across loops on this device.</span>
 </div>
 </div>
 <div class="routes-timing-actions" data-routes-timing-actions></div>
@@ -72,7 +72,6 @@
 <select id="rp-scope" name="scope" data-rp-scope>
 <option value="standard">Standard route order</option>
 </select>
-<span class="retired-slot" data-rp-retired></span>
 </div>
 <div class="routes-field">
 <label for="rp-host">Host</label>
@@ -95,7 +94,7 @@
 </div>
 </form>
 <div class="routes-preview-result" data-routes-preview-result aria-live="polite">
-<p class="calm-line">Choose a scope and simulate one or more limited ranks to preview failover without changing anything.</p>
+<p class="calm-line" title="Pick a scope and the ranks at their limit, then Preview plan. Nothing changes.">No preview yet</p>
 </div>
 </div>
 </section>
@@ -103,7 +102,6 @@
 <section class="routes-section" aria-labelledby="h-routes-loops">
 <div class="section-head">
 <h2 id="h-routes-loops">Per-loop arrangements</h2>
-<span class="retired-slot" data-routes-loops-retired></span>
 </div>
 <div data-routes-loops-body>
 {{if .Routes.Loops}}
@@ -113,7 +111,7 @@
 <li class="routes-loop-row" data-route-loop="{{.Key}}">
 <div class="routes-loop-head">
 <div class="routes-loop-title">
-<span class="routes-loop-name"{{if .InternalName}} title="Loop name: {{.InternalName}}"{{end}}>{{.Name}}</span>
+<span class="routes-loop-name"{{if .InternalName}} title="{{.Title}} · Loop name: {{.InternalName}}"{{end}}>{{.Name}}</span>{{with .Detail}}<span class="routes-loop-detail">{{.}}</span>{{end}}
 <span class="chip {{.ModeClass}}">{{.ModeLabel}}</span>
 <span class="chip muted">{{.HandoffLabel}}</span>
 </div>

@@ -243,8 +243,8 @@ main {
 }
 
 .wrap {
-  max-width: 1040px;
-  margin: 0 auto;
+  max-width: 1280px;
+  margin: 0;
   padding: 28px clamp(16px, 2.2vw, 32px) 56px;
   display: flex;
   flex-direction: column;
@@ -252,7 +252,6 @@ main {
 }
 
 .wrap.wide {
-  max-width: 1280px;
   gap: 22px;
 }
 
@@ -745,10 +744,40 @@ h2:focus-visible {
 
 .grid th,
 .grid td {
-  padding: 10px 12px;
+  padding: 11px 14px;
   border-bottom: 1px solid var(--line-soft);
   text-align: right;
   vertical-align: middle;
+}
+
+@media (min-width: 1600px) {
+  .work-table th.name .loop-link {
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1599px) {
+  .work-table td[data-label="Usage"],
+  table.accounts .read-wrap > span:first-child {
+    white-space: normal;
+  }
+}
+
+@media (min-width: 761px) {
+  .grid tr > :first-child {
+    padding-left: 18px;
+  }
+
+  .grid tr > :last-child {
+    padding-right: 18px;
+  }
+}
+
+.grid thead th:first-child,
+.grid tbody th[scope="row"],
+.routes-table thead th:nth-child(2),
+.routes-table tbody th[scope="row"] {
+  text-align: left;
 }
 
 .grid thead th {
@@ -785,7 +814,13 @@ h2:focus-visible {
   font: 400 12px/1.4 var(--mono);
   color: var(--muted);
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+}
+
+.grid .name-sub {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
 }
 
 .loop-link {
@@ -1978,8 +2013,16 @@ dialog h2 {
 
   body[data-view="overview"] .grid th,
   body[data-view="overview"] .grid td {
-    padding: 9px 7px;
+    padding: 10px 10px;
     font-size: 13.5px;
+  }
+
+  body[data-view="overview"] .grid tr > :first-child {
+    padding-left: 16px;
+  }
+
+  body[data-view="overview"] .grid tr > :last-child {
+    padding-right: 16px;
   }
 
   body[data-view="overview"] .ask-close,
@@ -2314,7 +2357,7 @@ body[data-mode="remote"] .ld-route-pin button {
   display: grid;
   gap: 6px;
   margin: 14px 0 18px;
-  padding: 14px;
+  padding: 16px;
   border: 1px solid var(--rule);
   border-radius: var(--radius-panel);
   background: var(--bg-quiet);
@@ -2336,14 +2379,15 @@ body[data-mode="remote"] .ld-route-pin button {
 }
 
 .ask-setup label {
-  margin-top: 6px;
+  margin-top: 10px;
+  font-size: 13px;
   font-weight: 600;
 }
 
 .ask-setup select,
 .ask-setup input[type="number"] {
-  min-height: 36px;
-  padding: 0 8px;
+  min-height: 38px;
+  padding: 0 10px;
   border: 1px solid var(--border-ui);
   border-radius: var(--radius-control);
   background: var(--bg);
@@ -2354,22 +2398,29 @@ body[data-mode="remote"] .ld-route-pin button {
 .ask-caps {
   display: grid;
   grid-template-columns: 1fr 6em;
-  gap: 6px 10px;
+  gap: 10px 12px;
   align-items: center;
-  margin: 10px 0 0;
-  padding: 10px 0 0;
+  margin: 14px 0 4px;
+  padding: 12px 0 0;
   border: 0;
   border-top: 1px solid var(--rule);
 }
 
 .ask-caps legend {
+  margin-bottom: 4px;
   padding: 0;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--muted);
 }
 
 .ask-caps label {
   margin: 0;
   font-weight: 400;
+}
+
+.ask-caps input[type="number"] {
+  font-variant-numeric: tabular-nums;
 }
 
 .ask-setup .ask-check {
@@ -2383,7 +2434,7 @@ body[data-mode="remote"] .ld-route-pin button {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 12px;
 }
 
 .ask-log {
@@ -2705,6 +2756,10 @@ body[data-mode="remote"] .ld-route-pin button {
   display: block;
   margin-top: 2px;
   font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 28ch;
 }
 
 .work-table td[data-label="Report"] {
@@ -2840,19 +2895,20 @@ body[data-mode="remote"] .ld-route-pin button {
 
   body[data-view="work"] .grid th,
   body[data-view="work"] .grid td {
-    padding: 8px 6px;
+    padding: 10px 10px;
     font-size: 13px;
   }
 
-  body[data-view="work"] .work-table thead th:first-child,
-  body[data-view="work"] .work-table td.state {
-    white-space: normal;
-    overflow-wrap: anywhere;
+  body[data-view="work"] .grid tr > :first-child {
+    padding-left: 16px;
   }
 
-  body[data-view="work"] .work-table td.route .nowrap {
+  body[data-view="work"] .grid tr > :last-child {
+    padding-right: 16px;
+  }
+
+  body[data-view="work"] .work-table td.state {
     white-space: normal;
-    overflow-wrap: break-word;
   }
 
   body[data-view="work"] .ask-close,
@@ -4502,7 +4558,7 @@ table.accounts tbody tr:hover .ghost-refresh,
   margin: 0;
   font-size: 13.5px;
   color: var(--fg);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .schedule-facts code {
@@ -4689,8 +4745,22 @@ table.accounts tbody tr:hover .ghost-refresh,
 
 .routes-timing-title {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+  font: 600 14px/1.3 var(--sans);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--fg);
+}
+
+.routes-section > .section-head {
+  align-items: center;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.routes-section > .section-head h2 {
+  margin: 0;
+  font-size: 12px;
+  color: var(--fg);
 }
 
 .routes-timing-meta {
@@ -4723,15 +4793,27 @@ table.accounts tbody tr:hover .ghost-refresh,
 }
 
 .routes-num-input {
-  width: 68px;
-  min-height: 30px;
-  padding: 4px 6px;
+  box-sizing: border-box;
+  width: 72px;
+  height: 32px;
+  padding: 0 8px;
   border: 1px solid var(--border-ui);
   border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--fg);
-  font: 500 13px/1.2 var(--mono);
+  font: 400 13.5px/1 var(--sans);
   font-variant-numeric: tabular-nums;
+}
+
+.routes-inline-edit .btn {
+  box-sizing: border-box;
+  height: 32px;
+}
+
+.routes-edit-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
 }
 
 .route-ident {
@@ -4752,25 +4834,27 @@ table.accounts tbody tr:hover .ghost-refresh,
 .routes-preview-controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 12px 16px;
 }
 
 .routes-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   min-width: 150px;
 }
 
-.routes-field label {
-  font-size: 12px;
-  font-weight: 600;
+.routes-field label,
+.routes-limited-group legend {
+  height: 16px;
+  font: 600 12px/16px var(--sans);
   color: var(--muted);
 }
 
 .routes-field select {
-  min-height: 36px;
+  box-sizing: border-box;
+  height: 36px;
   padding: 6px 10px;
   border: 1px solid var(--border-ui);
   border-radius: var(--radius-control);
@@ -4783,19 +4867,18 @@ table.accounts tbody tr:hover .ghost-refresh,
   margin: 0;
   padding: 0;
   border: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  min-width: 0;
 }
 
 .routes-limited-group legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 6px;
   padding: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
 }
 
 .routes-limited-chips {
+  clear: both;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -4803,11 +4886,17 @@ table.accounts tbody tr:hover .ghost-refresh,
   align-items: center;
 }
 
+.routes-preview-submit {
+  padding-top: 22px;
+}
+
 .rp-rank-check {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 9px;
+  height: 36px;
+  padding: 0 10px;
   border: 1px solid var(--rule);
   border-radius: var(--radius-control);
   background: var(--bg-quiet);
@@ -4873,13 +4962,6 @@ table.accounts tbody tr:hover .ghost-refresh,
   gap: 12px;
 }
 
-.routes-loop-group {
-  margin-top: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
 .routes-loop-group:first-child {
   margin-top: 0;
 }
@@ -4933,9 +5015,39 @@ table.accounts tbody tr:hover .ghost-refresh,
 }
 
 .routes-loop-name {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--fg);
+}
+
+.routes-loop-detail {
+  font: 400 12px/1.3 var(--mono);
+  color: var(--muted);
+}
+
+.routes-loop-group {
+  margin-top: 14px;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--fg);
+}
+
+.routes-loop-row .schedule-facts {
+  grid-template-columns: minmax(18em, 2fr) repeat(3, minmax(9em, 1fr));
+}
+
+.routes-loop-row .schedule-facts > div:first-child dd {
+  overflow-wrap: normal;
+}
+
+@media (max-width: 760px) {
+  .routes-loop-row .schedule-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .routes-loop-row .schedule-facts > div:first-child {
+    grid-column: 1 / -1;
+  }
 }
 
 .routes-loop-actions {
@@ -5097,4 +5209,22 @@ table.accounts tbody tr:hover .ghost-refresh,
   overflow-wrap: anywhere;
   font: 400 12px/1.4 var(--mono);
   color: var(--muted);
+}
+
+@media (min-width: 1180px) and (max-width: 1399px) {
+  body[data-view="work"] .grid th,
+  body[data-view="work"] .grid td {
+    padding: 9px 6px;
+    font-size: 12.5px;
+  }
+
+  body[data-view="work"] .grid tr > :first-child,
+  table.accounts tr > :first-child {
+    padding-left: 12px;
+  }
+
+  body[data-view="work"] .grid tr > :last-child,
+  table.accounts tr > :last-child {
+    padding-right: 12px;
+  }
 }

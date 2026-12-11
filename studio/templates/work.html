@@ -24,7 +24,7 @@
 {{if .Label}}<tr class="group-head"><th scope="colgroup" colspan="7">{{.Label}} <b>{{.Count}}</b></th></tr>{{end}}
 {{range .Rows}}
 <tr class="loop coord{{if .Selected}} selected{{end}}{{if .Quiet}} quiet{{end}}" data-key="{{.Key}}">
-<th scope="row" class="name"><a class="loop-link" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}>{{.Name}}</a>{{if .Sub}}<span class="sub coord-sub">{{.Sub}}</span>{{end}}</th>
+<th scope="row" class="name"><a class="loop-link" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}{{with .Tip}} title="{{.}}"{{end}}>{{.Name}}</a>{{if .Sub}}<span class="sub coord-sub">{{.Sub}}</span>{{end}}</th>
 <td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></td>
 <td class="route wide" data-label="Route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</td>
 <td class="wide"></td>
@@ -49,7 +49,7 @@
 {{end}}
 </table>
 </div>
-<p class="hint-line work-foot">A dash means no reading.{{if .QuietAfter}} Dimmed: nothing for {{.QuietAfter}}, or never active and not live.{{end}} Open a native lane for its transcript and approvals.</p>
+<p class="hint-line work-foot"><span title="A dash means no reading.">— no reading</span>{{if .QuietAfter}} · <span title="Dimmed: nothing for {{.QuietAfter}}, or never active and not live.">dimmed: quiet {{.QuietAfter}}</span>{{end}} · <span title="Open a native lane for its transcript and approvals.">open a lane for its transcript</span></p>
 {{else}}
 <p class="calm-line">{{.Empty}}</p>
 {{end}}

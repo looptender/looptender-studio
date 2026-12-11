@@ -191,19 +191,17 @@ func titleLoops(loops []Loop) {
 		}
 		count[titleKey(titles[i])]++
 	}
+	routes := make([]string, len(loops))
 	routed := map[string]int{}
 	for i, l := range loops {
 		if count[titleKey(titles[i])] > 1 {
-			if route := firstNonEmpty(l.Account, l.ProviderName, harnessName(l.Provider), l.Model); route != "" {
-				titles[i] += " · " + route
-			}
+			routes[i] = firstNonEmpty(l.Account, l.ProviderName, harnessName(l.Provider), l.Model)
 		}
-		routed[titleKey(titles[i])]++
+		routed[titleKey(titles[i])+"\x00"+routes[i]]++
 	}
 	for i, l := range loops {
-		if routed[titleKey(titles[i])] > 1 && l.InternalName != "" {
-			titles[i] += " · " + l.InternalName
-		}
 		loops[i].Name = titles[i]
+		loops[i].Distinct = routes[i]
+		loops[i].Twin = routed[titleKey(titles[i])+"\x00"+routes[i]] > 1 && l.InternalName != ""
 	}
 }

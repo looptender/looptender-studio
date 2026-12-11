@@ -21,7 +21,7 @@
 <tbody>
 {{range .Loops}}
 <tr class="loop{{if .Selected}} selected{{end}}" data-key="{{.Key}}">
-<th scope="row" class="name"><a class="loop-link" href="?loop={{.Key}}" data-nav{{if .Selected}} aria-current="true"{{end}}>{{.Name}}</a></th>
+<th scope="row" class="name"><a class="loop-link" href="?loop={{.Key}}" data-nav{{if .Selected}} aria-current="true"{{end}}{{with .Tip}} title="{{.}}"{{end}}>{{.Name}}</a>{{with .Distinct}}<span class="sub name-sub">{{.}}</span>{{end}}</th>
 <td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span>{{template "cadence" .Cadence}}</span></td>
 <td class="route" data-label="Route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</td>
 {{template "cell" (dict "C" .Lanes "L" "Lanes")}}

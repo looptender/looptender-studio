@@ -742,7 +742,7 @@ func TestLoopDetailsShowTheInternalNameToCopy(t *testing.T) {
 	if strings.Contains(body, "example-site-coordinator-2") {
 		t.Error("the internal name shows outside the detail panel")
 	}
-	if !strings.Contains(body, "Nightly report · codex-a") || !strings.Contains(body, "Nightly report · Antigravity") {
+	if strings.Count(body, ">Nightly report<") != 2 || !strings.Contains(body, `<span class="sub name-sub">codex-a</span>`) || !strings.Contains(body, `<span class="sub name-sub">Antigravity</span>`) {
 		t.Error("loops with the same title are not told apart by route")
 	}
 }
@@ -880,7 +880,7 @@ func TestLoopDirectoryGroupsByProjectAndHidesRetiredLast(t *testing.T) {
 
 func TestRoutesListLiveLoopsByTitleWithRetiredHidden(t *testing.T) {
 	body := get(t, studio.New(fixturecore.New(nil)), "/routes").Body.String()
-	for _, want := range []string{`<li class="routes-loop-group">Example API</li>`, `title="Loop name: example-api">Example API · Coordinator</span>`, `data-rp-retired`} {
+	for _, want := range []string{`<li class="routes-loop-group">Example API</li>`, `title="Example API · Coordinator · Loop name: example-api">Coordinator</span>`, `data-routes-retired`, `4 standard routes · 3 following · 4 loops`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("routes page lacks %q", want)
 		}
