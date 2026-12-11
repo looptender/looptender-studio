@@ -51,11 +51,14 @@ test("overview shows needs, a usage strip for every account and the loops table"
     "claude-a", "claude-b", "codex-a", "antigravity-a", "claude-c", "claude-d", "Grok Build",
   ]);
   await expect(page.locator(".usage-card .usage-provider")).toHaveText([
-    "Claude Code", "Claude Code", "Codex", "Antigravity", "Claude Code", "Claude Code",
+    "Claude Code", "Claude Code", "Codex", "Antigravity", "Claude Code", "Claude Code", "",
   ]);
   await expect(page.locator('.usage-card[data-account="claude-c"] .bar.stale')).toHaveCount(1);
-  await expect(page.locator('.usage-card[data-account="antigravity-a"]')).toContainText("no reading");
-  await expect(page.locator('.usage-card[data-account="claude-a"]')).toContainText("5h 64%");
+  await expect(page.locator('.usage-card[data-account="antigravity-a"] .usage-window').first()).toContainText("No reading");
+  const claudeA = page.locator('.usage-card[data-account="claude-a"] .usage-window');
+  await expect(claudeA.locator(".uw-label")).toHaveText(["5h", "Week"]);
+  await expect(claudeA.first().locator(".uw-value")).toHaveText("64%");
+  await expect(claudeA.first()).toHaveAttribute("title", "5-hour window");
   await expect(page.locator("table.loops").first().locator("thead th")).toHaveText([
     "Loop", "State", "Route", "Lanes", "Burn", "Checked",
   ]);
@@ -162,12 +165,45 @@ test("work lists coordinators with their lanes and opens a lane read-only", asyn
   await expect(page).toHaveURL(/work\?filter=settled$/);
 });
 
+test("usage card bars line up across cards whatever their windows", async ({ page, request }, testInfo) => {
+  await open(page, request);
+  const cards = page.locator(".usage-card");
+  await expect(cards).toHaveCount(7);
+  for (const card of await cards.all()) {
+    await expect(card.locator(".usage-window")).toHaveCount(2);
+  }
+  await expect(page.locator(".usage-strip")).not.toContainText(/primary|secondary/i);
+  const rows = await cards.evaluateAll((els) =>
+    els.map((el) => ({
+      top: Math.round(el.getBoundingClientRect().top),
+      bars: [...el.querySelectorAll(".usage-window .bar")].map((b) => Math.round(b.getBoundingClientRect().top - el.getBoundingClientRect().top)),
+    })),
+  );
+  const byRow = new Map();
+  for (const r of rows) {
+    if (!byRow.has(r.top)) byRow.set(r.top, []);
+    byRow.get(r.top).push(r.bars);
+  }
+  for (const group of byRow.values()) {
+    for (const bars of group) {
+      expect(bars).toEqual(group[0]);
+    }
+  }
+  await shoot(page, testInfo, "usage-cards");
+});
+
 test("accounts lists every provider with usage bars", async ({ page, request }) => {
   await open(page, request, "accounts");
   await expect(page.locator("tr[data-account]")).toHaveCount(7);
-  await expect(accountCell(page, "claude-a", 0)).toHaveText("64%");
+  await expect(page.locator("table.accounts thead th").nth(1)).toHaveText("Tightest");
+  await expect(page.locator("table.accounts thead th").nth(2)).toHaveText("Next");
+  await expect(accountCell(page, "claude-a", 0).locator(".win-name")).toHaveText("5h");
+  await expect(accountCell(page, "claude-a", 0).locator(".win-name")).toHaveAttribute("title", "5-hour window");
+  await expect(accountCell(page, "claude-a", 0).locator(".win-value")).toHaveText("64%");
+  await expect(accountCell(page, "codex-a", 0).locator(".win-name")).toHaveText("Week");
   await expect(accountCell(page, "claude-a", 3)).toContainText("9%/h");
-  await expect(accountCell(page, "claude-a", 4)).toContainText("2d · week");
+  await expect(accountCell(page, "claude-a", 4)).toContainText("2d · Week");
+  await expect(page.locator("table.accounts")).not.toContainText(/primary|secondary/i);
   await expect(accountCell(page, "antigravity-a", 6)).toContainText("no reading");
   await expect(page.locator(".footnote")).toContainText("antigravity-a and Grok Build report no usage reading yet.");
   await page.locator('tr[data-account="Grok Build"] .note').click();
@@ -318,9 +354,9 @@ test("a loop that changed after review asks for a fresh review", async ({ page, 
 
 test("usage changes arrive over the live stream", async ({ page, request }) => {
   await open(page, request, "accounts");
-  await expect(accountCell(page, "claude-a", 0)).toHaveText("64%");
+  await expect(accountCell(page, "claude-a", 0).locator(".win-value")).toHaveText("64%");
   await request.post("/fixture/advance");
-  await expect(accountCell(page, "claude-a", 0)).toHaveText("69%");
+  await expect(accountCell(page, "claude-a", 0).locator(".win-value")).toHaveText("69%");
 });
 
 test("primary actions are brand blue in both schemes", async ({ page, request }) => {

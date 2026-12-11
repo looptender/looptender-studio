@@ -127,7 +127,7 @@ func (c *Core) Reset() {
 			Updates:        &studio.AccountUpdates{State: "running"},
 			Windows: []studio.Window{
 				{Name: "5h", Kind: "five_hour", UsedPercent: pct(64), ResetsAt: at(now.Add(2 * time.Hour)), Burn: projected(9, now.Add(4*time.Hour), false)},
-				{Name: "week", Kind: "weekly", UsedPercent: pct(38), ResetsAt: at(now.Add(72 * time.Hour)), Burn: projected(1.2, now.Add(52*time.Hour), true)},
+				{Name: "Week", Kind: "weekly", UsedPercent: pct(38), ResetsAt: at(now.Add(72 * time.Hour)), Burn: projected(1.2, now.Add(52*time.Hour), true)},
 			},
 		},
 		{
@@ -138,7 +138,7 @@ func (c *Core) Reset() {
 			Updates:    &studio.AccountUpdates{State: "running"},
 			Windows: []studio.Window{
 				{Name: "5h", Kind: "five_hour", UsedPercent: pct(3), ResetsAt: at(now.Add(4 * time.Hour)), Burn: &studio.Burn{State: "stable"}},
-				{Name: "week", Kind: "weekly", UsedPercent: pct(10), ResetsAt: at(now.Add(120 * time.Hour)), Burn: &studio.Burn{State: "stable"}},
+				{Name: "Week", Kind: "weekly", UsedPercent: pct(10), ResetsAt: at(now.Add(120 * time.Hour)), Burn: &studio.Burn{State: "stable"}},
 			},
 		},
 		{
@@ -151,7 +151,7 @@ func (c *Core) Reset() {
 			Updates:           &studio.AccountUpdates{State: "retrying", Reason: "read_failed", Label: "last read failed"},
 			Windows: []studio.Window{
 				{Name: "5h", Kind: "five_hour", UsedPercent: pct(12), ResetsAt: at(now.Add(3 * time.Hour)), Burn: projected(2.5, now.Add(35*time.Hour), false)},
-				{Name: "week", Kind: "weekly", UsedPercent: pct(51), ResetsAt: at(now.Add(96 * time.Hour)), Burn: &studio.Burn{State: "not_enough_readings"}},
+				{Name: "Week", Kind: "weekly", UsedPercent: pct(51), ResetsAt: at(now.Add(96 * time.Hour)), Burn: &studio.Burn{State: "not_enough_readings"}},
 			},
 		},
 		{
@@ -170,7 +170,7 @@ func (c *Core) Reset() {
 			Updates: &studio.AccountUpdates{State: "not_running", Reason: "program_missing", Label: "program missing", Action: "use_current_program",
 				Text: "Usage updates not running: the selected program no longer exists. Select the current one with looptender accounts update; updates then start on their own"},
 			Windows: []studio.Window{
-				{Name: "week", Kind: "weekly", UsedPercent: pct(100), ResetsAt: at(now.Add(42 * time.Hour)), Burn: &studio.Burn{State: "exhausted"}},
+				{Name: "Week", Kind: "weekly", UsedPercent: pct(100), ResetsAt: at(now.Add(42 * time.Hour)), Burn: &studio.Burn{State: "exhausted"}},
 			},
 		},
 		{
@@ -184,7 +184,7 @@ func (c *Core) Reset() {
 				Text: "Usage updates not running: this selection needs review"},
 			Windows: []studio.Window{
 				{Name: "5h", Kind: "five_hour", UsedPercent: pct(100), ResetsAt: at(now.Add(-8 * 24 * time.Hour)), Ended: true},
-				{Name: "week", Kind: "weekly", UsedPercent: pct(27), ResetsAt: at(now.Add(-5 * 24 * time.Hour)), Ended: true},
+				{Name: "Week", Kind: "weekly", UsedPercent: pct(27), ResetsAt: at(now.Add(-5 * 24 * time.Hour)), Ended: true},
 			},
 		},
 		{
