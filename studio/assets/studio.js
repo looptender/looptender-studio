@@ -678,7 +678,13 @@ function startSwitchingRemedy(event) {
   if (remedy.named) {
     const name = document.getElementById("review-remedy-name");
     const value = name.value.trim();
-    if (!value) {
+    const problem = !value
+      ? "Enter a name for the account."
+      : new TextEncoder().encode(value).length > 120
+        ? "The name can be at most 120 bytes; a letter outside English can take two to four."
+        : "";
+    if (problem) {
+      showResult({ outcome: "name_refused", text: problem });
       name.focus();
       return;
     }

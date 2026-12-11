@@ -239,6 +239,11 @@ test("turning switching on adds the default Claude Code login from the same dial
   await shoot(page, testInfo, "switching-needs-default-login");
   await remedy.locator("#review-remedy-go").click();
   await expect(dialog.locator("#review-title")).toContainText("Turn on subscription switching");
+  await expect(dialog.locator("#review-result")).toHaveText("Enter a name for the account.");
+  await expect(remedy.locator("#review-remedy-name")).toBeFocused();
+  await remedy.locator("#review-remedy-name").fill("   ");
+  await remedy.locator("#review-remedy-go").click();
+  await expect(dialog.locator("#review-result")).toHaveText("Enter a name for the account.");
   await remedy.locator("#review-remedy-name").fill("claude-a");
   await remedy.locator("#review-remedy-go").click();
   await expect(dialog.locator("#review-result")).toContainText("already named claude-a");
