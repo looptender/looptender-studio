@@ -1917,10 +1917,11 @@ function askTurnNode(ex) {
     a.append(...ex.answer.parts.map(askPartNode));
   } else {
     a.dataset.state = "problem";
-    let text = askOutcomes[ex.outcome] || "Ask could not answer.";
-    if (ex.outcome === "limit" && ex.limitResetsAt) text += ` The first resets at ${clockText(ex.limitResetsAt)}.`;
-    if (ex.outcome === "unknown" && ex.errorClass) text += ` (${ex.errorClass})`;
+    let text = ex.reason || askOutcomes[ex.outcome] || "Ask could not answer.";
+    if (ex.outcome === "limit" && ex.limitResetsAt) text += ex.reason ? ` · resets ${clockText(ex.limitResetsAt)}` : ` The first resets at ${clockText(ex.limitResetsAt)}.`;
+    if (!ex.reason && ex.outcome === "unknown" && ex.errorClass) text += ` (${ex.errorClass})`;
     a.textContent = text;
+    if (ex.detail) a.title = ex.detail;
   }
   item.append(a);
   if (ex.outcome === "answered" && ex.answer && validAskProposal(ex.answer.prepare)) {

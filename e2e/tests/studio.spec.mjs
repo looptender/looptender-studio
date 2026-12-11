@@ -718,6 +718,47 @@ test("ask turns on from a suggested route, answers with checked sources and rend
   await shoot(page, testInfo, "ask-answered");
 });
 
+test("a question that could not start says why, with the detail in its tooltip", async ({ page, request }) => {
+  const conv = "0123456789abcdef";
+  const route = { account: "acct-b", label: "Example B", provider: "claude-code", model: "claude-haiku-5-5", effort: "low" };
+  const detail = "No usable program was found for this account. Nothing was sent to the provider and the question was not counted.";
+  const exchange = (outcome, extra) => ({ id: "fedcba9876543210", question: "What needs me?", outcome, routeIndex: 0, route, toolCalls: 0, ...extra });
+  await page.route(/\/api\/v2\/$/, (r) =>
+    r.fulfill({ json: { schemaVersion: 2, changes: "controls", person: true, presence: false, form: "f", ask: { state: "ready", route: "Haiku 5.5 · Example B" } } }),
+  );
+  await page.route(/\/api\/v2\/ask\/settings$/, (r) =>
+    r.fulfill({
+      json: {
+        config: { version: 1, routes: [route], caps: { toolCalls: 8, seconds: 120, perDay: 60 }, retention: { days: 30, conversations: 500, dontKeep: false } },
+        choices: [{ account: "acct-b", label: "Example B", provider: "claude-code", supported: true, models: ["claude-haiku-5-5"] }],
+        status: {},
+      },
+    }),
+  );
+  await page.route(/\/api\/v2\/ask$/, (r) =>
+    r.request().method() === "POST"
+      ? r.fulfill({ status: 202, json: { conversation: conv, exchange: "fedcba9876543210" } })
+      : r.fulfill({ json: { state: "ready", byAccount: [], today: 0, perDay: 60 } }),
+  );
+  await page.route(new RegExp(`/api/v2/ask/${conv}/events$`), (r) =>
+    r.fulfill({
+      headers: { "Content-Type": "text/event-stream" },
+      body:
+        `event: conversation\ndata: ${JSON.stringify({ id: conv, exchanges: [exchange("answering")] })}\n\n` +
+        `event: exchange\ndata: ${JSON.stringify(exchange("unavailable", { errorClass: "program", reason: "Program not found", detail }))}\n\n`,
+    }),
+  );
+  await open(page, request, "accounts#ask");
+  await page.locator("#ask-input").fill("What needs me?");
+  await page.locator("#ask-send").click();
+  const answer = page.locator(".ask-turn .ask-a");
+  await expect(answer).toHaveText("Program not found");
+  await expect(answer).toHaveAttribute("title", detail);
+  await expect(answer).toHaveAttribute("data-state", "problem");
+  await expect(page.locator("#ask")).not.toContainText("could not use this route");
+  await noViolations(page);
+});
+
 async function askSettingsPage(page, { ask, settings }) {
   await page.route(/\/api\/v2\/$/, (route) =>
     route.fulfill({ json: { schemaVersion: 2, changes: "controls", person: true, presence: false, form: "f", ask: ask() } }),
