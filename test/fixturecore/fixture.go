@@ -1406,7 +1406,11 @@ func personOnlyAccountAction(action string) bool {
 func fixtureProviderUse() []studio.ProviderUse {
 	return []studio.ProviderUse{
 		{Provider: "claude-code", ProviderName: "Claude Code", InUse: []string{"acct-1"}, InUseBasis: "loops", Next: "acct-2", NextState: "account", NextBasis: "order", Text: "In use: claude-a. Next in order: claude-b."},
-		{Provider: "codex", ProviderName: "Codex", InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", Text: "In use: unknown. Next: unknown."},
-		{Provider: "antigravity", ProviderName: "Antigravity", InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", Text: "In use: unknown. Next: unknown."},
+		{Provider: "codex", ProviderName: "Codex", InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", Unknown: []studio.UnknownLoop{
+			{Loop: "nightly-report", Reason: "no_entry", Label: "no saved account", Detail: "What was observed matches no saved account."},
+			{Loop: "usage-reader", Reason: "no_entry", Label: "no saved account", Detail: "What was observed matches no saved account."},
+			{Loop: "docs-page", Reason: "bb_unreachable", Label: "BB not read", Detail: "bb could not be run, or did not report exactly one machine, so BB's settings were not read."},
+		}, Text: "In use: unknown (no saved account: 2 loops; BB not read: 1 loop). Next: unknown."},
+		{Provider: "antigravity", ProviderName: "Antigravity", InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", NoLoops: true, Text: "In use: no loop runs on it. Next: unknown."},
 	}
 }

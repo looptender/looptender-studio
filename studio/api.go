@@ -202,16 +202,25 @@ type AccountsPart struct {
 }
 
 type ProviderUse struct {
-	Provider     string   `json:"provider"`
-	ProviderName string   `json:"providerName"`
-	InUse        []string `json:"inUse"`
-	InUseBasis   string   `json:"inUseBasis"`
-	Router       string   `json:"servedByRouter,omitempty"`
-	Next         string   `json:"next,omitempty"`
-	NextState    string   `json:"nextState"`
-	NextBasis    string   `json:"nextBasis,omitempty"`
-	Skipped      []string `json:"skipped,omitempty"`
-	Text         string   `json:"text"`
+	Provider     string        `json:"provider"`
+	ProviderName string        `json:"providerName"`
+	InUse        []string      `json:"inUse"`
+	InUseBasis   string        `json:"inUseBasis"`
+	Router       string        `json:"servedByRouter,omitempty"`
+	Next         string        `json:"next,omitempty"`
+	NextState    string        `json:"nextState"`
+	NextBasis    string        `json:"nextBasis,omitempty"`
+	Skipped      []string      `json:"skipped,omitempty"`
+	Unknown      []UnknownLoop `json:"unknown,omitempty"`
+	NoLoops      bool          `json:"noLoops,omitempty"`
+	Text         string        `json:"text"`
+}
+
+type UnknownLoop struct {
+	Loop   string `json:"loop"`
+	Reason string `json:"reason"`
+	Label  string `json:"label"`
+	Detail string `json:"detail,omitempty"`
 }
 
 type Switching struct {

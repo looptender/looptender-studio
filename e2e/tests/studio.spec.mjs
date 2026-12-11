@@ -825,6 +825,11 @@ test("accounts name every provider, with no reading where there is none", async 
   await expect(page.locator('tr[data-account="antigravity-a"] th .sub')).toHaveText("Antigravity");
   await expect(page.locator('tr[data-account="Grok Build"] th .sub')).toHaveCount(0);
   await expect(page.locator("table.accounts")).not.toContainText("Cursor");
+  const codex = page.locator('[data-provider-use="codex"]');
+  await expect(codex).toHaveAttribute("data-unknown-reasons", "no_entry bb_unreachable");
+  await expect(codex.locator(".note")).toHaveAttribute("title", /BB not read \(bb_unreachable\): docs-page\./);
+  await expect(page.locator('[data-provider-use="antigravity"]')).toContainText("no loop runs on it");
+  await noViolations(page);
   await shoot(page, testInfo, "accounts-providers");
 });
 
