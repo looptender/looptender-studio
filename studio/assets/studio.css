@@ -2329,7 +2329,6 @@ body[data-changes="controls"] .ld-ignore-btn,
 body[data-changes="off"] .ld-ignore-btn,
 body[data-mode="remote"] .drag-handle,
 body[data-mode="remote"] .reserve-slider,
-body[data-mode="remote"] .reserve-save,
 body[data-mode="remote"] .order-btn,
 body[data-mode="remote"] .ld-route-pin button {
   display: none;
@@ -3416,9 +3415,32 @@ table.accounts tbody tr.drag-over > * {
 }
 
 .reserve-control {
-  display: inline-flex;
+  display: inline-grid;
+  grid-template-columns: auto auto;
   align-items: center;
-  gap: 5px;
+  column-gap: 5px;
+}
+
+.autosave-state {
+  grid-column: 1 / -1;
+  position: relative;
+  inline-size: 0;
+  min-inline-size: 100%;
+  block-size: 14px;
+  overflow: hidden;
+  font: 500 10.5px/14px var(--sans);
+  color: var(--quiet-fg);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.autosave-state[data-state="saved"] {
+  color: var(--good);
+}
+
+.autosave-state[data-state="failed"] {
+  color: var(--warn);
+  cursor: help;
 }
 
 .reserve-slider {
@@ -3434,16 +3456,11 @@ table.accounts tbody tr.drag-over > * {
   color: var(--fg);
 }
 
-.reserve-save {
-  min-height: 24px;
-  padding: 2px 6px;
-  font-size: 11.5px;
-}
-
 .order-controls {
-  display: inline-flex;
+  display: inline-grid;
+  grid-template-columns: auto auto auto;
   align-items: center;
-  gap: 2px;
+  column-gap: 2px;
 }
 
 .order-rank {
@@ -3498,7 +3515,11 @@ table.accounts tbody tr.drag-over > * {
 
   .reserve-control,
   .order-controls {
-    justify-content: flex-end;
+    justify-content: end;
+  }
+
+  .autosave-state {
+    text-align: end;
   }
 }
 
