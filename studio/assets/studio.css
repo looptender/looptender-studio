@@ -750,9 +750,15 @@ h2:focus-visible {
   vertical-align: middle;
 }
 
-@media (min-width: 1400px) {
+@media (min-width: 1600px) {
   .work-table th.name .loop-link {
     white-space: nowrap;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1599px) {
+  .work-table td[data-label="Usage"] {
+    white-space: normal;
   }
 }
 
