@@ -757,7 +757,8 @@ h2:focus-visible {
 }
 
 @media (min-width: 761px) and (max-width: 1599px) {
-  .work-table td[data-label="Usage"] {
+  .work-table td[data-label="Usage"],
+  table.accounts .read-wrap > span:first-child {
     white-space: normal;
   }
 }
