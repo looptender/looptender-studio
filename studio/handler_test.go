@@ -506,6 +506,36 @@ func TestAccountsSwitchingOffersTheDefaultLoginInTheDialog(t *testing.T) {
 	}
 }
 
+func TestAccountsSwitchingOffersTheRoutersSetInTheDialog(t *testing.T) {
+	core := fixturecore.New(nil)
+	core.SetDefaultLoginOutsideSet(true)
+	h := studio.New(core)
+	body := get(t, h, "/accounts").Body.String()
+	if !strings.Contains(body, "is not in the router&#39;s set") || strings.Contains(body, "router account add") {
+		t.Errorf("/accounts does not offer the router's set without a terminal command")
+	}
+	ctx := context.Background()
+	raw, err := core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"set_subscription_switching","enabled":true}`), "form-session-1")
+	if err != nil || !strings.Contains(string(raw), `"outcome":"needs_router_set"`) {
+		t.Fatalf("switching prepare: %s %v", raw, err)
+	}
+	if _, err := core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"add_to_router_set","label":"x"}`), "form-session-1"); err == nil {
+		t.Fatal("a label on add_to_router_set was accepted")
+	}
+	raw, err = core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"add_to_router_set"}`), "form-session-1")
+	var prep studio.ChangeReply
+	if err != nil || json.Unmarshal(raw, &prep) != nil || prep.Preview == nil {
+		t.Fatalf("add prepare: %s %v", raw, err)
+	}
+	if _, err := core.ConfirmAccount(ctx, "s", json.RawMessage(`{"action":"add_to_router_set"}`), prep.Preview.Form); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"set_subscription_switching","enabled":true}`), "form-session-1")
+	if err != nil || !strings.Contains(string(raw), "First installs the router service") {
+		t.Fatalf("switching prepare after adding: %s %v", raw, err)
+	}
+}
+
 func TestLoopDetailRendersRoutePinControls(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	apiBody := get(t, h, "/?loop=k-api").Body.String()

@@ -294,6 +294,7 @@ func (c *Core) Controls() http.Handler {
 			c.SetChanges(r.URL.Query().Get("value"))
 		case "default-login":
 			c.SetDefaultLoginMissing(r.URL.Query().Get("value") == "missing")
+			c.SetDefaultLoginOutsideSet(r.URL.Query().Get("value") == "outside-set")
 		case "touch":
 			if err := c.Touch(r.URL.Query().Get("key")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)
