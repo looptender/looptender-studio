@@ -19,7 +19,7 @@ func TestWorkListsCoordinatorsAndTheirLanes(t *testing.T) {
 	body := get(t, h, "/work").Body.String()
 	for _, want := range []string{
 		`aria-current="page"`, ">Work<", "7 coordinators · 12 lanes (3 earlier) · 5 needs you",
-		"example-api", "docs-page", "usage-reading", "#3 review", "Error · auth", "No handoff",
+		"Example API · Coordinator", "docs-page", "usage-reading", "#3 review", "Error · auth", "No handoff",
 		`class="chip info">complete`, `class="chip attn">waiting`, `class="chip">missing`, "wakes 59/200",
 		"A dash means no reading.", "Dimmed: nothing for 24h, or never active and not live.", `data-work-new-open`, "New lane…", `id="work-new-dialog"`,
 	} {
@@ -40,7 +40,7 @@ func TestWorkFiltersKeepTheirCoordinators(t *testing.T) {
 		t.Errorf("settled filter: %s", body)
 	}
 	body = get(t, studio.New(fixturecore.New(nil)), "/work?filter=needs").Body.String()
-	if !strings.Contains(body, "flaky-test") || !strings.Contains(body, "example-held") || strings.Contains(body, "usage-reading") || strings.Contains(body, "migrate the settings page") {
+	if !strings.Contains(body, "flaky-test") || !strings.Contains(body, "Example held") || strings.Contains(body, "usage-reading") || strings.Contains(body, "migrate the settings page") {
 		t.Errorf("needs filter")
 	}
 }
@@ -49,7 +49,7 @@ func TestWorkLaneDetailShowsTheReportOnlyOnRequest(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	body := get(t, h, "/work?loop=k-api&lane=usage-reading").Body.String()
 	for _, want := range []string{
-		"example-api › lane", "prompt.md", "copied at start · sha256 ",
+		"Example API · Coordinator › lane", "prompt.md", "copied at start · sha256 ",
 		"Turn 1 ended · handoff", "Open report.md", "Not looked up yet.",
 		`data-work-header`, `data-wt-tab="transcript"`, `data-wt-tab="diff"`,
 		`data-work-diff`, `data-wd-diff`, `data-wd-pr`, `data-wd-files`,
@@ -196,7 +196,7 @@ func TestWorkGroupsByRecencyAndDimsQuietRows(t *testing.T) {
 
 func TestWorkEarlierLanesFilterShowsOnlyLanesListedBeforeAHold(t *testing.T) {
 	body := get(t, studio.New(fixturecore.New(nil)), "/work?filter=earlier").Body.String()
-	for _, want := range []string{"migrate the settings page", "flaky test triage", "example-paused", `class="lane quiet" data-lane="bb-1"`, "30h"} {
+	for _, want := range []string{"migrate the settings page", "flaky test triage", "Nightly report · Antigravity", `class="lane quiet" data-lane="bb-1"`, "30h"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("earlier filter lacks %q", want)
 		}

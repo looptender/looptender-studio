@@ -68,7 +68,7 @@
 {{if or .RouteModeLabel .RouteActions}}
 <div class="ld-route-pin">
 {{with .RouteModeLabel}}<span class="chip route-mode-chip" data-route-mode="{{$.RouteMode}}">{{.}}</span>{{end}}
-{{range .RouteActions}}<button type="button" class="btn quiet" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}">{{.Label}}</button>{{end}}
+{{range .RouteActions}}<button type="button" class="btn quiet" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}
 </div>
 {{end}}
 {{if or .Items .Folded}}
@@ -107,6 +107,7 @@
 </div>
 {{end}}
 {{template "loop-actions" .}}
+{{template "loop-id" .InternalName}}
 </aside>
 </div>
 {{end}}
@@ -115,7 +116,9 @@
 
 {{define "loop-actions"}}{{if or .Actions .IgnoreAction}}
 <div class="ld-actions" role="group" aria-label="{{.Name}} controls">
-{{range .Actions}}<button type="button" class="btn{{if .Primary}} primary{{end}}" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}">{{.Label}}</button>{{end}}
-{{with .IgnoreAction}}<button type="button" class="btn quiet ld-ignore-btn" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}">{{.Label}}</button>{{end}}
+{{range .Actions}}<button type="button" class="btn{{if .Primary}} primary{{end}}" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}
+{{with .IgnoreAction}}<button type="button" class="btn quiet ld-ignore-btn" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}
 </div>
 {{end}}{{end}}
+
+{{define "loop-id"}}{{if .}}<p class="ld-id"><code title="Loop name for the looptender CLI">{{.}}</code><button type="button" class="btn quiet small" data-copy-loop-name="{{.}}">Copy<span class="visually-hidden"> loop name</span></button></p>{{end}}{{end}}

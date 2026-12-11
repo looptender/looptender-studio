@@ -189,6 +189,7 @@
 <h3>Route</h3>
 <p class="ld-route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</p>
 {{template "loop-actions" .}}
+{{template "loop-id" .InternalName}}
 </aside>
 </div>
 {{end}}
