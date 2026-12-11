@@ -752,7 +752,8 @@ test("a question that could not start says why, with the detail in its tooltip",
   await page.locator("#ask-input").fill("What needs me?");
   await page.locator("#ask-send").click();
   const answer = page.locator(".ask-turn .ask-a");
-  await expect(answer).toHaveText("Program not found");
+  await expect(answer).toHaveText(`Program not found: ${detail}`);
+  await expect(answer.locator(".visually-hidden")).toHaveText(`: ${detail}`);
   await expect(answer).toHaveAttribute("title", detail);
   await expect(answer).toHaveAttribute("data-state", "problem");
   await expect(page.locator("#ask")).not.toContainText("could not use this route");
