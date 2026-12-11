@@ -420,10 +420,13 @@ func TestAccountsSubscriptionSwitchingSwitch(t *testing.T) {
 	core := fixturecore.New(nil)
 	h := studio.New(core)
 	body := get(t, h, "/accounts").Body.String()
-	for _, want := range []string{`data-subscription-switching="false"`, `data-account-action="set_subscription_switching" data-next="true"`, `Switch subscriptions at a limit`} {
+	for _, want := range []string{`data-subscription-switching="false"`, `data-account-action="set_subscription_switching" data-next="true"`, `Switch subscriptions at a limit`, `Turning it on also installs the router service.`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/accounts lacks %q", want)
 		}
+	}
+	if strings.Contains(body, "router service install") {
+		t.Error("/accounts asks for a terminal command the switch does")
 	}
 	prepRaw, err := core.PrepareAccount(context.Background(), "s", json.RawMessage(`{"action":"set_subscription_switching","enabled":true}`), "form-session-1")
 	if err != nil {
@@ -432,6 +435,9 @@ func TestAccountsSubscriptionSwitchingSwitch(t *testing.T) {
 	var prep studio.ChangeReply
 	if err := json.Unmarshal(prepRaw, &prep); err != nil || prep.Preview == nil {
 		t.Fatalf("prepare failed: %s %v", prepRaw, err)
+	}
+	if !strings.Contains(string(prepRaw), "First installs the router service") {
+		t.Errorf("prepare does not name the service install: %s", prepRaw)
 	}
 	if _, err := core.ConfirmAccount(context.Background(), "s", json.RawMessage(`{"action":"set_subscription_switching"}`), prep.Preview.Form); err != nil {
 		t.Fatal(err)
