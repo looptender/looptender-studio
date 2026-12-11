@@ -825,6 +825,11 @@ test("accounts name every provider, with no reading where there is none", async 
   await expect(page.locator('tr[data-account="antigravity-a"] th .sub')).toHaveText("Antigravity");
   await expect(page.locator('tr[data-account="Grok Build"] th .sub')).toHaveCount(0);
   await expect(page.locator("table.accounts")).not.toContainText("Cursor");
+  const codex = page.locator('[data-provider-use="codex"]');
+  await expect(codex).toHaveAttribute("data-unknown-reasons", "no_entry bb_unreachable");
+  await expect(codex.locator(".note")).toHaveAttribute("title", /BB not read \(bb_unreachable\): docs-page\./);
+  await expect(page.locator('[data-provider-use="antigravity"]')).toContainText("no loop runs on it");
+  await noViolations(page);
   await shoot(page, testInfo, "accounts-providers");
 });
 
@@ -1005,6 +1010,7 @@ test("reserve slider saves once from the keyboard, announces it and keeps the ro
   const slider = row.locator("[data-reserve-slider]");
   const state = row.locator('[data-autosave-state="reserve"]');
   await expect(state).toHaveAttribute("role", "status");
+  await slider.scrollIntoViewIfNeeded();
   const rowBefore = await row.boundingBox();
   const cellBefore = await row.locator(".reserve-cell").boundingBox();
   const controlBefore = await row.locator(".reserve-control").boundingBox();
@@ -1103,6 +1109,7 @@ test("a reserve save that fails puts the slider back and says why", async ({ pag
   );
   const row = page.locator('tr[data-account="claude-a"]');
   const slider = row.locator("[data-reserve-slider]");
+  await slider.scrollIntoViewIfNeeded();
   const rowBefore = await row.boundingBox();
   const controlBefore = await row.locator(".reserve-control").boundingBox();
   await slider.fill("40");
