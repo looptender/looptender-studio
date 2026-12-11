@@ -71,10 +71,8 @@
 <label for="rp-scope">Scope</label>
 <select id="rp-scope" name="scope" data-rp-scope>
 <option value="standard">Standard route order</option>
-{{range .Routes.Loops}}
-<option value="loop:{{.Key}}">Loop: {{.Name}}</option>
-{{end}}
 </select>
+<span class="retired-slot" data-rp-retired></span>
 </div>
 <div class="routes-field">
 <label for="rp-host">Host</label>
@@ -105,15 +103,17 @@
 <section class="routes-section" aria-labelledby="h-routes-loops">
 <div class="section-head">
 <h2 id="h-routes-loops">Per-loop arrangements</h2>
+<span class="retired-slot" data-routes-loops-retired></span>
 </div>
 <div data-routes-loops-body>
 {{if .Routes.Loops}}
 <ul class="routes-loop-list">
 {{range .Routes.Loops}}
+{{if .NewGroup}}<li class="routes-loop-group">{{.Group}}</li>{{end}}
 <li class="routes-loop-row" data-route-loop="{{.Key}}">
 <div class="routes-loop-head">
 <div class="routes-loop-title">
-<span class="routes-loop-name">{{.Name}}</span>
+<span class="routes-loop-name"{{if .InternalName}} title="Loop name: {{.InternalName}}"{{end}}>{{.Name}}</span>
 <span class="chip {{.ModeClass}}">{{.ModeLabel}}</span>
 <span class="chip muted">{{.HandoffLabel}}</span>
 </div>
@@ -128,7 +128,7 @@
 {{end}}
 </ul>
 {{else}}
-<p class="calm-line">No registered loops.</p>
+<p class="calm-line">{{if .Routes.Retired}}No live loops.{{else}}No registered loops.{{end}}</p>
 {{end}}
 </div>
 </section>

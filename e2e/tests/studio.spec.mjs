@@ -132,10 +132,11 @@ test("ask is docked on the wide overview and opens elsewhere, unavailable withou
 test("work lists coordinators with their lanes and opens a lane read-only", async ({ page, request }, testInfo) => {
   await open(page, request, "work");
   await expect(page.locator("h1")).toHaveText("Work");
-  await expect(page.locator(".work-table tr.coord")).toHaveCount(7);
+  await expect(page.locator(".work-table tr.coord")).toHaveCount(6);
   await expect(page.locator(".work-table tr.lane[data-lane]")).toHaveCount(9);
-  await expect(page.locator(".work-table tr.group-head")).toHaveText([/Live\s*5/, /Paused or idle\s*1/, /Handed off\s*1/]);
-  await expect(page.locator(".work-table tr.coord.quiet")).toHaveCount(2);
+  await expect(page.locator(".work-table tr.group-head")).toHaveText([/Live\s*5/, /Paused or idle\s*1/]);
+  await expect(page.locator(".work-table tr.coord.quiet")).toHaveCount(1);
+  await expect(page.locator(".filters a", { hasText: "Retired" })).toHaveAttribute("href", "work?filter=retired");
   await expect(page.locator('.work-table tr.coord[data-key="k-site"]')).not.toHaveClass(/quiet/);
   await expect(page.locator('.filters a[aria-current="true"] b')).toHaveText(String(await page.locator(".work-table tr.coord, .work-table tr.lane[data-lane]").count()));
   const laneColour = (key, lane) => page.locator(`.work-table tr.coord[data-key="${key}"] ~ tr.lane[data-lane="${lane}"] td.state .state-line > span`).first().evaluate((el) => getComputedStyle(el).color);
@@ -2341,6 +2342,36 @@ test("S3 routes screen renders standard routes, what-if preview with zero side e
     expect(h).not.toBe("");
   }
 });
+
+for (const scheme of ["light", "dark"]) {
+  test(`routes loop picker groups by project and hides retired loops in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request, "routes");
+    const scope = page.locator("[data-rp-scope]");
+    await expect(scope.locator('optgroup[label="Example API"] option[value="loop:k-api"]')).toHaveText("Example API · Coordinator");
+    await expect(scope.locator('option[value="loop:k-api"]')).toHaveAttribute("title", "Loop name: example-api");
+    await expect(scope.locator('option[value="loop:k-old"]')).toHaveCount(0);
+    await expect(scope.locator("option", { hasText: "Loop: " })).toHaveCount(0);
+    await expect(page.locator('[data-route-loop="k-old"]')).toHaveCount(0);
+    await expect(page.locator(".routes-loop-group").first()).toHaveText("Example API");
+    await expect(page.locator("[data-routes-loops-retired] .retired-toggle")).toHaveText("Show Retired (1)");
+    await noViolations(page);
+    await shoot(page, testInfo, `routes-loops-${scheme}`);
+
+    await page.locator("[data-rp-retired] input").check();
+    await expect(scope.locator('option[value="loop:k-old"]')).toHaveText("Example old (Off)");
+    await expect(page.locator('[data-route-loop="k-old"]')).toContainText("Off");
+    await expect(page.locator("[data-routes-loops-retired] input")).toBeChecked();
+    await noViolations(page);
+    await shoot(page, testInfo, `routes-loops-retired-${scheme}`);
+
+    await open(page, request, "work");
+    await page.locator("[data-work-new-open]").click();
+    const parent = page.locator("#work-new-parent");
+    await expect(parent.locator('optgroup[label="Example API"] option[value="k-api"]')).toContainText("Example API · Coordinator");
+    await expect(parent.locator('option[value="k-old"]')).toHaveCount(0);
+  });
+}
 
 test("S3 routes hides write actions in remote, controls-only, and non-person sessions while keeping preview", async ({ page, request }) => {
   for (const setup of [

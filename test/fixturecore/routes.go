@@ -117,6 +117,26 @@ func initialStandardRoutes() []fixtureStandardRoute {
 
 func initialLoopRouteConfigs() map[string]*fixtureLoopRouteConfig {
 	return map[string]*fixtureLoopRouteConfig{
+		"k-site": {
+			mode:    "standard",
+			handoff: "off",
+			current: "claude-opus-a",
+			first: studio.LoopRouteRow{
+				Rank: 1, ID: "primary", Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-opus-5-5", Effort: "high",
+				Group: "claude-pro-a", Enter: "same_conversation", Source: "primary", Current: true, Healthy: true,
+			},
+			sendUsed: 4, sendMax: 50, revision: 1,
+		},
+		"k-old": {
+			mode:    "standard",
+			handoff: "off",
+			current: "claude-opus-a",
+			first: studio.LoopRouteRow{
+				Rank: 1, ID: "primary", Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-opus-5-5", Effort: "high",
+				Group: "claude-pro-a", Enter: "same_conversation", Source: "primary", Healthy: true,
+			},
+			revision: 1,
+		},
 		"k-api": {
 			mode:                  "standard",
 			handoff:               "on",

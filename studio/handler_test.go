@@ -33,7 +33,7 @@ func TestPageShowsTheFixtureFleet(t *testing.T) {
 		t.Fatalf("status %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"Example-site · Coordinator", `href="work?filter=needs"`, "claude-a", "9%/h", "antigravity-a", "Grok Build", "No reading", "Inactive 1 · archived 1", "near wake limit", "Ask is off", "Don't keep history"} {
+	for _, want := range []string{"Example-site · Coordinator", `href="work?filter=needs"`, "claude-a", "9%/h", "antigravity-a", "Grok Build", "No reading", "<summary>Retired 2</summary>", "near wake limit", "Ask is off", "Don't keep history"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -805,5 +805,61 @@ func TestPartialSkillsReadNamesTheFoldersNotRead(t *testing.T) {
 	}
 	if strings.Contains(body, "~/.gemini/skills") {
 		t.Error("a folder that does not exist is named as not read")
+	}
+}
+
+func TestLoopDirectoryGroupsByProjectAndHidesRetiredLast(t *testing.T) {
+	rec := get(t, studio.New(fixturecore.New(nil)), "/loops")
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
+		t.Fatalf("status %d type %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	var dir struct {
+		Loops []struct {
+			Key, Title, Name, Group, Reason string
+			Retired                         bool
+		}
+		Retired int
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &dir); err != nil {
+		t.Fatal(err)
+	}
+	if dir.Retired != 2 {
+		t.Errorf("retired = %d, want 2", dir.Retired)
+	}
+	at := map[string]int{}
+	for i, l := range dir.Loops {
+		at[l.Key] = i
+		switch l.Key {
+		case "k-api":
+			if l.Title != "Example API · Coordinator" || l.Group != "Example API" || l.Name != "example-api" || l.Retired {
+				t.Errorf("k-api = %+v", l)
+			}
+		case "k-old":
+			if !l.Retired || l.Reason != "Off" {
+				t.Errorf("k-old = %+v", l)
+			}
+		case "k-2025":
+			if !l.Retired || l.Reason != "Archived" {
+				t.Errorf("k-2025 = %+v", l)
+			}
+		}
+	}
+	if at["k-held"] > at["k-old"] || at["k-docs"] > at["k-old"] {
+		t.Error("a retired loop comes before a live one in its group")
+	}
+	if at["k-api"] > at["k-held"] {
+		t.Error("a project group comes after Other loops")
+	}
+}
+
+func TestRoutesListLiveLoopsByTitleWithRetiredHidden(t *testing.T) {
+	body := get(t, studio.New(fixturecore.New(nil)), "/routes").Body.String()
+	for _, want := range []string{`<li class="routes-loop-group">Example API</li>`, `title="Loop name: example-api">Example API · Coordinator</span>`, `data-rp-retired`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("routes page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, `data-route-loop="k-old"`) || strings.Contains(body, "Loop: ") {
+		t.Error("routes page shows a retired loop or the old Loop: label")
 	}
 }

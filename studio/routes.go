@@ -7,7 +7,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
 )
 
 type RoutesView struct {
@@ -25,6 +24,7 @@ type RoutesView struct {
 	FollowersCount    int
 	StandardRoutes    []StandardRouteView
 	Loops             []LoopRoutesView
+	Retired           int
 	Omitted           int
 }
 
@@ -42,6 +42,9 @@ type StandardRouteView struct {
 type LoopRoutesView struct {
 	Key           string
 	Name          string
+	InternalName  string
+	Group         string
+	NewGroup      bool
 	Mode          string
 	ModeLabel     string
 	ModeClass     string
@@ -52,7 +55,7 @@ type LoopRoutesView struct {
 	TimingSummary string
 }
 
-func buildRoutes(ctx context.Context, b Backend, _ time.Time) *RoutesView {
+func buildRoutes(ctx context.Context, b Backend, loops []Loop) *RoutesView {
 	v := &RoutesView{}
 	rb, ok := b.(RoutesBackend)
 	if !ok {
@@ -73,7 +76,40 @@ func buildRoutes(ctx context.Context, b Backend, _ time.Time) *RoutesView {
 		v.Error = "Routes are in a form this Studio does not read."
 		return v
 	}
-	return buildRoutesFromDoc(doc)
+	v = buildRoutesFromDoc(doc)
+	arrangeRouteLoops(v, loopDirectory(loops))
+	return v
+}
+
+func arrangeRouteLoops(v *RoutesView, d LoopDirectory) {
+	byKey := map[string]LoopRoutesView{}
+	for _, lv := range v.Loops {
+		byKey[lv.Key] = lv
+	}
+	out := make([]LoopRoutesView, 0, len(v.Loops))
+	for _, c := range d.Loops {
+		lv, ok := byKey[c.Key]
+		if !ok {
+			continue
+		}
+		delete(byKey, c.Key)
+		if c.Retired {
+			v.Retired++
+			continue
+		}
+		lv.Name, lv.InternalName, lv.Group = c.Title, c.Name, c.Group
+		out = append(out, lv)
+	}
+	for _, lv := range v.Loops {
+		if _, ok := byKey[lv.Key]; ok {
+			lv.Group = otherLoops
+			out = append(out, lv)
+		}
+	}
+	for i := range out {
+		out[i].NewGroup = i == 0 || out[i].Group != out[i-1].Group
+	}
+	v.Loops = out
 }
 
 func formatSwitchAt(v *float64) string {
