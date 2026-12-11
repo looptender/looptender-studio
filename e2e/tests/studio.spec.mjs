@@ -516,7 +516,9 @@ test("loops are titled by project and role, with the internal name only in the d
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await open(page, request);
   await expect(page.locator('tr.loop[data-key="k-site"] a.loop-link')).toHaveText("Example-site · Coordinator");
-  await expect(page.locator('tr.loop[data-key="k-batch"] a.loop-link')).toHaveText("Nightly report · codex-a");
+  await expect(page.locator('tr.loop[data-key="k-batch"] a.loop-link')).toHaveText("Nightly report");
+  await expect(page.locator('tr.loop[data-key="k-batch"] .name-sub')).toHaveText("codex-a");
+  await expect(page.locator('tr.loop[data-key="k-paused"] .name-sub')).toHaveText("Antigravity");
   await expect(page.locator("main")).not.toContainText("example-site-coordinator-2");
   await page.locator('tr.loop[data-key="k-site"] a.loop-link').click();
   const id = page.locator(".loop-detail .ld-id");

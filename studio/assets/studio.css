@@ -750,11 +750,13 @@ h2:focus-visible {
   vertical-align: middle;
 }
 
-@media (min-width: 761px) {
-  .loops th.name .loop-link {
+@media (min-width: 1400px) {
+  .work-table th.name .loop-link {
     white-space: nowrap;
   }
+}
 
+@media (min-width: 761px) {
   .grid tr > :first-child {
     padding-left: 18px;
   }
@@ -5200,4 +5202,22 @@ table.accounts tbody tr:hover .ghost-refresh,
   overflow-wrap: anywhere;
   font: 400 12px/1.4 var(--mono);
   color: var(--muted);
+}
+
+@media (min-width: 1180px) and (max-width: 1399px) {
+  body[data-view="work"] .grid th,
+  body[data-view="work"] .grid td {
+    padding: 9px 6px;
+    font-size: 12.5px;
+  }
+
+  body[data-view="work"] .grid tr > :first-child,
+  table.accounts tr > :first-child {
+    padding-left: 12px;
+  }
+
+  body[data-view="work"] .grid tr > :last-child,
+  table.accounts tr > :last-child {
+    padding-right: 12px;
+  }
 }
