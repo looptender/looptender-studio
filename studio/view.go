@@ -310,7 +310,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 			detail := v
 			b.Selected = &detail
 		}
-		if l.Inactive || l.Archived {
+		if retired, _ := loopRetired(l); retired {
 			b.Resting = append(b.Resting, v)
 		} else {
 			if slices.Contains(l.Can, "pause") {

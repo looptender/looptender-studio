@@ -91,6 +91,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.memoryRecord(w, r)
 	case path == "/events":
 		h.events(w, r)
+	case path == "/loops":
+		h.loops(w, r)
 	case strings.HasPrefix(path, "/assets/"):
 		w.Header().Set("Cache-Control", "no-cache")
 		h.assets.ServeHTTP(w, r)
@@ -214,7 +216,7 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 		p.Settings = buildSettings(ctx, h.backend, snap)
 	}
 	if req.view == "routes" && !req.metaOnly {
-		p.Routes = buildRoutes(ctx, h.backend, h.now())
+		p.Routes = buildRoutes(ctx, h.backend, snap.Loops)
 	}
 	if req.view == "memory" && !req.metaOnly {
 		p.Memory = buildMemory(ctx, h.backend, req.memory, h.now())
@@ -271,6 +273,21 @@ func (h *handler) write(w http.ResponseWriter, name string, p Page) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(out)
+}
+
+func (h *handler) loops(w http.ResponseWriter, r *http.Request) {
+	snap, err := h.read(r.Context())
+	if err != nil {
+		http.Error(w, "Studio could not read the loops.", http.StatusBadGateway)
+		return
+	}
+	out, err := json.Marshal(loopDirectory(snap.Loops))
+	if err != nil {
+		http.Error(w, "Studio could not list the loops.", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(out)
 }
 

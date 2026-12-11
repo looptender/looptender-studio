@@ -55,8 +55,8 @@
 {{if .Board.Loops}}{{template "loops-table" (dict "Label" "Loops and lanes" "Loops" .Board.Loops)}}{{else}}<p class="calm-line">No active loops.</p>{{end}}
 {{if .Board.Resting}}
 <details id="resting" class="resting">
-<summary>Inactive {{.Board.Inactive}} · archived {{.Board.Archived}}</summary>
-{{template "loops-table" (dict "Label" "Inactive and archived loops" "Loops" .Board.Resting)}}
+<summary>Retired {{len .Board.Resting}}</summary>
+{{template "loops-table" (dict "Label" "Retired loops" "Loops" .Board.Resting)}}
 </details>
 {{end}}
 </section>
