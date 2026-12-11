@@ -416,6 +416,23 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 	}
 }
 
+func TestAccountsMarkInUseAndNext(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	body := get(t, h, "/accounts").Body.String()
+	for _, want := range []string{`data-account-use="in_use">in use</span>`, `data-account-use="next">next</span>`, `data-provider-use="claude-code"><strong>Claude Code</strong> · In use: claude-a. Next in order: claude-b.`, `data-provider-use="codex"><strong>Codex</strong> · In use: unknown. Next: unknown.`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/accounts lacks %q", want)
+		}
+	}
+	if strings.Count(body, `data-account-use=`) != 2 {
+		t.Errorf("more than the two marked accounts carry a chip")
+	}
+	a, b := strings.Index(body, `data-account-id="acct-1"`), strings.Index(body, `data-account-id="acct-2"`)
+	if a < 0 || b < 0 || a > b {
+		t.Errorf("the person's order changed")
+	}
+}
+
 func TestAccountsSubscriptionSwitchingSwitch(t *testing.T) {
 	core := fixturecore.New(nil)
 	h := studio.New(core)
