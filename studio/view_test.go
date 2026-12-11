@@ -58,11 +58,11 @@ func TestAccountShowsHighestRateAndFirstWindowToRunOut(t *testing.T) {
 		window("5h", 64, 2*time.Hour, projectedBurn(9, 4*time.Hour, false)),
 		window("week", 38, 72*time.Hour, projectedBurn(1.2, 52*time.Hour, true)),
 	)
-	v := buildAccount(a, []string{"5h", "week"}, testNow, &noteSet{})
+	v := buildAccount(a, testNow, &noteSet{})
 	if v.Burn.Value != "9%/h" {
 		t.Errorf("burn = %q, want the highest rate 9%%/h", v.Burn.Value)
 	}
-	if v.RunsOut.Value != "2d · week" || v.RunsOut.Class != "strong" {
+	if v.RunsOut.Value != "2d · Week" || v.RunsOut.Class != "strong" {
 		t.Errorf("runs out = %+v, want the week window that runs out before reset", v.RunsOut)
 	}
 	if v.Resets.Value != "2h" {
@@ -72,7 +72,7 @@ func TestAccountShowsHighestRateAndFirstWindowToRunOut(t *testing.T) {
 
 func TestAccountThatOutlastsItsResetsIsCalm(t *testing.T) {
 	a := account(window("5h", 10, 2*time.Hour, projectedBurn(3, 30*time.Hour, false)))
-	v := buildAccount(a, []string{"5h"}, testNow, &noteSet{})
+	v := buildAccount(a, testNow, &noteSet{})
 	if v.RunsOut.Value != "after reset" || v.RunsOut.Class != "muted" {
 		t.Errorf("runs out = %+v, want a calm after reset", v.RunsOut)
 	}
@@ -80,7 +80,7 @@ func TestAccountThatOutlastsItsResetsIsCalm(t *testing.T) {
 
 func TestMissingReadingIsADashWithItsReasonInANote(t *testing.T) {
 	a := Account{Label: "grok-a", Provider: "grok-build", State: "unavailable", Text: "No usage reader for this provider yet.", Windows: []Window{}, Loops: []string{}}
-	v := buildAccount(a, []string{"5h", "week"}, testNow, &noteSet{})
+	v := buildAccount(a, testNow, &noteSet{})
 	for _, c := range v.Windows {
 		if c.Value != dash {
 			t.Errorf("window cell = %q, want a dash, never a zero", c.Value)
@@ -240,10 +240,10 @@ func TestUsageCardsKeepEveryAccount(t *testing.T) {
 	if len(b.Usage) != 2 {
 		t.Fatalf("usage cards %d, want 2", len(b.Usage))
 	}
-	if c := b.Usage[0]; !c.Reading || c.Bar.Width != 64 || c.Bar.Class != "attn" || c.Parts[0].Value != "64%" {
+	if c := b.Usage[0]; !c.Reading || c.Windows[0].Bar.Width != 64 || c.Windows[0].Bar.Class != "attn" || c.Windows[0].Value != "64%" || c.Windows[0].Label != "5h" || !c.Windows[1].Empty {
 		t.Errorf("card = %+v", c)
 	}
-	if c := b.Usage[1]; c.Reading || c.Label != "antigravity-a" {
+	if c := b.Usage[1]; c.Reading || c.Label != "antigravity-a" || len(c.Windows) != 2 || c.Windows[0].Label != "No reading" || !c.Windows[1].Empty {
 		t.Errorf("card = %+v, want no reading", c)
 	}
 	if got := b.NoReadingText(); got != "antigravity-a reports no usage reading yet." {
@@ -274,12 +274,12 @@ func TestEndedWindowIsMutedInsteadOfLiveLimit(t *testing.T) {
 		t.Errorf("ended window cell = %+v, want muted ended", c)
 	}
 	a := account(w)
-	v := buildAccount(a, []string{"5h"}, testNow, &noteSet{})
+	v := buildAccount(a, testNow, &noteSet{})
 	if v.RunsOut.Value != dash {
 		t.Errorf("ended window runs out = %+v, want dash", v.RunsOut)
 	}
-	card := usageCard(a)
-	if card.Bar.Class != "ended" || !card.Parts[0].Ended {
+	card := usageCard(a, &noteSet{})
+	if card.Windows[0].Bar.Class != "ended" || !card.Windows[0].Ended {
 		t.Errorf("ended usage card = %+v, want ended bar and part", card)
 	}
 }
@@ -290,7 +290,7 @@ func TestAccountSurfacesFailedRefreshOnRow(t *testing.T) {
 	a.CanReauth = true
 	a.FailedRefreshAt = ptr(testNow.Add(-2 * time.Hour))
 	a.FailedRefreshText = "Login expired."
-	v := buildAccount(a, []string{"5h"}, testNow, &noteSet{})
+	v := buildAccount(a, testNow, &noteSet{})
 	if v.RefreshWarning != "Login expired. · 2h ago" {
 		t.Errorf("refresh warning = %q, want Login expired. · 2h ago", v.RefreshWarning)
 	}
@@ -298,21 +298,21 @@ func TestAccountSurfacesFailedRefreshOnRow(t *testing.T) {
 		t.Errorf("expected NeedsReauth true for failed refresh with CanReauth")
 	}
 	a.CanReauth = false
-	if buildAccount(a, []string{"5h"}, testNow, &noteSet{}).NeedsReauth {
+	if buildAccount(a, testNow, &noteSet{}).NeedsReauth {
 		t.Errorf("expected NeedsReauth false when CanReauth is false")
 	}
 	stale := account(window("5h", 10, time.Hour, nil))
 	stale.ID = "acct-stale"
 	stale.CanReauth = true
 	stale.Freshness = "stale"
-	if !buildAccount(stale, []string{"5h"}, testNow, &noteSet{}).NeedsReauth {
+	if !buildAccount(stale, testNow, &noteSet{}).NeedsReauth {
 		t.Errorf("expected NeedsReauth true for stale freshness with CanReauth")
 	}
 	healthy := account(window("5h", 10, time.Hour, nil))
 	healthy.ID = "acct-ok"
 	healthy.CanReauth = true
 	healthy.Freshness = "fresh"
-	if buildAccount(healthy, []string{"5h"}, testNow, &noteSet{}).NeedsReauth {
+	if buildAccount(healthy, testNow, &noteSet{}).NeedsReauth {
 		t.Errorf("expected NeedsReauth false for healthy account")
 	}
 }
@@ -573,7 +573,7 @@ func TestStaleReadingIsFadedWithItsAgeAndNoVerdict(t *testing.T) {
 	a.Stale = true
 	a.FailedRefreshText = "The selected CLI context does not expose subscription quota."
 	a.Updates = &AccountUpdates{State: "not_running", Reason: "program_missing", Label: "program missing", Text: "The selected program is no longer there."}
-	v := buildAccount(a, []string{"week"}, testNow, &noteSet{})
+	v := buildAccount(a, testNow, &noteSet{})
 	if !v.Stale || v.Updating != "not updating · program missing" {
 		t.Fatalf("stale=%v updating=%q", v.Stale, v.Updating)
 	}
@@ -604,7 +604,7 @@ func TestNotUpdatingSelectionOffersReview(t *testing.T) {
 	a.ObservedAt = ptr(testNow.Add(-time.Minute))
 	a.Stale = true
 	a.Updates = &AccountUpdates{State: "not_running", Reason: "needs_review", Label: "review needed", Action: "review_selection"}
-	v := buildAccount(a, []string{"5h"}, testNow, &noteSet{})
+	v := buildAccount(a, testNow, &noteSet{})
 	if !v.NeedsReview || v.Updating != "not updating · review needed" {
 		t.Fatalf("needsReview=%v updating=%q", v.NeedsReview, v.Updating)
 	}
@@ -624,7 +624,7 @@ func TestNotUpdatingReasonOffersItsFix(t *testing.T) {
 		a.ObservedAt = ptr(testNow.Add(-time.Hour))
 		a.Stale = true
 		a.Updates = &AccountUpdates{State: "not_running", Reason: "r", Label: "r", Action: c.action}
-		v := buildAccount(a, []string{"week"}, testNow, &noteSet{})
+		v := buildAccount(a, testNow, &noteSet{})
 		if v.FixAction != c.action || v.FixLabel != c.label || v.FixTitle != c.title || v.NeedsReview {
 			t.Fatalf("%s: %+v", c.action, v)
 		}
@@ -635,7 +635,7 @@ func TestNotUpdatingReasonOffersItsFix(t *testing.T) {
 	a.ObservedAt = ptr(testNow.Add(-time.Hour))
 	a.Updates = &AccountUpdates{State: "not_running", Reason: "quota_unavailable", Label: "no quota", Text: "Usage updates not running.", Fix: "Sign in again with claude auth login."}
 	notes := &noteSet{}
-	v := buildAccount(a, []string{"week"}, testNow, notes)
+	v := buildAccount(a, testNow, notes)
 	if v.FixAction != "" || v.UpdatingNote == nil || !strings.Contains(v.UpdatingNote.Text, "Sign in again") {
 		t.Fatalf("fix text missing: %+v %+v", v, v.UpdatingNote)
 	}
@@ -645,16 +645,16 @@ func TestCurrentReadingKeepsItsVerdict(t *testing.T) {
 	a := account(window("week", 100, 42*time.Hour, &Burn{State: "exhausted"}))
 	a.ObservedAt = ptr(testNow.Add(-5 * time.Minute))
 	a.Updates = &AccountUpdates{State: "running"}
-	v := buildAccount(a, []string{"week"}, testNow, &noteSet{})
+	v := buildAccount(a, testNow, &noteSet{})
 	if v.Stale || v.Updating != "" || v.RunsOut.Value != "used up" || v.Windows[0].Class != "limit" {
 		t.Fatalf("current reading changed: %+v", v)
 	}
-	c := usageCard(a)
-	if c.Bar.Class == "stale" {
+	c := usageCard(a, &noteSet{})
+	if c.Windows[0].Bar.Class == "stale" {
 		t.Fatal("current usage card faded")
 	}
 	a.Stale = true
-	if c := usageCard(a); c.Bar.Class != "stale" || c.Parts[0].Class != "stale" {
+	if c := usageCard(a, &noteSet{}); c.Windows[0].Bar.Class != "stale" || c.Windows[0].Class != "stale" {
 		t.Fatalf("stale usage card = %+v", c)
 	}
 }
@@ -687,6 +687,45 @@ func TestUpdateCountsAddUpAndKeepUnknownApart(t *testing.T) {
 	b := buildBoard(Snapshot{Accounts: AccountsPart{Items: []Account{running, stopped, none, unknown, missing}}}, testNow, "")
 	if b.Updating != 1 || b.NotUpdating != 1 || b.CannotUpdate != 1 || b.UpdatesUnknown != 2 {
 		t.Fatalf("updating %d, not updating %d, can't update %d, unknown %d", b.Updating, b.NotUpdating, b.CannotUpdate, b.UpdatesUnknown)
+	}
+}
+
+func TestWindowsAreLabelledByWhatTheyAreTightestFirst(t *testing.T) {
+	a := account(
+		window("Other 5h", 0, 4*time.Hour, nil),
+		window("Gemini 5h", 99, 2*time.Hour, nil),
+		window("Gemini week", 41, 72*time.Hour, nil),
+		window("Other week", 7, 96*time.Hour, nil),
+	)
+	c := usageCard(a, &noteSet{})
+	if len(c.Windows) != 2 || c.Windows[0].Label != "Gemini 5h" || c.Windows[0].Value != "99%" || c.Windows[1].Label != "Gemini week" {
+		t.Fatalf("card = %+v, want Gemini 5h then Gemini week", c.Windows)
+	}
+	if c.Windows[0].Tip == nil || c.Windows[0].Tip.Text != "5-hour window for Gemini models" {
+		t.Errorf("tip = %+v", c.Windows[0].Tip)
+	}
+	v := buildAccount(a, testNow, &noteSet{})
+	if v.Windows[0].Label != "Tightest" || v.Windows[0].Name != "Gemini 5h" || v.Windows[1].Label != "Next" || v.Windows[1].Name != "Gemini week" {
+		t.Errorf("account columns = %+v", v.Windows)
+	}
+	for name, want := range map[string]string{
+		"5h":           "5-hour window",
+		"Week":         "Weekly window",
+		"Month":        "Monthly window",
+		"Other week":   "Weekly window for other models",
+		"Opus week":    "Weekly window for Opus models",
+		"primary":      "Primary window",
+		"daily_spend":  "Daily spend window",
+		"":             "Usage window",
+		"window":       "Window",
+		"Spend window": "Spend window",
+	} {
+		if got := windowPhrase(name); got != want {
+			t.Errorf("windowPhrase(%q) = %q, want %q", name, got, want)
+		}
+	}
+	if windowLabel("primary") != "Primary" {
+		t.Error("an older core's window name is not title-cased")
 	}
 }
 

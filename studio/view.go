@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type Note struct {
@@ -27,6 +29,8 @@ func (n *noteSet) note(parts ...string) *Note {
 
 type Cell struct {
 	Label string
+	Name  string
+	Tip   *Note
 	Value string
 	Class string
 	Note  *Note
@@ -75,9 +79,18 @@ type ActionView struct {
 type UsageCard struct {
 	Label    string
 	Provider string
-	Parts    []Cell
+	Windows  []UsageWindow
 	Reading  bool
-	Bar      Bar
+}
+
+type UsageWindow struct {
+	Label string
+	Tip   *Note
+	Value string
+	Class string
+	Ended bool
+	Empty bool
+	Bar   Bar
 }
 
 type AccountView struct {
@@ -257,18 +270,18 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 			b.Needs = append(b.Needs, n)
 		}
 	}
-	b.WindowNames = windowNames(snap.Accounts.Items)
+	b.WindowNames = accountWindowColumns
 	b.DefaultRouteOrder = snap.Accounts.DefaultRouteOrder
 	b.Switching = snap.Accounts.Switching
 	b.ProviderUse = snap.Accounts.Providers
 	totalAccounts := len(snap.Accounts.Items)
 	for i, a := range snap.Accounts.Items {
-		av := buildAccount(a, b.WindowNames, now, notes)
+		av := buildAccount(a, now, notes)
 		av.Rank = i + 1
 		av.CanMoveUp = i > 0
 		av.CanMoveDown = i+1 < totalAccounts
 		b.Accounts = append(b.Accounts, av)
-		b.Usage = append(b.Usage, usageCard(a))
+		b.Usage = append(b.Usage, usageCard(a, notes))
 		switch {
 		case a.Updates != nil && (a.Updates.State == "running" || a.Updates.State == "starting" || a.Updates.State == "retrying"):
 			b.Updating++
@@ -394,41 +407,118 @@ func providerName(a Account) string {
 	return firstNonEmpty(a.ProviderName, a.Provider)
 }
 
-func usageCard(a Account) UsageCard {
+const cardWindows = 2
+
+func usageCard(a Account, notes *noteSet) UsageCard {
 	c := UsageCard{Label: a.Label}
 	if p := providerName(a); !strings.EqualFold(p, a.Label) {
 		c.Provider = p
 	}
-	if a.State != "reported" {
-		return c
-	}
-	for i, w := range a.Windows {
-		if i == 2 {
-			break
-		}
-		cell := windowCell(w)
-		cell.Label = w.Name
-		c.Parts = append(c.Parts, cell)
-	}
-	c.Reading = len(c.Parts) > 0
-	if a.Stale {
-		for i := range c.Parts {
-			c.Parts[i].Class = "stale"
-		}
-	}
-	if len(a.Windows) > 0 && a.Windows[0].UsedPercent != nil {
-		if a.Stale {
-			c.Bar = Bar{Width: barWidth(*a.Windows[0].UsedPercent), Class: "stale"}
-		} else if a.Windows[0].Ended {
-			c.Bar = Bar{Width: barWidth(*a.Windows[0].UsedPercent), Class: "ended"}
-		} else {
-			c.Bar = Bar{Width: barWidth(*a.Windows[0].UsedPercent), Class: "good"}
-			if a.Warning != "" {
-				c.Bar.Class = "attn"
+	if a.State == "reported" {
+		for _, w := range tightestFirst(a.Windows) {
+			if len(c.Windows) == cardWindows {
+				break
 			}
+			cell := windowCell(w)
+			uw := UsageWindow{Label: windowLabel(w.Name), Tip: notes.note(windowPhrase(w.Name)), Value: cell.Value, Class: cell.Class, Ended: w.Ended}
+			if b := windowBar(w); b != nil {
+				uw.Bar = *b
+			}
+			if a.Warning != "" && len(c.Windows) == 0 && uw.Bar.Class == "good" {
+				uw.Bar.Class = "attn"
+			}
+			if a.Stale {
+				uw.Class = "stale"
+				uw.Bar.Class = "stale"
+			}
+			c.Windows = append(c.Windows, uw)
 		}
+	}
+	c.Reading = len(c.Windows) > 0
+	if !c.Reading {
+		c.Windows = append(c.Windows, UsageWindow{Label: "No reading", Value: dash, Class: "muted", Empty: true})
+	}
+	for len(c.Windows) < cardWindows {
+		c.Windows = append(c.Windows, UsageWindow{Empty: true})
 	}
 	return c
+}
+
+func tighter(a, b Window) bool {
+	if a.Ended != b.Ended {
+		return !a.Ended
+	}
+	ua, ub := -1.0, -1.0
+	if a.UsedPercent != nil {
+		ua = *a.UsedPercent
+	}
+	if b.UsedPercent != nil {
+		ub = *b.UsedPercent
+	}
+	if ua != ub {
+		return ua > ub
+	}
+	if (a.ResetsAt != nil) != (b.ResetsAt != nil) {
+		return a.ResetsAt != nil
+	}
+	return a.ResetsAt != nil && a.ResetsAt.Before(*b.ResetsAt)
+}
+
+func tightestFirst(ws []Window) []Window {
+	out := slices.Clone(ws)
+	slices.SortStableFunc(out, func(a, b Window) int {
+		switch {
+		case tighter(a, b):
+			return -1
+		case tighter(b, a):
+			return 1
+		}
+		return 0
+	})
+	return out
+}
+
+func windowLabel(name string) string {
+	name = strings.TrimSpace(strings.ReplaceAll(name, "_", " "))
+	if name == "" {
+		return "Window"
+	}
+	r, size := utf8.DecodeRuneInString(name)
+	return string(unicode.ToUpper(r)) + name[size:]
+}
+
+var windowKinds = map[string]string{"5h": "5-hour", "week": "weekly", "weekly": "weekly", "month": "monthly"}
+
+func windowPhrase(name string) string {
+	if strings.TrimSpace(strings.ReplaceAll(name, "_", " ")) == "" {
+		return "Usage window"
+	}
+	label := windowLabel(name)
+	parts := strings.Fields(label)
+	kind, ok := windowKinds[strings.ToLower(parts[len(parts)-1])]
+	if !ok {
+		if strings.EqualFold(parts[len(parts)-1], "window") {
+			return label
+		}
+		return label + " window"
+	}
+	phrase := windowLabel(kind) + " window"
+	switch family := strings.Join(parts[:len(parts)-1], " "); family {
+	case "":
+		return phrase
+	case "Other":
+		return phrase + " for other models"
+	case "Apps":
+		return phrase + " for OAuth apps"
+	default:
+		return phrase + " for " + family + " models"
+	}
+}
+
+func windowNoun(name string) string {
+	p := windowPhrase(name)
+	r, size := utf8.DecodeRuneInString(p)
+	return string(unicode.ToLower(r)) + p[size:]
 }
 
 func barWidth(p float64) int {
@@ -561,21 +651,9 @@ func buildNeed(n Need, now time.Time) NeedView {
 	return v
 }
 
-func windowNames(accounts []Account) []string {
-	var names []string
-	seen := map[string]bool{}
-	for _, a := range accounts {
-		for _, w := range a.Windows {
-			if !seen[w.Name] && len(names) < 3 {
-				seen[w.Name] = true
-				names = append(names, w.Name)
-			}
-		}
-	}
-	return names
-}
+var accountWindowColumns = []string{"Tightest", "Next"}
 
-func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet) AccountView {
+func buildAccount(a Account, now time.Time, notes *noteSet) AccountView {
 	v := AccountView{ID: a.ID, Label: a.Label, Provider: providerName(a), ReservePercent: clampReserve(a.ReservePercent)}
 	switch a.Use {
 	case "in_use":
@@ -609,7 +687,7 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 	}
 	v.Stale = a.Stale && a.State == "reported"
 	if a.State != "reported" {
-		for _, name := range windowNames {
+		for _, name := range accountWindowColumns {
 			v.Windows = append(v.Windows, labelled(name, withEmptyBar(muted)))
 		}
 		v.Resets, v.Burn, v.RunsOut = muted, muted, muted
@@ -617,19 +695,17 @@ func buildAccount(a Account, windowNames []string, now time.Time, notes *noteSet
 		v.Read = Cell{Value: "no reading", Class: "muted", Note: notes.note(a.Text)}
 		return v
 	}
-	byName := map[string]Window{}
-	for _, w := range a.Windows {
-		byName[w.Name] = w
-	}
+	sorted := tightestFirst(a.Windows)
 	var soonest *time.Time
-	for _, name := range windowNames {
-		w, ok := byName[name]
-		if !ok {
+	for i, name := range accountWindowColumns {
+		if i >= len(sorted) {
 			v.Windows = append(v.Windows, labelled(name, withEmptyBar(muted)))
 			continue
 		}
+		w := sorted[i]
 		cell := windowCell(w)
 		cell.Bar = windowBar(w)
+		cell.Name, cell.Tip = windowLabel(w.Name), notes.note(windowPhrase(w.Name))
 		if v.Stale {
 			cell = staleCell(cell, a.ObservedAt, now)
 		}
@@ -740,7 +816,7 @@ func windowCell(w Window) Cell {
 func burnCells(a Account, now time.Time, notes *noteSet) (Cell, Cell) {
 	burn := muted
 	if w, ok := highestRate(a); ok {
-		burn = Cell{Value: burnText(*w.Burn.PercentPerHour), Note: notes.note("Points of the "+w.Name+" window per hour, from recent readings.", w.Burn.Text)}
+		burn = Cell{Value: burnText(*w.Burn.PercentPerHour), Note: notes.note("Points per hour of the "+windowNoun(w.Name)+", from recent readings.", w.Burn.Text)}
 	} else if burnState(a, "stable") {
 		burn = Cell{Value: "0%/h", Class: "muted"}
 	} else if burnState(a, "not_enough_readings") {
@@ -748,11 +824,11 @@ func burnCells(a Account, now time.Time, notes *noteSet) (Cell, Cell) {
 	}
 	for _, w := range a.Windows {
 		if !w.Ended && w.Burn != nil && w.Burn.State == "exhausted" {
-			return burn, Cell{Value: "used up", Class: "limit", Note: notes.note("The "+w.Name+" window is used up.", w.Burn.Text)}
+			return burn, Cell{Value: "used up", Class: "limit", Note: notes.note("The "+windowNoun(w.Name)+" is used up.", w.Burn.Text)}
 		}
 	}
 	if w, ok := runsOutFirst(a); ok {
-		return burn, Cell{Value: until(now, *w.Burn.ExhaustsAt) + " · " + w.Name, Class: "strong", Note: notes.note("At this rate the " + w.Name + " window runs out before it resets.")}
+		return burn, Cell{Value: until(now, *w.Burn.ExhaustsAt) + " · " + windowLabel(w.Name), Class: "strong", Note: notes.note("At this rate the " + windowNoun(w.Name) + " runs out before it resets.")}
 	}
 	if _, ok := highestRate(a); ok {
 		return burn, Cell{Value: "after reset", Class: "muted"}
@@ -838,7 +914,7 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 		v.Account = Cell{Value: l.Account}
 		if a, ok := accounts[l.Account]; ok {
 			if w, ok := highestRate(a); ok {
-				v.Burn = Cell{Value: burnText(*w.Burn.PercentPerHour), Note: notes.note("Use of "+l.Account+"'s "+w.Name+" window per hour, by every loop on that account.", l.UsageBurn)}
+				v.Burn = Cell{Value: burnText(*w.Burn.PercentPerHour), Note: notes.note("Use of "+l.Account+"'s "+windowNoun(w.Name)+" per hour, by every loop on that account.", l.UsageBurn)}
 				if l.UsageBurn != "" {
 					v.Burn.Class = "strong"
 				}
