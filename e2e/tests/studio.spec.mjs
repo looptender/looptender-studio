@@ -2978,3 +2978,19 @@ test("the move list is a person's: not rendered for a non-person session or a re
   await expect(page.locator('body[data-person="false"]')).toHaveCount(1);
   await expect(page.locator(".loop-detail .ld-move-pick")).toHaveCount(0);
 });
+
+test("a first run says how to start a loop", async ({ page, request }, testInfo) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/empty");
+  await page.goto(studio);
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  const firstRun = page.locator("#first-run");
+  await expect(firstRun).toContainText("No loops yet.");
+  await expect(firstRun).toContainText("looptender init");
+  await expect(firstRun).toContainText("Add to Looptender");
+  await expect(page.locator("main")).toContainText("No accounts yet.");
+  await expect(page.locator("main")).not.toContainText("No active loops.");
+  await noViolations(page);
+  await shoot(page, testInfo, "first-run");
+  await request.post("/fixture/reset");
+});
