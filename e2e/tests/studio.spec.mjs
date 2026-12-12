@@ -2957,6 +2957,37 @@ test("move to another provider shows an unreadable provider and core's refusal, 
   await expect(page.locator(".loop-detail .ld-move-provider")).toHaveCount(0);
 });
 
+test("a person renews the threads a person's move may start through core's review", async ({ page, request }, testInfo) => {
+  await open(page, request, "?loop=k-api");
+  const detail = page.locator(".loop-detail");
+  const line = detail.locator("[data-person-moves]");
+  await expect(line).toContainText("3 of 3 threads a person's move may start are used.");
+  const renew = detail.getByRole("button", { name: "Renew person moves…" });
+  await expect(renew).toBeVisible();
+  await noViolations(page);
+  await shootPart(detail, testInfo, "person-moves-used");
+  await renew.click();
+  await expect(page.locator("#review-title")).toHaveText("Renew person moves for Example API · Coordinator?");
+  await expect(page.locator("#review-lines")).toContainText("back to 0 of 3; 3 are used now");
+  await expect(page.locator("#review-confirm")).toHaveText("Renew");
+  await shootPart(page.locator("#review"), testInfo, "person-moves-review");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#review")).toBeHidden();
+  await expect(page.locator("#toast")).toContainText("may start 3 more threads by a person's move.");
+  await expect(detail.locator("[data-person-moves]")).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: "Renew person moves…" })).toHaveCount(0);
+
+  await request.post("/fixture/person-moves?key=k-api&unreadable=true");
+  await expect(detail.locator("[data-person-moves]")).toContainText("can't be read");
+  await expect(detail.getByRole("button", { name: "Renew person moves…" })).toBeVisible();
+
+  await request.post("/fixture/person?value=false");
+  await page.goto(studio + "?loop=k-api");
+  await expect(page.locator('body[data-person="false"]')).toHaveCount(1);
+  await expect(page.locator(".loop-detail [data-person-moves]")).toBeVisible();
+  await expect(page.locator(".loop-detail .ld-move-renew")).toHaveCount(0);
+});
+
 test("the move menu and its review work from the keyboard", async ({ page, request }) => {
   await open(page, request, "?loop=k-api");
   const pick = page.locator(".loop-detail .ld-move-pick");

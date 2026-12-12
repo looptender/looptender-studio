@@ -2331,6 +2331,10 @@ body[data-mode="remote"] .drag-handle,
 body[data-mode="remote"] .reserve-slider,
 body[data-mode="remote"] .order-btn,
 body[data-mode="remote"] .ld-move-pick,
+body[data-mode="remote"] .ld-move-renew,
+body[data-person="false"] .ld-move-renew,
+body[data-changes="controls"] .ld-move-renew,
+body[data-changes="off"] .ld-move-renew,
 body[data-person="false"] .ld-move-pick,
 body[data-changes="controls"] .ld-move-pick,
 body[data-changes="off"] .ld-move-pick,
@@ -5439,6 +5443,10 @@ table.accounts tbody tr:hover .ghost-refresh,
 .ld-move-mode {
   color: var(--muted);
   font-size: 13px;
+}
+
+.ld-move-renew {
+  align-self: flex-start;
 }
 
 .ld-move-form {

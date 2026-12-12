@@ -393,6 +393,7 @@ const reviewActionTitles = {
   follow_standard: "Follow default order",
   move: "Move",
   move_to: "Move",
+  renew_person_moves: "Renew person moves for",
 };
 
 function reviewParts() {

@@ -24,6 +24,7 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 | `POST /fixture/touch?key=k-site` | change a loop's control record, so an open review must be redone |
 | `POST /fixture/move-check?key=k-api&outcome=moved` | stand in for the loop's next check taking a waiting move: `moved`, `not_moved`, `held`, `failed` or `refused` |
 | `POST /fixture/move-block?key=k-api&reason=network_down` | make core refuse the next move review for a reason the snapshot did not show yet: `network_down` or `held` (an empty reason clears it) |
+| `POST /fixture/person-moves?key=k-api&used=3&unreadable=false` | set a loop's count of threads started by a person's move, or mark it unreadable, as core reports it |
 | `POST /fixture/move-to-unreadable?provider=codex` | make BB's model list for that provider unreadable, so Move to another provider shows it unavailable (`&value=false` clears it) |
 | `POST /fixture/move-drop?key=k-api&drop=expired` | mark the waiting move as one the next check will drop: `expired`, `stopped`, `held` or `inactive` |
 | `POST /fixture/reauth-complete?attempt=<id>` | finish a pending Re-auth sign-in successfully |

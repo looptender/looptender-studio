@@ -1239,3 +1239,28 @@ func TestMoveToAnotherProviderListsChoicesAndConfirmsOnlyTheReviewedPick(t *test
 		t.Errorf("choices without a person: %+v", r)
 	}
 }
+
+func TestRenewPersonMovesIsAPersonsAndResetsTheCount(t *testing.T) {
+	c := New(nil)
+	body := json.RawMessage(`{"action":"renew_person_moves"}`)
+	p := change(t)(c.Prepare(ctx, "", "k-api", body, form(t, c)))
+	if p.Preview == nil || p.Preview.Confirm != "Renew" {
+		t.Fatalf("prepare = %+v", p)
+	}
+	if r := change(t)(c.Confirm(ctx, "", "k-api", body, p.Preview.Form)); r.Result.Outcome != "done" {
+		t.Fatalf("confirm = %+v", r.Result)
+	}
+	var s studio.Snapshot
+	_ = json.Unmarshal(valid(t, "snapshot")(c.Snapshot(ctx)), &s)
+	i := slices.IndexFunc(s.Loops, func(l studio.Loop) bool { return l.Key == "k-api" })
+	if pm := s.Loops[i].PersonMoves; pm == nil || pm.Used != 0 || pm.Renewals != 1 {
+		t.Errorf("after renewal = %+v", pm)
+	}
+	c.SetPerson(false)
+	if r := change(t)(c.Prepare(ctx, "", "k-api", body, form(t, c))); r.Result == nil || r.Result.Outcome != "refused" {
+		t.Errorf("renewal without a person: %+v", r)
+	}
+	if _, err := c.Prepare(ctx, "", "k-api", json.RawMessage(`{"action":"renew_person_moves","used":0}`), form(t, c)); err == nil {
+		t.Error("an unknown field was accepted")
+	}
+}

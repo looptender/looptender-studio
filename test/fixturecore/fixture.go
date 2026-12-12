@@ -216,7 +216,8 @@ func (c *Core) Reset() {
 			Key: "k-api", Name: "Example API · Coordinator", InternalName: "example-api", Project: "example-api", NameSource: "display_name", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
 			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-opus-5-5", CheckedAt: at(now.Add(-time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, RouteMode: "standard", RouteCan: []string{"own"}, Sends: &studio.Sends{Used: 59, Max: 200}, Account: "claude-a",
-			MoveTo: []studio.MoveTarget{{ID: "claude-in-place", Mode: "in_place"}, {ID: "codex-headless", Mode: "own_session"}},
+			MoveTo:      []studio.MoveTarget{{ID: "claude-in-place", Mode: "in_place"}, {ID: "codex-headless", Mode: "own_session"}},
+			PersonMoves: &studio.PersonMoves{Used: 3, Max: 3},
 			Limits: []studio.LoopLimit{
 				{Label: "Send allowance", Phrase: "59 of 200 used", Used: i64(59), Max: i64(200), Effect: "Stops sending when reached."},
 				{Label: "Context handoff threshold", Phrase: "110k of 160k tokens", Used: i64(110000), Max: i64(160000)},
@@ -251,6 +252,7 @@ func (c *Core) Reset() {
 			Can: []string{"pause", "stop"}, RouteMode: "own", RouteCan: []string{"follow_standard"}, Sends: &studio.Sends{Used: 186, Max: 200}, Account: "claude-a",
 			MoveTo:         []studio.MoveTarget{{ID: "codex-headless", Mode: "own_session"}},
 			MoveToProvider: true,
+			PersonMoves:    &studio.PersonMoves{Used: 1, Max: 3},
 			MoveOutcome:    &studio.MoveOutcome{Route: "codex-headless", Outcome: "refused", Reason: "network_down", Text: "The network was down, so the move was dropped.", At: now.Add(-12 * time.Minute)},
 			Lanes:          noLanes,
 		},
@@ -464,6 +466,9 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 		if form != c.form {
 			return nil, &Refusal{Status: http.StatusForbidden, Text: "The form value does not belong to this session."}
 		}
+		if req.Action == "renew_person_moves" {
+			return c.prepareRenew(key)
+		}
 		return c.prepareMoveTo(key, req)
 	}
 	action, route, err := parseAction(body)
@@ -616,7 +621,7 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 		if err != nil {
 			return nil, err
 		}
-		if req.Action != "move_to" {
+		if req.Action == "move_to_options" {
 			return nil, &Refusal{Status: http.StatusBadRequest, Text: "Choices are read with prepare only."}
 		}
 		c.mu.Lock()
@@ -626,7 +631,12 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 			c.mu.Unlock()
 			return refused("review_again", "This review was already used or has expired.", true)
 		}
-		out, err := c.confirmMoveTo(key, req, p)
+		var out json.RawMessage
+		if req.Action == "renew_person_moves" {
+			out, err = c.confirmRenew(key, p)
+		} else {
+			out, err = c.confirmMoveTo(key, req, p)
+		}
 		c.mu.Unlock()
 		if err == nil {
 			c.broadcast()

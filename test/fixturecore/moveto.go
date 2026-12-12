@@ -3,6 +3,7 @@ package fixturecore
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -27,7 +28,7 @@ func isMoveTo(body json.RawMessage) (studio.ActionRequest, bool, error) {
 	var peek struct {
 		Action string `json:"action"`
 	}
-	if json.Unmarshal(body, &peek) != nil || (peek.Action != "move_to" && peek.Action != "move_to_options") {
+	if json.Unmarshal(body, &peek) != nil || (peek.Action != "move_to" && peek.Action != "move_to_options" && peek.Action != "renew_person_moves") {
 		return studio.ActionRequest{}, false, nil
 	}
 	var req studio.ActionRequest
@@ -36,7 +37,7 @@ func isMoveTo(body json.RawMessage) (studio.ActionRequest, bool, error) {
 	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF || req.Route != "" {
 		return req, true, &Refusal{Status: http.StatusBadRequest, Text: "The body is not a move."}
 	}
-	if req.Action == "move_to_options" {
+	if req.Action == "move_to_options" || req.Action == "renew_person_moves" {
 		if req.Provider != "" || req.Model != "" || req.Reasoning != "" || req.PermissionMode != "" {
 			return req, true, &Refusal{Status: http.StatusBadRequest, Text: "The body is not a move."}
 		}
@@ -120,6 +121,9 @@ func (c *Core) prepareMoveTo(key string, req studio.ActionRequest) ([]byte, erro
 	if _, why := moveToModel(req); why != "" {
 		return refused("refused", why, false)
 	}
+	if p := loop.PersonMoves; p != nil && p.Used >= p.Max {
+		return refused("refused", "The route move-"+req.Provider+"-example starts a new BB thread and this loop has started its maximum by a person's move; a person renews that in Looptender Studio; nothing moved. Nothing was asked.", false)
+	}
 	route := "move-" + req.Provider + "-example"
 	effort := req.Reasoning
 	if effort == "" {
@@ -130,7 +134,7 @@ func (c *Core) prepareMoveTo(key string, req studio.ActionRequest) ([]byte, erro
 		{{T: "Automatic handoff settings are unchanged. If this loop already hands off on its own, it may later hand off to this route too, within its limit on threads it starts by itself."}},
 		{{T: "Moves from " + c.moveCurrent(key) + " to " + route + " on the loop's next check, at most once."}},
 		{{T: "Starts the new thread in the same BB project and environment as the thread it continues. Its first message is the loop's handoff brief, written by Looptender; nobody types anything."}},
-		{{T: "A person's move does not count toward the 3 threads this loop may start by itself. It still waits at least an hour after the last new thread, and an unknown outcome holds the loop for you and is never retried."}},
+		{{T: personThreadsLine(loop) + " It still waits at least an hour after the last new thread, and an unknown outcome holds the loop for you and is never retried."}},
 		{{T: "The thread it leaves is not stopped, archived or messaged. Its lanes move to the new thread, and the new thread owns the loop."}},
 	}
 	replaces := ""
@@ -189,4 +193,82 @@ func (c *Core) SetMoveToUnreadable(provider string, unreadable bool) {
 	} else {
 		delete(c.moveToUnreadable, provider)
 	}
+}
+
+func personThreadsLine(loop *studio.Loop) string {
+	used, max := 0, 3
+	if p := loop.PersonMoves; p != nil {
+		used, max = p.Used, p.Max
+	}
+	return "A person's move does not count toward the 3 threads this loop may start by itself. It counts toward its own limit of " + strconv.Itoa(max) + " threads started by a person's move (" + strconv.Itoa(used) + " used), which only a person renews in Studio."
+}
+
+func (c *Core) prepareRenew(key string) ([]byte, error) {
+	i := c.loopIndex(key)
+	if i < 0 {
+		return nil, &Refusal{Status: http.StatusNotFound, Text: "No such loop."}
+	}
+	if !c.person || c.changes != "all" {
+		return refused("refused", "Only a person's local Studio session can renew the threads a person's move may start. Nothing was asked.", false)
+	}
+	loop := &c.loops[i]
+	p := loop.PersonMoves
+	if p == nil {
+		return refused("refused", "This loop has no count of threads started by a person's move. Nothing was asked.", false)
+	}
+	first := "Sets the count of threads started by a person's move back to 0 of " + strconv.Itoa(p.Max) + "; " + strconv.Itoa(p.Used) + " are used now."
+	if p.Unreadable {
+		first = "The count of threads started by a person's move cannot be read, so moves that start a new BB thread are refused. Renewing replaces it with 0 of " + strconv.Itoa(p.Max) + "."
+	}
+	now := c.now().UTC()
+	c.nextForm++
+	token := "review-" + strconv.Itoa(c.nextForm)
+	c.pending[token] = pending{key: key, action: "renew_person_moves", revision: c.revisions[key], expires: now.Add(2 * time.Minute)}
+	return reply(studio.ChangeReply{Preview: &studio.Preview{
+		Action: "renew_person_moves",
+		Key:    key,
+		Title:  "Renew person moves for " + loop.InternalName + "?",
+		Lines: [][]studio.TextPart{
+			{{T: first}},
+			{{T: "Each later move is still reviewed by you, waits at least an hour after the last new thread, and holds the loop for you on an unknown outcome."}},
+			{{T: "Threads the loop starts by itself are counted apart and are not changed."}},
+		},
+		Confirm:   "Renew",
+		Form:      token,
+		ExpiresAt: now.Add(2 * time.Minute),
+	}})
+}
+
+func (c *Core) confirmRenew(key string, p pending) ([]byte, error) {
+	if p.key != key || p.action != "renew_person_moves" || c.now().After(p.expires) {
+		return refused("review_again", "This review expired, was already used, or belongs to another page. Review again; nothing was asked.", true)
+	}
+	if !c.person || c.changes != "all" {
+		return refused("refused", "Only a person's local Studio session can renew the threads a person's move may start. Nothing was asked.", false)
+	}
+	i := c.loopIndex(key)
+	if i < 0 || c.loops[i].PersonMoves == nil {
+		return nil, &Refusal{Status: http.StatusNotFound, Text: "No such loop."}
+	}
+	if c.revisions[key] != p.revision {
+		return refused("review_again", "The count changed since this review. Review again; nothing was asked.", true)
+	}
+	c.revisions[key]++
+	loop := &c.loops[i]
+	loop.PersonMoves = &studio.PersonMoves{Used: 0, Max: loop.PersonMoves.Max, Renewals: loop.PersonMoves.Renewals + 1}
+	return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: loop.InternalName + " may start " + strconv.Itoa(loop.PersonMoves.Max) + " more threads by a person's move."}})
+}
+
+func (c *Core) SetPersonMoves(key string, used int, unreadable bool) error {
+	c.mu.Lock()
+	i := c.loopIndex(key)
+	if i < 0 || c.loops[i].PersonMoves == nil {
+		c.mu.Unlock()
+		return errors.New("no such loop")
+	}
+	c.loops[i].PersonMoves = &studio.PersonMoves{Used: used, Max: c.loops[i].PersonMoves.Max, Unreadable: unreadable}
+	c.revisions[key]++
+	c.mu.Unlock()
+	c.broadcast()
+	return nil
 }

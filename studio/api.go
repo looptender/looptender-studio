@@ -160,6 +160,7 @@ type Loop struct {
 	RouteCan       []string         `json:"routeCan,omitempty"`
 	MoveTo         []MoveTarget     `json:"moveTo,omitempty"`
 	MoveToProvider bool             `json:"moveToProvider,omitempty"`
+	PersonMoves    *PersonMoves     `json:"personMoves,omitempty"`
 	MoveWaiting    *MoveWaiting     `json:"moveWaiting,omitempty"`
 	MoveOutcome    *MoveOutcome     `json:"moveOutcome,omitempty"`
 	Sends          *Sends           `json:"sends,omitempty"`
@@ -289,6 +290,13 @@ type ActionRequest struct {
 	Model          string `json:"model,omitempty"`
 	Reasoning      string `json:"reasoning,omitempty"`
 	PermissionMode string `json:"permissionMode,omitempty"`
+}
+
+type PersonMoves struct {
+	Used       int  `json:"used"`
+	Max        int  `json:"max"`
+	Renewals   int  `json:"renewals,omitempty"`
+	Unreadable bool `json:"unreadable,omitempty"`
 }
 
 type MoveChoice struct {
