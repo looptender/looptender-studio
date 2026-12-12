@@ -71,7 +71,7 @@
 {{range .RouteActions}}<button type="button" class="btn quiet" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}
 </div>
 {{end}}
-{{if or .MoveTargets .MoveWaiting .MoveOutcome}}
+{{if or .MoveTargets .MoveWaiting .MoveOutcome .MoveToProvider}}
 <div class="ld-move" data-loop-move>
 {{with .MoveWaiting}}<p class="ld-move-status" data-move-waiting{{if .Dropping}} data-move-dropping{{end}}>{{if .Dropping}}<span class="chip warn">Will be dropped</span>{{else}}<span class="chip">Waiting</span>{{end}}<span class="ld-move-text">{{with .Route}}Move to <span class="ld-move-route">{{.}}</span>: {{end}}{{.Text}} <span class="age">asked {{.Age}} ago</span></span></p>{{end}}
 {{with .MoveOutcome}}<p class="ld-move-status" data-move-outcome="{{.Outcome}}"><span class="chip {{.Class}}">{{.Label}}</span><span class="ld-move-text">{{with .Route}}Move to <span class="ld-move-route">{{.}}</span>: {{end}}{{.Text}} <span class="age">{{.Age}} ago</span></span></p>{{end}}
@@ -82,6 +82,14 @@
 <ul class="ld-move-list" aria-label="Routes {{.Name}} can move to">
 {{range .MoveTargets}}<li><button type="button" class="ld-move-target" data-action="move" data-key="{{$.Key}}" data-route="{{.ID}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}><span class="ld-move-route">{{.ID}}</span><span class="ld-move-mode">{{.ModeLabel}}</span></button></li>{{end}}
 </ul>
+</details>
+</template>
+{{end}}
+{{if .MoveToProvider}}
+<template data-move-pick>
+<details class="ld-move-pick ld-move-provider" id="ld-move-provider-{{.Key}}" data-move-provider="{{.Key}}">
+<summary class="btn quiet">Move to another provider…{{template "icon" "chevron"}}</summary>
+<div class="ld-move-form" data-move-choices data-key="{{.Key}}" data-loop="{{.Name}}"{{with .InternalName}} data-internal-name="{{.}}"{{end}} aria-live="polite"><p class="ld-move-note">Reading BB's models…</p></div>
 </details>
 </template>
 {{end}}

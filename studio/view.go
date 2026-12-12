@@ -175,6 +175,7 @@ type LoopView struct {
 	RouteModeLabel string
 	RouteActions   []ActionView
 	MoveTargets    []MoveTargetView
+	MoveToProvider bool
 	MoveWaiting    *MoveWaitingView
 	MoveOutcome    *MoveOutcomeView
 	Account        Cell
@@ -234,6 +235,7 @@ var moveOutcomeLabels = map[string][2]string{
 }
 
 func buildMove(v *LoopView, l Loop, now time.Time) {
+	v.MoveToProvider = l.MoveToProvider
 	for _, t := range l.MoveTo {
 		label, ok := moveModeLabels[t.Mode]
 		if !ok || t.ID == "" {

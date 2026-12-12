@@ -1196,3 +1196,46 @@ func TestWorkLanesThatNeedAPersonAreNeverQuiet(t *testing.T) {
 		t.Fatal("the fixture has no old lane that needs a person")
 	}
 }
+
+func TestMoveToAnotherProviderListsChoicesAndConfirmsOnlyTheReviewedPick(t *testing.T) {
+	c := New(nil)
+	opts := change(t)(c.Prepare(ctx, "", "k-docs", json.RawMessage(`{"action":"move_to_options"}`), form(t, c)))
+	if opts.MoveChoices == nil || opts.MoveChoices.Current.Provider != "claude-code" || len(opts.MoveChoices.Providers) != 2 {
+		t.Fatalf("choices = %+v", opts)
+	}
+	if r := change(t)(c.Prepare(ctx, "", "k-api", json.RawMessage(`{"action":"move_to_options"}`), form(t, c))); r.Result == nil || r.Result.Outcome != "refused" {
+		t.Errorf("a loop not offered move_to gave choices: %+v", r)
+	}
+	if r := change(t)(c.Prepare(ctx, "", "k-docs", json.RawMessage(`{"action":"move_to","provider":"claude-code","model":"claude-opus-5-5","reasoning":"high"}`), form(t, c))); r.Result == nil || !strings.Contains(r.Result.Text, "already on claude-code") {
+		t.Errorf("same provider: %+v", r)
+	}
+	if r := change(t)(c.Prepare(ctx, "", "k-docs", json.RawMessage(`{"action":"move_to","provider":"codex","model":"example-codex-model"}`), form(t, c))); r.Result == nil || !strings.Contains(r.Result.Text, "Pick an effort") {
+		t.Errorf("missing effort: %+v", r)
+	}
+	if _, err := c.Prepare(ctx, "", "k-docs", json.RawMessage(`{"action":"move_to","provider":"codex","model":"example-codex-model","effort":"high"}`), form(t, c)); err == nil {
+		t.Error("an unknown field was accepted")
+	}
+	pick := `{"action":"move_to","provider":"codex","model":"example-codex-model","reasoning":"high"}`
+	p := change(t)(c.Prepare(ctx, "", "k-docs", json.RawMessage(pick), form(t, c)))
+	if p.Preview == nil || p.Preview.Title != "Move example-docs to codex?" {
+		t.Fatalf("preview = %+v", p)
+	}
+	other := `{"action":"move_to","provider":"codex","model":"example-codex-model","reasoning":"low"}`
+	if r := change(t)(c.Confirm(ctx, "", "k-docs", json.RawMessage(other), p.Preview.Form)); r.Result.Outcome != "review_again" {
+		t.Errorf("a different pick confirmed: %+v", r.Result)
+	}
+	p = change(t)(c.Prepare(ctx, "", "k-docs", json.RawMessage(pick), form(t, c)))
+	if r := change(t)(c.Confirm(ctx, "", "k-docs", json.RawMessage(pick), p.Preview.Form)); r.Result.Outcome != "done" {
+		t.Fatalf("confirm: %+v", r.Result)
+	}
+	var s studio.Snapshot
+	_ = json.Unmarshal(valid(t, "snapshot")(c.Snapshot(ctx)), &s)
+	i := slices.IndexFunc(s.Loops, func(l studio.Loop) bool { return l.Key == "k-docs" })
+	if w := s.Loops[i].MoveWaiting; w == nil || w.Route != "move-codex-example" {
+		t.Errorf("waiting = %+v", w)
+	}
+	c.SetPerson(false)
+	if r := change(t)(c.Prepare(ctx, "", "k-docs", json.RawMessage(`{"action":"move_to_options"}`), form(t, c))); r.Result == nil || r.Result.Outcome != "refused" {
+		t.Errorf("choices without a person: %+v", r)
+	}
+}

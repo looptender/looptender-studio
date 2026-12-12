@@ -789,3 +789,13 @@ func TestLoopMoveShowsTargetsWaitingAndOutcomeFromCore(t *testing.T) {
 		t.Errorf("a waiting move without a route or with a drop: %+v", v.MoveWaiting)
 	}
 }
+
+func TestLoopMoveToProviderFollowsCore(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	if v := buildLoop(Loop{Key: "k-example", Name: "Example", MoveToProvider: true}, nil, nil, now, &noteSet{}); !v.MoveToProvider {
+		t.Error("core offers another provider but the view does not")
+	}
+	if v := buildLoop(Loop{Key: "k-example", Name: "Example"}, nil, nil, now, &noteSet{}); v.MoveToProvider {
+		t.Error("the view offers another provider core did not")
+	}
+}

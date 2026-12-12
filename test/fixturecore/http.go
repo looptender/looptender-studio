@@ -307,6 +307,8 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
+		case "move-to-unreadable":
+			c.SetMoveToUnreadable(r.URL.Query().Get("provider"), r.URL.Query().Get("value") != "false")
 		case "move-drop":
 			if err := c.DropMove(r.URL.Query().Get("key"), r.URL.Query().Get("drop")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)

@@ -41,12 +41,14 @@ type pending struct {
 	workNew       *pendingWorkNew
 	route         string
 	replaces      string
+	moveTo        *studio.ActionRequest
 }
 
 type Core struct {
 	mu                  sync.Mutex
 	moveRoutes          map[string]string
 	moveBlocked         map[string]string
+	moveToUnreadable    map[string]struct{}
 	now                 func() time.Time
 	person              bool
 	changes             string
@@ -127,6 +129,7 @@ func (c *Core) Reset() {
 	c.revisions = map[string]int{}
 	c.moveRoutes = map[string]string{}
 	c.moveBlocked = map[string]string{}
+	c.moveToUnreadable = map[string]struct{}{}
 	c.pending = map[string]pending{}
 	c.accounts = []studio.Account{
 		{
@@ -246,9 +249,10 @@ func (c *Core) Reset() {
 			Key: "k-docs", Name: "example-docs", InternalName: "example-docs", NameSource: "slug", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
 			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-4 * time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, RouteMode: "own", RouteCan: []string{"follow_standard"}, Sends: &studio.Sends{Used: 186, Max: 200}, Account: "claude-a",
-			MoveTo:      []studio.MoveTarget{{ID: "codex-headless", Mode: "own_session"}},
-			MoveOutcome: &studio.MoveOutcome{Route: "codex-headless", Outcome: "refused", Reason: "network_down", Text: "The network was down, so the move was dropped.", At: now.Add(-12 * time.Minute)},
-			Lanes:       noLanes,
+			MoveTo:         []studio.MoveTarget{{ID: "codex-headless", Mode: "own_session"}},
+			MoveToProvider: true,
+			MoveOutcome:    &studio.MoveOutcome{Route: "codex-headless", Outcome: "refused", Reason: "network_down", Text: "The network was down, so the move was dropped.", At: now.Add(-12 * time.Minute)},
+			Lanes:          noLanes,
 		},
 		{
 			Key: "k-site", Name: "example-site COORDINATOR", InternalName: "example-site-coordinator-2", Project: "example-site", NameSource: "display_name", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Its own thread asked for a person.",
@@ -451,6 +455,17 @@ var verbs = map[string]string{
 }
 
 func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMessage, form string) (json.RawMessage, error) {
+	if req, ok, err := isMoveTo(body); ok {
+		if err != nil {
+			return nil, err
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if form != c.form {
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "The form value does not belong to this session."}
+		}
+		return c.prepareMoveTo(key, req)
+	}
 	action, route, err := parseAction(body)
 	if err != nil {
 		return nil, err
@@ -597,6 +612,27 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 }
 
 func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMessage, form string) (json.RawMessage, error) {
+	if req, ok, err := isMoveTo(body); ok {
+		if err != nil {
+			return nil, err
+		}
+		if req.Action != "move_to" {
+			return nil, &Refusal{Status: http.StatusBadRequest, Text: "Choices are read with prepare only."}
+		}
+		c.mu.Lock()
+		p, found := c.pending[form]
+		delete(c.pending, form)
+		if !found {
+			c.mu.Unlock()
+			return refused("review_again", "This review was already used or has expired.", true)
+		}
+		out, err := c.confirmMoveTo(key, req, p)
+		c.mu.Unlock()
+		if err == nil {
+			c.broadcast()
+		}
+		return out, err
+	}
 	action, route, err := parseAction(body)
 	if err != nil {
 		return nil, err
