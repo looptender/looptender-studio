@@ -3037,14 +3037,14 @@ test("pause for me, wait for the turn, then continue in a terminal", async ({ pa
   await shootPart(detail, testInfo, "open-paused");
 });
 
-test("a Claude route offers the terminal, never Claude desktop, and flags first-run setup", async ({ page, request }, testInfo) => {
+test("a Claude route on its own config folder offers the terminal, not Claude desktop, and flags first-run setup", async ({ page, request }, testInfo) => {
   await open(page, request, "?loop=k-held");
   const detail = page.locator(".loop-detail");
   await detail.locator(".ld-open-pick summary").click();
   const desk = detail.locator('li[data-way="claude-desktop"]');
   await expect(desk).toHaveAttribute("data-withheld", "");
   await expect(desk.locator("button")).toHaveCount(0);
-  await expect(desk.locator(".ld-open-note").first()).toContainText("opened a different conversation");
+  await expect(desk.locator(".ld-open-note").first()).toContainText("its own CLAUDE_CONFIG_DIR");
   await expect(detail.locator('li[data-way="claude-code-terminal"] [data-open-setup]')).toContainText("first-run setup");
   await noViolations(page);
   await shootPart(detail, testInfo, "open-other-login");

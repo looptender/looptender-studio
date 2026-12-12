@@ -19,7 +19,7 @@ const (
 	openViewTurn   = "View only: a turn is running. Do not type in it until the loop is paused and the turn has ended."
 	openViewIdle   = "View only until the loop is paused: the loop may wake this session while you look."
 	openSetup      = "This Claude config folder has not been through Claude Code's first-run setup, so opening it shows that setup (theme and welcome screens) before the session. Finish it once; the login is not changed."
-	openOtherLogin = "Withheld: in a person's test on 2026-12-12, claude --desktop --resume opened a different conversation in Claude desktop, on the route's own config folder and again with the app signed in to the same account. Use the terminal command."
+	openOtherLogin = "Withheld: this route keeps its sessions in its own CLAUDE_CONFIG_DIR, and Claude desktop reads one config folder for the whole app. In a person's test on 2026-12-12 it opened a different conversation for such a session; a session in the default folder opened correctly. Use the terminal command."
 )
 
 var openWayIDs = []string{"claude-code-terminal", "claude-desktop", "codex-app", "codex-terminal", "antigravity-terminal", "grok-build-terminal"}
