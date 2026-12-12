@@ -1003,16 +1003,19 @@ for (const scheme of ["light", "dark"]) {
     await noViolations(page);
     await shoot(page, testInfo, `${scheme}-skills`);
     const routes = page.locator(".skill-routes .chip");
-    await expect(routes).toHaveText(["Routes 2, 4 3 · 2 differ", "Route 3 0 · 1 differ"]);
+    await expect(routes).toHaveText(["Routes 2, 4 3 skills · 2 differ", "Route 3 0 skills · 1 differ"]);
     await routes.first().click();
     await expect(page).toHaveURL(/skills\?route=2$/);
     await expect(page.locator(".skill-route-line")).toHaveText("Routes 2, 4 · 3 skills · 1 only here · 1 differ vs ~/.claude/skills");
     await expect(page.locator(".skill .skill-name")).toHaveText(["deploy", "pdf", "release-notes"]);
     await expect(page.locator('.skill[data-skill="deploy"] .chip').first()).toHaveText("Differs");
     await expect(page.locator('.skill[data-skill="release-notes"] .chip')).toHaveText("Only Here");
-    expect(await page.locator("main").innerText()).not.toMatch(/claude-second|accounts\//);
+    expect(await page.locator("main").innerText()).not.toMatch(/claude-second|accounts[/]/);
     await noViolations(page);
     await shoot(page, testInfo, `${scheme}-skills-route`);
+    await page.locator(".skill-routes .chip.current").click();
+    await expect(page).toHaveURL(/\/skills$/);
+    await expect(page.locator(".skill-route-line")).toHaveCount(0);
 
     await page.locator('.skill[data-skill="review"] a.skill-row').click();
     await expect(detail.locator("#skill-detail-title")).toHaveText("review");
@@ -1028,11 +1031,11 @@ for (const scheme of ["light", "dark"]) {
     await expect(page).toHaveURL(/skills\?filter=multiple$/);
     await expect(page.locator(".skill .skill-name")).toHaveText(["deploy", "pdf", "review"]);
     await page.locator('.skill[data-skill="pdf"] a.skill-row').click();
-    await expect(detail.locator(".skill-copy-folder")).toHaveText(["~/.claude/skills/synced/aaaaaaaa…", "~/.claude/skills/synced/bbbbbbbb…"]);
+    await expect(detail.locator(".skill-copy-folder")).toHaveText(["~/.claude/skills/synced/aaaaaaaa…", "~/.claude/skills/synced/bbbbbbbb…", "Routes 2, 4 · skills"]);
 
     await page.locator(".skills-filters a", { hasText: "All" }).click();
     await expect(page).toHaveURL(/\/skills$/);
-    await expect(page.locator(".skill .skill-name")).toHaveCount(5);
+    await expect(page.locator(".skill .skill-name")).toHaveCount(6);
     await page.locator("#skills-q").fill("agents/skills");
     await expect(page.locator(".skill:visible .skill-name")).toHaveText(["deploy"]);
   });

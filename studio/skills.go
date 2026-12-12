@@ -667,7 +667,7 @@ func skillRoutes(s Skills, q skillsQuery, notes *noteSet) []SkillRouteView {
 		}
 		key := strconv.Itoa(r.Routes[0].Rank)
 		rv := SkillRouteView{Key: key, Label: skillRouteName(r.Routes), Default: r.DefaultFolder, folder: r.Folder, marks: map[string]Cell{},
-			Current: q.route == key, Value: strconv.Itoa(r.Skills)}
+			Current: q.route == key, Value: plural(r.Skills, "skill")}
 		onlyHere, notHere, differ := 0, 0, 0
 		inRoute := func(in SkillInstallation) bool { return in.Scope == "route" && in.Folder == r.Folder }
 		inDefault := func(in SkillInstallation) bool { return in.Scope == "user" && in.Folder == r.DefaultFolder }

@@ -933,8 +933,8 @@ func TestSkillsRouteChipsShowWhatEachRouteLoads(t *testing.T) {
 	for _, want := range []string{
 		`aria-label="Skills each route loads"`,
 		`href="skills?route=2" data-nav title="Route 2: Claude Code example-large medium · Route 4: Claude Code example-small. Its login folder&#39;s skills/ replaces ~/.claude/skills. Routes 2, 4 · skills: 3 skills."`,
-		`Routes 2, 4 <b>3 · 2 differ</b>`,
-		`Route 3 <b>0 · 1 differ</b>`,
+		`Routes 2, 4 <b>3 skills · 2 differ</b>`,
+		`Route 3 <b>0 skills · 1 differ</b>`,
 		`Claude Code <b>5</b>`,
 	} {
 		if !strings.Contains(body, want) {
