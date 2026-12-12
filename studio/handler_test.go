@@ -932,7 +932,7 @@ func TestFirstRunSaysHowToStart(t *testing.T) {
 	core.Empty()
 	h := studio.New(core)
 	overview := get(t, h, "/").Body.String()
-	for _, want := range []string{"No loops yet.", "<code>looptender init</code>", "<b>Add to Looptender</b>", "No accounts yet.", "<code>looptender accounts connect</code>"} {
+	for _, want := range []string{"No loops yet.", "<code>looptender init</code>", "<b>Add to Looptender</b>", "<b>Start background supervision</b>", "No accounts yet.", "<code>looptender accounts connect</code>"} {
 		if !strings.Contains(overview, want) {
 			t.Errorf("overview lacks %q", want)
 		}

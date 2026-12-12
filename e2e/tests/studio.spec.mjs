@@ -2988,6 +2988,7 @@ test("a first run says how to start a loop", async ({ page, request }, testInfo)
   await expect(firstRun).toContainText("No loops yet.");
   await expect(firstRun).toContainText("looptender init");
   await expect(firstRun).toContainText("Add to Looptender");
+  await expect(firstRun).toContainText("Start background supervision");
   await expect(page.locator("main")).toContainText("No accounts yet.");
   await expect(page.locator("main")).not.toContainText("No active loops.");
   await noViolations(page);
