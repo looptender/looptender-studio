@@ -241,7 +241,7 @@ func TestEachSectionHasItsPage(t *testing.T) {
 		"/memory":              {"private · loopback", "Re-check codex-a", "Confirm on your device · nothing changed", "Recent decisions", "MEMORY.md"},
 		"/?loop=k-api":         {`class="loop-detail"`, "Wakes used <strong>59</strong> of 200", "it stops at the cap", `data-action="pause"`},
 		"/board?view=accounts": {`id="board-meta"`, "Runs out"},
-		"/skills":              {"5 skills · 3 in several folders · 1 differ · 1 broken link · 6 of 8 folders found", "2 Folders · Contents Differ", `<span class="nowrap">~/.claude/skills</span> · <span class="nowrap">~/.agents/skills</span>`, "example-app/.claude/skills", "Content hash sha256:3f2a9c0d41be, from SKILL.md only.", "Your Folder", "read-only"},
+		"/skills":              {"6 skills · 3 in several folders · 1 differ · 1 broken link · 8 of 10 folders found", "3 Folders · Contents Differ", `<span class="nowrap">~/.claude/skills</span> · <span class="nowrap">~/.agents/skills</span>`, "example-app/.claude/skills", "Content hash sha256:3f2a9c0d41be, from SKILL.md only.", "Your Folder", "read-only"},
 	}
 	for path, wants := range cases {
 		body := get(t, h, path).Body.String()
@@ -860,10 +860,10 @@ func TestSkillsHarnessChipsAndCopiesInOneFolderAreToldApart(t *testing.T) {
 		`Claude Code <b>5</b>`, `Gemini <b>missing</b>`, `Grok Build <b>missing</b>`, `Copilot <b>0</b>`,
 		"~/.claude/skills: 3 skills, skipped .trash",
 		"~/.copilot/skills: empty",
-		"6 of 8 folders found",
+		"8 of 10 folders found",
 		`<span class="skill-copy-folder mono">~/.claude/skills/synced/aaaaaaaa…</span>`,
 		`<span class="skill-copy-folder mono">~/.claude/skills/synced/bbbbbbbb…</span>`,
-		"In 2 folders · 1 harness",
+		"In 3 folders · 1 harness",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("skills page lacks %q", want)
@@ -924,5 +924,51 @@ func TestRoutesListLiveLoopsByTitleWithRetiredHidden(t *testing.T) {
 	}
 	if strings.Contains(body, `data-route-loop="k-old"`) || strings.Contains(body, "Loop: ") {
 		t.Error("routes page shows a retired loop or the old Loop: label")
+	}
+}
+
+func TestSkillsRouteChipsShowWhatEachRouteLoads(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	body := get(t, h, "/skills").Body.String()
+	for _, want := range []string{
+		`aria-label="Skills each route loads"`,
+		`href="skills?route=2" data-nav title="Route 2: Claude Code example-large medium · Route 4: Claude Code example-small. Its login folder&#39;s skills/ replaces ~/.claude/skills. Routes 2, 4 · skills: 3 skills."`,
+		`Routes 2, 4 <b>3 · 2 differ</b>`,
+		`Route 3 <b>0 · 1 differ</b>`,
+		`Claude Code <b>5</b>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("skills page lacks %q", want)
+		}
+	}
+	routed := get(t, h, "/skills?route=2").Body.String()
+	for _, want := range []string{
+		`<b>Routes 2, 4</b> · 3 skills · 1 only here · 1 differ vs ~/.claude/skills`,
+		`<span class="skill-name">deploy</span><span class="chip info">Differs</span>`,
+		`<span class="skill-name">release-notes</span><span class="chip info">Only Here</span>`,
+		`<input type="hidden" name="route" value="2">`,
+		`href="skills?route=2&amp;skill=pdf"`,
+		`aria-current="true">Routes 2, 4`,
+	} {
+		if !strings.Contains(routed, want) {
+			t.Errorf("route 2 lacks %q", want)
+		}
+	}
+	for _, gone := range []string{`data-skill="changelog-entry"`, `data-skill="review"`, `<span class="skill-name">pdf</span><span class="chip info">`} {
+		if strings.Contains(routed, gone) {
+			t.Errorf("route 2 shows %q", gone)
+		}
+	}
+	codex := get(t, h, "/skills?route=3").Body.String()
+	if !strings.Contains(codex, `<span class="skill-name">review</span><span class="chip muted">Not Loaded</span>`) || strings.Contains(codex, `data-skill="deploy"`) {
+		t.Errorf("route 3 does not show review as not loaded")
+	}
+	for _, bad := range []string{"claude-second", "codex-second", "accounts/", "Route Login Folder</span> · <span>/"} {
+		if strings.Contains(body+routed+codex, bad) {
+			t.Errorf("skills page shows %q", bad)
+		}
+	}
+	if !strings.Contains(get(t, h, "/skills?route=9").Body.String(), `data-skill="changelog-entry"`) {
+		t.Errorf("an unknown route hid skills")
 	}
 }

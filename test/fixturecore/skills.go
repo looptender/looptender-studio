@@ -20,6 +20,16 @@ func (c *Core) Skills(_ context.Context, identifiers bool) (json.RawMessage, err
 		at := now.Add(-modified)
 		return studio.SkillInstallation{Harness: harness, Scope: scope, Project: project, Folder: folder, Path: path(p), State: "observed", Description: description, Digest: digest, ModifiedAt: &at}
 	}
+	route := func(id string) string {
+		if identifiers {
+			return id
+		}
+		return ""
+	}
+	routed := func(folder, description, digest string, modified time.Duration) studio.SkillInstallation {
+		at := now.Add(-modified)
+		return studio.SkillInstallation{Harness: "Claude Code", Scope: "route", Folder: folder, Location: folder, State: "observed", Description: description, Digest: digest, ModifiedAt: &at}
+	}
 	synced := func(in studio.SkillInstallation, location string) studio.SkillInstallation {
 		in.Location = location
 		return in
@@ -39,6 +49,13 @@ func (c *Core) Skills(_ context.Context, identifiers bool) (json.RawMessage, err
 			{Harness: "Grok Build", Scope: "user", Folder: "~/.cursor/skills", Path: path("~/.cursor/skills"), State: "missing"},
 			{Harness: "Copilot", Scope: "user", Folder: "~/.copilot/skills", Path: path("~/.copilot/skills"), State: "observed"},
 			{Harness: "Claude Code", Scope: "project", Project: "example-app", Folder: "example-app/.claude/skills", Path: path("/work/example-app/.claude/skills"), State: "observed", Skills: 2},
+			{Harness: "Claude Code", Scope: "route", Folder: "Routes 2, 4 · skills", State: "observed", Skills: 3, DefaultFolder: "~/.claude/skills", Routes: []studio.SkillRoute{
+				{Rank: 2, ID: route("claude-second"), ProviderName: "Claude Code", Model: "example-large", Effort: "medium"},
+				{Rank: 4, ID: route("claude-second-small"), ProviderName: "Claude Code", Model: "example-small"},
+			}},
+			{Harness: "Codex", Scope: "route", Folder: "Route 3 · skills", State: "observed", DefaultFolder: "~/.codex/skills", Routes: []studio.SkillRoute{
+				{Rank: 3, ID: route("codex-second"), ProviderName: "Codex", Model: "example-codex"},
+			}},
 		},
 		Skills: []studio.SkillGroup{
 			{Name: "changelog-entry", NameDeclared: true, Installations: []studio.SkillInstallation{
@@ -47,6 +64,7 @@ func (c *Core) Skills(_ context.Context, identifiers bool) (json.RawMessage, err
 			{Name: "deploy", NameDeclared: true, Duplicate: true, Conflict: true, Installations: []studio.SkillInstallation{
 				install("Claude Code", "user", "", "~/.claude/skills", "~/.claude/skills/deploy/SKILL.md", deploy, "sha256:3f2a9c0d41be", 2*24*time.Hour),
 				install("Agents", "user", "", "~/.agents/skills", "~/.agents/skills/deploy/SKILL.md", deploy, "sha256:91c4e07a2d55", 40*24*time.Hour),
+				routed("Routes 2, 4 · skills", deploy, "sha256:91c4e07a2d55", 40*24*time.Hour),
 			}},
 			{Name: "old-release", NameDeclared: false, Broken: 1, Installations: []studio.SkillInstallation{
 				{Harness: "Antigravity", Scope: "user", Folder: "~/.gemini/antigravity-cli/skills", Path: path("~/.gemini/antigravity-cli/skills/old-release"), State: "broken_link", LinkTarget: path("/archive/old-release")},
@@ -54,6 +72,10 @@ func (c *Core) Skills(_ context.Context, identifiers bool) (json.RawMessage, err
 			{Name: "pdf", NameDeclared: true, Duplicate: true, Installations: []studio.SkillInstallation{
 				synced(install("Claude Code", "user", "", "~/.claude/skills", "~/.claude/skills/synced/aaaaaaaa-1111-2222-3333-444444444444/pdf/SKILL.md", pdf, "sha256:0c7d2e9a5f13", 3*24*time.Hour), "~/.claude/skills/synced/aaaaaaaa…"),
 				synced(install("Claude Code", "user", "", "~/.claude/skills", "~/.claude/skills/synced/bbbbbbbb-1111-2222-3333-444444444444/pdf/SKILL.md", pdf, "sha256:0c7d2e9a5f13", 3*24*time.Hour), "~/.claude/skills/synced/bbbbbbbb…"),
+				routed("Routes 2, 4 · skills", pdf, "sha256:0c7d2e9a5f13", 3*24*time.Hour),
+			}},
+			{Name: "release-notes", NameDeclared: true, Installations: []studio.SkillInstallation{
+				routed("Routes 2, 4 · skills", "Draft release notes from merged example pull requests.", "sha256:7e1a4c9b03d2", 6*24*time.Hour),
 			}},
 			{Name: "review", NameDeclared: true, Duplicate: true, Installations: []studio.SkillInstallation{
 				install("Codex", "user", "", "~/.codex/skills", "~/.codex/skills/review/SKILL.md", review, "sha256:b81f60c2e7a3", 5*24*time.Hour),

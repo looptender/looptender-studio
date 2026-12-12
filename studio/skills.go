@@ -25,6 +25,8 @@ type Skills struct {
 	Roots         []SkillRoot  `json:"roots"`
 	Skills        []SkillGroup `json:"skills"`
 	Omitted       int          `json:"omitted"`
+
+	RouteFoldersOmitted int `json:"routeFoldersOmitted,omitempty"`
 }
 
 type SkillRoot struct {
@@ -37,6 +39,17 @@ type SkillRoot struct {
 	Skills  int      `json:"skills"`
 	Skipped []string `json:"skipped,omitempty"`
 	Stopped string   `json:"stoppedAt,omitempty"`
+
+	Routes        []SkillRoute `json:"routes,omitempty"`
+	DefaultFolder string       `json:"defaultFolder,omitempty"`
+}
+
+type SkillRoute struct {
+	Rank         int    `json:"rank"`
+	ID           string `json:"id,omitempty"`
+	ProviderName string `json:"providerName"`
+	Model        string `json:"model"`
+	Effort       string `json:"effort,omitempty"`
 }
 
 type SkillGroup struct {
@@ -65,6 +78,7 @@ type SkillInstallation struct {
 type skillsQuery struct {
 	filter string
 	query  string
+	route  string
 	skill  string
 }
 
@@ -76,8 +90,17 @@ func parseSkillsQuery(q url.Values) skillsQuery {
 	return skillsQuery{
 		filter: filter,
 		query:  cleanSkillsSearch(q.Get("q")),
+		route:  skillRouteKey(q.Get("route")),
 		skill:  strings.TrimSpace(q.Get("skill")),
 	}
+}
+
+func skillRouteKey(s string) string {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil || n < 1 || n > 999 {
+		return ""
+	}
+	return strconv.Itoa(n)
 }
 
 func cleanSkillsSearch(s string) string {
@@ -99,6 +122,10 @@ type SkillsView struct {
 	Incomplete bool
 	Unread     []string
 	Harnesses  []SkillHarnessView
+	Routes     []SkillRouteView
+	Route      *SkillRouteView
+	RouteParam string
+	RoutesLeft int
 	Omitted    int
 	Filter     string
 	Query      string
@@ -115,6 +142,20 @@ type SkillHarnessView struct {
 	Value   string
 	Class   string
 	Note    *Note
+}
+
+type SkillRouteView struct {
+	Key     string
+	Label   string
+	Value   string
+	Class   string
+	Href    string
+	Current bool
+	Note    *Note
+	Summary string
+	Default string
+	folder  string
+	marks   map[string]Cell
 }
 
 type SkillFilterView struct {
@@ -144,6 +185,7 @@ type SkillGroupView struct {
 	Href         string
 	Selected     bool
 	SearchText   string
+	RouteMark    *Cell
 }
 
 type SkillCopyView struct {
@@ -160,13 +202,16 @@ type SkillCopyView struct {
 	Readable    bool
 }
 
-func skillsHref(filter, query, skill string) string {
+func skillsHref(filter, query, route, skill string) string {
 	params := url.Values{}
 	if filter != "" {
 		params.Set("filter", filter)
 	}
 	if query != "" {
 		params.Set("q", query)
+	}
+	if route != "" {
+		params.Set("route", route)
 	}
 	if skill != "" {
 		params.Set("skill", skill)
@@ -202,7 +247,21 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 		}
 	}
 	notes := &noteSet{next: 2000}
-	v.Harnesses = skillHarnesses(s.Roots, notes)
+	own := []SkillRoot{}
+	for _, r := range s.Roots {
+		if r.Scope != "route" {
+			own = append(own, r)
+		}
+	}
+	v.Harnesses = skillHarnesses(own, notes)
+	v.Routes = skillRoutes(s, q, notes)
+	v.RoutesLeft = s.RouteFoldersOmitted
+	for i := range v.Routes {
+		if v.Routes[i].Current {
+			v.Route = &v.Routes[i]
+			v.RouteParam = v.Routes[i].Key
+		}
+	}
 	found := 0
 	for _, r := range s.Roots {
 		if r.State != "missing" {
@@ -216,7 +275,12 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 	dup, differ, broken := 0, 0, 0
 	allGroups := make([]SkillGroupView, 0, len(s.Skills))
 	for _, g := range s.Skills {
-		gv := skillGroupView(g, q.filter, q.query, s.ReadAt, notes)
+		gv := skillGroupView(g, q.filter, q.query, v.RouteParam, s.ReadAt, notes)
+		if v.Route != nil {
+			if c, ok := v.Route.marks[g.Name]; ok {
+				gv.RouteMark = &c
+			}
+		}
 		if g.Duplicate {
 			dup++
 		}
@@ -230,9 +294,9 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 	}
 
 	v.Filters = []SkillFilterView{
-		{Key: "", Label: "All", Count: len(allGroups), Href: skillsHref("", q.query, ""), Current: q.filter == ""},
-		{Key: "differing", Label: "Differ", Count: differ, Href: skillsHref("differing", q.query, ""), Current: q.filter == "differing"},
-		{Key: "multiple", Label: "In Several Folders", Count: dup, Href: skillsHref("multiple", q.query, ""), Current: q.filter == "multiple"},
+		{Key: "", Label: "All", Count: len(allGroups), Href: skillsHref("", q.query, v.RouteParam, ""), Current: q.filter == ""},
+		{Key: "differing", Label: "Differ", Count: differ, Href: skillsHref("differing", q.query, v.RouteParam, ""), Current: q.filter == "differing"},
+		{Key: "multiple", Label: "In Several Folders", Count: dup, Href: skillsHref("multiple", q.query, v.RouteParam, ""), Current: q.filter == "multiple"},
 	}
 
 	needle := strings.ToLower(q.query)
@@ -244,6 +308,9 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 			continue
 		}
 		if needle != "" && !strings.Contains(gv.SearchText, needle) {
+			continue
+		}
+		if v.Route != nil && gv.RouteMark == nil {
 			continue
 		}
 		v.Groups = append(v.Groups, gv)
@@ -378,7 +445,7 @@ func skillHarnesses(roots []SkillRoot, notes *noteSet) []SkillHarnessView {
 	return out
 }
 
-func skillGroupView(g SkillGroup, filter, query string, now time.Time, notes *noteSet) SkillGroupView {
+func skillGroupView(g SkillGroup, filter, query, route string, now time.Time, notes *noteSet) SkillGroupView {
 	gv := SkillGroupView{
 		Name:      g.Name,
 		Unnamed:   !g.NameDeclared,
@@ -386,7 +453,7 @@ func skillGroupView(g SkillGroup, filter, query string, now time.Time, notes *no
 		Duplicate: g.Duplicate,
 		Conflict:  g.Conflict,
 		Broken:    g.Broken,
-		Href:      skillsHref(filter, query, g.Name),
+		Href:      skillsHref(filter, query, route, g.Name),
 	}
 	digests := map[string]int{}
 	for _, in := range g.Installations {
@@ -524,6 +591,9 @@ func skillScopeLabel(in SkillInstallation) string {
 	if in.Scope == "project" {
 		return "Project · " + firstNonEmpty(in.Project, "project")
 	}
+	if in.Scope == "route" {
+		return "Route Login Folder"
+	}
 	return "Your Folder"
 }
 
@@ -541,4 +611,119 @@ func skillState(state string) Cell {
 		return c
 	}
 	return Cell{Value: words(state), Class: "warn"}
+}
+
+func skillRouteName(routes []SkillRoute) string {
+	ranks := []string{}
+	for _, r := range routes {
+		ranks = append(ranks, strconv.Itoa(r.Rank))
+	}
+	if len(ranks) == 1 {
+		return "Route " + ranks[0]
+	}
+	return "Routes " + strings.Join(ranks, ", ")
+}
+
+func skillRouteModels(routes []SkillRoute) string {
+	parts := []string{}
+	for _, r := range routes {
+		p := "Route " + strconv.Itoa(r.Rank) + ": " + strings.TrimSpace(r.ProviderName+" "+r.Model+" "+r.Effort)
+		parts = append(parts, p)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func skillDigests(g SkillGroup, match func(SkillInstallation) bool) (map[string]bool, bool) {
+	digests := map[string]bool{}
+	found := false
+	for _, in := range g.Installations {
+		if match(in) {
+			found = true
+			if in.Digest != "" {
+				digests[in.Digest] = true
+			}
+		}
+	}
+	return digests, found
+}
+
+func sameDigests(a, b map[string]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k := range a {
+		if !b[k] {
+			return false
+		}
+	}
+	return true
+}
+
+func skillRoutes(s Skills, q skillsQuery, notes *noteSet) []SkillRouteView {
+	out := []SkillRouteView{}
+	for _, r := range s.Roots {
+		if r.Scope != "route" || len(r.Routes) == 0 {
+			continue
+		}
+		key := strconv.Itoa(r.Routes[0].Rank)
+		rv := SkillRouteView{Key: key, Label: skillRouteName(r.Routes), Default: r.DefaultFolder, folder: r.Folder, marks: map[string]Cell{},
+			Current: q.route == key, Value: strconv.Itoa(r.Skills)}
+		onlyHere, notHere, differ := 0, 0, 0
+		inRoute := func(in SkillInstallation) bool { return in.Scope == "route" && in.Folder == r.Folder }
+		inDefault := func(in SkillInstallation) bool { return in.Scope == "user" && in.Folder == r.DefaultFolder }
+		for _, g := range s.Skills {
+			here, okHere := skillDigests(g, inRoute)
+			there, okThere := skillDigests(g, inDefault)
+			switch {
+			case okHere && !okThere && r.DefaultFolder != "":
+				onlyHere++
+				rv.marks[g.Name] = Cell{Value: "Only Here", Class: "info"}
+			case okThere && !okHere:
+				notHere++
+				rv.marks[g.Name] = Cell{Value: "Not Loaded", Class: "muted"}
+			case okHere && okThere && !sameDigests(here, there):
+				differ++
+				rv.marks[g.Name] = Cell{Value: "Differs", Class: "info"}
+			case okHere:
+				rv.marks[g.Name] = Cell{}
+			}
+		}
+		changes := []string{}
+		if onlyHere > 0 {
+			changes = append(changes, strconv.Itoa(onlyHere)+" only here")
+		}
+		if notHere > 0 {
+			changes = append(changes, strconv.Itoa(notHere)+" not loaded")
+		}
+		if differ > 0 {
+			changes = append(changes, strconv.Itoa(differ)+" differ")
+		}
+		switch {
+		case r.State == "missing":
+			rv.Value, rv.Class = "missing", "muted"
+		case r.State != "observed":
+			rv.Value, rv.Class = rv.Value+" · partial", "warn"
+		case len(changes) > 0:
+			rv.Value += " · " + strconv.Itoa(onlyHere+notHere+differ) + " differ"
+			rv.Class = "info"
+		case r.Skills == 0:
+			rv.Class = "muted"
+		}
+		vs := "same as " + firstNonEmpty(r.DefaultFolder, "the default folder")
+		if len(changes) > 0 {
+			vs = strings.Join(changes, " · ") + " vs " + firstNonEmpty(r.DefaultFolder, "the default folder")
+		}
+		if r.State == "missing" {
+			vs = "no skills folder; loads no personal skills"
+		}
+		rv.Summary = plural(r.Skills, "skill") + " · " + vs
+		rv.Note = notes.note(skillRouteModels(r.Routes) + ". Its login folder's skills/ replaces " + firstNonEmpty(r.DefaultFolder, "the default folder") + ". " + skillRootDetail(r) + ".")
+		if rv.Current {
+			rv.Href = skillsHref(q.filter, q.query, "", "")
+		} else {
+			rv.Href = skillsHref(q.filter, q.query, key, "")
+		}
+		out = append(out, rv)
+	}
+	return out
 }
