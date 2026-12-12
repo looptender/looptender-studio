@@ -110,6 +110,7 @@ type AccountView struct {
 	CanReauth      bool
 	NeedsReauth    bool
 	DefaultLogin   bool
+	DefaultHeld    string
 	Windows        []Cell
 	Resets         Cell
 	Burn           Cell
@@ -736,6 +737,12 @@ func buildAccount(a Account, now time.Time, notes *noteSet) AccountView {
 	}
 	v.CanReauth = a.CanReauth
 	v.DefaultLogin = a.ID != "" && a.DefaultLogin
+	if v.DefaultLogin && a.DefaultLoginHeldAt != nil {
+		v.DefaultHeld = "The provider refused the default login " + a.DefaultLoginHeldAt.Local().Format("Jan 2 15:04") + ". Its sessions stay on their own login until a person lifts it with looptender router retry --account default-login --lift-restriction."
+		if a.DefaultLoginHeldUnsaved {
+			v.DefaultHeld += " Not saved yet: a router restart would forget it."
+		}
+	}
 	v.NeedsReauth = a.ID != "" && a.CanReauth && (a.FailedRefreshAt != nil || a.FailedRefreshText != "" || a.Freshness == "stale" || a.Freshness == "expired" || (a.Updates != nil && a.Updates.Action == "reauth"))
 	v.NeedsReview = a.ID != "" && a.Updates != nil && a.Updates.Action == "review_selection"
 	if a.ID != "" && a.Updates != nil {

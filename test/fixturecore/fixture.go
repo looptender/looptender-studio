@@ -1519,6 +1519,16 @@ func (c *Core) markDefaultLogin(id string) {
 	}
 }
 
+func (c *Core) SetDefaultLoginHeld(at *time.Time) {
+	c.mu.Lock()
+	for i := range c.accounts {
+		if c.accounts[i].DefaultLogin {
+			c.accounts[i].DefaultLoginHeldAt = at
+		}
+	}
+	c.mu.Unlock()
+}
+
 func (c *Core) SetDefaultLoginMarked(id string) {
 	c.mu.Lock()
 	c.markDefaultLogin(id)

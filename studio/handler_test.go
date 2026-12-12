@@ -617,6 +617,23 @@ func TestAccountsChangesAndClearsTheDefaultLoginMark(t *testing.T) {
 	}
 }
 
+func TestAccountsShowTheDefaultLoginsRefusalHold(t *testing.T) {
+	core := fixturecore.New(nil)
+	h := studio.New(core)
+	core.SetDefaultLoginMarked("acct-1")
+	if strings.Contains(get(t, h, "/accounts").Body.String(), "data-default-login-held") {
+		t.Fatal("a hold chip without a hold")
+	}
+	at := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	core.SetDefaultLoginHeld(&at)
+	body := get(t, h, "/accounts").Body.String()
+	for _, want := range []string{"data-default-login-held", "default login refused · held", "--account default-login --lift-restriction"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/accounts lacks %q", want)
+		}
+	}
+}
+
 func TestAccountsSwitchingOffersTheRoutersSetInTheDialog(t *testing.T) {
 	core := fixturecore.New(nil)
 	core.SetDefaultLoginOutsideSet(true)
