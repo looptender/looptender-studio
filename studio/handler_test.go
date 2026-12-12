@@ -627,7 +627,7 @@ func TestAccountsShowTheDefaultLoginsRefusalHold(t *testing.T) {
 	at := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
 	core.SetDefaultLoginHeld(&at)
 	body := get(t, h, "/accounts").Body.String()
-	for _, want := range []string{"data-default-login-held", "default login refused · held", "--account default-login --lift-restriction"} {
+	for _, want := range []string{"data-default-login-held", "default login refused · held", "--default-login --lift-restriction"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/accounts lacks %q", want)
 		}

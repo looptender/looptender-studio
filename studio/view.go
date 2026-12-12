@@ -738,7 +738,7 @@ func buildAccount(a Account, now time.Time, notes *noteSet) AccountView {
 	v.CanReauth = a.CanReauth
 	v.DefaultLogin = a.ID != "" && a.DefaultLogin
 	if v.DefaultLogin && a.DefaultLoginHeldAt != nil {
-		v.DefaultHeld = "The provider refused the default login " + a.DefaultLoginHeldAt.Local().Format("Jan 2 15:04") + ". Its sessions stay on their own login until a person lifts it with looptender router retry --account default-login --lift-restriction."
+		v.DefaultHeld = "The provider refused the default login " + a.DefaultLoginHeldAt.Local().Format("Jan 2 15:04") + ". Its sessions stay on their own login until a person lifts it with looptender router retry --default-login --lift-restriction."
 		if a.DefaultLoginHeldUnsaved {
 			v.DefaultHeld += " Not saved yet: a router restart would forget it."
 		}

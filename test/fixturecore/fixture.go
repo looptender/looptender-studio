@@ -939,6 +939,7 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 				{{T: "Stops treating " + from.Label + " as this computer's default Claude Code login (/home/example/.claude)."}},
 				{{T: "If switching is on, sessions on the default login stop switching until the default login is named again."}},
 				{{T: "Writes the lowest accounts-file schema the remaining accounts need. Reads no credential and signs nothing in."}},
+				{{T: "A provider refusal the router holds on the default login stays recorded, and applies again if an account is marked, until a person lifts it with `looptender router retry --default-login --lift-restriction`."}},
 			}
 			break
 		}
