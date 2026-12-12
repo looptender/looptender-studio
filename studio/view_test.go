@@ -791,37 +791,38 @@ func TestLoopMoveShowsTargetsWaitingAndOutcomeFromCore(t *testing.T) {
 }
 
 func TestLoopSessionShowsTurnIDAndOnlyLaunchableApps(t *testing.T) {
-	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
-	l := Loop{Key: "k-example", Name: "Example", Session: &Session{ID: "00000000-0000-4000-8000-0000000000aa", State: "saved", Turn: "running", Rule: "example rule", Ways: []OpenWay{
-		{ID: "codex-app", Label: "Codex app", Kind: "app", Use: "view", Allowed: true, Launch: true, DefaultLoginOnly: true, Note: "View only", Command: "open codex://threads/x", Doc: "https://example.com/a"},
-		{ID: "codex-terminal", Label: "Codex in a terminal", Kind: "terminal", Use: "continue", Allowed: false, Launch: true, Note: "A turn is running", Command: "codex resume x", Doc: "https://example.com/b"},
-		{ID: "claude-desktop", Label: "Claude desktop", Kind: "app", Use: "continue", Allowed: false, Launch: false, Doc: "https://example.com/c"},
+	l := Loop{Key: "k-example", Name: "Example"}
+	s := buildSession(Session{Key: "k-example", ID: "00000000-0000-4000-8000-0000000000aa", State: "saved", Turn: "not_running", Held: true, Hold: "paused", PersonOpen: true, Rule: "example rule", Ways: []OpenWay{
+		{ID: "codex-app", Label: "Codex app", Kind: "app", Allowed: true, Launch: true, DefaultLoginOnly: true, Tried: true, Evidence: "tried", Command: "open codex://threads/x", Doc: "https://example.com/a"},
+		{ID: "codex-terminal", Label: "Codex in a terminal", Kind: "terminal", Allowed: true, Launch: true, Evidence: "Documented", Command: "codex resume x", Doc: "https://example.com/b"},
+		{ID: "claude-desktop", Label: "Claude desktop", Kind: "app", Withheld: true, Command: "claude --desktop --resume x", Doc: "https://example.com/c"},
 		{ID: "", Label: "dropped"},
-	}}}
-	v := buildLoop(l, nil, nil, now, &noteSet{})
-	s := v.Session
-	if s == nil || s.TurnLabel != "Turn running" || s.ID != l.Session.ID || s.StateLabel != "" || !s.OfferPause || s.Rule != "example rule" || len(s.Ways) != 3 {
+	}}, l)
+	if s.TurnLabel != "No turn running" || s.ID == "" || !s.PersonOpen || !s.OfferHandBack || s.OfferPause || s.HoldLabel != "" || len(s.Ways) != 3 {
 		t.Fatalf("session = %+v", s)
 	}
-	if w := s.Ways[0]; !w.Launch || w.Withheld || w.UseLabel != "View" || !w.DefaultLoginOnly {
+	if w := s.Ways[0]; !w.Launch || !w.Copy || !w.Tried || w.KindLabel != "App" || !w.DefaultLoginOnly {
 		t.Errorf("app way = %+v", w)
 	}
-	if w := s.Ways[1]; w.Launch || !w.Withheld || w.UseLabel != "Continue" {
+	if w := s.Ways[1]; w.Launch || !w.Copy || w.Tried || w.KindLabel != "Terminal" {
 		t.Errorf("a terminal way is never launched by Studio: %+v", w)
 	}
-	if w := s.Ways[2]; w.Launch || !w.Withheld {
-		t.Errorf("a withheld app is launchable: %+v", w)
+	if w := s.Ways[2]; w.Launch || w.Copy || !w.Withheld || w.Command != "" {
+		t.Errorf("a withheld way keeps its command: %+v", w)
 	}
-	l.Session = &Session{State: "missing", Turn: "never_run", Paused: true, PersonOpen: true}
-	if v := buildLoop(l, nil, nil, now, &noteSet{}); v.Session == nil || v.Session.StateLabel != "No session saved yet" || v.Session.OfferPause || !v.Session.PersonOpen || v.Session.TurnLabel != "No turn yet" {
-		t.Errorf("no session yet = %+v", v.Session)
+	s = buildSession(Session{State: "missing", Turn: "never_run", CanPause: true, Ways: []OpenWay{{ID: "x", Label: "X", Kind: "terminal", Command: "codex resume x", Note: "Pause it first."}}}, l)
+	if w := s.Ways[0]; w.Command != "" || w.Copy || !w.Withheld {
+		t.Errorf("a way not allowed now shows a command to copy: %+v", w)
 	}
-	l.Session = &Session{State: "saved", Turn: "sideways"}
-	if v := buildLoop(l, nil, nil, now, &noteSet{}); v.Session.TurnLabel != "Turn unknown" || v.Session.StateLabel != "Session saved" {
-		t.Errorf("unknown turn or hidden ID = %+v", v.Session)
+	if s.StateLabel != "No session saved yet" || !s.OfferPause || s.OfferHandBack || s.TurnLabel != "No turn yet" {
+		t.Errorf("no session yet = %+v", s)
 	}
-	l.Session = nil
-	if v := buildLoop(l, nil, nil, now, &noteSet{}); v.Session != nil {
-		t.Error("a session was invented")
+	s = buildSession(Session{State: "saved", Turn: "sideways", Held: true, Hold: "awaiting user"}, l)
+	if s.TurnLabel != "Turn unknown" || s.StateLabel != "Session saved" || s.HoldLabel != "awaiting user" {
+		t.Errorf("unknown turn, hidden ID or another hold = %+v", s)
+	}
+	inactive := buildSession(Session{CanPause: true, PersonOpen: true, Ways: []OpenWay{{ID: "a", Label: "A", Kind: "app", Allowed: true, Launch: true}}}, Loop{Key: "k", Inactive: true})
+	if inactive.OfferPause || inactive.OfferHandBack || inactive.Ways[0].Launch {
+		t.Errorf("an inactive loop offers changes: %+v", inactive)
 	}
 }

@@ -1,6 +1,8 @@
 package fixturecore
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -12,65 +14,83 @@ import (
 
 const (
 	openSession    = "00000000-0000-4000-8000-0000000000aa"
-	openPersonOnly = "Only a person's local Studio session can open a loop's session or pause a loop for it. Nothing was changed."
+	openPersonNote = "A person has this loop's session open; Hand back in Studio or looptender open --hand-back returns it."
+	openPersonOnly = "Only a person's local Studio session can open a loop's session, pause a loop for it or hand it back. Nothing was changed."
 	openRule       = "Turns you take continue the same saved session, so the loop's next wake resumes it with them. If you start a new session or fork this one, the loop does not follow: it keeps resuming the saved ID."
-	openRunning    = "A turn is running now, so this way is withheld: it lets you type into the session. Wait for the turn to end, or view only."
-	openNotPaused  = "Pause the loop first, so it does not wake while you have the session open."
-	openViewTurn   = "View only: a turn is running. Do not type in it until the loop is paused and the turn has ended."
-	openViewIdle   = "View only until the loop is paused: the loop may wake this session while you look."
-	openSetup      = "This Claude config folder has not been through Claude Code's first-run setup, so opening it shows that setup (theme and welcome screens) before the session. Finish it once; the login is not changed."
-	openOtherLogin = "Withheld: this route keeps its sessions in its own CLAUDE_CONFIG_DIR, and Claude desktop reads one config folder for the whole app. In a person's test on 2026-12-12 it opened a different conversation for such a session; a session in the default folder opened correctly. Use the terminal command."
+	openRunning    = "A turn is running now, so this way is withheld: it lets you type into the session. Wait for the turn to end."
+	openNotHeld    = "Withheld until the loop is held, so it does not wake this session while you have it open. Pause it first."
+	openSetup      = "The first time this config folder is used in a terminal, Claude Code may show its first-run setup (theme and welcome screens) before the session. Finishing it does not change the login."
+	openOtherLogin = "Withheld: this session was saved under its own CLAUDE_CONFIG_DIR, and Claude desktop reads one config folder for the whole app. In a person's test on 2026-12-12 it opened a different conversation for such a session; a session in the default folder opened correctly. Use the terminal command."
+	openUntried    = "Documented by the provider; whether agy accepts the ACP session ID the loop saves has not been tried."
+	openTriedCodex = "A person opened a loop's saved session this way, on the default Codex home, on 2026-12-12. The app shows a message box, so it can continue the session."
 )
 
 var openWayIDs = []string{"claude-code-terminal", "claude-desktop", "codex-app", "codex-terminal", "antigravity-terminal", "grok-build-terminal"}
 
-func fixtureSession(kind, turn string, paused, personOpen bool) *studio.Session {
-	s := &studio.Session{ID: openSession, State: "saved", Turn: turn, Paused: paused, PersonOpen: personOpen, Rule: openRule}
+type fixtureOpen struct {
+	session  studio.Session
+	withheld map[string]string
+}
+
+func fixtureSession(key, kind, turn, hold string, personOpen bool) *fixtureOpen {
+	s := studio.Session{Key: key, ID: openSession, State: "saved", Turn: turn, Held: hold != "" || personOpen, Hold: hold, PersonOpen: personOpen, Rule: openRule}
+	if personOpen {
+		s.Hold = "paused"
+	}
+	s.CanPause = !s.Held
+	o := &fixtureOpen{withheld: map[string]string{}}
 	switch kind {
 	case "codex":
 		s.Provider = "codex"
 		s.Ways = []studio.OpenWay{
-			{ID: "codex-app", Label: "Codex app", Kind: "app", Use: "view", Command: "open codex://threads/" + openSession, DefaultLoginOnly: true, Doc: "https://learn.chatgpt.com/docs/reference/commands"},
-			{ID: "codex-terminal", Label: "Codex in a terminal", Kind: "terminal", Use: "continue", Command: "cd ~/work/example-batch && codex resume " + openSession, Doc: "https://learn.chatgpt.com/docs/developer-commands?surface=cli"},
+			{ID: "codex-app", Label: "Codex app", Kind: "app", Command: "open codex://threads/" + openSession, DefaultLoginOnly: true, Tried: true, Evidence: openTriedCodex, Doc: "https://learn.chatgpt.com/docs/reference/commands"},
+			{ID: "codex-terminal", Label: "Codex in a terminal", Kind: "terminal", Command: "cd ~/work/example-batch && env -u CODEX_HOME codex resume " + openSession, Evidence: "Documented by the provider; nobody has yet opened a loop's saved session this way.", Doc: "https://learn.chatgpt.com/docs/developer-commands?surface=cli"},
 		}
 	case "antigravity":
 		s.Provider = "antigravity"
 		s.Ways = []studio.OpenWay{
-			{ID: "antigravity-terminal", Label: "Antigravity CLI", Kind: "terminal", Use: "continue", Command: "cd ~/work/example-paused && agy --conversation " + openSession, Doc: "https://antigravity.google/docs/cli/reference/"},
+			{ID: "antigravity-terminal", Label: "Antigravity CLI", Kind: "terminal", Command: "cd ~/work/example-paused && agy --conversation " + openSession, Evidence: openUntried, Doc: "https://antigravity.google/docs/cli/reference/"},
 		}
-	case "claude-other-login":
+	case "claude-own-folder":
 		s.Provider = "claude-code"
 		s.Ways = []studio.OpenWay{
-			{ID: "claude-code-terminal", Label: "Claude Code in a terminal", Kind: "terminal", Use: "continue", Command: "cd ~/work/example-held && CLAUDE_CONFIG_DIR=~/accounts/example-b claude --resume " + openSession, Setup: openSetup, Doc: "https://code.claude.com/docs/en/sessions"},
-			{ID: "claude-desktop", Label: "Claude desktop", Kind: "app", Use: "continue", Command: "cd ~/work/example-held && claude --desktop --resume " + openSession, DefaultLoginOnly: true, Setup: openSetup, Doc: "https://code.claude.com/docs/en/desktop#coming-from-the-cli"},
+			{ID: "claude-code-terminal", Label: "Claude Code in a terminal", Kind: "terminal", Command: "cd ~/work/example-held && CLAUDE_CONFIG_DIR=~/accounts/example-b claude --resume " + openSession, Tried: true, Evidence: "A person resumed a loop's saved session this way, under the loop's own config folder, on 2026-12-12.", Setup: openSetup, Doc: "https://code.claude.com/docs/en/sessions"},
+			{ID: "claude-desktop", Label: "Claude desktop", Kind: "app", DefaultLoginOnly: true, Tried: true, Evidence: "A person opened a command-line session from the default config folder this way on 2026-12-12.", Doc: "https://code.claude.com/docs/en/desktop#coming-from-the-cli"},
 		}
+		o.withheld["claude-desktop"] = openOtherLogin
 	}
-	settleWays(s)
-	return s
+	o.session = s
+	o.settle()
+	return o
 }
 
-func settleWays(s *studio.Session) {
+func (o *fixtureOpen) settle() {
+	s := &o.session
 	for i := range s.Ways {
 		w := &s.Ways[i]
-		w.Allowed, w.Launch, w.Note = false, false, ""
+		w.Allowed, w.Launch, w.Note, w.Withheld = false, false, "", false
 		switch {
-		case w.ID == "claude-desktop":
-			w.Note = openOtherLogin
-		case w.Use == "view" && s.Turn == "running":
-			w.Allowed, w.Note = true, openViewTurn
-		case w.Use == "view" && !s.Paused:
-			w.Allowed, w.Note = true, openViewIdle
-		case w.Use == "view":
-			w.Allowed = true
+		case o.withheld[w.ID] != "":
+			w.Note, w.Withheld, w.Command = o.withheld[w.ID], true, ""
 		case s.Turn == "running":
 			w.Note = openRunning
-		case !s.Paused:
-			w.Note = openNotPaused
+		case !s.Held:
+			w.Note = openNotHeld
 		default:
 			w.Allowed = true
 		}
 		w.Launch = w.Allowed && w.Kind == "app"
 	}
+}
+
+func (c *Core) LoopSession(_ context.Context, key string) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	o := c.sessions[key]
+	if o == nil {
+		return json.RawMessage("null"), nil
+	}
+	return json.Marshal(o.session)
 }
 
 func (c *Core) prepareOpen(key, action, way string) ([]byte, error) {
@@ -82,25 +102,39 @@ func (c *Core) prepareOpen(key, action, way string) ([]byte, error) {
 		return refused("refused", openPersonOnly, false)
 	}
 	loop := c.loops[i]
-	s := loop.Session
-	if s == nil {
+	o := c.sessions[key]
+	if o == nil {
 		return refused("refused", "Looptender has no way to open a session of this agent. Nothing was opened.", false)
 	}
+	s := o.session
 	now := c.now().UTC()
 	c.nextForm++
 	token := "review-" + strconv.Itoa(c.nextForm)
 	c.pending[token] = pending{key: key, action: action, route: way, revision: c.revisions[key], expires: now.Add(2 * time.Minute)}
-	if action == "open_pause" {
-		if s.PersonOpen {
+	switch action {
+	case "open_pause":
+		if s.Held {
 			delete(c.pending, token)
-			return refused("refused", "This loop is already paused for a person. Nothing was changed.", false)
+			return refused("refused", "This loop is already "+s.Hold+", so nothing was changed. Open its session on that hold; lifting it is up to whoever set it.", false)
 		}
 		return reply(studio.ChangeReply{Preview: &studio.Preview{
-			Action: action, Key: key, Title: "Pause " + loop.InternalName + " to continue its session?", Confirm: "Pause", Form: token, ExpiresAt: now.Add(2 * time.Minute),
+			Action: action, Key: key, Title: "Pause " + loop.InternalName + " to open its session?", Confirm: "Pause", Form: token, ExpiresAt: now.Add(2 * time.Minute),
 			Lines: [][]studio.TextPart{
-				{{T: "Pauses " + loop.InternalName + " so it does not wake while you have its session open."}},
-				{{T: "A running turn is not stopped. Continuing is offered once it ends."}},
-				{{T: "This is an ordinary pause: resuming hands the session back, and only a person can resume."}},
+				{{T: "Pauses " + loop.InternalName + " with a note that you have its session open, so it does not wake meanwhile."}},
+				{{T: "A running turn is not stopped. Opening is offered once it ends."}},
+				{{T: "Hand back lifts only this pause. Any hold set while you have the session stays."}},
+			},
+		}})
+	case "open_hand_back":
+		if !s.PersonOpen {
+			delete(c.pending, token)
+			return refused("refused", "This loop is not paused for a person with its session open, so there is nothing to hand back. Nothing was changed.", false)
+		}
+		return reply(studio.ChangeReply{Preview: &studio.Preview{
+			Action: action, Key: key, Title: "Hand " + loop.InternalName + "'s session back?", Confirm: "Hand back", Form: token, ExpiresAt: now.Add(2 * time.Minute),
+			Lines: [][]studio.TextPart{
+				{{T: "Lifts the pause you added to open " + loop.InternalName + "'s session, so the loop can wake it again."}},
+				{{T: "Nothing else changes: a hold set while you had the session stays."}},
 			},
 		}})
 	}
@@ -118,12 +152,12 @@ func (c *Core) prepareOpen(key, action, way string) ([]byte, error) {
 		delete(c.pending, token)
 		return refused("refused", "Studio does not open a terminal; copy the command into one. Nothing was opened.", false)
 	}
-	lines := [][]studio.TextPart{{{T: "Opens " + loop.InternalName + "'s session in " + w.Label + " on this computer."}}}
+	lines := [][]studio.TextPart{{{T: "Opens " + loop.InternalName + "'s session in " + w.Label + " on this computer, where you can type into it."}}}
 	if w.DefaultLoginOnly {
-		lines = append(lines, []studio.TextPart{{T: "Default login only: the app opens sessions of the login it is signed in with."}})
+		lines = append(lines, []studio.TextPart{{T: "Default login only: the app reads the default config folder, which is where this session was saved."}})
 	}
-	if w.Note != "" {
-		lines = append(lines, []studio.TextPart{{T: w.Note}})
+	if s.PersonOpen {
+		lines = append(lines, []studio.TextPart{{T: "Hand the session back when you are done."}})
 	}
 	return reply(studio.ChangeReply{Preview: &studio.Preview{Action: action, Key: key, Title: "Open " + loop.InternalName + " in " + w.Label + "?", Lines: lines, Confirm: "Open", Form: token, ExpiresAt: now.Add(2 * time.Minute)}})
 }
@@ -140,20 +174,31 @@ func (c *Core) confirmOpen(key, way, action string, p pending) ([]byte, error) {
 		return nil, &Refusal{Status: http.StatusNotFound, Text: "No such loop."}
 	}
 	loop := &c.loops[i]
-	if loop.Session == nil {
+	o := c.sessions[key]
+	if o == nil {
 		return refused("refused", "Looptender has no way to open a session of this agent. Nothing was opened.", false)
 	}
-	if action == "open_pause" {
-		s := *loop.Session
-		s.Ways = slices.Clone(s.Ways)
-		s.Paused, s.PersonOpen = true, true
-		settleWays(&s)
-		loop.Session = &s
-		loop.State, loop.Phrase, loop.Reason, loop.Can = "paused", "Paused", "A person has this loop's session open; resume hands it back.", []string{"resume", "stop"}
+	switch action {
+	case "open_pause":
+		if o.session.Held {
+			return refused("refused", "This loop is already "+o.session.Hold+", so nothing was changed.", false)
+		}
+		o.session.Held, o.session.Hold, o.session.PersonOpen, o.session.CanPause = true, "paused", true, false
+		o.settle()
+		loop.State, loop.Phrase, loop.Reason, loop.Can = "paused", "Paused", openPersonNote, []string{"resume", "stop"}
 		c.revisions[key]++
-		return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: loop.InternalName + " is paused for you. Continuing is offered once no turn is running."}})
+		return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: loop.InternalName + " is paused for you. Opening is offered once no turn is running."}})
+	case "open_hand_back":
+		if !o.session.PersonOpen {
+			return refused("refused", "This loop is not paused for a person with its session open, so there is nothing to hand back. Nothing was changed.", false)
+		}
+		o.session.Held, o.session.Hold, o.session.PersonOpen, o.session.CanPause = false, "", false, true
+		o.settle()
+		loop.State, loop.Phrase, loop.Reason, loop.NeedsYou, loop.Can = "supervising", "Supervising", "Handed back by a person.", false, []string{"pause", "stop"}
+		c.revisions[key]++
+		return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: "Handed " + loop.InternalName + "'s session back; only your pause was lifted."}})
 	}
-	for _, w := range loop.Session.Ways {
+	for _, w := range o.session.Ways {
 		if w.ID == way && w.Launch {
 			c.opened = append(c.opened, key+"/"+way)
 			return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: "Opened " + loop.InternalName + "'s session in " + w.Label + "."}})
@@ -164,16 +209,13 @@ func (c *Core) confirmOpen(key, way, action string, p pending) ([]byte, error) {
 
 func (c *Core) EndTurn(key string) error {
 	c.mu.Lock()
-	i := c.loopIndex(key)
-	if i < 0 || c.loops[i].Session == nil {
+	o := c.sessions[key]
+	if o == nil {
 		c.mu.Unlock()
 		return errors.New("no session")
 	}
-	s := *c.loops[i].Session
-	s.Ways = slices.Clone(s.Ways)
-	s.Turn = "not_running"
-	settleWays(&s)
-	c.loops[i].Session = &s
+	o.session.Turn = "not_running"
+	o.settle()
 	c.revisions[key]++
 	c.mu.Unlock()
 	c.broadcast()

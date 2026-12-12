@@ -161,7 +161,6 @@ type Loop struct {
 	MoveTo         []MoveTarget     `json:"moveTo,omitempty"`
 	MoveWaiting    *MoveWaiting     `json:"moveWaiting,omitempty"`
 	MoveOutcome    *MoveOutcome     `json:"moveOutcome,omitempty"`
-	Session        *Session         `json:"session,omitempty"`
 	Sends          *Sends           `json:"sends,omitempty"`
 	Limits         []LoopLimit      `json:"limits,omitempty"`
 	BuildFreshness *BuildFreshness  `json:"buildFreshness,omitempty"`
@@ -288,12 +287,19 @@ type ActionRequest struct {
 	Way    string `json:"way,omitempty"`
 }
 
+type LoopSessionBackend interface {
+	LoopSession(ctx context.Context, key string) (json.RawMessage, error)
+}
+
 type Session struct {
+	Key         string    `json:"key"`
 	ID          string    `json:"id,omitempty"`
 	State       string    `json:"state"`
 	Turn        string    `json:"turn"`
-	Paused      bool      `json:"paused"`
+	Held        bool      `json:"held"`
+	Hold        string    `json:"hold,omitempty"`
 	PersonOpen  bool      `json:"personOpen"`
+	CanPause    bool      `json:"canPause"`
 	Provider    string    `json:"provider,omitempty"`
 	Unsupported string    `json:"unsupported,omitempty"`
 	Ways        []OpenWay `json:"ways,omitempty"`
@@ -304,10 +310,12 @@ type OpenWay struct {
 	ID               string `json:"id"`
 	Label            string `json:"label"`
 	Kind             string `json:"kind"`
-	Use              string `json:"use"`
 	Command          string `json:"command,omitempty"`
 	DefaultLoginOnly bool   `json:"defaultLoginOnly,omitempty"`
+	Tried            bool   `json:"tried"`
+	Evidence         string `json:"evidence"`
 	Allowed          bool   `json:"allowed"`
+	Withheld         bool   `json:"withheld,omitempty"`
 	Launch           bool   `json:"launch"`
 	Note             string `json:"note,omitempty"`
 	Setup            string `json:"setup,omitempty"`

@@ -1,6 +1,8 @@
 package studio
 
 import (
+	"context"
+	"encoding/json"
 	"math"
 	"net/url"
 	"slices"
@@ -253,17 +255,20 @@ func buildMove(v *LoopView, l Loop, now time.Time) {
 }
 
 type SessionView struct {
-	Key         string
-	Loop        string
-	ID          string
-	StateLabel  string
-	TurnLabel   string
-	TurnClass   string
-	PersonOpen  bool
-	OfferPause  bool
-	Unsupported string
-	Rule        string
-	Ways        []OpenWayView
+	Key           string
+	Loop          string
+	ID            string
+	StateLabel    string
+	TurnLabel     string
+	TurnClass     string
+	HoldLabel     string
+	PersonOpen    bool
+	OfferPause    bool
+	OfferHandBack bool
+	Unsupported   string
+	Unreadable    bool
+	Rule          string
+	Ways          []OpenWayView
 }
 
 type OpenWayView struct {
@@ -271,10 +276,13 @@ type OpenWayView struct {
 	Loop             string
 	ID               string
 	Label            string
-	UseLabel         string
+	KindLabel        string
 	Command          string
 	DefaultLoginOnly bool
+	Tried            bool
+	Evidence         string
 	Launch           bool
+	Copy             bool
 	Withheld         bool
 	Note             string
 	Setup            string
@@ -294,11 +302,37 @@ var sessionStateLabels = map[string]string{
 	"unavailable": "Saved session unreadable",
 }
 
-func buildSession(v *LoopView, l Loop) {
-	s := l.Session
-	if s == nil {
+func readLoopSession(ctx context.Context, b Backend, key string) (*Session, bool) {
+	sb, ok := b.(LoopSessionBackend)
+	if !ok {
+		return nil, true
+	}
+	raw, err := sb.LoopSession(ctx, key)
+	if err != nil {
+		return nil, false
+	}
+	var s *Session
+	if json.Unmarshal(raw, &s) != nil || (s != nil && s.Key != key) {
+		return nil, false
+	}
+	return s, true
+}
+
+func attachSession(ctx context.Context, b Backend, v *LoopView, l Loop) {
+	if v == nil || l.Archived {
 		return
 	}
+	s, ok := readLoopSession(ctx, b, l.Key)
+	if !ok {
+		v.Session = &SessionView{Key: l.Key, Loop: l.Name, Unreadable: true}
+		return
+	}
+	if s != nil {
+		v.Session = buildSession(*s, l)
+	}
+}
+
+func buildSession(s Session, l Loop) *SessionView {
 	turn, ok := sessionTurnLabels[s.Turn]
 	if !ok {
 		turn = sessionTurnLabels["unknown"]
@@ -307,18 +341,29 @@ func buildSession(v *LoopView, l Loop) {
 	if s.State == "saved" && s.ID == "" {
 		out.StateLabel = "Session saved"
 	}
+	if s.Held && !s.PersonOpen {
+		out.HoldLabel = strings.TrimSpace(s.Hold)
+	}
+	active := !l.Ignored && !l.Inactive
 	for _, w := range s.Ways {
 		if w.ID == "" || w.Label == "" {
 			continue
 		}
-		use := "Continue"
-		if w.Use == "view" {
-			use = "View"
+		kind := "Terminal"
+		if w.Kind == "app" {
+			kind = "App"
 		}
-		out.Ways = append(out.Ways, OpenWayView{Key: l.Key, Loop: l.Name, ID: w.ID, Label: w.Label, UseLabel: use, Command: w.Command, DefaultLoginOnly: w.DefaultLoginOnly, Launch: w.Launch && w.Allowed && w.Kind == "app", Withheld: !w.Allowed, Note: strings.TrimSpace(w.Note), Setup: strings.TrimSpace(w.Setup), Doc: w.Doc})
+		view := OpenWayView{Key: l.Key, Loop: l.Name, ID: w.ID, Label: w.Label, KindLabel: kind, DefaultLoginOnly: w.DefaultLoginOnly, Tried: w.Tried, Evidence: strings.TrimSpace(w.Evidence), Withheld: w.Withheld || !w.Allowed, Note: strings.TrimSpace(w.Note), Setup: strings.TrimSpace(w.Setup), Doc: w.Doc}
+		if w.Allowed && !w.Withheld {
+			view.Command = w.Command
+		}
+		view.Launch = w.Launch && w.Allowed && w.Kind == "app" && active
+		view.Copy = view.Command != ""
+		out.Ways = append(out.Ways, view)
 	}
-	out.OfferPause = len(out.Ways) > 0 && !s.Paused && !l.Ignored && !l.Inactive
-	v.Session = out
+	out.OfferPause = len(out.Ways) > 0 && s.CanPause && active
+	out.OfferHandBack = s.PersonOpen && active
+	return out
 }
 
 type Wakes struct {
@@ -1058,7 +1103,6 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 		v.Checked = Cell{Value: age(now, *l.CheckedAt)}
 	}
 	buildMove(&v, l, now)
-	buildSession(&v, l)
 	if l.Sends != nil {
 		v.Wakes = &Wakes{Used: l.Sends.Used, Max: l.Sends.Max, Note: notes.note(wakesHint)}
 		if nearWakeCap(l.Sends) {

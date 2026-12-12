@@ -48,6 +48,7 @@ type Core struct {
 	moveRoutes          map[string]string
 	moveBlocked         map[string]string
 	opened              []string
+	sessions            map[string]*fixtureOpen
 	now                 func() time.Time
 	person              bool
 	changes             string
@@ -129,6 +130,11 @@ func (c *Core) Reset() {
 	c.moveRoutes = map[string]string{}
 	c.moveBlocked = map[string]string{}
 	c.opened = nil
+	c.sessions = map[string]*fixtureOpen{
+		"k-held":   fixtureSession("k-held", "claude-own-folder", "not_running", "awaiting user", false),
+		"k-batch":  fixtureSession("k-batch", "codex", "running", "", false),
+		"k-paused": fixtureSession("k-paused", "antigravity", "not_running", "", true),
+	}
 	c.pending = map[string]pending{}
 	c.accounts = []studio.Account{
 		{
@@ -262,14 +268,12 @@ func (c *Core) Reset() {
 			Key: "k-held", Name: "Example held", InternalName: "example-held", NameSource: "display_name", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Held by a person.",
 			NeedsYou: true, Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-3 * time.Minute)), Supervisor: "not_asked",
 			Can: []string{"resume", "stop"}, RouteMode: "own", RouteCan: []string{"follow_standard"}, Account: "claude-b",
-			Session: fixtureSession("claude-other-login", "not_running", false, false),
-			Lanes:   noLanes,
+			Lanes: noLanes,
 		},
 		{
 			Key: "k-batch", Name: "Nightly report", InternalName: "example-batch", NameSource: "display_name", State: "waiting_on_limit", Phrase: "Waiting on a limit", Reason: "The provider reported a rate limit; the next try is scheduled.",
 			Provider: "codex", ProviderName: "Codex", CheckedAt: at(now.Add(-6 * time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, RouteMode: "standard", RouteCan: []string{"own"}, Sends: &studio.Sends{Used: 12, Max: 100}, Account: "codex-a",
-			Session: fixtureSession("codex", "running", false, false),
 			Lanes: studio.LanesPart{Availability: "partial", Usage: "not_reported", Omitted: 2, Items: []studio.Lane{
 				{Number: 1, State: "working", Phrase: "Working", Title: "nightly report"},
 			}},
@@ -278,7 +282,6 @@ func (c *Core) Reset() {
 			Key: "k-paused", Name: "Nightly report", InternalName: "example-paused", NameSource: "display_name", State: "paused", Phrase: "Paused", Reason: "Paused by a person.",
 			Provider: "antigravity", ProviderName: "Antigravity", CheckedAt: at(now.Add(-26 * time.Hour)), Supervisor: "answering",
 			Can: []string{"resume", "stop"}, RouteMode: "none",
-			Session: fixtureSession("antigravity", "not_running", true, true),
 			Lanes: studio.LanesPart{Availability: "stale", Usage: "not_reported", Items: []studio.Lane{
 				{Number: 1, State: "failed", Phrase: "Had failed", Title: "migrate the settings page", Reason: "Reported an error at the last check before this loop was held. It may have finished since."},
 				{Number: 2, State: "failed", Phrase: "Had failed", Title: "flaky test triage", Reason: "Reported an error at the last check before this loop was held. It may have finished since."},
@@ -414,6 +417,8 @@ func (c *Core) loopIndex(key string) int {
 	return slices.IndexFunc(c.loops, func(l studio.Loop) bool { return l.Key == key })
 }
 
+var openActions = map[string]bool{"open_session": true, "open_pause": true, "open_hand_back": true}
+
 func parseAction(body json.RawMessage) (string, string, error) {
 	var req studio.ActionRequest
 	if err := json.Unmarshal(body, &req); err != nil {
@@ -430,7 +435,7 @@ func parseAction(body json.RawMessage) (string, string, error) {
 			return "", "", &Refusal{Status: http.StatusBadRequest, Text: "refused"}
 		}
 		return req.Action, req.Way, nil
-	case "open_pause":
+	case "open_pause", "open_hand_back":
 		if req.Route != "" || req.Way != "" {
 			return "", "", &Refusal{Status: http.StatusBadRequest, Text: "refused"}
 		}
@@ -478,7 +483,7 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 	if action == "move" {
 		return c.prepareMove(key, route)
 	}
-	if action == "open_session" || action == "open_pause" {
+	if action == "open_session" || action == "open_pause" || action == "open_hand_back" {
 		return c.prepareOpen(key, action, route)
 	}
 	if key == "all" {
@@ -626,7 +631,7 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 		c.mu.Unlock()
 		return refused("review_again", "This review was already used or has expired.", true)
 	}
-	if action == "open_session" || action == "open_pause" || p.action == "open_session" || p.action == "open_pause" {
+	if openActions[action] || openActions[p.action] {
 		out, err := c.confirmOpen(key, route, action, p)
 		c.mu.Unlock()
 		if err == nil {

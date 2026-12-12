@@ -926,3 +926,30 @@ func TestRoutesListLiveLoopsByTitleWithRetiredHidden(t *testing.T) {
 		t.Error("routes page shows a retired loop or the old Loop: label")
 	}
 }
+
+type countingSessions struct {
+	*fixturecore.Core
+	reads []string
+}
+
+func (c *countingSessions) LoopSession(ctx context.Context, key string) (json.RawMessage, error) {
+	c.reads = append(c.reads, key)
+	return c.Core.LoopSession(ctx, key)
+}
+
+func TestTheSessionIsReadOnlyForAnOpenLoopDetail(t *testing.T) {
+	core := &countingSessions{Core: fixturecore.New(nil)}
+	h := studio.New(core)
+	for _, path := range []string{"/", "/work", "/accounts"} {
+		get(t, h, path)
+	}
+	if len(core.reads) != 0 {
+		t.Fatalf("read without an open detail: %v", core.reads)
+	}
+	if body := get(t, h, "/?loop=k-batch").Body.String(); !strings.Contains(body, "Turn running") {
+		t.Fatalf("detail lacks the session: %s", body)
+	}
+	if len(core.reads) != 1 || core.reads[0] != "k-batch" {
+		t.Fatalf("reads %v", core.reads)
+	}
+}
