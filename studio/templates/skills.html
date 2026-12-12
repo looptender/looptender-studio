@@ -17,9 +17,18 @@
 {{range $s.Harnesses}}<li><button type="button" class="chip {{.Class}}" popovertarget="{{.Note.ID}}" title="{{.Note.Text}}">{{.Harness}} <b>{{.Value}}</b></button><span id="{{.Note.ID}}" class="note-pop" popover>{{.Note.Text}}</span></li>{{end}}
 </ul>
 {{end}}
+{{if or $s.Routes $s.RoutesDown}}
+<ul class="skill-routes" aria-label="Skills each route loads">
+{{range $s.Routes}}<li><a class="chip {{.Class}}{{if .Current}} current{{end}}" href="{{.Href}}" data-nav title="{{.Note.Text}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}} <b>{{.Value}}</b></a>{{template "note" .Note}}</li>{{end}}
+{{with $s.RoutesDown}}<li><span class="chip warn" title="{{.Text}}">Route folders <b>unavailable</b></span>{{template "note" .}}</li>{{end}}
+</ul>
+{{end}}
+{{if $s.RoutesLeft}}<p class="footnote">{{$s.RoutesLeft}} more route login folders not read.</p>{{end}}
+{{with $s.Route}}<p class="skill-route-line" role="status"><b>{{.Label}}</b> · {{.Summary}}</p>{{end}}
 <div class="skills-toolbar">
 <form class="search skills-search" role="search" action="skills" method="get" data-skills-search-form>
 {{if $s.Filter}}<input type="hidden" name="filter" value="{{$s.Filter}}">{{end}}
+{{if $s.RouteParam}}<input type="hidden" name="route" value="{{$s.RouteParam}}">{{end}}
 <label for="skills-q" class="visually-hidden">Search skills</label>
 {{template "icon" "search"}}
 <input id="skills-q" name="q" type="search" value="{{$s.Query}}" placeholder="Filter by skill, folder or description…" autocomplete="off" data-skills-search>
@@ -37,7 +46,7 @@
 <li class="skill" data-skill="{{.Name}}" data-search="{{.SearchText}}">
 <a class="skill-row{{if .Selected}} selected{{end}}" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}>
 <span class="skill-row-top">
-<span class="skill-head"><span class="skill-name{{if .Unnamed}} muted{{end}}">{{.Name}}</span>{{range .Tags}}<span class="chip {{.Class}}">{{.Value}}</span>{{end}}</span>
+<span class="skill-head"><span class="skill-name{{if .Unnamed}} muted{{end}}">{{.Name}}</span>{{with .RouteMark}}{{if .Value}}<span class="chip {{.Class}}">{{.Value}}</span>{{end}}{{end}}{{range .Tags}}<span class="chip {{.Class}}">{{.Value}}</span>{{end}}</span>
 </span>
 {{if .Description}}<span class="skill-desc">{{.Description}}</span>{{end}}
 <span class="skill-where mono">{{range $i, $w := .Where}}{{if $i}} · {{end}}<span class="nowrap">{{$w}}</span>{{end}}</span>
@@ -82,7 +91,7 @@
 </aside>
 </div>
 {{else}}
-<p class="calm-line">{{if or $s.Filter $s.Query}}No skills match this filter. <a class="open-link" href="skills" data-nav>Show all skills</a>{{else}}No skills found in the harness folders.{{end}}</p>
+<p class="calm-line">{{if or $s.Filter $s.Query $s.RouteParam}}No skills match this filter. <a class="open-link" href="skills" data-nav>Show all skills</a>{{else}}No skills found in the harness folders.{{end}}</p>
 {{end}}
 {{end}}
 </div>
