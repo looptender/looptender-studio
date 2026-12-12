@@ -38,6 +38,7 @@ type pending struct {
 	reserveAfter  int
 	defaultBefore bool
 	label         string
+	account       string
 	workNew       *pendingWorkNew
 	route         string
 	replaces      string
@@ -730,7 +731,7 @@ func parseAccountAction(body json.RawMessage, isPrepare bool) (studio.AccountAct
 		}
 		return req, nil
 	case "add_default_login":
-		if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil || (isPrepare && req.Label == "") {
+		if req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil || (isPrepare && (req.Label == "") == (req.Account == "")) || (!isPrepare && req.Account != "") {
 			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid add_default_login request."}
 		}
 		return req, nil
@@ -831,13 +832,20 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			return refused("needs_router_set", "Not turned on yet: example-default holds the login the claude command uses by default on this computer, but it is not in the router's set. Nothing was changed.", false)
 		}
 		if want && c.defaultLoginMissing {
+			var choices []studio.Choice
+			for _, a := range c.accounts {
+				if a.Provider == "claude-code" && a.ID != "" {
+					choices = append(choices, studio.Choice{ID: a.ID, Label: a.Label})
+				}
+			}
 			return reply(studio.ChangeReply{Result: &studio.Result{
 				Outcome: "needs_default_login",
-				Text:    "Switching moves a session to another subscription at its limit, and back again. Each Claude login needs a name in Accounts for that, and the login the claude command uses by default on this computer has none yet.",
+				Text:    "Which account is the default claude login?",
 				Lines: []string{
 					"Login folder: /home/example/.claude",
-					"Not compared with the accounts already listed: no sign-in check runs before it is added. If it is the same subscription as one of them, it is listed twice and switching treats the two as separate subscriptions.",
+					"Not checked: no sign-in runs. Pick the account that login is signed in to; a new name lists it as a separate subscription.",
 				},
+				Choices: choices,
 			}})
 		}
 		p.enabled = want
@@ -865,6 +873,26 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 		if !c.defaultLoginMissing {
 			return refused("refused", "Switching no longer needs this. Turn the switch on again to see what it needs. Nothing was changed.", false)
 		}
+		if req.Account != "" {
+			var chosen *studio.Account
+			for i := range c.accounts {
+				if c.accounts[i].ID == req.Account && c.accounts[i].Provider == "claude-code" {
+					chosen = &c.accounts[i]
+				}
+			}
+			if chosen == nil {
+				return refused("refused", "That account cannot be the default login: it is not a Claude Code account with a login folder of its own. Nothing was changed.", false)
+			}
+			p.label, p.account = chosen.Label, chosen.ID
+			title, confirm = "Use this account for the default login?", "Use it"
+			lines = [][]studio.TextPart{
+				{{T: "Marks " + chosen.Label + " as this computer's default Claude Code login (/home/example/.claude). Adds no account."}},
+				{{T: "Switching treats the two as one subscription: a session on the default login is on " + chosen.Label + ", and is never moved to " + chosen.Label + "."}},
+				{{T: "Reads no credential and signs nothing in. Undo with `looptender accounts default-login --clear`."}},
+				{{T: "Switching stays off. Next, the review for turning it on opens."}},
+			}
+			break
+		}
 		if strings.TrimSpace(req.Label) != req.Label || len(req.Label) > 120 {
 			return refused("name_refused", "Give the account a name: plain text of at most 120 bytes (a letter outside English can take two to four), with no space at either end. Nothing was changed.", false)
 		}
@@ -874,7 +902,7 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			}
 		}
 		p.label = req.Label
-		title, confirm = "Add this computer's default Claude Code login as an account?", "Add account"
+		title, confirm = "Add the default login as an account?", "Add account"
 		lines = [][]studio.TextPart{
 			{{T: "Adds a Claude Code account named " + req.Label + " for this computer's default login, with CLAUDE_CONFIG_DIR unset (selection inherited)."}},
 			{{T: "Reads no credential and signs nothing in."}},
@@ -1108,6 +1136,9 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 		c.defaultLoginMissing = false
 		c.accountsRevision++
 		text = "Added " + p.label + " as this computer's default Claude Code login."
+		if p.account != "" {
+			text = p.label + " is now this computer's default Claude Code login."
+		}
 	case "add_to_router_set":
 		if !c.person {
 			c.mu.Unlock()

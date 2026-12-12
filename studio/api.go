@@ -361,6 +361,12 @@ type Result struct {
 	Text    string   `json:"text"`
 	Retry   bool     `json:"retry,omitempty"`
 	Lines   []string `json:"lines,omitempty"`
+	Choices []Choice `json:"choices,omitempty"`
+}
+
+type Choice struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
 }
 
 type ChangeReply struct {
