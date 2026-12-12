@@ -3081,3 +3081,36 @@ test("the open control is absent from the document for a non-person session", as
   await expect(detail.locator('button[data-action="open_session"]')).toHaveCount(0);
   await expect(detail.locator('button[data-action="open_hand_back"]')).toHaveCount(0);
 });
+
+test("a hold set while you have the session stays when you hand it back, from the Work page", async ({ page, request }, testInfo) => {
+  await open(page, request, "work?loop=k-paused");
+  const detail = page.locator(".loop-detail");
+  await expect(detail.locator("[data-session-person-open]")).toContainText("Open by you");
+  await expect(detail.locator("[data-session-readonly]")).toHaveCount(0);
+  await request.post("/fixture/await-user?key=k-paused&note=Fictional%20question%20for%20the%20person");
+  await expect(detail.locator("[data-session-held]")).toContainText("paused, awaiting user");
+  await expect(detail.locator("[data-session-person-open]")).toContainText("Open by you");
+  await noViolations(page);
+  await shootPart(detail, testInfo, "open-work-newer-hold");
+  await detail.locator('button[data-action="open_hand_back"]').click();
+  await expect(page.locator("#review-title")).toHaveText("Hand example-paused's session back?");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#toast")).toContainText("It is still awaiting user");
+  await expect(detail.locator("[data-session-person-open]")).toHaveCount(0);
+  await expect(detail.locator("[data-session-held]")).toContainText("awaiting user");
+  await expect(detail.locator('button[data-action="open_hand_back"]')).toHaveCount(0);
+});
+
+test("with changes off the session is shown read-only and says why", async ({ page, request }, testInfo) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/changes?value=off");
+  await page.goto(studio + "work?loop=k-paused");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  const detail = page.locator(".loop-detail");
+  await expect(detail.locator("[data-session-turn]")).toHaveText("No turn running");
+  await expect(detail.locator("[data-session-person-open]")).toContainText("Open by you");
+  await expect(detail.locator("[data-session-readonly]")).toContainText("with changes on");
+  await expect(detail.locator('button[data-action="open_hand_back"]')).toHaveCount(0);
+  await expect(detail.locator(".ld-open-pick")).toHaveCount(0);
+  await shootPart(detail, testInfo, "open-changes-off");
+});

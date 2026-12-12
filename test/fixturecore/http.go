@@ -307,6 +307,11 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
+		case "await-user":
+			if err := c.AwaitUser(r.URL.Query().Get("key"), r.URL.Query().Get("note")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
 		case "move-block":
 			if err := c.BlockMove(r.URL.Query().Get("key"), r.URL.Query().Get("reason")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)

@@ -30,6 +30,7 @@ var openWayIDs = []string{"claude-code-terminal", "claude-desktop", "codex-app",
 type fixtureOpen struct {
 	session  studio.Session
 	withheld map[string]string
+	awaiting bool
 }
 
 func fixtureSession(key, kind, turn, hold string, personOpen bool) *fixtureOpen {
@@ -192,11 +193,18 @@ func (c *Core) confirmOpen(key, way, action string, p pending) ([]byte, error) {
 		if !o.session.PersonOpen {
 			return refused("refused", "This loop is not paused for a person with its session open, so there is nothing to hand back. Nothing was changed.", false)
 		}
-		o.session.Held, o.session.Hold, o.session.PersonOpen, o.session.CanPause = false, "", false, true
+		text := "Handed " + loop.InternalName + "'s session back; only your pause was lifted."
+		if o.awaiting {
+			o.session.Held, o.session.Hold, o.session.PersonOpen, o.session.CanPause = true, "awaiting user", false, false
+			loop.State, loop.Phrase, loop.Can = "waiting_for_you", "Waiting for you", []string{"resume", "stop"}
+			text += " It is still awaiting user: a hold set before or while you had the session stays until whoever set it lifts it."
+		} else {
+			o.session.Held, o.session.Hold, o.session.PersonOpen, o.session.CanPause = false, "", false, true
+			loop.State, loop.Phrase, loop.Reason, loop.NeedsYou, loop.Can = "supervising", "Supervising", "Handed back by a person.", false, []string{"pause", "stop"}
+		}
 		o.settle()
-		loop.State, loop.Phrase, loop.Reason, loop.NeedsYou, loop.Can = "supervising", "Supervising", "Handed back by a person.", false, []string{"pause", "stop"}
 		c.revisions[key]++
-		return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: "Handed " + loop.InternalName + "'s session back; only your pause was lifted."}})
+		return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: text}})
 	}
 	for _, w := range o.session.Ways {
 		if w.ID == way && w.Launch {
@@ -216,6 +224,30 @@ func (c *Core) EndTurn(key string) error {
 	}
 	o.session.Turn = "not_running"
 	o.settle()
+	c.revisions[key]++
+	c.mu.Unlock()
+	c.broadcast()
+	return nil
+}
+
+func (c *Core) AwaitUser(key, note string) error {
+	c.mu.Lock()
+	o := c.sessions[key]
+	i := c.loopIndex(key)
+	if o == nil || i < 0 {
+		c.mu.Unlock()
+		return errors.New("no session")
+	}
+	o.awaiting = true
+	o.session.Held, o.session.CanPause = true, false
+	if o.session.PersonOpen {
+		o.session.Hold = "paused, awaiting user"
+	} else {
+		o.session.Hold = "awaiting user"
+	}
+	o.settle()
+	l := &c.loops[i]
+	l.State, l.Phrase, l.Reason, l.NeedsYou = "waiting_for_you", "Waiting for you", note, true
 	c.revisions[key]++
 	c.mu.Unlock()
 	c.broadcast()

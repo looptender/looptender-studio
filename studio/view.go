@@ -319,17 +319,23 @@ func readLoopSession(ctx context.Context, b Backend, key string) (*Session, bool
 }
 
 func attachSession(ctx context.Context, b Backend, v *LoopView, l Loop) {
-	if v == nil || l.Archived {
-		return
+	if v != nil {
+		v.Session = loopSession(ctx, b, l)
+	}
+}
+
+func loopSession(ctx context.Context, b Backend, l Loop) *SessionView {
+	if l.Archived {
+		return nil
 	}
 	s, ok := readLoopSession(ctx, b, l.Key)
 	if !ok {
-		v.Session = &SessionView{Key: l.Key, Loop: l.Name, Unreadable: true}
-		return
+		return &SessionView{Key: l.Key, Loop: l.Name, Unreadable: true}
 	}
-	if s != nil {
-		v.Session = buildSession(*s, l)
+	if s == nil {
+		return nil
 	}
+	return buildSession(*s, l)
 }
 
 func buildSession(s Session, l Loop) *SessionView {
@@ -341,8 +347,8 @@ func buildSession(s Session, l Loop) *SessionView {
 	if s.State == "saved" && s.ID == "" {
 		out.StateLabel = "Session saved"
 	}
-	if s.Held && !s.PersonOpen {
-		out.HoldLabel = strings.TrimSpace(s.Hold)
+	if hold := strings.TrimSpace(s.Hold); s.Held && (!s.PersonOpen || hold != "paused") {
+		out.HoldLabel = hold
 	}
 	active := !l.Ignored && !l.Inactive
 	for _, w := range s.Ways {

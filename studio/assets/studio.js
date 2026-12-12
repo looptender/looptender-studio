@@ -888,6 +888,9 @@ function mountMovePicks() {
   for (const pick of document.querySelectorAll("#board template[data-move-pick], #board template[data-open-pick]")) {
     pick.replaceWith(pick.content.cloneNode(true));
   }
+  for (const note of document.querySelectorAll("#board [data-session-readonly]")) {
+    note.remove();
+  }
 }
 
 function openAccountReview(action, payload, title) {

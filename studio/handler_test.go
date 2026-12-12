@@ -952,4 +952,11 @@ func TestTheSessionIsReadOnlyForAnOpenLoopDetail(t *testing.T) {
 	if len(core.reads) != 1 || core.reads[0] != "k-batch" {
 		t.Fatalf("reads %v", core.reads)
 	}
+	body := get(t, h, "/work?loop=k-paused").Body.String()
+	if !strings.Contains(body, "data-loop-session") || !strings.Contains(body, `data-action="open_hand_back"`) || !strings.Contains(body, "data-session-readonly") {
+		t.Fatalf("the Work detail lacks the session or Hand back: %s", body)
+	}
+	if len(core.reads) != 2 || core.reads[1] != "k-paused" {
+		t.Fatalf("reads %v", core.reads)
+	}
 }
