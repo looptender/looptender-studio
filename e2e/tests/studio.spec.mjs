@@ -1003,10 +1003,10 @@ for (const scheme of ["light", "dark"]) {
     await noViolations(page);
     await shoot(page, testInfo, `${scheme}-skills`);
     const routes = page.locator(".skill-routes .chip");
-    await expect(routes).toHaveText(["Routes 2, 4 3 skills · 2 differ", "Route 3 0 skills · 1 differ"]);
+    await expect(routes).toHaveText(["Routes 2, 4 3 skills · 1 only here · 1 differs", "Route 3 0 skills · 1 not loaded"]);
     await routes.first().click();
     await expect(page).toHaveURL(/skills\?route=2$/);
-    await expect(page.locator(".skill-route-line")).toHaveText("Routes 2, 4 · 3 skills · 1 only here · 1 differ vs ~/.claude/skills");
+    await expect(page.locator(".skill-route-line")).toHaveText("Routes 2, 4 · 3 skills · 1 only here · 1 differs vs ~/.claude/skills");
     await expect(page.locator(".skill .skill-name")).toHaveText(["deploy", "pdf", "release-notes"]);
     await expect(page.locator('.skill[data-skill="deploy"] .chip').first()).toHaveText("Differs");
     await expect(page.locator('.skill[data-skill="release-notes"] .chip')).toHaveText("Only Here");

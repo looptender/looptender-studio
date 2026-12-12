@@ -933,8 +933,8 @@ func TestSkillsRouteChipsShowWhatEachRouteLoads(t *testing.T) {
 	for _, want := range []string{
 		`aria-label="Skills each route loads"`,
 		`href="skills?route=2" data-nav title="Route 2: Claude Code example-large medium · Route 4: Claude Code example-small. Its login folder&#39;s skills/ replaces ~/.claude/skills. Routes 2, 4 · skills: 3 skills."`,
-		`Routes 2, 4 <b>3 skills · 2 differ</b>`,
-		`Route 3 <b>0 skills · 1 differ</b>`,
+		`Routes 2, 4 <b>3 skills · 1 only here · 1 differs</b>`,
+		`Route 3 <b>0 skills · 1 not loaded</b>`,
 		`Claude Code <b>5</b>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -943,7 +943,7 @@ func TestSkillsRouteChipsShowWhatEachRouteLoads(t *testing.T) {
 	}
 	routed := get(t, h, "/skills?route=2").Body.String()
 	for _, want := range []string{
-		`<b>Routes 2, 4</b> · 3 skills · 1 only here · 1 differ vs ~/.claude/skills`,
+		`<b>Routes 2, 4</b> · 3 skills · 1 only here · 1 differs vs ~/.claude/skills`,
 		`<span class="skill-name">deploy</span><span class="chip info">Differs</span>`,
 		`<span class="skill-name">release-notes</span><span class="chip info">Only Here</span>`,
 		`<input type="hidden" name="route" value="2">`,
@@ -968,7 +968,40 @@ func TestSkillsRouteChipsShowWhatEachRouteLoads(t *testing.T) {
 			t.Errorf("skills page shows %q", bad)
 		}
 	}
+	if four := get(t, h, "/skills?route=4").Body.String(); !strings.Contains(four, `<b>Routes 2, 4</b> · 3 skills`) || strings.Contains(four, `data-skill="changelog-entry"`) || !strings.Contains(four, `href="skills?route=2&amp;skill=pdf"`) {
+		t.Errorf("the second rank of a shared folder does not select it")
+	}
 	if !strings.Contains(get(t, h, "/skills?route=9").Body.String(), `data-skill="changelog-entry"`) {
 		t.Errorf("an unknown route hid skills")
+	}
+}
+
+type routeProblemSkills struct{ brokenBackend }
+
+func (routeProblemSkills) Skills(context.Context, bool) (json.RawMessage, error) {
+	return json.Marshal(studio.Skills{SchemaVersion: studio.SchemaVersion, Coverage: "incomplete", Discovery: "not_verified", Ownership: "unknown", Comparison: "skill_md_bytes_only",
+		Roots: []studio.SkillRoot{
+			{Harness: "Claude Code", Scope: "user", Folder: "~/.claude/skills", State: "observed"},
+			{Harness: "Claude Code", Scope: "route", Folder: "Route 1 · skills", State: "observed", DefaultFolder: "~/.claude/skills", Routes: []studio.SkillRoute{{Rank: 1, ProviderName: "Claude Code", Model: "example-large"}}},
+		},
+		Skills: []studio.SkillGroup{}, RouteFoldersOmitted: 3, RouteFoldersProblem: "routes_unreadable"})
+}
+
+func TestSkillsSayWhenRouteFoldersAreLeftOutOrUnread(t *testing.T) {
+	raw, err := fixturecore.New(nil).Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := get(t, studio.New(routeProblemSkills{brokenBackend{snapshot: raw}}), "/skills").Body.String()
+	for _, want := range []string{
+		`<p class="footnote">3 more route login folders not read.</p>`,
+		`Route folders <b>unavailable</b>`,
+		`route login folders (routes.yaml could not be read)`,
+		`Partial Read`,
+		`Route 1 <b>0 skills</b>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("skills page lacks %q", want)
+		}
 	}
 }

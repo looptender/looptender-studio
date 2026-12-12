@@ -17,9 +17,10 @@
 {{range $s.Harnesses}}<li><button type="button" class="chip {{.Class}}" popovertarget="{{.Note.ID}}" title="{{.Note.Text}}">{{.Harness}} <b>{{.Value}}</b></button><span id="{{.Note.ID}}" class="note-pop" popover>{{.Note.Text}}</span></li>{{end}}
 </ul>
 {{end}}
-{{if $s.Routes}}
+{{if or $s.Routes $s.RoutesDown}}
 <ul class="skill-routes" aria-label="Skills each route loads">
 {{range $s.Routes}}<li><a class="chip {{.Class}}{{if .Current}} current{{end}}" href="{{.Href}}" data-nav title="{{.Note.Text}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}} <b>{{.Value}}</b></a>{{template "note" .Note}}</li>{{end}}
+{{with $s.RoutesDown}}<li><span class="chip warn" title="{{.Text}}">Route folders <b>unavailable</b></span>{{template "note" .}}</li>{{end}}
 </ul>
 {{end}}
 {{if $s.RoutesLeft}}<p class="footnote">{{$s.RoutesLeft}} more route login folders not read.</p>{{end}}

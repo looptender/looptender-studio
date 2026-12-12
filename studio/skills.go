@@ -26,7 +26,8 @@ type Skills struct {
 	Skills        []SkillGroup `json:"skills"`
 	Omitted       int          `json:"omitted"`
 
-	RouteFoldersOmitted int `json:"routeFoldersOmitted,omitempty"`
+	RouteFoldersOmitted int    `json:"routeFoldersOmitted,omitempty"`
+	RouteFoldersProblem string `json:"routeFoldersProblem,omitempty"`
 }
 
 type SkillRoot struct {
@@ -126,6 +127,7 @@ type SkillsView struct {
 	Route      *SkillRouteView
 	RouteParam string
 	RoutesLeft int
+	RoutesDown *Note
 	Omitted    int
 	Filter     string
 	Query      string
@@ -256,6 +258,12 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 	v.Harnesses = skillHarnesses(own, notes)
 	v.Routes = skillRoutes(s, q, notes)
 	v.RoutesLeft = s.RouteFoldersOmitted
+	if s.RouteFoldersProblem != "" {
+		reason := firstNonEmpty(skillRouteProblems[s.RouteFoldersProblem], words(s.RouteFoldersProblem))
+		v.Incomplete = true
+		v.Unread = append(v.Unread, "route login folders ("+reason+")")
+		v.RoutesDown = notes.note("Route login folders were not read: " + reason + ". The skills a switched route loads are not shown.")
+	}
 	for i := range v.Routes {
 		if v.Routes[i].Current {
 			v.Route = &v.Routes[i]
@@ -613,6 +621,12 @@ func skillState(state string) Cell {
 	return Cell{Value: words(state), Class: "warn"}
 }
 
+var skillRouteProblems = map[string]string{
+	"routes_unreadable":              "routes.yaml could not be read",
+	"catalog_unreadable":             "the accounts list could not be read",
+	"accounts_directory_unavailable": "the accounts folder is unavailable",
+}
+
 func skillRouteName(routes []SkillRoute) string {
 	ranks := []string{}
 	for _, r := range routes {
@@ -666,8 +680,14 @@ func skillRoutes(s Skills, q skillsQuery, notes *noteSet) []SkillRouteView {
 			continue
 		}
 		key := strconv.Itoa(r.Routes[0].Rank)
+		current := false
+		for _, rt := range r.Routes {
+			if q.route == strconv.Itoa(rt.Rank) {
+				current = true
+			}
+		}
 		rv := SkillRouteView{Key: key, Label: skillRouteName(r.Routes), Default: r.DefaultFolder, folder: r.Folder, marks: map[string]Cell{},
-			Current: q.route == key, Value: plural(r.Skills, "skill")}
+			Current: current, Value: plural(r.Skills, "skill")}
 		onlyHere, notHere, differ := 0, 0, 0
 		inRoute := func(in SkillInstallation) bool { return in.Scope == "route" && in.Folder == r.Folder }
 		inDefault := func(in SkillInstallation) bool { return in.Scope == "user" && in.Folder == r.DefaultFolder }
@@ -696,7 +716,11 @@ func skillRoutes(s Skills, q skillsQuery, notes *noteSet) []SkillRouteView {
 			changes = append(changes, strconv.Itoa(notHere)+" not loaded")
 		}
 		if differ > 0 {
-			changes = append(changes, strconv.Itoa(differ)+" differ")
+			word := " differ"
+			if differ == 1 {
+				word = " differs"
+			}
+			changes = append(changes, strconv.Itoa(differ)+word)
 		}
 		switch {
 		case r.State == "missing":
@@ -704,7 +728,7 @@ func skillRoutes(s Skills, q skillsQuery, notes *noteSet) []SkillRouteView {
 		case r.State != "observed":
 			rv.Value, rv.Class = rv.Value+" · partial", "warn"
 		case len(changes) > 0:
-			rv.Value += " · " + strconv.Itoa(onlyHere+notHere+differ) + " differ"
+			rv.Value += " · " + strings.Join(changes, " · ")
 			rv.Class = "info"
 		case r.Skills == 0:
 			rv.Class = "muted"
