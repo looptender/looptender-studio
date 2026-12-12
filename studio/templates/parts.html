@@ -87,6 +87,32 @@
 {{end}}
 </div>
 {{end}}
+{{with .Session}}
+<h3>Session</h3>
+<div class="ld-session" data-loop-session>
+<p class="ld-session-line"><span class="chip {{.TurnClass}}" data-session-turn>{{.TurnLabel}}</span>{{with .ID}}<code class="ld-session-id" title="Saved resume ID">{{.}}</code>{{end}}{{with .StateLabel}}<span class="muted">{{.}}</span>{{end}}</p>
+{{if .PersonOpen}}<p class="ld-session-status" data-session-person-open><span class="chip">Open by you</span><span>Paused while you have it open. Resume hands it back.</span></p>{{end}}
+{{with .Unsupported}}<p class="muted" data-session-unsupported>{{.}}</p>{{end}}
+{{if .Ways}}
+<template data-open-pick>
+<details class="ld-open-pick" id="ld-open-{{.Key}}">
+<summary class="btn quiet">Open in…{{template "icon" "chevron"}}</summary>
+{{if .OfferPause}}<p class="ld-open-pause"><span>To type in it, pause the loop first.</span><button type="button" class="btn quiet small" data-action="open_pause" data-key="{{.Key}}" data-loop="{{.Loop}}">Pause for me</button></p>{{end}}
+<ul class="ld-open-list" aria-label="Ways to open {{.Loop}}'s session">
+{{range .Ways}}<li class="ld-open-way" data-way="{{.ID}}"{{if .Withheld}} data-withheld{{end}}>
+<p class="ld-open-head"><span class="ld-open-label">{{.Label}}</span><span class="chip">{{.UseLabel}}</span>{{if .DefaultLoginOnly}}<span class="chip">Default login only</span>{{end}}</p>
+{{with .Note}}<p class="ld-open-note">{{.}}</p>{{end}}
+{{with .Setup}}<p class="ld-open-note warn" data-open-setup>{{.}}</p>{{end}}
+{{with .Command}}<code class="ld-open-command">{{.}}</code>{{end}}
+<p class="ld-open-actions">{{if .Launch}}<button type="button" class="btn small" data-action="open_session" data-key="{{.Key}}" data-way="{{.ID}}" data-loop="{{.Loop}}">Open</button>{{end}}{{if and .Command (not .Withheld)}}<button type="button" class="btn quiet small" data-copy-command="{{.Command}}">Copy<span class="visually-hidden"> command</span></button>{{end}}<a class="ld-open-doc" href="{{.Doc}}" target="_blank" rel="noopener noreferrer">Docs</a></p>
+</li>{{end}}
+</ul>
+{{with .Rule}}<p class="ld-open-rule muted">{{.}}</p>{{end}}
+</details>
+</template>
+{{end}}
+</div>
+{{end}}
 {{if or .Items .Folded}}
 <h3>Lanes</h3>
 {{if or .Items .Omitted}}<ul class="ld-lanes">

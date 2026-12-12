@@ -302,6 +302,11 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
+		case "turn-end":
+			if err := c.EndTurn(r.URL.Query().Get("key")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
 		case "move-block":
 			if err := c.BlockMove(r.URL.Query().Get("key"), r.URL.Query().Get("reason")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)

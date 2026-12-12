@@ -161,6 +161,7 @@ type Loop struct {
 	MoveTo         []MoveTarget     `json:"moveTo,omitempty"`
 	MoveWaiting    *MoveWaiting     `json:"moveWaiting,omitempty"`
 	MoveOutcome    *MoveOutcome     `json:"moveOutcome,omitempty"`
+	Session        *Session         `json:"session,omitempty"`
 	Sends          *Sends           `json:"sends,omitempty"`
 	Limits         []LoopLimit      `json:"limits,omitempty"`
 	BuildFreshness *BuildFreshness  `json:"buildFreshness,omitempty"`
@@ -284,6 +285,33 @@ type Burn struct {
 type ActionRequest struct {
 	Action string `json:"action"`
 	Route  string `json:"route,omitempty"`
+	Way    string `json:"way,omitempty"`
+}
+
+type Session struct {
+	ID          string    `json:"id,omitempty"`
+	State       string    `json:"state"`
+	Turn        string    `json:"turn"`
+	Paused      bool      `json:"paused"`
+	PersonOpen  bool      `json:"personOpen"`
+	Provider    string    `json:"provider,omitempty"`
+	Unsupported string    `json:"unsupported,omitempty"`
+	Ways        []OpenWay `json:"ways,omitempty"`
+	Rule        string    `json:"rule,omitempty"`
+}
+
+type OpenWay struct {
+	ID               string `json:"id"`
+	Label            string `json:"label"`
+	Kind             string `json:"kind"`
+	Use              string `json:"use"`
+	Command          string `json:"command,omitempty"`
+	DefaultLoginOnly bool   `json:"defaultLoginOnly,omitempty"`
+	Allowed          bool   `json:"allowed"`
+	Launch           bool   `json:"launch"`
+	Note             string `json:"note,omitempty"`
+	Setup            string `json:"setup,omitempty"`
+	Doc              string `json:"doc"`
 }
 
 type MoveTarget struct {

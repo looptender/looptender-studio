@@ -47,6 +47,7 @@ type Core struct {
 	mu                  sync.Mutex
 	moveRoutes          map[string]string
 	moveBlocked         map[string]string
+	opened              []string
 	now                 func() time.Time
 	person              bool
 	changes             string
@@ -127,6 +128,7 @@ func (c *Core) Reset() {
 	c.revisions = map[string]int{}
 	c.moveRoutes = map[string]string{}
 	c.moveBlocked = map[string]string{}
+	c.opened = nil
 	c.pending = map[string]pending{}
 	c.accounts = []studio.Account{
 		{
@@ -260,12 +262,14 @@ func (c *Core) Reset() {
 			Key: "k-held", Name: "Example held", InternalName: "example-held", NameSource: "display_name", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Held by a person.",
 			NeedsYou: true, Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-3 * time.Minute)), Supervisor: "not_asked",
 			Can: []string{"resume", "stop"}, RouteMode: "own", RouteCan: []string{"follow_standard"}, Account: "claude-b",
-			Lanes: noLanes,
+			Session: fixtureSession("claude-other-login", "not_running", false, false),
+			Lanes:   noLanes,
 		},
 		{
 			Key: "k-batch", Name: "Nightly report", InternalName: "example-batch", NameSource: "display_name", State: "waiting_on_limit", Phrase: "Waiting on a limit", Reason: "The provider reported a rate limit; the next try is scheduled.",
 			Provider: "codex", ProviderName: "Codex", CheckedAt: at(now.Add(-6 * time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, RouteMode: "standard", RouteCan: []string{"own"}, Sends: &studio.Sends{Used: 12, Max: 100}, Account: "codex-a",
+			Session: fixtureSession("codex", "running", false, false),
 			Lanes: studio.LanesPart{Availability: "partial", Usage: "not_reported", Omitted: 2, Items: []studio.Lane{
 				{Number: 1, State: "working", Phrase: "Working", Title: "nightly report"},
 			}},
@@ -274,6 +278,7 @@ func (c *Core) Reset() {
 			Key: "k-paused", Name: "Nightly report", InternalName: "example-paused", NameSource: "display_name", State: "paused", Phrase: "Paused", Reason: "Paused by a person.",
 			Provider: "antigravity", ProviderName: "Antigravity", CheckedAt: at(now.Add(-26 * time.Hour)), Supervisor: "answering",
 			Can: []string{"resume", "stop"}, RouteMode: "none",
+			Session: fixtureSession("antigravity", "not_running", true, true),
 			Lanes: studio.LanesPart{Availability: "stale", Usage: "not_reported", Items: []studio.Lane{
 				{Number: 1, State: "failed", Phrase: "Had failed", Title: "migrate the settings page", Reason: "Reported an error at the last check before this loop was held. It may have finished since."},
 				{Number: 2, State: "failed", Phrase: "Had failed", Title: "flaky test triage", Reason: "Reported an error at the last check before this loop was held. It may have finished since."},
@@ -420,6 +425,16 @@ func parseAction(body json.RawMessage) (string, string, error) {
 			return "", "", &Refusal{Status: http.StatusBadRequest, Text: "refused"}
 		}
 		return req.Action, req.Route, nil
+	case "open_session":
+		if !slices.Contains(openWayIDs, req.Way) || req.Route != "" {
+			return "", "", &Refusal{Status: http.StatusBadRequest, Text: "refused"}
+		}
+		return req.Action, req.Way, nil
+	case "open_pause":
+		if req.Route != "" || req.Way != "" {
+			return "", "", &Refusal{Status: http.StatusBadRequest, Text: "refused"}
+		}
+		return req.Action, "", nil
 	case "pause", "stop", "resume", "own", "follow_standard", "archive", "unarchive", "ignore", "unignore":
 		if req.Route != "" {
 			return "", "", &Refusal{Status: http.StatusBadRequest, Text: "Only move takes a route."}
@@ -462,6 +477,9 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 	}
 	if action == "move" {
 		return c.prepareMove(key, route)
+	}
+	if action == "open_session" || action == "open_pause" {
+		return c.prepareOpen(key, action, route)
 	}
 	if key == "all" {
 		if action != "pause" && action != "stop" {
@@ -607,6 +625,14 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 	if !ok {
 		c.mu.Unlock()
 		return refused("review_again", "This review was already used or has expired.", true)
+	}
+	if action == "open_session" || action == "open_pause" || p.action == "open_session" || p.action == "open_pause" {
+		out, err := c.confirmOpen(key, route, action, p)
+		c.mu.Unlock()
+		if err == nil {
+			c.broadcast()
+		}
+		return out, err
 	}
 	if action == "move" || p.action == "move" {
 		out, err := c.confirmMove(key, route, action, p)

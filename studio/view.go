@@ -177,6 +177,7 @@ type LoopView struct {
 	MoveTargets    []MoveTargetView
 	MoveWaiting    *MoveWaitingView
 	MoveOutcome    *MoveOutcomeView
+	Session        *SessionView
 	Account        Cell
 	State          Cell
 	Cadence        []string
@@ -249,6 +250,75 @@ func buildMove(v *LoopView, l Loop, now time.Time) {
 			v.MoveOutcome = &MoveOutcomeView{Route: o.Route, Outcome: o.Outcome, Label: label[0], Class: label[1], Text: strings.TrimSpace(o.Text), Age: age(now, o.At)}
 		}
 	}
+}
+
+type SessionView struct {
+	Key         string
+	Loop        string
+	ID          string
+	StateLabel  string
+	TurnLabel   string
+	TurnClass   string
+	PersonOpen  bool
+	OfferPause  bool
+	Unsupported string
+	Rule        string
+	Ways        []OpenWayView
+}
+
+type OpenWayView struct {
+	Key              string
+	Loop             string
+	ID               string
+	Label            string
+	UseLabel         string
+	Command          string
+	DefaultLoginOnly bool
+	Launch           bool
+	Withheld         bool
+	Note             string
+	Setup            string
+	Doc              string
+}
+
+var sessionTurnLabels = map[string][2]string{
+	"running":     {"Turn running", "work"},
+	"not_running": {"No turn running", "calm"},
+	"never_run":   {"No turn yet", "calm"},
+	"unknown":     {"Turn unknown", "warn"},
+}
+
+var sessionStateLabels = map[string]string{
+	"saved":       "",
+	"missing":     "No session saved yet",
+	"unavailable": "Saved session unreadable",
+}
+
+func buildSession(v *LoopView, l Loop) {
+	s := l.Session
+	if s == nil {
+		return
+	}
+	turn, ok := sessionTurnLabels[s.Turn]
+	if !ok {
+		turn = sessionTurnLabels["unknown"]
+	}
+	out := &SessionView{Key: l.Key, Loop: l.Name, ID: s.ID, StateLabel: sessionStateLabels[s.State], TurnLabel: turn[0], TurnClass: turn[1], PersonOpen: s.PersonOpen, Unsupported: strings.TrimSpace(s.Unsupported), Rule: strings.TrimSpace(s.Rule)}
+	if s.State == "saved" && s.ID == "" {
+		out.StateLabel = "Session saved"
+	}
+	for _, w := range s.Ways {
+		if w.ID == "" || w.Label == "" {
+			continue
+		}
+		use := "Continue"
+		if w.Use == "view" {
+			use = "View"
+		}
+		out.Ways = append(out.Ways, OpenWayView{Key: l.Key, Loop: l.Name, ID: w.ID, Label: w.Label, UseLabel: use, Command: w.Command, DefaultLoginOnly: w.DefaultLoginOnly, Launch: w.Launch && w.Allowed && w.Kind == "app", Withheld: !w.Allowed, Note: strings.TrimSpace(w.Note), Setup: strings.TrimSpace(w.Setup), Doc: w.Doc})
+	}
+	out.OfferPause = len(out.Ways) > 0 && !s.Paused && !l.Ignored && !l.Inactive
+	v.Session = out
 }
 
 type Wakes struct {
@@ -988,6 +1058,7 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 		v.Checked = Cell{Value: age(now, *l.CheckedAt)}
 	}
 	buildMove(&v, l, now)
+	buildSession(&v, l)
 	if l.Sends != nil {
 		v.Wakes = &Wakes{Used: l.Sends.Used, Max: l.Sends.Max, Note: notes.note(wakesHint)}
 		if nearWakeCap(l.Sends) {

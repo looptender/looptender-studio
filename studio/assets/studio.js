@@ -844,7 +844,7 @@ function openReview(button) {
   review.internalName = button.dataset.internalName || "";
   review.title = "";
   review.titlePrefix = "";
-  review.payload = button.dataset.route ? { route: button.dataset.route } : null;
+  review.payload = button.dataset.route ? { route: button.dataset.route } : button.dataset.way ? { way: button.dataset.way } : null;
   review.preparePath = "";
   review.confirmPath = "";
   review.prepareBody = null;
@@ -885,7 +885,7 @@ async function detectMode() {
 
 function mountMovePicks() {
   if (!canMove) return;
-  for (const pick of document.querySelectorAll("#board template[data-move-pick]")) {
+  for (const pick of document.querySelectorAll("#board template[data-move-pick], #board template[data-open-pick]")) {
     pick.replaceWith(pick.content.cloneNode(true));
   }
 }
@@ -1308,6 +1308,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const copyName = event.target.closest("button[data-copy-loop-name]");
     if (copyName) {
       copyLoopName(copyName);
+      return;
+    }
+    const copyCommand = event.target.closest("button[data-copy-command]");
+    if (copyCommand) {
+      copySessionCommand(copyCommand);
       return;
     }
     const button = event.target.closest("button[data-action]");
@@ -3332,6 +3337,20 @@ async function copySignInLink(url, button) {
     showMessage("Sign-in link copied.");
   } else {
     showMessage("Could not copy sign-in link.");
+  }
+}
+
+async function copySessionCommand(button) {
+  const command = button.dataset.copyCommand || "";
+  if (!command) return;
+  if (await copyText(command)) {
+    button.firstChild.textContent = "Copied";
+    setTimeout(() => {
+      if (button.isConnected) button.firstChild.textContent = "Copy";
+    }, 2000);
+    showMessage("Command copied. Run it in a terminal.");
+  } else {
+    showMessage("Could not copy the command.");
   }
 }
 

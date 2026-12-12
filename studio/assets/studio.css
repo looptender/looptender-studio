@@ -2334,6 +2334,10 @@ body[data-mode="remote"] .ld-move-pick,
 body[data-person="false"] .ld-move-pick,
 body[data-changes="controls"] .ld-move-pick,
 body[data-changes="off"] .ld-move-pick,
+body[data-mode="remote"] .ld-open-pick,
+body[data-person="false"] .ld-open-pick,
+body[data-changes="controls"] .ld-open-pick,
+body[data-changes="off"] .ld-open-pick,
 body[data-mode="remote"] .ld-route-pin button {
   display: none;
 }
@@ -5443,6 +5447,109 @@ table.accounts tbody tr:hover .ghost-refresh,
 
 @media (prefers-reduced-motion: reduce) {
   .ld-move-pick > summary .icon {
+    transition: none;
+  }
+}
+
+.ld-session {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ld-session-line,
+.ld-session-status,
+.ld-open-pause,
+.ld-open-head,
+.ld-open-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-2);
+  margin: 0;
+  font-size: 14px;
+}
+
+.ld-session-id,
+.ld-open-command {
+  font: 400 13px/1.4 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.ld-open-command {
+  display: block;
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--surface-hover);
+}
+
+.ld-open-pick > summary {
+  list-style: none;
+  width: fit-content;
+}
+
+.ld-open-pick > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ld-open-pick > summary .icon {
+  width: 14px;
+  height: 14px;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ld-open-pick[open] > summary .icon {
+  transform: rotate(180deg);
+}
+
+.ld-open-pause {
+  margin-top: var(--space-2);
+}
+
+.ld-open-list {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-control);
+}
+
+.ld-open-way {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 10px var(--space-3);
+}
+
+.ld-open-way + .ld-open-way {
+  border-top: 1px solid var(--line-soft);
+}
+
+.ld-open-way[data-withheld] .ld-open-label {
+  color: var(--muted);
+}
+
+.ld-open-label {
+  font-weight: 500;
+}
+
+.ld-open-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ld-open-note.warn {
+  color: var(--warn);
+}
+
+.ld-open-rule {
+  margin: var(--space-2) 0 0;
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ld-open-pick > summary .icon {
     transition: none;
   }
 }
