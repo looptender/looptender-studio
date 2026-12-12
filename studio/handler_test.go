@@ -572,6 +572,51 @@ func TestAccountsSwitchingTakesAListedAccountAsTheDefaultLogin(t *testing.T) {
 	}
 }
 
+func TestAccountsChangesAndClearsTheDefaultLoginMark(t *testing.T) {
+	core := fixturecore.New(nil)
+	h := studio.New(core)
+	if strings.Contains(get(t, h, "/accounts").Body.String(), "data-default-login") {
+		t.Fatal("a chip without a mark")
+	}
+	core.SetDefaultLoginMarked("acct-1")
+	body := get(t, h, "/accounts").Body.String()
+	for _, want := range []string{"default login · not checked", `data-account-action="set_default_login" data-account-id="acct-1"`, `data-account-action="clear_default_login" data-account-id="acct-1"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/accounts lacks %q", want)
+		}
+	}
+	ctx := context.Background()
+	if _, err := core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"clear_default_login"}`), "form-session-1"); err == nil {
+		t.Fatal("a clear naming no account was accepted")
+	}
+	raw, err := core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"set_default_login"}`), "form-session-1")
+	if err != nil || !strings.Contains(string(raw), `"outcome":"choose_default_login"`) || strings.Contains(string(raw), `"id":"acct-1"`) || !strings.Contains(string(raw), `"id":"acct-2"`) {
+		t.Fatalf("change without a pick: %s %v", raw, err)
+	}
+	raw, err = core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"set_default_login","account":"acct-2"}`), "form-session-1")
+	var prep studio.ChangeReply
+	if err != nil || json.Unmarshal(raw, &prep) != nil || prep.Preview == nil || !strings.Contains(string(raw), "Older looptender builds refuse the accounts file") {
+		t.Fatalf("change prepare: %s %v", raw, err)
+	}
+	if raw, err = core.ConfirmAccount(ctx, "s", json.RawMessage(`{"action":"set_default_login"}`), prep.Preview.Form); err != nil || !strings.Contains(string(raw), "not checked") {
+		t.Fatalf("change confirm: %s %v", raw, err)
+	}
+	if !strings.Contains(get(t, h, "/accounts").Body.String(), `data-account-action="clear_default_login" data-account-id="acct-2"`) {
+		t.Fatal("the mark did not move to acct-2")
+	}
+	raw, err = core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"clear_default_login","account":"acct-2"}`), "form-session-1")
+	prep = studio.ChangeReply{}
+	if err != nil || json.Unmarshal(raw, &prep) != nil || prep.Preview == nil || !strings.Contains(string(raw), "stop switching until the default login is named again") {
+		t.Fatalf("clear prepare: %s %v", raw, err)
+	}
+	if _, err := core.ConfirmAccount(ctx, "s", json.RawMessage(`{"action":"clear_default_login"}`), prep.Preview.Form); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(get(t, h, "/accounts").Body.String(), "data-default-login") {
+		t.Fatal("the chip stayed after clearing")
+	}
+}
+
 func TestAccountsSwitchingOffersTheRoutersSetInTheDialog(t *testing.T) {
 	core := fixturecore.New(nil)
 	core.SetDefaultLoginOutsideSet(true)

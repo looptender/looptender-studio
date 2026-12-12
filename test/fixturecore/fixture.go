@@ -735,6 +735,11 @@ func parseAccountAction(body json.RawMessage, isPrepare bool) (studio.AccountAct
 			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid add_default_login request."}
 		}
 		return req, nil
+	case "set_default_login", "clear_default_login":
+		if req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil || (!isPrepare && req.Account != "") || (isPrepare && req.Action == "clear_default_login" && req.Account == "") {
+			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid " + req.Action + " request."}
+		}
+		return req, nil
 	case "set_default_route_order", "set_subscription_switching":
 		if isPrepare {
 			if req.Enabled == nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
@@ -888,7 +893,9 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			lines = [][]studio.TextPart{
 				{{T: "Marks " + chosen.Label + " as this computer's default Claude Code login (/home/example/.claude). Adds no account."}},
 				{{T: "Switching treats the two as one subscription: a session on the default login is on " + chosen.Label + ", and is never moved to " + chosen.Label + "."}},
-				{{T: "Reads no credential and signs nothing in. Undo with `looptender accounts default-login --clear`."}},
+				{{T: "Not checked: it is your statement. If it is wrong, sessions on the default login only miss switching; they are never charged to " + chosen.Label + "."}},
+				{{T: "Reads no credential and signs nothing in. Change or clear it later from " + chosen.Label + " in Accounts."}},
+				{{T: "Older looptender builds refuse the accounts file until the mark is cleared."}},
 				{{T: "Switching stays off. Next, the review for turning it on opens."}},
 			}
 			break
@@ -907,6 +914,64 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			{{T: "Adds a Claude Code account named " + req.Label + " for this computer's default login, with CLAUDE_CONFIG_DIR unset (selection inherited)."}},
 			{{T: "Reads no credential and signs nothing in."}},
 			{{T: "Switching stays off. Next, the review for turning it on opens."}},
+		}
+	case "set_default_login", "clear_default_login":
+		if !c.person {
+			return refused("refused", "Only a person can change which account is the default login. Nothing was changed.", false)
+		}
+		marked := -1
+		for i := range c.accounts {
+			if c.accounts[i].DefaultLogin {
+				marked = i
+			}
+		}
+		if marked < 0 {
+			return refused("review_again", "No account is marked as the default login now. Read Accounts again; nothing was changed.", true)
+		}
+		from := c.accounts[marked]
+		if req.Action == "clear_default_login" {
+			if req.Account != from.ID {
+				return refused("review_again", "The default login mark changed. Read Accounts again; nothing was changed.", true)
+			}
+			p.account, p.label = from.ID, from.Label
+			title, confirm = "Clear the default login mark?", "Clear it"
+			lines = [][]studio.TextPart{
+				{{T: "Stops treating " + from.Label + " as this computer's default Claude Code login (/home/example/.claude)."}},
+				{{T: "If switching is on, sessions on the default login stop switching until the default login is named again."}},
+				{{T: "Writes the lowest accounts-file schema the remaining accounts need. Reads no credential and signs nothing in."}},
+			}
+			break
+		}
+		var choices []studio.Choice
+		for _, a := range c.accounts {
+			if a.Provider == "claude-code" && a.ID != "" && a.ID != from.ID {
+				choices = append(choices, studio.Choice{ID: a.ID, Label: a.Label})
+			}
+		}
+		if req.Account == "" {
+			return reply(studio.ChangeReply{Result: &studio.Result{
+				Outcome: "choose_default_login",
+				Text:    "Which account is the default claude login?",
+				Lines:   []string{"Login folder: /home/example/.claude", "Not checked: no sign-in runs."},
+				Choices: choices,
+			}})
+		}
+		var to *studio.Choice
+		for i := range choices {
+			if choices[i].ID == req.Account {
+				to = &choices[i]
+			}
+		}
+		if to == nil {
+			return refused("review_again", "That account cannot be the default login now. Read Accounts again; nothing was changed.", true)
+		}
+		p.account, p.label = to.ID, to.Label
+		title, confirm = "Use this account for the default login?", "Use it"
+		lines = [][]studio.TextPart{
+			{{T: "Marks " + to.Label + " instead of " + from.Label + " as this computer's default Claude Code login (/home/example/.claude). Adds no account."}},
+			{{T: "Not checked: it is your statement. If it is wrong, sessions on the default login only miss switching; they are never charged to " + to.Label + "."}},
+			{{T: "Reads no credential and signs nothing in."}},
+			{{T: "Older looptender builds refuse the accounts file until the mark is cleared."}},
 		}
 	case "add_to_router_set":
 		if !c.person {
@@ -1137,7 +1202,22 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 		c.accountsRevision++
 		text = "Added " + p.label + " as this computer's default Claude Code login."
 		if p.account != "" {
+			c.markDefaultLogin(p.account)
 			text = p.label + " is now this computer's default Claude Code login."
+		}
+	case "set_default_login", "clear_default_login":
+		if !c.person {
+			c.mu.Unlock()
+			return refused("refused", "Only a person can change which account is the default login. Nothing was changed.", false)
+		}
+		c.accountsRevision++
+		if req.Action == "clear_default_login" {
+			c.markDefaultLogin("")
+			c.defaultLoginMissing = true
+			text = p.label + " is no longer treated as the default login. If switching is on, sessions on the default login stop switching until it is named again."
+		} else {
+			c.markDefaultLogin(p.account)
+			text = p.label + " is now this computer's default Claude Code login, as you stated; not checked."
 		}
 	case "add_to_router_set":
 		if !c.person {
@@ -1431,6 +1511,18 @@ func (c *Core) Advance() {
 	}
 	c.mu.Unlock()
 	c.broadcast()
+}
+
+func (c *Core) markDefaultLogin(id string) {
+	for i := range c.accounts {
+		c.accounts[i].DefaultLogin = id != "" && c.accounts[i].ID == id
+	}
+}
+
+func (c *Core) SetDefaultLoginMarked(id string) {
+	c.mu.Lock()
+	c.markDefaultLogin(id)
+	c.mu.Unlock()
 }
 
 func (c *Core) SetDefaultLoginMissing(missing bool) {

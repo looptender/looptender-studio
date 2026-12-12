@@ -250,6 +250,7 @@ type Account struct {
 	Warning           string          `json:"warning,omitempty"`
 	ReservePercent    int             `json:"reservePercent,omitempty"`
 	CanReauth         bool            `json:"canReauth"`
+	DefaultLogin      bool            `json:"defaultLogin,omitempty"`
 	Updates           *AccountUpdates `json:"updates,omitempty"`
 	Stale             bool            `json:"stale,omitempty"`
 }

@@ -109,6 +109,7 @@ type AccountView struct {
 	FixTitle       string
 	CanReauth      bool
 	NeedsReauth    bool
+	DefaultLogin   bool
 	Windows        []Cell
 	Resets         Cell
 	Burn           Cell
@@ -734,6 +735,7 @@ func buildAccount(a Account, now time.Time, notes *noteSet) AccountView {
 		}
 	}
 	v.CanReauth = a.CanReauth
+	v.DefaultLogin = a.ID != "" && a.DefaultLogin
 	v.NeedsReauth = a.ID != "" && a.CanReauth && (a.FailedRefreshAt != nil || a.FailedRefreshText != "" || a.Freshness == "stale" || a.Freshness == "expired" || (a.Updates != nil && a.Updates.Action == "reauth"))
 	v.NeedsReview = a.ID != "" && a.Updates != nil && a.Updates.Action == "review_selection"
 	if a.ID != "" && a.Updates != nil {

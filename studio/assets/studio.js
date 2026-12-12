@@ -636,6 +636,8 @@ async function prepare() {
     showResult(result);
     if (review.scope === "accounts" && review.action === "set_subscription_switching") {
       showSwitchingRemedy(result && result.outcome, result);
+    } else if (review.scope === "accounts" && review.action === "set_default_login" && result && result.outcome === "choose_default_login") {
+      showSwitchingRemedy("choose_default_login", result);
     } else if (review.scope === "accounts" && review.action === "add_default_login" && result && result.outcome === "name_refused") {
       showSwitchingRemedy("needs_default_login");
     }
@@ -651,6 +653,13 @@ const switchingRemedies = {
     button: "Add to Accounts",
     title: "Step 1 of 2 · Default Claude Code login",
     named: true,
+  },
+  choose_default_login: {
+    action: "set_default_login",
+    button: "Use this account",
+    title: "Default Claude Code login",
+    named: true,
+    change: true,
   },
   needs_router_set: {
     action: "add_to_router_set",
@@ -686,13 +695,14 @@ function remedyPick() {
 function showRemedyPick() {
   const pick = remedyPick();
   const choices = (review.remedyInfo && review.remedyInfo.choices) || [];
-  const isNew = !choices.length || pick === remedyNew;
+  const change = Boolean(review.remedyInfo && review.remedyInfo.change);
+  const isNew = !change && (!choices.length || pick === remedyNew);
   const field = document.getElementById("review-remedy-field");
   field.hidden = !isNew;
   const only = document.getElementById("review-remedy-only");
   const go = document.getElementById("review-remedy-go");
-  if (pick && pick !== remedyNew) {
-    only.textContent = "Marks it as the default login · adds no account";
+  if (change || (pick && pick !== remedyNew)) {
+    only.textContent = "Not checked · adds no account";
     go.textContent = "Use this account";
   } else {
     only.textContent = isNew ? "Adds it to Accounts · no sign-in" : "";
@@ -701,7 +711,7 @@ function showRemedyPick() {
   only.hidden = !only.textContent;
 }
 
-function renderRemedyChoices(choices) {
+function renderRemedyChoices(choices, withNew) {
   const options = document.getElementById("review-remedy-options");
   options.replaceChildren();
   const add = (value, text) => {
@@ -716,7 +726,7 @@ function renderRemedyChoices(choices) {
     options.append(label);
   };
   for (const c of choices) add(c.id, c.label);
-  add(remedyNew, "New account");
+  if (withNew) add(remedyNew, "New account");
 }
 
 function showSwitchingRemedy(outcome, result) {
@@ -731,10 +741,10 @@ function showSwitchingRemedy(outcome, result) {
     const choices = Array.isArray(result.choices)
       ? result.choices.filter((c) => c && typeof c.id === "string" && typeof c.label === "string")
       : [];
-    review.remedyInfo = { why: result.text, note: lines.filter(Boolean).join("\n"), choices };
+    review.remedyInfo = { why: result.text, note: lines.filter(Boolean).join("\n"), choices, change: Boolean(remedy.change) };
     parts.result.textContent = "";
     delete parts.result.dataset.outcome;
-    renderRemedyChoices(choices);
+    renderRemedyChoices(choices, !remedy.change);
   }
   const info = (remedy.named && review.remedyInfo) || { why: "", note: "", choices: [] };
   if (remedy.named) parts.title.textContent = remedy.title;
@@ -750,8 +760,8 @@ function showSwitchingRemedy(outcome, result) {
     if (info.note) el.title = info.note;
     else el.removeAttribute("title");
   }
-  document.getElementById("review-remedy-next").hidden = !remedy.named;
-  name.required = remedy.named;
+  document.getElementById("review-remedy-next").hidden = !remedy.named || Boolean(remedy.change);
+  name.required = remedy.named && !remedy.change;
   if (remedy.named && !name.value) name.value = suggestedLoginName();
   box.hidden = false;
   if (remedy.named) {
@@ -780,9 +790,9 @@ function startSwitchingRemedy(event) {
   const payload = {};
   if (remedy.named) {
     const choices = (review.remedyInfo && review.remedyInfo.choices) || [];
-    const pick = choices.length ? remedyPick() : remedyNew;
+    const pick = choices.length ? remedyPick() : remedy.change ? "" : remedyNew;
     if (!pick) {
-      showResult({ outcome: "name_refused", text: "Pick an account or New account." });
+      showResult({ outcome: "name_refused", text: remedy.change ? "Pick an account." : "Pick an account or New account." });
       document.querySelector('#review-remedy-options input[name="default-login"]').focus();
       return;
     }
@@ -807,6 +817,12 @@ function startSwitchingRemedy(event) {
   review.action = remedy.action;
   review.payload = payload;
   review.title = remedy.title;
+  if (remedy.change) {
+    review.titlePrefix = "";
+    review.onConfirmed = null;
+    prepare();
+    return;
+  }
   review.titlePrefix = remedy.named ? "Step 1 of 2 · " : "";
   const step = remedy.named ? "Step 2 of 2 · " : "";
   review.onConfirmed = () => {
@@ -1414,6 +1430,16 @@ document.addEventListener("DOMContentLoaded", () => {
         const account = accountButton.dataset.accountId;
         const label = accountButton.dataset.accountLabel || account;
         openAccountReview(action, { account }, `Refresh quota for ${label}`);
+        return;
+      }
+      if (action === "set_default_login") {
+        openAccountReview(action, {}, "Change the default login");
+        return;
+      }
+      if (action === "clear_default_login") {
+        const account = accountButton.dataset.accountId;
+        const label = accountButton.dataset.accountLabel || account;
+        openAccountReview(action, { account }, `Clear the default login mark on ${label}`);
         return;
       }
       if (action === "reauth") {
