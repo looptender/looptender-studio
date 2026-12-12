@@ -5,7 +5,7 @@
 {{template "ask-button"}}
 </header>
 {{template "status" .Board}}
-{{if .Board.NoSuchAccount}}<p class="calm-line account-missing" role="status" data-no-such-account>No such account. Showing all accounts.</p>{{end}}
+{{if .Board.NoSuchAccount}}<p class="calm-line account-missing" data-no-such-account>{{if .Board.AccountsOmitted}}That account is not among the {{len .Board.Accounts}} shown; {{.Board.AccountsOmitted}} more are not listed here.{{else}}No such account. Showing all accounts.{{end}}</p>{{end}}
 <section aria-labelledby="h-accounts">
 <h2 id="h-accounts" class="visually-hidden">Accounts table</h2>
 {{if .Board.Accounts}}

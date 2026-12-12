@@ -274,6 +274,7 @@ type Board struct {
 	ProviderUse       []ProviderUseView
 	Accounts          []AccountView
 	NoSuchAccount     bool
+	AccountsOmitted   int
 	Updating          int
 	NotUpdating       int
 	CannotUpdate      int
@@ -345,6 +346,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		}
 	}
 	b.WindowNames = accountWindowColumns
+	b.AccountsOmitted = snap.Accounts.Omitted
 	b.DefaultRouteOrder = snap.Accounts.DefaultRouteOrder
 	b.Switching = snap.Accounts.Switching
 	for _, pu := range snap.Accounts.Providers {

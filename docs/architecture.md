@@ -19,7 +19,7 @@ Studio never handles authentication, cookies or the listener. A request for `/s/
 | Path under the mount | What |
 | --- | --- |
 | `/` | Overview; `?loop=<key>` adds that loop's detail |
-| `/accounts` | Accounts; `?account=<id>` scrolls to that account's row and marks it, and an id the snapshot does not list shows every account with "No such account. Showing all accounts." |
+| `/accounts` | Accounts; `?account=<id>` scrolls to that account's row, marks it with a tint and a 2px ring and focuses its header. An id the snapshot does not list shows every account with "No such account. Showing all accounts.", or, when the core left accounts out (`accounts.omitted`), says the account is not among those shown. |
 | `/memory` | Memory; `?q=` searches, `?record=<id>` shows a record, `?shared=1` shows the shared rules and `&rule=<n>` one rule |
 | `/board?view=…&loop=…` | a view's live content alone, for a refresh or an in-page move to a loop's detail; `&account=<id>` keeps Accounts' marked row |
 | `/events?view=…&loop=…` | `event: board` frames with freshly rendered content: once at connect, after each snapshot from `Subscribe`, and every 15 seconds so ages stay current; `: keep-alive` every 25 seconds; `retry: 5000`. For Memory a frame carries only the counts the sidebar shows. |

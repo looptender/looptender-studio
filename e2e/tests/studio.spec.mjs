@@ -308,9 +308,47 @@ test("an account address scrolls to that account, marks it and keeps it marked l
   await expect(page.locator("[data-no-such-account]")).toHaveCount(0);
   await noViolations(page);
   await shoot(page, testInfo, "accounts-one-account");
+  await row.evaluate((el) => {
+    el.dataset.beforeRefresh = "1";
+  });
   await request.post("/fixture/advance");
-  await expect(page.locator('table.accounts tr[data-account-id="acct-4"]')).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("table.accounts tr[data-before-refresh]")).toHaveCount(0);
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(row.locator('th[scope="row"]')).toBeFocused();
 });
+
+for (const theme of ["light", "dark"]) {
+  test(`a marked account stays visible without focus, at least 3:1 against other rows (${theme})`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await open(page, request, "accounts?account=acct-2");
+    const row = page.locator('table.accounts tr[data-account-id="acct-2"]');
+    await page.locator("h1").click();
+    await expect(row.locator('th[scope="row"]')).not.toBeFocused();
+    const ratio = await page.evaluate(() => {
+      const channel = (v) => {
+        const c = v / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      };
+      const luminance = (rgb) => {
+        const [r, g, b] = rgb.match(/\d+(\.\d+)?/g).map(Number);
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+      };
+      const marked = document.querySelector('tr[data-account-id="acct-2"]');
+      const shadow = [marked.querySelector("td"), marked].map((el) => getComputedStyle(el).boxShadow).find((v) => v !== "none");
+      const ring = shadow.match(/rgba?\([^)]*\)/)[0];
+      let el = document.querySelector('tr[data-account-id="acct-3"]');
+      let other = "rgba(0, 0, 0, 0)";
+      while (el && /rgba\(0, 0, 0, 0\)|transparent/.test(other)) {
+        other = getComputedStyle(el).backgroundColor;
+        el = el.parentElement;
+      }
+      const [a, b] = [luminance(ring), luminance(other)].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05);
+    });
+    expect(ratio).toBeGreaterThanOrEqual(3);
+    await shoot(page, testInfo, `accounts-one-account-${theme}`);
+  });
+}
 
 test("an unknown account address shows every account and says so", async ({ page, request }, testInfo) => {
   await open(page, request, "accounts?account=acct-missing");
