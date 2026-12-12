@@ -146,11 +146,16 @@ function swapBoard(html, force = false) {
   askDecorateAccounts();
 }
 
+const boardVersion = { seq: 0 };
+
 async function refreshBoard() {
+  const seq = ++boardVersion.seq;
   const response = await fetch(`board?${liveQuery(location.href)}`, {
     credentials: "same-origin",
   });
-  if (response.ok) swapBoard(await response.text());
+  if (!response.ok) return;
+  const html = await response.text();
+  if (seq === boardVersion.seq) swapBoard(html);
 }
 
 function setLive(state, text) {
@@ -226,6 +231,7 @@ function connect() {
     setLive("live", "live");
   });
   source.addEventListener("board", (event) => {
+    boardVersion.seq++;
     setLive("live", "live");
     swapBoard(event.data);
   });

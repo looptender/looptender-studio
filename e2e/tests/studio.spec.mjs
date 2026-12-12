@@ -2949,6 +2949,34 @@ for (const [outcome, label, text] of [
   });
 }
 
+test("a board read that answers after a newer push does not put the older board back", async ({ page, request }) => {
+  await open(page, request, "?loop=k-api");
+  const detail = page.locator(".loop-detail");
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let read;
+  const readDone = new Promise((resolve) => { read = resolve; });
+  await page.route(/\/board\?/, async (route) => {
+    const response = await route.fetch();
+    read();
+    await held;
+    await route.fulfill({ response });
+  });
+  await detail.locator(".ld-move-pick summary").click();
+  await detail.locator('button[data-route="codex-headless"]').click();
+  await page.locator("#review-confirm").click();
+  await readDone;
+  await request.post("/fixture/move-check?key=k-api&outcome=failed");
+  const shown = detail.locator('[data-move-outcome="failed"]');
+  await expect(shown).toContainText("The move failed; the loop's log has the error.");
+  const finished = page.waitForEvent("requestfinished", (r) => /\/board\?/.test(r.url()));
+  release();
+  await finished;
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(shown).toHaveCount(1);
+  await expect(detail.locator("[data-move-waiting]")).toHaveCount(0);
+});
+
 test("the move list is not rendered in remote and controls-only sessions, with the outcome still shown", async ({ page, request }) => {
   for (const [setup, ready] of [["/fixture/changes?value=remote", 'body[data-mode="remote"]'], ["/fixture/changes?value=controls", 'body[data-changes="controls"]']]) {
     await request.post("/fixture/reset");
