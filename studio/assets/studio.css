@@ -835,7 +835,13 @@ table.accounts tbody tr:hover > * {
   background: var(--surface-hover);
 }
 
-.loop.selected > * {
+.loop.selected > *,
+table.accounts tbody tr.selected > * {
+  background: var(--good-soft);
+}
+
+table.accounts tbody tr.selected {
+  scroll-margin-block: var(--space-6);
   background: var(--good-soft);
 }
 

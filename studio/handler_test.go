@@ -926,3 +926,43 @@ func TestRoutesListLiveLoopsByTitleWithRetiredHidden(t *testing.T) {
 		t.Error("routes page shows a retired loop or the old Loop: label")
 	}
 }
+
+func TestAccountAddressMarksOnlyThatAccount(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	selected := regexp.MustCompile(`<tr [^>]*data-account-selected`)
+	for _, path := range []string{"/accounts?account=acct-3", "/board?view=accounts&account=acct-3"} {
+		rec := get(t, h, path)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status %d", path, rec.Code)
+		}
+		if rows := selected.FindAllString(body, -1); len(rows) != 1 || !strings.Contains(rows[0], `data-account-id="acct-3" class="selected" aria-current="true"`) {
+			t.Errorf("%s marks %q", path, rows)
+		}
+		if strings.Contains(body, "data-no-such-account") {
+			t.Errorf("%s says there is no such account", path)
+		}
+	}
+	for _, path := range []string{"/accounts", "/accounts?account=", "/?account=acct-3"} {
+		if body := get(t, h, path).Body.String(); strings.Contains(body, "data-account-selected") || strings.Contains(body, "data-no-such-account") {
+			t.Errorf("%s marks an account or a missing one", path)
+		}
+	}
+}
+
+func TestUnknownAccountAddressShowsEveryAccountAndANotice(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	for _, path := range []string{"/accounts?account=acct-missing", "/accounts?account=%3Cb%3E", "/board?view=accounts&account=acct-missing"} {
+		rec := get(t, h, path)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status %d", path, rec.Code)
+		}
+		if !strings.Contains(body, "No such account. Showing all accounts.") || strings.Contains(body, "data-account-selected") || strings.Count(body, "<tr data-account=") != 7 {
+			t.Errorf("%s: want the notice, no selection and all 7 accounts", path)
+		}
+		if strings.Contains(body, "<b>") {
+			t.Errorf("%s echoes the address", path)
+		}
+	}
+}

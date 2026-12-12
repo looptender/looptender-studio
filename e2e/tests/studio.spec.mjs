@@ -298,6 +298,29 @@ test("turning switching on adds the default Claude Code login from the same dial
   await expect(dialog.locator("#review-title")).not.toContainText("Step");
 });
 
+test("an account address scrolls to that account, marks it and keeps it marked live", async ({ page, request }, testInfo) => {
+  await open(page, request, "accounts?account=acct-4");
+  const row = page.locator('table.accounts tr[data-account-id="acct-4"]');
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(row).toBeInViewport();
+  await expect(row.locator('th[scope="row"]')).toBeFocused();
+  await expect(page.locator("table.accounts tr[aria-current]")).toHaveCount(1);
+  await expect(page.locator("[data-no-such-account]")).toHaveCount(0);
+  await noViolations(page);
+  await shoot(page, testInfo, "accounts-one-account");
+  await request.post("/fixture/advance");
+  await expect(page.locator('table.accounts tr[data-account-id="acct-4"]')).toHaveAttribute("aria-current", "true");
+});
+
+test("an unknown account address shows every account and says so", async ({ page, request }, testInfo) => {
+  await open(page, request, "accounts?account=acct-missing");
+  await expect(page.locator("[data-no-such-account]")).toHaveText("No such account. Showing all accounts.");
+  await expect(page.locator("table.accounts tbody tr")).toHaveCount(7);
+  await expect(page.locator("table.accounts tr[aria-current]")).toHaveCount(0);
+  await noViolations(page);
+  await shoot(page, testInfo, "accounts-no-such-account");
+});
+
 test("the default-login name suggestion avoids a name already in Accounts", async ({ page, request }) => {
   await open(page, request, "accounts");
   await request.post("/fixture/default-login?value=missing");

@@ -54,6 +54,10 @@ function liveQuery(url) {
       if (value) params.set(name, value);
     }
   }
+  if (view() === "accounts") {
+    const account = search.get("account");
+    if (account) params.set("account", account);
+  }
   if (view() === "skills") {
     for (const name of ["filter", "q", "skill"]) {
       const value = search.get(name);
@@ -115,6 +119,8 @@ function swapBoard(html, force = false) {
       focusKey = `[data-move="${CSS.escape(active.dataset.move)}"][data-account-id="${CSS.escape(active.dataset.accountId)}"]`;
     } else if (active.matches("[data-reserve-slider]") && active.dataset.accountId) {
       focusKey = `[data-reserve-slider][data-account-id="${CSS.escape(active.dataset.accountId)}"]`;
+    } else if (active.matches("[data-account-selected] > th")) {
+      focusKey = "[data-account-selected] > th";
     } else if (active.id) {
       focusKey = `#${CSS.escape(active.id)}`;
     } else if (active.matches("a[data-nav]")) {
@@ -1235,6 +1241,14 @@ function filterSkillsLive(board, rawQuery) {
   }
 }
 
+function revealSelectedAccount() {
+  if (location.hash) return;
+  const row = document.querySelector("[data-account-selected]");
+  if (!row) return;
+  row.scrollIntoView({ block: "center", inline: "nearest" });
+  row.querySelector('th[scope="row"]')?.focus({ preventScroll: true });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   applyTheme(storedTheme());
   detectMode();
@@ -1591,6 +1605,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (close && close.offsetParent) close.focus();
     }
   });
+  revealSelectedAccount();
   connect();
   workChatSync();
   workDiffSync();

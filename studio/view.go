@@ -119,6 +119,7 @@ type AccountView struct {
 	Rank           int
 	CanMoveUp      bool
 	CanMoveDown    bool
+	Selected       bool
 }
 
 type LaneView struct {
@@ -272,6 +273,7 @@ type Board struct {
 	Switching         *Switching
 	ProviderUse       []ProviderUseView
 	Accounts          []AccountView
+	NoSuchAccount     bool
 	Updating          int
 	NotUpdating       int
 	CannotUpdate      int
@@ -288,6 +290,19 @@ type Board struct {
 }
 
 const dash = "—"
+
+func (b *Board) selectAccount(id string) {
+	if id == "" {
+		return
+	}
+	for i := range b.Accounts {
+		if b.Accounts[i].ID == id {
+			b.Accounts[i].Selected = true
+			return
+		}
+	}
+	b.NoSuchAccount = true
+}
 
 var muted = Cell{Value: dash, Class: "muted"}
 
