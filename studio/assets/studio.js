@@ -54,8 +54,12 @@ function liveQuery(url) {
       if (value) params.set(name, value);
     }
   }
+  if (view() === "accounts") {
+    const account = search.get("account");
+    if (account) params.set("account", account);
+  }
   if (view() === "skills") {
-    for (const name of ["filter", "q", "skill"]) {
+    for (const name of ["filter", "q", "route", "skill"]) {
       const value = search.get(name);
       if (value) params.set(name, value);
     }
@@ -115,6 +119,8 @@ function swapBoard(html, force = false) {
       focusKey = `[data-move="${CSS.escape(active.dataset.move)}"][data-account-id="${CSS.escape(active.dataset.accountId)}"]`;
     } else if (active.matches("[data-reserve-slider]") && active.dataset.accountId) {
       focusKey = `[data-reserve-slider][data-account-id="${CSS.escape(active.dataset.accountId)}"]`;
+    } else if (active.matches("[data-account-selected] > th")) {
+      focusKey = "[data-account-selected] > th";
     } else if (active.id) {
       focusKey = `#${CSS.escape(active.id)}`;
     } else if (active.matches("a[data-nav]")) {
@@ -146,11 +152,16 @@ function swapBoard(html, force = false) {
   askDecorateAccounts();
 }
 
+const boardVersion = { seq: 0 };
+
 async function refreshBoard() {
+  const seq = ++boardVersion.seq;
   const response = await fetch(`board?${liveQuery(location.href)}`, {
     credentials: "same-origin",
   });
-  if (response.ok) swapBoard(await response.text());
+  if (!response.ok) return;
+  const html = await response.text();
+  if (seq === boardVersion.seq) swapBoard(html);
 }
 
 function setLive(state, text) {
@@ -226,6 +237,7 @@ function connect() {
     setLive("live", "live");
   });
   source.addEventListener("board", (event) => {
+    boardVersion.seq++;
     setLive("live", "live");
     swapBoard(event.data);
   });
@@ -385,13 +397,15 @@ const reviewActionTitles = {
   resume: "Resume",
   pause: "Pause",
   stop: "Stop",
-  ignore: "Ignore",
-  unignore: "Unignore",
-  archive: "Ignore",
-  unarchive: "Unignore",
+  ignore: "Archive",
+  unignore: "Unarchive",
+  archive: "Archive",
+  unarchive: "Unarchive",
   own: "Pin to own list",
   follow_standard: "Follow default order",
   move: "Move",
+  move_to: "Move",
+  renew_person_moves: "Renew person moves for",
 };
 
 function reviewParts() {
@@ -811,6 +825,7 @@ async function confirmChange() {
       text: "Looptender gave no result.",
     });
     if (finished.has(result.outcome) || (review.scope === "accounts" && result.outcome === "added_not_in_set")) {
+      if (review.action === "move_to") moveChoices.delete(review.key);
       const done = review.onConfirmed;
       review.onConfirmed = null;
       review.dialog.close();
@@ -844,7 +859,14 @@ function openReview(button) {
   review.internalName = button.dataset.internalName || "";
   review.title = "";
   review.titlePrefix = "";
-  review.payload = button.dataset.route ? { route: button.dataset.route } : button.dataset.way ? { way: button.dataset.way } : null;
+  review.payload = button.dataset.route
+    ? { route: button.dataset.route }
+    : button.dataset.way
+      ? { way: button.dataset.way }
+      : button.dataset.action === "move_to"
+        ? moveToPayload(button)
+        : null;
+  if (review.payload === false) return;
   review.preparePath = "";
   review.confirmPath = "";
   review.prepareBody = null;
@@ -891,6 +913,203 @@ function mountMovePicks() {
   for (const note of document.querySelectorAll("#board [data-session-readonly]")) {
     note.remove();
   }
+  for (const handBack of document.querySelectorAll('#board .ld-actions-main [data-action="open_hand_back"]')) {
+    for (const other of handBack.parentElement.querySelectorAll(".btn.primary")) {
+      if (other !== handBack) other.classList.remove("primary");
+    }
+  }
+}
+
+const moveChoices = new Map();
+const moveChoicesFresh = 60000;
+const providerNames = { "claude-code": "Claude Code", codex: "Codex" };
+
+function moveNote(box, text) {
+  const note = document.createElement("p");
+  note.className = "ld-move-note";
+  note.textContent = text;
+  box.replaceChildren(note);
+}
+
+async function loadMoveChoices(box) {
+  const key = box.dataset.key || "";
+  const cached = moveChoices.get(key);
+  if (cached && Date.now() - cached.at < moveChoicesFresh) {
+    renderMoveChoices(box, cached);
+    return;
+  }
+  moveNote(box, "Reading BB's models…");
+  try {
+    const infoResponse = await fetch(api, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    const info = infoResponse.ok ? await infoResponse.json() : {};
+    if (!info.form) {
+      moveNote(box, "This panel is read-only.");
+      return;
+    }
+    const reply = await post(
+      `loops/${encodeURIComponent(key)}/prepare`,
+      { action: "move_to_options" },
+      info.form,
+    );
+    if (!reply.moveChoices) {
+      moveNote(box, (reply.result && reply.result.text) || "Looptender gave no choices.");
+      return;
+    }
+    const entry = { at: Date.now(), choices: reply.moveChoices, pick: null };
+    moveChoices.set(key, entry);
+    renderMoveChoices(box, entry);
+  } catch {
+    moveNote(box, "Looptender did not answer; close and open this again.");
+  }
+}
+
+function defaultMovePick(choices) {
+  const current = choices.current || {};
+  const provider = (choices.providers || []).find(
+    (p) => p.id !== current.provider && p.available && (p.models || []).length,
+  );
+  if (!provider) return null;
+  const model = provider.models.find((m) => m.default) || provider.models[0];
+  return { provider: provider.id, model: model.id, reasoning: defaultEffort(model, current.reasoning) };
+}
+
+function defaultEffort(model, preferred) {
+  const efforts = model.efforts || [];
+  if (!efforts.length) return "";
+  if (preferred && efforts.includes(preferred)) return preferred;
+  if (efforts.includes("medium")) return "medium";
+  return efforts[0];
+}
+
+function moveSelect(id, label, options, value) {
+  const field = document.createElement("div");
+  field.className = "ld-move-field";
+  const labelEl = document.createElement("label");
+  labelEl.className = "ld-move-label";
+  labelEl.htmlFor = id;
+  labelEl.textContent = label;
+  const select = document.createElement("select");
+  select.id = id;
+  for (const [optionValue, text] of options) {
+    const option = document.createElement("option");
+    option.value = optionValue;
+    option.textContent = text;
+    option.selected = optionValue === value;
+    select.append(option);
+  }
+  field.append(labelEl, select);
+  return [field, select];
+}
+
+function renderMoveChoices(box, entry) {
+  const choices = entry.choices;
+  const current = choices.current || {};
+  const key = box.dataset.key || "";
+  const others = (choices.providers || []).filter((p) => p.id !== current.provider);
+  if (!entry.pick) entry.pick = defaultMovePick(choices);
+  const pick = entry.pick;
+  box.replaceChildren();
+  const now = document.createElement("p");
+  now.className = "ld-move-note";
+  now.textContent = `Now on ${providerNames[current.provider] || current.provider}${current.model ? ` · ${current.model}` : ""}${current.reasoning ? ` · ${current.reasoning}` : ""}`;
+  box.append(now);
+  if (others.length) {
+    const group = document.createElement("fieldset");
+    const legend = document.createElement("legend");
+    legend.textContent = "Provider";
+    group.append(legend);
+    for (const provider of others) {
+      const label = document.createElement("label");
+      label.className = "ld-move-choice";
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = `move-provider-${key}`;
+      radio.value = provider.id;
+      radio.checked = Boolean(pick) && provider.id === pick.provider;
+      radio.disabled = !provider.available || !(provider.models || []).length;
+      radio.dataset.moveField = "provider";
+      label.append(radio, providerNames[provider.id] || provider.id);
+      if (radio.disabled) {
+        const why = document.createElement("span");
+        why.className = "ld-move-mode";
+        why.textContent = provider.available ? "no models listed" : "BB's list can't be read";
+        label.append(why);
+      }
+      group.append(label);
+    }
+    box.append(group);
+  }
+  if (!pick) {
+    const none = document.createElement("p");
+    none.className = "ld-move-note";
+    none.textContent = others.length
+      ? "BB lists no model for another provider now."
+      : "No other provider is offered.";
+    box.append(none);
+    return;
+  }
+  const provider = others.find((p) => p.id === pick.provider);
+  const model = provider.models.find((m) => m.id === pick.model) || provider.models[0];
+  const [modelField, modelSelect] = moveSelect(
+    `move-model-${key}`,
+    "Model",
+    provider.models.map((m) => [m.id, m.name && m.name !== m.id ? `${m.name} (${m.id})` : m.id]),
+    model.id,
+  );
+  modelSelect.dataset.moveField = "model";
+  box.append(modelField);
+  if ((model.efforts || []).length) {
+    const [effortField, effortSelect] = moveSelect(
+      `move-effort-${key}`,
+      "Effort",
+      model.efforts.map((e) => [e, e]),
+      pick.reasoning,
+    );
+    effortSelect.dataset.moveField = "reasoning";
+    box.append(effortField);
+  }
+  const go = document.createElement("button");
+  go.type = "button";
+  go.className = "btn";
+  go.dataset.action = "move_to";
+  go.dataset.key = key;
+  go.dataset.loop = box.dataset.loop || "";
+  if (box.dataset.internalName) go.dataset.internalName = box.dataset.internalName;
+  go.textContent = "Review move…";
+  box.append(go);
+}
+
+function changeMoveChoice(field) {
+  const box = field.closest("[data-move-choices]");
+  const entry = box && moveChoices.get(box.dataset.key || "");
+  if (!entry || !entry.pick) return;
+  const current = entry.choices.current || {};
+  const which = field.dataset.moveField;
+  if (which === "provider") {
+    const provider = entry.choices.providers.find((p) => p.id === field.value);
+    const model = provider.models.find((m) => m.default) || provider.models[0];
+    entry.pick = { provider: provider.id, model: model.id, reasoning: defaultEffort(model, current.reasoning) };
+  } else if (which === "model") {
+    const provider = entry.choices.providers.find((p) => p.id === entry.pick.provider);
+    const model = provider.models.find((m) => m.id === field.value);
+    entry.pick = { ...entry.pick, model: model.id, reasoning: defaultEffort(model, entry.pick.reasoning || current.reasoning) };
+  } else if (which === "reasoning") {
+    entry.pick = { ...entry.pick, reasoning: field.value };
+  }
+  renderMoveChoices(box, entry);
+  const again = box.querySelector(`[data-move-field="${CSS.escape(which)}"]${which === "provider" ? ":checked" : ""}`);
+  if (again) again.focus();
+}
+
+function moveToPayload(button) {
+  const entry = moveChoices.get(button.dataset.key || "");
+  if (!entry || !entry.pick) return false;
+  const payload = { provider: entry.pick.provider, model: entry.pick.model };
+  if (entry.pick.reasoning) payload.reasoning = entry.pick.reasoning;
+  return payload;
 }
 
 function openAccountReview(action, payload, title) {
@@ -1238,6 +1457,14 @@ function filterSkillsLive(board, rawQuery) {
   }
 }
 
+function revealSelectedAccount() {
+  if (location.hash) return;
+  const row = document.querySelector("[data-account-selected]");
+  if (!row) return;
+  row.scrollIntoView({ block: "center", inline: "nearest" });
+  row.querySelector('th[scope="row"]')?.focus({ preventScroll: true });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   applyTheme(storedTheme());
   detectMode();
@@ -1255,6 +1482,20 @@ document.addEventListener("DOMContentLoaded", () => {
     .getElementById("review-confirm")
     .addEventListener("click", confirmChange);
   const board = document.getElementById("board");
+  board.addEventListener(
+    "toggle",
+    (event) => {
+      const details = event.target;
+      if (!(details instanceof HTMLDetailsElement) || !details.open || !details.matches("[data-move-provider]")) return;
+      const box = details.querySelector("[data-move-choices]");
+      if (box) loadMoveChoices(box);
+    },
+    true,
+  );
+  board.addEventListener("change", (event) => {
+    const field = event.target.closest("[data-move-field]");
+    if (field) changeMoveChoice(field);
+  });
   board.addEventListener("click", (event) => {
     const wtTab = event.target.closest("button[data-wt-tab]");
     if (wtTab) {
@@ -1599,6 +1840,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (close && close.offsetParent) close.focus();
     }
   });
+  revealSelectedAccount();
   connect();
   workChatSync();
   workDiffSync();
@@ -1764,7 +2006,8 @@ async function askRefresh() {
   const state = ask.info && ask.info.ask;
   const settingsButton = askEl("ask-settings-open");
   if (!state) {
-    askSetState("Ask is not available in this session", "unavailable");
+    const why = reply && !reply.ok && reply.data && typeof reply.error === "string" && reply.error.trim() ? ` · ${reply.error.trim().slice(0, 160)}` : "";
+    askSetState(`Ask is not available in this session${why}`, "unavailable");
     askEnableInput(false);
     settingsButton.hidden = true;
     askEl("ask-setup").hidden = true;

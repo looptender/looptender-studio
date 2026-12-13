@@ -52,11 +52,12 @@
 <div class="ld-head">
 <div>
 <h2 id="loop-title" tabindex="-1">{{.Name}}</h2>
-<p class="ld-state state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span>{{template "cadence" .Cadence}}</span>{{if .Ignored}}<span class="chip" data-loop-ignored>Ignored</span>{{end}}</p>
+<p class="ld-state state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span>{{template "cadence" .Cadence}}</span>{{if .Ignored}}<span class="chip" data-loop-ignored>Archived</span>{{end}}</p>
 </div>
 <a class="icon-btn" href="./" data-nav data-close aria-label="Close {{.Name}}">{{template "icon" "close"}}</a>
 </div>
-{{if .Reason}}<p class="ld-reason">{{.Reason}}{{with .NoteAge}} <span class="age">note from {{.}} ago</span>{{end}}</p>{{end}}
+{{if .Reason}}<p class="ld-reason">{{.Reason}}{{if not .HoldNote}}{{with .NoteAge}} <span class="age">since {{.}} ago</span>{{end}}{{end}}</p>{{end}}
+{{template "hold-note" .}}
 <dl class="ld-facts">
 <div><dt>Checked</dt><dd>{{if eq .Checked.Value "—"}}—{{else}}{{.Checked.Value}} ago{{end}}</dd></div>
 <div><dt>Burn</dt><dd>{{.Burn.Value}}</dd></div>
@@ -71,7 +72,7 @@
 {{range .RouteActions}}<button type="button" class="btn quiet" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}
 </div>
 {{end}}
-{{if or .MoveTargets .MoveWaiting .MoveOutcome}}
+{{if or .MoveTargets .MoveWaiting .MoveOutcome .MoveToProvider .PersonMoves}}
 <div class="ld-move" data-loop-move>
 {{with .MoveWaiting}}<p class="ld-move-status" data-move-waiting{{if .Dropping}} data-move-dropping{{end}}>{{if .Dropping}}<span class="chip warn">Will be dropped</span>{{else}}<span class="chip">Waiting</span>{{end}}<span class="ld-move-text">{{with .Route}}Move to <span class="ld-move-route">{{.}}</span>: {{end}}{{.Text}} <span class="age">asked {{.Age}} ago</span></span></p>{{end}}
 {{with .MoveOutcome}}<p class="ld-move-status" data-move-outcome="{{.Outcome}}"><span class="chip {{.Class}}">{{.Label}}</span><span class="ld-move-text">{{with .Route}}Move to <span class="ld-move-route">{{.}}</span>: {{end}}{{.Text}} <span class="age">{{.Age}} ago</span></span></p>{{end}}
@@ -82,6 +83,18 @@
 <ul class="ld-move-list" aria-label="Routes {{.Name}} can move to">
 {{range .MoveTargets}}<li><button type="button" class="ld-move-target" data-action="move" data-key="{{$.Key}}" data-route="{{.ID}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}><span class="ld-move-route">{{.ID}}</span><span class="ld-move-mode">{{.ModeLabel}}</span></button></li>{{end}}
 </ul>
+</details>
+</template>
+{{end}}
+{{with .PersonMoves}}<p class="ld-move-status" data-person-moves><span class="chip {{.Class}}">Person moves</span><span class="ld-move-text">{{.Text}}</span></p>{{if .Renew}}
+<template data-move-pick>
+<button type="button" class="btn quiet ld-move-renew" data-action="renew_person_moves" data-key="{{$.Key}}" data-loop="{{$.Name}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>Renew person moves…</button>
+</template>{{end}}{{end}}
+{{if .MoveToProvider}}
+<template data-move-pick>
+<details class="ld-move-pick ld-move-provider" id="ld-move-provider-{{.Key}}" data-move-provider="{{.Key}}">
+<summary class="btn quiet">Move to another provider…{{template "icon" "chevron"}}</summary>
+<div class="ld-move-form" data-move-choices data-key="{{.Key}}" data-loop="{{.Name}}"{{with .InternalName}} data-internal-name="{{.}}"{{end}} aria-live="polite"><p class="ld-move-note">Reading BB's models…</p></div>
 </details>
 </template>
 {{end}}
@@ -131,14 +144,21 @@
 
 {{define "detail-lane"}}<li><span>{{if .WorkHref}}<a class="lane-link" href="{{.WorkHref}}" data-nav>{{.Name}}</a>{{else}}{{.Name}}{{end}}</span><span class="state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></span>{{with .Reason}}<span class="lane-reason">{{.}}</span>{{end}}</li>{{end}}
 
-{{define "loop-actions"}}{{if or .Actions .IgnoreAction}}
+{{define "hold-note"}}{{with .HoldNote}}<section class="hold-note{{if .Withheld}} withheld{{end}}" data-hold-note aria-label="Note left with the hold">
+<p class="hold-note-head"><span class="hold-note-label">Note</span>{{with $.NoteAge}}<span class="age">{{.}} ago</span>{{end}}</p>
+{{if .Withheld}}<p class="hold-note-text" data-hold-note-withheld>Note withheld <span class="hold-note-why">· shown only in Studio on the loop's own device, or with looptender status there</span></p>{{else}}<p class="hold-note-text{{if .Long}} clamped{{end}}" dir="auto">{{.Text}}</p>
+{{if .Long}}<details class="hold-note-more" id="hold-note-more-{{$.Key}}"><summary id="hold-note-more-{{$.Key}}-toggle"><span class="more-open">Show all</span><span class="more-close">Show less</span></summary></details>{{end}}{{end}}
+</section>{{end}}{{end}}
+
+{{define "loop-actions"}}{{if or .Actions .IgnoreAction (and .Session .Session.Ways) (and .Session .Session.OfferHandBack)}}
 <div class="ld-actions" role="group" aria-label="{{.Name}} controls">
-{{range .Actions}}<button type="button" class="btn{{if .Primary}} primary{{end}}" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}
-{{with .IgnoreAction}}<button type="button" class="btn quiet ld-ignore-btn" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}
+<div class="ld-actions-main">{{with .Session}}{{if .OfferHandBack}}<template data-open-pick><button type="button" class="btn primary" data-action="open_hand_back" data-key="{{.Key}}" data-loop="{{.Loop}}">Hand back…</button></template>{{end}}{{end}}{{range .Actions}}{{if ne .Action "stop"}}<button type="button" class="btn{{if .Primary}} primary{{end}}" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}{{end}}</div>
+{{with .Session}}{{template "loop-open" .}}{{end}}
+<div class="ld-actions-more">{{range .Actions}}{{if eq .Action "stop"}}<button type="button" class="btn ghost ld-stop-btn" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}{{end}}{{with .IgnoreAction}}<button type="button" class="btn ghost ld-ignore-btn" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}</div>
 </div>
 {{end}}{{end}}
 
-{{define "loop-id"}}{{if .}}<p class="ld-id"><code title="Loop name for the looptender CLI">{{.}}</code><button type="button" class="btn quiet small" data-copy-loop-name="{{.}}">Copy<span class="visually-hidden"> loop name</span></button></p>{{end}}{{end}}
+{{define "loop-id"}}{{if .}}<p class="ld-id"><code title="Loop name for the looptender CLI">{{.}}</code><button type="button" class="btn ghost small" data-copy-loop-name="{{.}}">Copy<span class="visually-hidden"> loop name</span></button></p>{{end}}{{end}}
 
 {{define "loop-session"}}
 <h3>Session</h3>
@@ -148,13 +168,17 @@
 {{if .PersonOpen}}<p class="ld-session-status" data-session-person-open><span class="chip">Open by you</span><span>Paused while you have it open.</span></p>{{end}}
 {{with .HoldLabel}}<p class="ld-session-status" data-session-held><span class="chip">Held</span><span>The loop is {{.}}, so it does not wake. Opening changes nothing.</span></p>{{end}}
 {{with .Unsupported}}<p class="muted" data-session-unsupported>{{.}}</p>{{end}}
-{{if or .Ways .OfferHandBack}}
-<p class="muted" data-session-readonly>Opening, pausing for you and handing back need a person's own Studio session on this computer with changes on, so this session only shows it.</p>
-<template data-open-pick>
-{{if .OfferHandBack}}<p class="ld-open-pause" data-open-hand-back><span>Done with it?</span><button type="button" class="btn quiet small" data-action="open_hand_back" data-key="{{.Key}}" data-loop="{{.Loop}}">Hand back</button></p>{{end}}
-{{if .Ways}}<details class="ld-open-pick" id="ld-open-{{.Key}}">
-<summary class="btn quiet">Open in…{{template "icon" "chevron"}}</summary>
-{{if .OfferPause}}<p class="ld-open-pause"><span>Every way lets you type, so pause the loop first.</span><button type="button" class="btn quiet small" data-action="open_pause" data-key="{{.Key}}" data-loop="{{.Loop}}">Pause for me</button></p>{{end}}
+{{if or .Ways .OfferHandBack}}<p class="muted" data-session-readonly>Opening, pausing for you and handing back need a person's own Studio session on this computer with changes on, so this session only shows it.</p>{{end}}
+{{end}}
+</div>
+{{end}}
+
+{{define "loop-open"}}{{if and (not .Unreadable) .Ways}}<template data-open-pick>
+<details class="ld-open-pick" id="ld-open-{{.Key}}">
+<summary class="btn">Open session{{template "icon" "chevron"}}</summary>
+<div class="ld-open-body">
+<p class="ld-open-caveat" data-open-caveat>Pause the loop before you type. While it runs, its next wake resumes this same session, and two turns on one conversation can lose messages (<a href="https://github.com/looptender/looptender/issues/1103" target="_blank" rel="noopener noreferrer">#1103</a>). Hand it back only once you have closed it.</p>
+{{if .OfferPause}}<p class="ld-open-pause"><button type="button" class="btn small" data-action="open_pause" data-key="{{.Key}}" data-loop="{{.Loop}}">Pause for me…</button></p>{{end}}
 <ul class="ld-open-list" aria-label="Ways to open {{.Loop}}'s session">
 {{range .Ways}}<li class="ld-open-way" data-way="{{.ID}}"{{if .Withheld}} data-withheld{{end}}>
 <p class="ld-open-head"><span class="ld-open-label">{{.Label}}</span><span class="chip">{{.KindLabel}}</span>{{if .Tried}}<span class="chip" title="{{.Evidence}}">Tried</span>{{else}}<span class="chip warn" title="{{.Evidence}}" data-open-unverified>Unverified</span>{{end}}{{if .DefaultLoginOnly}}<span class="chip">Default login only</span>{{end}}</p>
@@ -162,13 +186,10 @@
 {{if not .Tried}}<p class="ld-open-note muted">{{.Evidence}}</p>{{end}}
 {{with .Setup}}<p class="ld-open-note warn" data-open-setup>{{.}}</p>{{end}}
 {{with .Command}}<code class="ld-open-command">{{.}}</code>{{end}}
-<p class="ld-open-actions">{{if .Launch}}<button type="button" class="btn small" data-action="open_session" data-key="{{.Key}}" data-way="{{.ID}}" data-loop="{{.Loop}}">Open</button>{{end}}{{if .Copy}}<button type="button" class="btn quiet small" data-copy-command="{{.Command}}">Copy<span class="visually-hidden"> command</span></button>{{end}}<a class="ld-open-doc" href="{{.Doc}}" target="_blank" rel="noopener noreferrer">Docs</a></p>
+<p class="ld-open-actions">{{if .Launch}}<button type="button" class="btn small" data-action="open_session" data-key="{{.Key}}" data-way="{{.ID}}" data-loop="{{.Loop}}">Open…</button>{{end}}{{if .Copy}}<button type="button" class="btn quiet small" data-copy-command="{{.Command}}">Copy<span class="visually-hidden"> command</span></button>{{end}}<a class="ld-open-doc" href="{{.Doc}}" target="_blank" rel="noopener noreferrer">Docs</a></p>
 </li>{{end}}
 </ul>
 {{with .Rule}}<p class="ld-open-rule muted">{{.}}</p>{{end}}
-</details>{{end}}
-</template>
-{{end}}
-{{end}}
 </div>
-{{end}}
+</details>
+</template>{{end}}{{end}}

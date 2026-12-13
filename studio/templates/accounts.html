@@ -5,6 +5,7 @@
 {{template "ask-button"}}
 </header>
 {{template "status" .Board}}
+{{if .Board.NoSuchAccount}}<p class="calm-line account-missing" data-no-such-account>{{if .Board.AccountsOmitted}}That account is not among the {{len .Board.Accounts}} shown; {{.Board.AccountsOmitted}} more are not listed here.{{else}}No such account. Showing all accounts.{{end}}</p>{{end}}
 <section aria-labelledby="h-accounts">
 <h2 id="h-accounts" class="visually-hidden">Accounts table</h2>
 {{if .Board.Accounts}}
@@ -30,8 +31,8 @@
 <thead><tr><th scope="col">Account</th>{{range .Board.WindowNames}}<th scope="col">{{.}}</th>{{end}}<th scope="col">Resets</th><th scope="col">Burn</th><th scope="col">Runs out</th><th scope="col">Loops</th><th scope="col">Read</th><th scope="col">Reserve</th><th scope="col">Order</th></tr></thead>
 <tbody>
 {{range .Board.Accounts}}
-<tr data-account="{{.Label}}"{{if .ID}} data-account-id="{{.ID}}"{{end}}{{if .Stale}} data-stale{{end}}>
-<th scope="row">{{if .ID}}<span class="drag-handle" draggable="true" aria-hidden="true" title="Drag to reorder">⋮⋮</span>{{end}}<span class="account-ident"><span class="account-label">{{.Label}}</span>{{with .Provider}}<span class="sub">{{.}}</span>{{end}}{{if .UseLabel}}<span class="chip {{if eq .Use "in_use"}}good{{else}}muted{{end}} use-chip" data-account-use="{{.Use}}">{{.UseLabel}}</span>{{end}}{{if .RefreshWarning}}<span class="refresh-warn"><span class="chip warn">refresh failed</span><span class="refresh-reason">{{.RefreshWarning}}</span></span>{{end}}{{if .Updating}}<span class="update-state" data-update-state><span>{{.Updating}}</span>{{template "note" .UpdatingNote}}</span>{{end}}{{if or .NeedsReauth .NeedsReview .FixAction}}<span class="account-actions">{{if .FixAction}}<button type="button" class="btn quiet account-action-btn" data-account-action="{{.FixAction}}" data-account-id="{{.ID}}" data-account-label="{{.Label}}" aria-label="{{.FixTitle}}">{{.FixLabel}}</button>{{end}}{{if .NeedsReview}}<button type="button" class="btn quiet account-action-btn" data-account-action="review_selection" data-account-id="{{.ID}}" data-account-label="{{.Label}}" aria-label="Review selection for {{.Label}}">Review…</button>{{end}}{{if .NeedsReauth}}<button type="button" class="btn quiet account-action-btn account-reauth-btn" data-account-action="reauth" data-account-id="{{.ID}}" data-account-label="{{.Label}}" aria-label="Re-auth {{.Label}}">Re-auth…</button>{{end}}</span>{{end}}</span></th>
+<tr data-account="{{.Label}}"{{if .ID}} data-account-id="{{.ID}}"{{end}}{{if .Selected}} class="selected" aria-current="true" data-account-selected{{end}}{{if .Stale}} data-stale{{end}}>
+<th scope="row"{{if .Selected}} tabindex="-1"{{end}}>{{if .ID}}<span class="drag-handle" draggable="true" aria-hidden="true" title="Drag to reorder">⋮⋮</span>{{end}}<span class="account-ident"><span class="account-label">{{.Label}}</span>{{with .Provider}}<span class="sub">{{.}}</span>{{end}}{{if .UseLabel}}<span class="chip {{if eq .Use "in_use"}}good{{else}}muted{{end}} use-chip" data-account-use="{{.Use}}">{{.UseLabel}}</span>{{end}}{{if .RefreshWarning}}<span class="refresh-warn"><span class="chip warn">refresh failed</span><span class="refresh-reason">{{.RefreshWarning}}</span></span>{{end}}{{if .Updating}}<span class="update-state" data-update-state><span>{{.Updating}}</span>{{template "note" .UpdatingNote}}</span>{{end}}{{if or .NeedsReauth .NeedsReview .FixAction}}<span class="account-actions">{{if .FixAction}}<button type="button" class="btn quiet account-action-btn" data-account-action="{{.FixAction}}" data-account-id="{{.ID}}" data-account-label="{{.Label}}" aria-label="{{.FixTitle}}">{{.FixLabel}}</button>{{end}}{{if .NeedsReview}}<button type="button" class="btn quiet account-action-btn" data-account-action="review_selection" data-account-id="{{.ID}}" data-account-label="{{.Label}}" aria-label="Review selection for {{.Label}}">Review…</button>{{end}}{{if .NeedsReauth}}<button type="button" class="btn quiet account-action-btn account-reauth-btn" data-account-action="reauth" data-account-id="{{.ID}}" data-account-label="{{.Label}}" aria-label="Re-auth {{.Label}}">Re-auth…</button>{{end}}</span>{{end}}</span></th>
 {{range .Windows}}<td class="win {{.Class}}" data-label="{{.Label}}"><span class="win-cell">{{with .Bar}}{{template "bar" .}}{{end}}{{if .Name}}<span class="win-name">{{if .Tip}}<button type="button" class="hint" popovertarget="{{.Tip.ID}}" title="{{.Tip.Text}}">{{.Name}}</button>{{else}}{{.Name}}{{end}}</span>{{with .Tip}}<span id="{{.ID}}" class="note-pop" popover>{{.Text}}</span>{{end}}{{end}}<span class="win-value">{{.Value}}</span>{{if .Ended}}<span class="win-ended">ended</span>{{end}}{{with .Age}}<span class="win-age">{{.}}</span>{{end}}</span></td>{{end}}
 {{template "cell" (dict "C" .Resets "L" "Resets")}}
 {{template "cell" (dict "C" .Burn "L" "Burn")}}
@@ -46,7 +47,7 @@
 </table>
 </div>
 <p class="footnote"><span title="Burn is the share of a window used per hour at the current pace.">Burn: window share per hour</span> · <span title="Personal usage reserve keeps 0–50% of fresh reported windows for your own use.">Reserve: 0–50% kept for you</span>{{with .Board.NoReadingText}} · {{.}}{{end}}</p>
-{{else}}<p class="calm-line">No accounts.</p>{{end}}
+{{else}}<p class="calm-line">No accounts yet. Loops use your agents' current sign-in. Accounts you add with <code>looptender accounts connect</code> show their usage here.</p>{{end}}
 </section>
 </div>
 {{end}}
