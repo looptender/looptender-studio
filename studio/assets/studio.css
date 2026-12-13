@@ -619,6 +619,29 @@ h2:focus-visible {
   outline-offset: 2px;
 }
 
+select {
+  appearance: none;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline-end: 34px;
+  background-image: var(--select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 12px 8px;
+  text-overflow: ellipsis;
+}
+
+select:dir(rtl) {
+  background-position: left 12px center;
+}
+
+@media (forced-colors: active) {
+  select {
+    appearance: auto;
+    background-image: none;
+  }
+}
+
 .usage-strip {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -2699,12 +2722,17 @@ body[data-mode="remote"] .ld-route-pin button {
 .ask-setup select,
 .ask-setup input[type="number"] {
   min-height: 38px;
-  padding: 0 10px;
+  padding-block: 0;
+  padding-inline-start: 10px;
   border: 1px solid var(--border-ui);
   border-radius: var(--radius-control);
-  background: var(--bg);
+  background-color: var(--bg);
   color: var(--fg);
   font: 400 14px var(--sans);
+}
+
+.ask-setup input[type="number"] {
+  padding-inline-end: 10px;
 }
 
 .ask-caps {
@@ -2898,10 +2926,11 @@ body[data-mode="remote"] .ld-route-pin button {
 .work-new-field textarea {
   width: 100%;
   min-width: 0;
-  padding: 7px 10px;
+  padding-block: 7px;
+  padding-inline-start: 10px;
   border: 1px solid var(--border-ui);
   border-radius: var(--radius-control);
-  background: var(--bg);
+  background-color: var(--bg);
   color: var(--fg);
   font: 400 14px/1.4 var(--sans);
 }
@@ -2909,6 +2938,11 @@ body[data-mode="remote"] .ld-route-pin button {
 .work-new-field input,
 .work-new-field select {
   min-height: 36px;
+}
+
+.work-new-field input,
+.work-new-field textarea {
+  padding-inline-end: 10px;
 }
 
 .work-new-field textarea {
@@ -5306,10 +5340,11 @@ table.accounts tbody tr:hover .ghost-refresh,
 .routes-field select {
   box-sizing: border-box;
   height: 36px;
-  padding: 6px 10px;
+  padding-block: 6px;
+  padding-inline-start: 10px;
   border: 1px solid var(--border-ui);
   border-radius: var(--radius-control);
-  background: var(--surface);
+  background-color: var(--surface);
   color: var(--fg);
   font: 400 13.5px/1.3 var(--sans);
 }
@@ -5892,10 +5927,11 @@ table.accounts tbody tr:hover .ghost-refresh,
   width: 100%;
   min-width: 0;
   min-height: 36px;
-  padding: 7px 10px;
+  padding-block: 7px;
+  padding-inline-start: 10px;
   border: 1px solid var(--border-ui);
   border-radius: var(--radius-control);
-  background: var(--bg);
+  background-color: var(--bg);
   color: var(--fg);
   font: 400 14px/1.4 var(--sans);
 }
