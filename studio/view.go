@@ -171,6 +171,7 @@ type LoopView struct {
 	InternalName   string
 	Reason         string
 	NoteAge        string
+	HoldNote       *HoldNote
 	Route          []string
 	RouteMode      string
 	RouteModeLabel string
@@ -344,6 +345,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		b.Needs = append(b.Needs, v)
 	}
 	noteAges := needNoteAges(snap.NeedsYou, now)
+	holdNotes := needHoldNotes(snap.NeedsYou)
 	for _, l := range snap.Loops {
 		if n, ok := wakeNeed(l); ok {
 			b.Needs = append(b.Needs, n)
@@ -386,6 +388,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	for _, l := range snap.Loops {
 		v := buildLoop(l, accounts, workByLoop[l.Key], now, notes)
 		v.NoteAge = noteAges[l.Key]
+		v.HoldNote = holdNotes[l.Key]
 		if l.Key == selected && selected != "" {
 			v.Selected = true
 			detail := v
@@ -405,6 +408,58 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	}
 	b.CanBulk = b.CanPauseAll || b.CanStopAll
 	return b
+}
+
+type HoldNote struct {
+	Text     string
+	Withheld bool
+	Long     bool
+}
+
+const holdNoteShortRunes = 160
+
+func needHoldNotes(needs []Need) map[string]*HoldNote {
+	out := map[string]*HoldNote{}
+	for _, n := range needs {
+		if n.Kind == "handoff_approval" || n.Kind == "local_claim_approval" {
+			continue
+		}
+		if _, seen := out[n.Key]; seen {
+			continue
+		}
+		text := holdNoteText(n.Note)
+		switch {
+		case text != "":
+			out[n.Key] = &HoldNote{Text: text, Long: utf8.RuneCountInString(text) > holdNoteShortRunes || strings.Count(text, "\n") >= 3}
+		case n.NoteWithheld:
+			out[n.Key] = &HoldNote{Withheld: true}
+		}
+	}
+	return out
+}
+
+const holdNoteMaxRunes = 280
+
+func holdNoteText(note string) string {
+	var b strings.Builder
+	for _, r := range strings.ToValidUTF8(note, "\uFFFD") {
+		switch {
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+		case r == '\r':
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0):
+			b.WriteRune('\uFFFD')
+		case (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) || r == 0x200e || r == 0x200f || r == 0x061c:
+			b.WriteRune('\uFFFD')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	text := strings.TrimSpace(b.String())
+	if runes := []rune(text); len(runes) > holdNoteMaxRunes {
+		text = strings.TrimSpace(string(runes[:holdNoteMaxRunes-1])) + "…"
+	}
+	return text
 }
 
 func needNoteAges(needs []Need, now time.Time) map[string]string {
