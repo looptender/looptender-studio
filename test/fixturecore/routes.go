@@ -290,6 +290,9 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 	if c.standardMissing {
 		stdState, stdRoutes = "missing", []studio.StandardRoute{}
 	}
+	if c.standardEmpty {
+		stdRoutes = []studio.StandardRoute{}
+	}
 	followers := []string{}
 	loopsOut := make([]studio.LoopRoutes, 0, len(c.loops))
 	for _, l := range c.loops {
@@ -335,7 +338,7 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 			rows = append(rows, r)
 		}
 		mode := cfg.mode
-		if c.standardMissing && mode == "standard" {
+		if (c.standardMissing || c.standardEmpty) && mode == "standard" {
 			rows = []studio.LoopRouteRow{}
 		}
 		can := []string{"set_send_allowance", "set_timing_reserve"}

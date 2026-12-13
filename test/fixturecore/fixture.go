@@ -57,6 +57,8 @@ type Core struct {
 	changes             string
 	defaultRouteOrder   bool
 	standardMissing     bool
+	standardEmpty       bool
+	newThreadCapUsed    bool
 	switching           bool
 	routerService       bool
 	defaultLoginMissing bool
@@ -130,6 +132,8 @@ func (c *Core) Reset() {
 	c.changes = "all"
 	c.defaultRouteOrder = false
 	c.standardMissing = false
+	c.standardEmpty = false
+	c.newThreadCapUsed = false
 	c.switching = false
 	c.routerService = false
 	c.defaultLoginMissing = false

@@ -19,6 +19,8 @@ var fixtureAtLimit = map[string]studio.AtLimit{
 
 var noOtherRoute = studio.AtLimit{Kind: "waits", Why: "list_empty", Text: "waits for reset · no other route", Detail: "Its route list has no routes. If the provider reports no reset time, it holds for you after one re-prompt."}
 
+var newThreadCapUsed = studio.AtLimit{Kind: "holds", Why: "new_thread_cap", Text: "holds for you · new-thread cap used", Detail: "The only ready routes start a new BB thread, and this loop has used its new-thread cap (limits.max_new_threads), so it holds for you."}
+
 func intPtr(v int) *int { return &v }
 
 func (c *Core) atLimitLocked(l studio.Loop) *studio.AtLimit {
@@ -26,8 +28,11 @@ func (c *Core) atLimitLocked(l studio.Loop) *studio.AtLimit {
 	if !ok {
 		return nil
 	}
-	if c.standardMissing && l.RouteMode == "standard" && a.Kind != "held" && a.Kind != "stopped" {
+	if (c.standardMissing || c.standardEmpty) && l.RouteMode == "standard" && a.Kind != "held" && a.Kind != "stopped" {
 		a = noOtherRoute
+	}
+	if c.newThreadCapUsed && l.Key == "k-api" {
+		a = newThreadCapUsed
 	}
 	if c.switching && l.Provider == "claude-code" && a.Kind != "held" && a.Kind != "stopped" {
 		a.Router, a.Detail = true, strings.TrimSpace(a.Detail+" "+routerFirst)
@@ -49,6 +54,30 @@ func (c *Core) EmptyStandardRoutes() {
 	c.mu.Lock()
 	c.standardMissing = true
 	c.defaultRouteOrder = true
+	c.mu.Unlock()
+	c.broadcast()
+}
+
+func (c *Core) EmptyWrittenStandardRoutes() {
+	c.mu.Lock()
+	c.standardEmpty = true
+	c.defaultRouteOrder = true
+	c.mu.Unlock()
+	c.broadcast()
+}
+
+func (c *Core) UseNewThreadCap() {
+	c.mu.Lock()
+	c.newThreadCapUsed = true
+	c.mu.Unlock()
+	c.broadcast()
+}
+
+func (c *Core) SetSwitching(on bool) {
+	c.mu.Lock()
+	c.switching = on
+	c.routerService = c.routerService || on
+	c.accountsRevision++
 	c.mu.Unlock()
 	c.broadcast()
 }

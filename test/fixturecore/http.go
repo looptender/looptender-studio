@@ -307,6 +307,12 @@ func (c *Core) Controls() http.Handler {
 			c.EmptyStandardRoutes()
 		case "same-titles":
 			c.SameTitles()
+		case "routes-written-empty":
+			c.EmptyWrittenStandardRoutes()
+		case "new-thread-cap":
+			c.UseNewThreadCap()
+		case "switching":
+			c.SetSwitching(r.URL.Query().Get("value") != "false")
 		case "person":
 			c.SetPerson(r.URL.Query().Get("value") != "false")
 		case "changes":

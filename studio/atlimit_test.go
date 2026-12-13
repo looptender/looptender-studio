@@ -1,6 +1,9 @@
 package studio
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSwitchingCoversNamesProviderCountAndOthers(t *testing.T) {
 	two := 2
@@ -14,6 +17,10 @@ func TestSwitchingCoversNamesProviderCountAndOthers(t *testing.T) {
 	}
 	if note == nil || note.Text != "Moves a Claude Code session between Claude Code accounts only, never to another provider. Not covered: Codex, Antigravity." {
 		t.Fatalf("note = %+v", note)
+	}
+	alias := AccountsPart{Switching: a.Switching, Items: []Account{{Provider: "claude", ProviderName: "Claude Code"}}}
+	if _, note := switchingCovers(alias, &noteSet{}); note == nil || strings.Contains(note.Text, "Not covered") {
+		t.Fatalf("the covered provider must never be listed as not covered: %+v", note)
 	}
 	if covers, note := switchingCovers(AccountsPart{Switching: &Switching{On: true}}, &noteSet{}); covers != "" || note != nil {
 		t.Fatalf("an older core that names no provider must add nothing: %q %+v", covers, note)
