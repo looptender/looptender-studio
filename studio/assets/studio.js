@@ -55,7 +55,7 @@ function liveQuery(url) {
     }
   }
   if (view() === "skills") {
-    for (const name of ["filter", "q", "skill"]) {
+    for (const name of ["filter", "q", "route", "skill"]) {
       const value = search.get(name);
       if (value) params.set(name, value);
     }
