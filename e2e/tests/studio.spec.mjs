@@ -230,72 +230,134 @@ test("accounts lists every provider with usage bars", async ({ page, request }) 
   );
 });
 
-test("turning switching on adds the default Claude Code login from the same dialog", async ({ page, request }, testInfo) => {
+test("turning switching on asks which account is the default Claude Code login", async ({ page, request }, testInfo) => {
   await open(page, request, "accounts");
   await request.post("/fixture/default-login?value=missing");
   await page.reload();
   const card = page.locator(".accounts-switching");
   await expect(card.locator(".accounts-routing-desc").first()).toHaveText("Off · 1 step left: name the default login");
   await expect(card).not.toContainText("looptender accounts add");
-  await expect(card).not.toContainText("no home to come back to");
   await page.locator('[data-account-action="set_subscription_switching"]').click();
   const dialog = page.locator("#review");
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator("#review-title")).toHaveText("Step 1 of 2 · Name your default Claude Code login");
+  await expect(dialog.locator("#review-title")).toHaveText("Step 1 of 2 · Default Claude Code login");
   const remedy = dialog.locator("#review-remedy");
   await expect(remedy).toBeVisible();
-  const why = remedy.locator("#review-remedy-why");
-  await expect(why).toHaveText(
-    "Switching moves a session to another subscription at its limit, and back again. Each Claude login needs a name in Accounts for that, and the login the claude command uses by default on this computer has none yet.",
-  );
-  await expect(why).toHaveAttribute("title", "Login folder: /home/example/.claude");
-  await expect(dialog.locator("#review-result")).toHaveText("");
+  const question = remedy.locator("#review-remedy-question");
+  await expect(question).toHaveText("Which account is the default claude login?");
+  await expect(question).toHaveAttribute("title", /Login folder: \/home\/example\/\.claude\nNot checked: no sign-in runs\./);
+  await expect(remedy.locator("#review-remedy-why")).toBeHidden();
+  const group = remedy.getByRole("group", { name: "Which account is the default claude login?" });
+  await expect(group.getByRole("radio")).toHaveCount(5);
+  await expect(remedy.locator(".review-remedy-option")).toHaveText(["claude-a", "claude-b", "claude-c", "claude-d", "New account"]);
+  await expect(group.getByRole("radio", { name: "claude-a" })).toBeFocused();
+  await expect(group.getByRole("radio").first()).not.toBeChecked();
+  await expect(remedy.locator("#review-remedy-field")).toBeHidden();
   await expect(dialog).not.toContainText("/home/example/.claude");
-  await expect(dialog).not.toContainText("no home to come back to");
-  await expect(dialog).not.toContainText("from the switch");
-  const name = remedy.locator("#review-remedy-name");
-  await expect(remedy.getByLabel("Display name for this login")).toBeFocused();
-  await expect(name).toHaveValue("Default login");
-  await expect(remedy.locator("#review-remedy-hint")).toHaveText("Shown in Accounts · rename any time");
-  await expect(remedy.locator("#review-remedy-only")).toHaveText("Only adds it to Accounts · no sign-in · no login copied · switching stays off");
-  await expect(remedy.locator("#review-remedy-compare")).toContainText("Not compared with the accounts already listed");
-  await expect(remedy.locator("#review-remedy-go")).toHaveText("Add to Accounts");
-  await expect(remedy.locator("#review-remedy-next")).toHaveText("Next · Step 2 of 2: review turning switching on, which also sets up its background service");
+  await expect(dialog).not.toContainText("Not compared");
+  await expect(remedy.locator("#review-remedy-next")).toHaveText("Next · Step 2 of 2: turn switching on");
   await expect(dialog.locator("#review-confirm")).toBeHidden();
-  const order = await remedy.evaluate((box) =>
-    ["review-remedy-why", "review-remedy-name", "review-remedy-only", "review-remedy-compare", "review-remedy-go", "review-remedy-next"].map((id) =>
-      Math.round(box.querySelector(`#${id}`).getBoundingClientRect().top),
-    ),
-  );
-  expect([...order].sort((x, y) => x - y)).toEqual(order);
   await noViolations(page);
   await shoot(page, testInfo, "switching-needs-default-login");
 
-  await name.fill("   ");
+  await expect(remedy.locator("#review-remedy-go")).toHaveText("Continue");
   await remedy.locator("#review-remedy-go").click();
-  await expect(dialog.locator("#review-result")).toHaveText("Enter a display name.");
-  await expect(name).toBeFocused();
-  await name.fill("claude-a");
+  await expect(dialog.locator("#review-result")).toHaveText("Pick an account or New account.");
+
+  await group.getByRole("radio", { name: "claude-b" }).check();
+  await expect(remedy.locator("#review-remedy-only")).toHaveText("Not checked · adds no account");
+  await expect(remedy.locator("#review-remedy-go")).toHaveText("Use this account");
+  await expect(remedy.locator("#review-remedy-field")).toBeHidden();
+  await noViolations(page);
+  await shoot(page, testInfo, "switching-default-login-picked");
   await remedy.locator("#review-remedy-go").click();
-  await expect(dialog.locator("#review-result")).toContainText("already named claude-a");
-  await expect(dialog.locator("#review-title")).toHaveText("Step 1 of 2 · Name your default Claude Code login");
-  await expect(why).toBeVisible();
-  await expect(remedy).toBeVisible();
-  await name.fill("Example default");
-  await remedy.locator("#review-remedy-go").click();
-  await expect(dialog.locator("#review-title")).toHaveText("Step 1 of 2 · Add this computer's default Claude Code login as an account?");
-  await expect(dialog.locator("#review-lines")).toContainText("Reads no credential and signs nothing in.");
+  await expect(dialog.locator("#review-title")).toHaveText("Step 1 of 2 · Use this account for the default login?");
+  await expect(dialog.locator("#review-lines")).toContainText("Marks claude-b as this computer's default Claude Code login");
+  await expect(dialog.locator("#review-lines")).toContainText("Adds no account.");
   await expect(remedy).toBeHidden();
   await dialog.locator("#review-confirm").click();
   await expect(dialog.locator("#review-title")).toHaveText("Step 2 of 2 · Turn on subscription switching?");
-  await expect(dialog.locator("#review-lines")).toContainText("First installs the router service");
   await shoot(page, testInfo, "switching-step-two");
   await dialog.locator("#review-confirm").click();
   await expect(dialog).toBeHidden();
   await expect(page.locator(".accounts-switching")).toHaveAttribute("data-subscription-switching", "true");
+  await expect(page.locator("#board tr[data-account]")).toHaveCount(7);
 
   await page.locator('[data-account-action="set_default_route_order"]').click();
   await expect(dialog.locator("#review-title")).not.toContainText("Step");
+});
+
+test("an account marked as the default login can be changed or cleared from its row", async ({ page, request }, testInfo) => {
+  await open(page, request, "accounts");
+  await request.post("/fixture/default-login-mark?value=acct-1");
+  await page.reload();
+  const row = page.locator('#board tr[data-account="claude-a"]');
+  await expect(row.locator("[data-default-login]")).toHaveText("default login · not checked");
+  await noViolations(page);
+  await shoot(page, testInfo, "default-login-marked-row");
+
+  await row.locator('[data-account-action="set_default_login"]').click();
+  const dialog = page.locator("#review");
+  const remedy = dialog.locator("#review-remedy");
+  await expect(dialog.locator("#review-title")).toHaveText("Default Claude Code login");
+  const group = remedy.getByRole("group", { name: "Which account is the default claude login?" });
+  await expect(remedy.locator(".review-remedy-option")).toHaveText(["claude-b", "claude-c", "claude-d"]);
+  await expect(remedy.locator("#review-remedy-next")).toBeHidden();
+  await expect(remedy.locator("#review-remedy-field")).toBeHidden();
+  await expect(remedy.locator("#review-remedy-only")).toHaveText("Not checked · adds no account");
+  await remedy.locator("#review-remedy-go").click();
+  await expect(dialog.locator("#review-result")).toHaveText("Pick an account.");
+  await group.getByRole("radio", { name: "claude-b" }).check();
+  await noViolations(page);
+  await remedy.locator("#review-remedy-go").click();
+  await expect(dialog.locator("#review-title")).toHaveText("Use this account for the default login?");
+  await expect(dialog.locator("#review-lines")).toContainText("Marks claude-b instead of claude-a");
+  await expect(dialog.locator("#review-lines")).toContainText("Older looptender builds refuse the accounts file until the mark is cleared.");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  const moved = page.locator('#board tr[data-account="claude-b"]');
+  await expect(moved.locator("[data-default-login]")).toBeVisible();
+  await expect(row.locator("[data-default-login]")).toHaveCount(0);
+
+  await moved.locator('[data-account-action="clear_default_login"]').click();
+  await expect(dialog.locator("#review-title")).toHaveText("Clear the default login mark?");
+  await expect(dialog.locator("#review-lines")).toContainText("stop switching until the default login is named again");
+  await noViolations(page);
+  await shoot(page, testInfo, "default-login-clear-review");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("[data-default-login]")).toHaveCount(0);
+});
+
+test("a new account name still adds the default Claude Code login", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  await request.post("/fixture/default-login?value=missing");
+  await page.reload();
+  await page.locator('[data-account-action="set_subscription_switching"]').click();
+  const dialog = page.locator("#review");
+  const remedy = dialog.locator("#review-remedy");
+  await remedy.getByRole("radio", { name: "New account" }).check();
+  const name = remedy.getByLabel("Name");
+  await expect(name).toBeVisible();
+  await expect(name).toHaveValue("Default login");
+  await expect(remedy.locator("#review-remedy-only")).toHaveText("Adds it to Accounts · no sign-in");
+  await expect(remedy.locator("#review-remedy-go")).toHaveText("Add to Accounts");
+  await name.fill("   ");
+  await remedy.locator("#review-remedy-go").click();
+  await expect(dialog.locator("#review-result")).toHaveText("Enter a name.");
+  await expect(name).toBeFocused();
+  await name.fill("claude-a");
+  await remedy.locator("#review-remedy-go").click();
+  await expect(dialog.locator("#review-result")).toContainText("already named claude-a");
+  await expect(dialog.locator("#review-title")).toHaveText("Step 1 of 2 · Default Claude Code login");
+  await expect(remedy.getByRole("radio", { name: "New account" })).toBeChecked();
+  await expect(name).toBeVisible();
+  await name.fill("Example default");
+  await remedy.locator("#review-remedy-go").click();
+  await expect(dialog.locator("#review-title")).toHaveText("Step 1 of 2 · Add the default login as an account?");
+  await expect(dialog.locator("#review-lines")).toContainText("Reads no credential and signs nothing in.");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog.locator("#review-title")).toHaveText("Step 2 of 2 · Turn on subscription switching?");
 });
 
 test("an account address scrolls to that account, marks it and keeps it marked live", async ({ page, request }, testInfo) => {
@@ -367,6 +429,7 @@ test("the default-login name suggestion avoids a name already in Accounts", asyn
     row.dataset.account = "Default login";
   });
   await page.locator('[data-account-action="set_subscription_switching"]').click();
+  await page.getByRole("radio", { name: "New account" }).check();
   await expect(page.locator("#review-remedy-name")).toHaveValue("Default login 2");
 });
 

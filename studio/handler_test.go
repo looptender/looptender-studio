@@ -512,14 +512,14 @@ func TestAccountsSwitchingOffersTheDefaultLoginInTheDialog(t *testing.T) {
 	if !strings.Contains(body, "Off · 1 step left: name the default login") || strings.Contains(body, "accounts add") || strings.Contains(body, "no home to come back to") {
 		t.Errorf("/accounts does not show the short step state without a terminal command")
 	}
-	for _, want := range []string{`id="review-remedy"`, `id="review-remedy-name"`, `Display name for this login`, `>Add to Accounts<`, `Next · Step 2 of 2`} {
+	for _, want := range []string{`id="review-remedy"`, `id="review-remedy-choices"`, `id="review-remedy-name"`, `>Name<`, `>Add to Accounts<`, `Next · Step 2 of 2`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/accounts lacks %q", want)
 		}
 	}
 	ctx := context.Background()
 	raw, err := core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"set_subscription_switching","enabled":true}`), "form-session-1")
-	if err != nil || !strings.Contains(string(raw), `"outcome":"needs_default_login"`) {
+	if err != nil || !strings.Contains(string(raw), `"outcome":"needs_default_login"`) || !strings.Contains(string(raw), `"choices":[{"id":"acct-1","label":"claude-a"}`) {
 		t.Fatalf("switching prepare: %s %v", raw, err)
 	}
 	if _, err := core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"set_subscription_switching","enabled":true,"label":"x"}`), "form-session-1"); err == nil {
@@ -540,6 +540,97 @@ func TestAccountsSwitchingOffersTheDefaultLoginInTheDialog(t *testing.T) {
 	raw, err = core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"set_subscription_switching","enabled":true}`), "form-session-1")
 	if err != nil || !strings.Contains(string(raw), "First installs the router service") {
 		t.Fatalf("switching prepare after adding: %s %v", raw, err)
+	}
+}
+
+func TestAccountsSwitchingTakesAListedAccountAsTheDefaultLogin(t *testing.T) {
+	core := fixturecore.New(nil)
+	core.SetDefaultLoginMissing(true)
+	ctx := context.Background()
+	if _, err := core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"add_default_login","label":"x","account":"acct-1"}`), "form-session-1"); err == nil {
+		t.Fatal("a name and an account together were accepted")
+	}
+	if _, err := core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"add_to_router_set","account":"acct-1"}`), "form-session-1"); err == nil {
+		t.Fatal("an account on add_to_router_set was accepted")
+	}
+	raw, err := core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"add_default_login","account":"acct-3"}`), "form-session-1")
+	if err != nil || !strings.Contains(string(raw), `"outcome":"refused"`) {
+		t.Fatalf("an account that is not Claude Code: %s %v", raw, err)
+	}
+	raw, err = core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"add_default_login","account":"acct-1"}`), "form-session-1")
+	var prep studio.ChangeReply
+	if err != nil || json.Unmarshal(raw, &prep) != nil || prep.Preview == nil || !strings.Contains(string(raw), "Adds no account") {
+		t.Fatalf("mark prepare: %s %v", raw, err)
+	}
+	raw, err = core.ConfirmAccount(ctx, "s", json.RawMessage(`{"action":"add_default_login"}`), prep.Preview.Form)
+	if err != nil || !strings.Contains(string(raw), "claude-a is now this computer's default Claude Code login.") {
+		t.Fatalf("mark confirm: %s %v", raw, err)
+	}
+	raw, err = core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"add_default_login","label":"Example default"}`), "form-session-1")
+	if err != nil || !strings.Contains(string(raw), "no longer needs") {
+		t.Fatalf("a new name after marking: %s %v", raw, err)
+	}
+}
+
+func TestAccountsChangesAndClearsTheDefaultLoginMark(t *testing.T) {
+	core := fixturecore.New(nil)
+	h := studio.New(core)
+	if strings.Contains(get(t, h, "/accounts").Body.String(), "data-default-login") {
+		t.Fatal("a chip without a mark")
+	}
+	core.SetDefaultLoginMarked("acct-1")
+	body := get(t, h, "/accounts").Body.String()
+	for _, want := range []string{"default login · not checked", `data-account-action="set_default_login" data-account-id="acct-1"`, `data-account-action="clear_default_login" data-account-id="acct-1"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/accounts lacks %q", want)
+		}
+	}
+	ctx := context.Background()
+	if _, err := core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"clear_default_login"}`), "form-session-1"); err == nil {
+		t.Fatal("a clear naming no account was accepted")
+	}
+	raw, err := core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"set_default_login"}`), "form-session-1")
+	if err != nil || !strings.Contains(string(raw), `"outcome":"choose_default_login"`) || strings.Contains(string(raw), `"id":"acct-1"`) || !strings.Contains(string(raw), `"id":"acct-2"`) {
+		t.Fatalf("change without a pick: %s %v", raw, err)
+	}
+	raw, err = core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"set_default_login","account":"acct-2"}`), "form-session-1")
+	var prep studio.ChangeReply
+	if err != nil || json.Unmarshal(raw, &prep) != nil || prep.Preview == nil || !strings.Contains(string(raw), "Older looptender builds refuse the accounts file") {
+		t.Fatalf("change prepare: %s %v", raw, err)
+	}
+	if raw, err = core.ConfirmAccount(ctx, "s", json.RawMessage(`{"action":"set_default_login"}`), prep.Preview.Form); err != nil || !strings.Contains(string(raw), "not checked") {
+		t.Fatalf("change confirm: %s %v", raw, err)
+	}
+	if !strings.Contains(get(t, h, "/accounts").Body.String(), `data-account-action="clear_default_login" data-account-id="acct-2"`) {
+		t.Fatal("the mark did not move to acct-2")
+	}
+	raw, err = core.PrepareAccount(ctx, "s", json.RawMessage(`{"action":"clear_default_login","account":"acct-2"}`), "form-session-1")
+	prep = studio.ChangeReply{}
+	if err != nil || json.Unmarshal(raw, &prep) != nil || prep.Preview == nil || !strings.Contains(string(raw), "stop switching until the default login is named again") {
+		t.Fatalf("clear prepare: %s %v", raw, err)
+	}
+	if _, err := core.ConfirmAccount(ctx, "s", json.RawMessage(`{"action":"clear_default_login"}`), prep.Preview.Form); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(get(t, h, "/accounts").Body.String(), "data-default-login") {
+		t.Fatal("the chip stayed after clearing")
+	}
+}
+
+func TestAccountsShowTheDefaultLoginsRefusalHold(t *testing.T) {
+	core := fixturecore.New(nil)
+	h := studio.New(core)
+	core.SetDefaultLoginMarked("acct-1")
+	if strings.Contains(get(t, h, "/accounts").Body.String(), "data-default-login-held") {
+		t.Fatal("a hold chip without a hold")
+	}
+	at := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	core.SetDefaultLoginHeld(&at)
+	body := get(t, h, "/accounts").Body.String()
+	for _, want := range []string{"data-default-login-held", "default login refused · held", "--default-login --lift-restriction"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/accounts lacks %q", want)
+		}
 	}
 }
 
