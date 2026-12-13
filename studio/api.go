@@ -162,6 +162,7 @@ type Loop struct {
 	Can            []string         `json:"can"`
 	RouteMode      string           `json:"routeMode,omitempty"`
 	RouteCan       []string         `json:"routeCan,omitempty"`
+	AtLimit        *AtLimit         `json:"atLimit,omitempty"`
 	MoveTo         []MoveTarget     `json:"moveTo,omitempty"`
 	MoveToProvider bool             `json:"moveToProvider,omitempty"`
 	PersonMoves    *PersonMoves     `json:"personMoves,omitempty"`
@@ -178,6 +179,22 @@ type Loop struct {
 	Ignored        bool             `json:"ignored,omitempty"`
 	Account        string           `json:"account,omitempty"`
 	UsageBurn      string           `json:"usageBurn,omitempty"`
+}
+
+type AtLimit struct {
+	Kind            string `json:"kind"`
+	Why             string `json:"why,omitempty"`
+	Route           string `json:"route,omitempty"`
+	RouteID         string `json:"routeId,omitempty"`
+	Provider        string `json:"provider,omitempty"`
+	ProviderName    string `json:"providerName,omitempty"`
+	OtherProvider   bool   `json:"otherProvider,omitempty"`
+	NewConversation bool   `json:"newConversation,omitempty"`
+	Early           string `json:"early,omitempty"`
+	EarlyAt         int    `json:"earlyAt,omitempty"`
+	Router          bool   `json:"router,omitempty"`
+	Text            string `json:"text"`
+	Detail          string `json:"detail"`
 }
 
 type Sends struct {
@@ -204,6 +221,7 @@ type AccountsPart struct {
 	State             string        `json:"state"`
 	Complete          bool          `json:"complete"`
 	DefaultRouteOrder bool          `json:"defaultRouteOrder,omitempty"`
+	RouteOrderLoops   *int          `json:"routeOrderLoops,omitempty"`
 	Switching         *Switching    `json:"switching,omitempty"`
 	Providers         []ProviderUse `json:"providers,omitempty"`
 	Items             []Account     `json:"items"`
@@ -233,10 +251,13 @@ type UnknownLoop struct {
 }
 
 type Switching struct {
-	On        bool     `json:"on"`
-	Available bool     `json:"available"`
-	Text      string   `json:"text,omitempty"`
-	Problems  []string `json:"problems,omitempty"`
+	On           bool     `json:"on"`
+	Available    bool     `json:"available"`
+	Provider     string   `json:"provider,omitempty"`
+	ProviderName string   `json:"providerName,omitempty"`
+	Accounts     *int     `json:"accounts,omitempty"`
+	Text         string   `json:"text,omitempty"`
+	Problems     []string `json:"problems,omitempty"`
 }
 
 type Account struct {

@@ -3829,3 +3829,83 @@ test("the More tab says it holds the current page, and the scroll fade is off in
   await page.emulateMedia({ forcedColors: "active" });
   await expect(box).toHaveCSS("mask-image", "none");
 });
+
+test("account controls say what they cover and each loop says what happens at a limit", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  await expect(page.locator("[data-switching-covers]")).toHaveText("Claude Code only · 2 accounts");
+  await expect(page.locator("[data-route-order-loops]")).toHaveText("3 loops follow it");
+  await noViolations(page);
+  await page.goto(studio + "?loop=k-api");
+  await expect(page.locator(".loop-detail [data-at-limit]")).toContainText("next at 85%: Codex · gpt-5.3-codex · other provider");
+  await noViolations(page);
+});
+
+test("an empty default route order is one state, and loops say they wait", async ({ page, request }, testInfo) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/routes-empty");
+  await page.goto(studio + "routes");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-routes-standard-chip]")).toHaveText("Empty");
+  await expect(page.locator("[data-routes-followers]")).toHaveText(/^\d+ loops? following · Linked to account order · nothing to order yet$/);
+  await expect(page.locator("[data-routes-standard-body]")).toHaveText("No routes yet.");
+  await expect(page.getByText("Not configured")).toHaveCount(0);
+  await expect(page.getByText("Default route order active")).toHaveCount(0);
+  await expect(page.locator('[data-route-loop="k-api"] [data-at-limit]')).toContainText("waits for reset · no other route");
+  await shoot(page, testInfo, "routes-empty-order");
+  await noViolations(page);
+  await page.goto(studio + "accounts");
+  await expect(page.locator("[data-route-order-loops]")).toHaveText("3 loops follow it");
+});
+
+test("at-limit notes open, and each kind keeps its chip on the live Routes page", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await page.goto(studio + "?loop=k-api");
+  const detail = page.locator(".loop-detail [data-at-limit]");
+  await detail.locator("button.note").click();
+  await expect(detail.locator(".note-pop")).toBeVisible();
+  await expect(detail.locator(".note-pop")).toContainText("It moves before the limit, at 85% use");
+  await page.keyboard.press("Escape");
+
+  await page.goto(studio + "routes");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  const card = page.locator('[data-route-loop="k-api"] [data-at-limit]');
+  await expect(card.locator(".chip")).toHaveClass(/\bgood\b/);
+  await card.locator("button.note").click();
+  await expect(page.locator("#route-at-limit-k-api")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await request.post("/fixture/new-thread-cap");
+  await page.reload();
+  await expect(card.locator(".chip")).toHaveText("holds for you · new-thread cap used");
+  await expect(card.locator(".chip")).toHaveClass(/\battn\b/);
+
+  await request.post("/fixture/reset");
+  await request.post("/fixture/routes-empty");
+  await page.reload();
+  await expect(card.locator(".chip")).toHaveText("waits for reset · no other route");
+  await expect(card.locator(".chip")).toHaveClass(/\blimit\b/);
+});
+
+test("a default route order written with no routes is Empty on the live Routes page", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await page.goto(studio + "routes");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-routes-standard-chip]")).toHaveText("Configured");
+  await request.post("/fixture/routes-written-empty");
+  await page.reload();
+  await expect(page.locator("[data-routes-standard-chip]")).toHaveText("Empty");
+  await expect(page.locator("[data-routes-standard-body]")).toHaveText("No routes yet.");
+  await expect(page.locator("[data-routes-followers]")).toHaveText(/Linked to account order · nothing to order yet$/);
+  await expect(page.locator('[data-route-loop="k-api"] [data-at-limit] .chip')).toHaveText("waits for reset · no other route");
+});
+
+test("with subscription switching on, a Claude Code loop's at-limit note names the router", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/switching?value=true");
+  await page.goto(studio + "?loop=k-api");
+  const detail = page.locator(".loop-detail [data-at-limit]");
+  await expect(detail.locator(".chip")).toHaveText("next at 85%: Codex · gpt-5.3-codex · other provider");
+  await detail.locator("button.note").click();
+  await expect(detail.locator(".note-pop")).toContainText("the router moves it to the next Claude Code subscription with room first");
+  await noViolations(page);
+});

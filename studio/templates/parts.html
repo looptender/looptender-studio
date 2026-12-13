@@ -82,6 +82,7 @@
 {{range .RouteActions}}<button type="button" class="btn quiet" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}
 </div>
 {{end}}
+{{template "at-limit" .AtLimit}}
 {{if or .MoveTargets .MoveWaiting .MoveOutcome .MoveToProvider .PersonMoves}}
 <div class="ld-move" data-loop-move>
 {{with .MoveWaiting}}<p class="ld-move-status" data-move-waiting{{if .Dropping}} data-move-dropping{{end}}>{{if .Dropping}}<span class="chip warn">Will be dropped</span>{{else}}<span class="chip">Waiting</span>{{end}}<span class="ld-move-text">{{with .Route}}Move to <span class="ld-move-route">{{.}}</span>: {{end}}{{.Text}} <span class="age">asked {{.Age}} ago</span></span></p>{{end}}
@@ -203,3 +204,5 @@
 </div>
 </details>
 </template>{{end}}{{end}}
+
+{{define "at-limit"}}{{with .}}<p class="at-limit" data-at-limit="{{.Kind}}"><span class="at-limit-label">At a limit</span><span class="chip {{.Class}}">{{.Text}}</span>{{template "note" .Note}}</p>{{end}}{{end}}

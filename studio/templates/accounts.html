@@ -11,14 +11,14 @@
 {{if .Board.Accounts}}
 <div class="accounts-routing" data-default-route-order="{{if .Board.DefaultRouteOrder}}true{{else}}false{{end}}">
 <div class="accounts-routing-copy">
-<span class="accounts-routing-title" id="default-route-order-label">Use account order as default route order</span>
+<span class="accounts-routing-title"><span id="default-route-order-label">Use account order as default route order</span>{{with .Board.RouteOrderLoops}}<span class="chip muted accounts-routing-scope" data-route-order-loops>{{.}}</span>{{template "note" $.Board.RouteOrderNote}}{{end}}</span>
 <span class="accounts-routing-desc">{{if .Board.DefaultRouteOrder}}Reordering accounts updates routes.yaml for loops following the default order.{{else}}Display order only. Turn on to link account order to routes.yaml.{{end}}</span>
 </div>
 <button type="button" class="switch" role="switch" aria-checked="{{if .Board.DefaultRouteOrder}}true{{else}}false{{end}}" aria-labelledby="default-route-order-label" data-account-action="set_default_route_order" data-next="{{if .Board.DefaultRouteOrder}}false{{else}}true{{end}}"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span><span class="switch-state">{{if .Board.DefaultRouteOrder}}Linked{{else}}Off{{end}}</span></button>
 </div>
 {{with .Board.Switching}}<div class="accounts-routing accounts-switching" data-subscription-switching="{{if .On}}true{{else}}false{{end}}">
 <div class="accounts-routing-copy">
-<span class="accounts-routing-title" id="subscription-switching-label">Switch subscriptions at a limit</span>
+<span class="accounts-routing-title"><span id="subscription-switching-label">Switch subscriptions at a limit</span>{{with $.Board.SwitchingCovers}}<span class="chip muted accounts-routing-scope" data-switching-covers>{{.}}</span>{{template "note" $.Board.SwitchingNote}}{{end}}</span>
 <span class="accounts-routing-desc">{{if .Text}}{{.Text}}{{else if .On}}A Claude Code session at its limit continues on the next subscription with room.{{else}}Off. Sessions stay on their own subscription.{{end}}</span>
 {{range .Problems}}<span class="accounts-routing-desc accounts-switching-problem">{{.}}</span>{{end}}
 </div>
