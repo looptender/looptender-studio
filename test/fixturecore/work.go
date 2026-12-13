@@ -117,9 +117,9 @@ func (c *Core) workLocked() *studio.WorkPart {
 			item.Lanes = append(item.Lanes, lane)
 		}
 		for _, bb := range l.Lanes.Items {
-			name := "#" + strconv.Itoa(bb.Number)
-			if bb.Title != "" {
-				name += " " + bb.Title
+			name := bb.Title
+			if name == "" {
+				name = "Lane " + strconv.Itoa(bb.Number)
 			}
 			lane := studio.WorkLane{ID: "bb-" + strconv.Itoa(bb.Number), Kind: "bb", Name: name, Harness: "bb", State: bb.State, Phrase: bb.Phrase,
 				Stale: l.Lanes.Availability == "stale", Reason: bb.Reason}

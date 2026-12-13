@@ -255,8 +255,8 @@ func (c *Core) Reset() {
 			},
 			UsageBurn: "At this rate the weekly window is used up in about 2 d, before it resets.",
 			Lanes: studio.LanesPart{Availability: "available", Usage: "not_reported", Items: []studio.Lane{
-				{Number: 1, State: "working", Phrase: "Working", Title: "docs page"},
-				{Number: 2, State: "waiting", Phrase: "Waiting", Title: "usage reading", Reason: "Its conversation is waiting for an answer."},
+				{Number: 1, State: "working", Phrase: "Working", Title: "changelog draft"},
+				{Number: 2, State: "waiting", Phrase: "Waiting", Title: "release notes check", Reason: "Its conversation is waiting for an answer."},
 				{Number: 3, State: "failed", Phrase: "Failed", Title: "review", Reason: "Its conversation reported an error at the loop's last check."},
 			}},
 		},
@@ -1625,6 +1625,8 @@ func (c *Core) Empty() {
 	c.mu.Lock()
 	c.accounts = []studio.Account{}
 	c.loops = []studio.Loop{}
+	c.needs = []studio.Need{}
+	c.lanes = map[string][]fixtureLane{}
 	c.mu.Unlock()
 	c.broadcast()
 }

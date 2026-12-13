@@ -423,6 +423,7 @@ func TestOverviewLanesShowTitleContextAndClickThrough(t *testing.T) {
 				Loop: "k-api",
 				Lanes: []WorkLane{
 					{ID: "usage-reading", Kind: "native", Name: "usage reading", Harness: "codex", State: "working", Phrase: "Working"},
+					{ID: "bb-1", Kind: "bb", Name: "usage reading", Harness: "bb", State: "working", Phrase: "Working"},
 				},
 			}},
 		},
@@ -435,8 +436,8 @@ func TestOverviewLanesShowTitleContextAndClickThrough(t *testing.T) {
 	if len(loop.Items) != 2 || len(loop.Folded) != 1 {
 		t.Fatalf("items=%d folded=%d", len(loop.Items), len(loop.Folded))
 	}
-	if loop.Items[0].Name != "usage reading" || loop.Items[0].Href != "work?lane=usage-reading&loop=k-api" || loop.Items[0].Context != "Codex" {
-		t.Errorf("matched work lane = %+v", loop.Items[0])
+	if loop.Items[0].Name != "usage reading" || loop.Items[0].Href != "work?lane=bb-1&loop=k-api" || strings.Contains(loop.Items[0].Context, "Codex") {
+		t.Errorf("a BB lane matched a native lane with the same title instead of its own row: %+v", loop.Items[0])
 	}
 	if loop.Items[1].Name != "Lane 3" || loop.Items[1].Href != "?loop=k-api" || loop.Items[1].Context != "" {
 		t.Errorf("redacted fallback lane = %+v", loop.Items[1])
@@ -743,8 +744,8 @@ func TestNeedsShowTheLoopsDisplayNameRouteAndNoteAge(t *testing.T) {
 			t.Errorf("need = %+v, want the display name, raw name aside and route", n)
 		}
 	}
-	if len(b.Reviews()) != 1 || !b.Reviews()[0].Approval || b.Holds() != 1 {
-		t.Errorf("reviews = %+v holds = %d, want only the approval listed", b.Reviews(), b.Holds())
+	if len(b.Reviews()) != 1 || !b.Reviews()[0].Approval || needsYouCount(snap) != 1 {
+		t.Errorf("reviews = %+v needs you = %d, want only the approval listed and one loop needing you", b.Reviews(), needsYouCount(snap))
 	}
 	if b.Selected == nil || b.Selected.NoteAge != "3d" {
 		t.Errorf("selected = %+v, want the note's age", b.Selected)

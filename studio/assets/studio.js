@@ -70,7 +70,6 @@ function liveQuery(url) {
 function applyMeta(meta) {
   if (!meta) return;
   for (const [name, value] of [
-    ["needs", meta.dataset.needs],
     ["due", meta.dataset.due],
     ["work", meta.dataset.work],
   ]) {

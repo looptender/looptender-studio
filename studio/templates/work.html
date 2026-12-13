@@ -15,6 +15,7 @@
 {{range .Filters}}<a class="chip{{if .Current}} info{{end}}" href="{{.Href}}" data-nav{{if .Current}} aria-current="true"{{end}}>{{.Label}} <b>{{.Count}}</b></a>{{end}}
 </nav>
 {{end}}
+{{with .Unlisted}}<p class="ld-review" data-unlisted><a class="needs-link" href="./#h-review">To review <b>{{.}}</b><span aria-hidden="true"> →</span></a></p>{{end}}
 {{if .Groups}}
 <div class="scroll" tabindex="0" role="region" aria-label="Coordinators and lanes">
 <table class="grid loops work-table">
@@ -23,7 +24,7 @@
 <tbody class="work-group">
 {{if .Label}}<tr class="group-head"><th scope="colgroup" colspan="7">{{.Label}} <b>{{.Count}}</b></th></tr>{{end}}
 {{range .Rows}}
-<tr class="loop coord{{if .Selected}} selected{{end}}{{if .Quiet}} quiet{{end}}" data-key="{{.Key}}">
+<tr class="loop coord{{if .Selected}} selected{{end}}{{if .Quiet}} quiet{{end}}" data-key="{{.Key}}"{{if .Needs}} data-needs{{end}}>
 <th scope="row" class="name"><a class="loop-link" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}{{with .Tip}} title="{{.}}"{{end}}>{{.Name}}</a>{{if .Sub}}<span class="sub coord-sub">{{.Sub}}</span>{{end}}</th>
 <td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span>{{with .HoldNote}}<span class="row-note{{if .Withheld}} withheld{{end}}" data-row-note{{if not .Withheld}} dir="auto"{{end}}>{{if .Withheld}}Note withheld{{else}}{{.Text}}{{end}}</span>{{end}}</td>
 <td class="route wide" data-label="Route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</td>

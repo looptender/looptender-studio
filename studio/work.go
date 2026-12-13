@@ -56,6 +56,7 @@ type WorkView struct {
 	QuietAfter  string
 	Rows        []WorkCoordinatorRow
 	Empty       string
+	Unlisted    int
 	Coordinator *WorkCoordinatorDetail
 	Lane        *WorkLaneDetail
 }
@@ -74,6 +75,7 @@ type FilterView struct {
 }
 
 type WorkCoordinatorRow struct {
+	Needs    bool
 	Key      string
 	Name     string
 	Tip      string
@@ -316,12 +318,12 @@ func laneMatches(filter string, loop Loop, l WorkLane) bool {
 	return true
 }
 
-func loopMatches(filter string, l Loop) bool {
+func loopMatches(filter string, l Loop, needs needsYou) bool {
 	switch filter {
 	case "running":
 		return l.State == "supervising"
 	case "needs":
-		return l.NeedsYou
+		return needs.loop(l)
 	case "settled", "earlier":
 		return false
 	case "retired":
@@ -385,10 +387,8 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 	if snap.Work.Availability != "available" {
 		v.Partial = notes.note("Some lane records could not be read; lanes may be missing.")
 	}
-	loops := map[string]Loop{}
-	for _, l := range snap.Loops {
-		loops[l.Key] = l
-	}
+	needs := needsOf(snap)
+	loops := needs.loops
 	order := make([]WorkItem, 0, len(snap.Work.Items))
 	for _, it := range snap.Work.Items {
 		if _, ok := loops[it.Loop]; ok {
@@ -405,7 +405,7 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 			counts[""]++
 		}
 		for _, f := range workFilters[1:] {
-			if loopMatches(f.key, l) {
+			if loopMatches(f.key, l, needs) {
 				counts[f.key]++
 			}
 		}
@@ -426,6 +426,8 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 			}
 		}
 	}
+	v.Unlisted = needs.unlisted()
+	counts["needs"] += v.Unlisted
 	v.Counts = joinNonEmpty(" · ", plural(coordinators, "coordinator"), lanesText(lanes, counts["earlier"]), needsText(counts["needs"]))
 	for _, f := range workFilters {
 		if (f.key == "earlier" || f.key == "retired") && counts[f.key] == 0 && q.filter != f.key {
@@ -441,6 +443,7 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 		}
 		row := coordinatorRow(l, it, q, now)
 		row.HoldNote = holdNotes[l.Key]
+		row.Needs = needs.loop(l)
 		for _, ln := range it.Lanes {
 			if !laneMatches(q.filter, l, ln) {
 				continue
@@ -448,7 +451,7 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 			row.Lanes = append(row.Lanes, laneRow(l.Key, ln, q, now))
 		}
 		row.Omitted = it.Omitted
-		if len(row.Lanes) == 0 && !loopMatches(q.filter, l) {
+		if len(row.Lanes) == 0 && !loopMatches(q.filter, l, needs) {
 			continue
 		}
 		v.Rows = append(v.Rows, row)
@@ -464,7 +467,7 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 		if q.lane == "" {
 			v.Coordinator = coordinatorDetail(l, needNoteAges(snap.NeedsYou, now)[l.Key], q, now)
 			v.Coordinator.HoldNote = holdNotes[l.Key]
-			v.Coordinator.Reviews = approvalsFor(snap.NeedsYou, l.Key)
+			v.Coordinator.Reviews = needs.approvals[l.Key]
 			v.Coordinator.Session = loopSession(ctx, b, l)
 			continue
 		}
@@ -560,16 +563,6 @@ func workLaneLabel(l WorkLane) string {
 		return "Failed"
 	}
 	return workLanePhrase(l)
-}
-
-func approvalsFor(needs []Need, key string) int {
-	n := 0
-	for _, need := range needs {
-		if need.Key == key && (need.Kind == "handoff_approval" || need.Kind == "local_claim_approval") {
-			n++
-		}
-	}
-	return n
 }
 
 func coordinatorDetail(l Loop, noteAge string, q workQuery, now time.Time) *WorkCoordinatorDetail {
@@ -773,27 +766,4 @@ func reportView(ctx context.Context, wb WorkBackend, loop, lane, close string) *
 		r.Meta += " · first " + strconv.Itoa(len(rep.Text)) + " bytes shown"
 	}
 	return r
-}
-
-func workNeedsCount(snap Snapshot) int {
-	if snap.Work == nil {
-		return 0
-	}
-	loops := map[string]Loop{}
-	for _, l := range snap.Loops {
-		loops[l.Key] = l
-	}
-	n := 0
-	for _, it := range snap.Work.Items {
-		loop := loops[it.Loop]
-		if loop.NeedsYou {
-			n++
-		}
-		for _, ln := range it.Lanes {
-			if laneMatches("needs", loop, ln) {
-				n++
-			}
-		}
-	}
-	return n
 }

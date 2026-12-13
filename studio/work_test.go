@@ -3,6 +3,7 @@ package studio_test
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -19,7 +20,7 @@ func TestWorkListsCoordinatorsAndTheirLanes(t *testing.T) {
 	body := get(t, h, "/work").Body.String()
 	for _, want := range []string{
 		`aria-current="page"`, ">Work<", "6 coordinators · 12 lanes (3 earlier) · 5 needs you", ">Retired <b>1</b>",
-		"Example API · Coordinator", "docs-page", "usage-reading", "#3 review", "Error · auth", "No handoff",
+		"Example API · Coordinator", "docs-page", "usage-reading", ">review<", "Error · auth", "No handoff",
 		`class="chip info">complete`, `class="chip attn">waiting`, `class="chip">missing`, "wakes 59/200",
 		"A dash means no reading.", "Dimmed: nothing for 24h, or never active and not live.", `data-work-new-open`, "New lane…", `id="work-new-dialog"`,
 	} {
@@ -298,5 +299,23 @@ func TestWorkLaneDetailShowsTheSessionAndSaysWhenNoTranscriptIsRecorded(t *testi
 	}
 	if list := get(t, h, "/work").Body.String(); strings.Contains(list, "00000000-0000-4000-8000-0000000000c1") {
 		t.Error("the work list shows a session ID")
+	}
+}
+
+func TestWorkNamesEachLaneOnceByItsTitle(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	body := get(t, h, "/work").Body.String()
+	if regexp.MustCompile(`data-nav[^>]*>#\d`).MatchString(body) {
+		t.Error("a lane is named by its number")
+	}
+	for _, block := range strings.Split(body, `<tr class="loop coord`)[1:] {
+		seen := map[string]bool{}
+		for _, m := range regexp.MustCompile(`<tr class="lane[^"]*" data-lane="[^"]*">\s*<th scope="row" class="name"><span class="branch" aria-hidden="true"></span><a class="loop-link" href="[^"]*" data-nav[^>]*>([^<]*)</a>`).FindAllStringSubmatch(block, -1) {
+			name := strings.ToLower(strings.NewReplacer("-", " ", "_", " ").Replace(regexp.MustCompile(`^#\d+ `).ReplaceAllString(m[1], "")))
+			if seen[name] {
+				t.Errorf("lane %q is listed twice under one coordinator", m[1])
+			}
+			seen[name] = true
+		}
 	}
 }

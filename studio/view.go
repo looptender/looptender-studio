@@ -625,10 +625,6 @@ func (b Board) Reviews() []NeedView {
 	return out
 }
 
-func (b Board) Holds() int {
-	return len(b.Needs) - len(b.Reviews())
-}
-
 func (b Board) NoReadingText() string {
 	n := len(b.NoReading)
 	switch n {
@@ -1269,13 +1265,6 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 func matchOverviewWorkLane(lane Lane, workLanes []WorkLane) (WorkLane, bool) {
 	if len(workLanes) == 0 {
 		return WorkLane{}, false
-	}
-	if lane.Title != "" {
-		for _, wl := range workLanes {
-			if strings.EqualFold(strings.TrimSpace(wl.Name), strings.TrimSpace(lane.Title)) {
-				return wl, true
-			}
-		}
 	}
 	bbID := "bb-" + strconv.Itoa(lane.Number)
 	for _, wl := range workLanes {

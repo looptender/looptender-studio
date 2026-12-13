@@ -143,8 +143,8 @@ type Page struct {
 	Schedules *SchedulesView
 	Settings  *SettingsView
 	Routes    *RoutesView
-	NeedsNow  int
-	WorkNow   int
+	NeedsYou  int
+	NeedsHref string
 	DueNow    int
 }
 
@@ -240,8 +240,13 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 			}
 		}
 	}
-	p.NeedsNow = len(p.Board.Reviews())
-	p.WorkNow = workNeedsCount(snap)
+	if err == nil {
+		p.NeedsYou = needsYouCount(snap)
+		p.NeedsHref = "#h-loops"
+		if snap.Work != nil {
+			p.NeedsHref = "work?filter=needs"
+		}
+	}
 	if req.view == "work" {
 		p.Work = buildWork(ctx, h.backend, snap, err, req.work, h.now())
 	}
