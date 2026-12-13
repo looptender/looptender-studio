@@ -1448,6 +1448,14 @@ func (c *Core) Advance() {
 	c.broadcast()
 }
 
+func (c *Core) Empty() {
+	c.mu.Lock()
+	c.accounts = []studio.Account{}
+	c.loops = []studio.Loop{}
+	c.mu.Unlock()
+	c.broadcast()
+}
+
 func (c *Core) SetDefaultLoginMissing(missing bool) {
 	c.mu.Lock()
 	c.defaultLoginMissing = missing

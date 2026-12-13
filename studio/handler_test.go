@@ -927,6 +927,27 @@ func TestRoutesListLiveLoopsByTitleWithRetiredHidden(t *testing.T) {
 	}
 }
 
+func TestFirstRunSaysHowToStart(t *testing.T) {
+	core := fixturecore.New(nil)
+	core.Empty()
+	h := studio.New(core)
+	overview := get(t, h, "/").Body.String()
+	for _, want := range []string{"No loops yet.", "<code>looptender init</code>", "<b>Add to Looptender</b>", "<b>Start background supervision</b>", "No accounts yet.", "<code>looptender accounts connect</code>"} {
+		if !strings.Contains(overview, want) {
+			t.Errorf("overview lacks %q", want)
+		}
+	}
+	if strings.Contains(overview, "No active loops.") {
+		t.Error("first run still says no active loops")
+	}
+	if accounts := get(t, h, "/accounts").Body.String(); !strings.Contains(accounts, "No accounts yet.") {
+		t.Error("accounts page lacks the first-run line")
+	}
+	if full := get(t, studio.New(fixturecore.New(nil)), "/").Body.String(); strings.Contains(full, "No loops yet.") || strings.Contains(full, "No accounts yet.") {
+		t.Error("a fleet with loops shows the first-run lines")
+	}
+}
+
 func TestSkillsRouteChipsShowWhatEachRouteLoads(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	body := get(t, h, "/skills").Body.String()

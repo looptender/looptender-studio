@@ -290,6 +290,8 @@ func (c *Core) Controls() http.Handler {
 			c.Reset()
 		case "advance":
 			c.Advance()
+		case "empty":
+			c.Empty()
 		case "person":
 			c.SetPerson(r.URL.Query().Get("value") != "false")
 		case "changes":
