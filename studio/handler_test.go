@@ -926,3 +926,34 @@ func TestRoutesListLiveLoopsByTitleWithRetiredHidden(t *testing.T) {
 		t.Error("routes page shows a retired loop or the old Loop: label")
 	}
 }
+
+func TestLoopActionsKeepStopAndIgnoreApartFromTheMainActions(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	for path, want := range map[string][2]string{
+		"/?loop=k-site":     {`data-action="resume"`, `data-action="stop"`},
+		"/work?loop=k-site": {`data-action="resume"`, `data-action="stop"`},
+		"/?loop=k-api":      {`data-action="pause"`, `data-action="stop"`},
+		"/?loop=k-old":      {"", `data-action="ignore"`},
+	} {
+		body := get(t, h, path).Body.String()
+		start := strings.Index(body, `<div class="ld-actions-main">`)
+		split := strings.Index(body, `<div class="ld-actions-more">`)
+		if start < 0 || split < start {
+			t.Fatalf("%s: actions are not split into main and more", path)
+		}
+		end := split + strings.Index(body[split:], "</div>")
+		main, more := body[start:split], body[split:end]
+		if want[0] == "" && strings.Contains(main, "<button") {
+			t.Errorf("%s: main actions should be empty: %s", path, main)
+		}
+		if want[0] != "" && !strings.Contains(main, want[0]) {
+			t.Errorf("%s: main actions lack %s", path, want[0])
+		}
+		if !strings.Contains(more, want[1]) || strings.Contains(more, `class="btn primary"`) {
+			t.Errorf("%s: %s is not among the separated actions", path, want[1])
+		}
+		if strings.Contains(main, `data-action="stop"`) || strings.Contains(main, `data-action="ignore"`) {
+			t.Errorf("%s: stop or ignore sits beside the main action", path)
+		}
+	}
+}

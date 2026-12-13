@@ -132,9 +132,9 @@
 
 {{define "loop-actions"}}{{if or .Actions .IgnoreAction}}
 <div class="ld-actions" role="group" aria-label="{{.Name}} controls">
-{{range .Actions}}<button type="button" class="btn{{if .Primary}} primary{{end}}" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}
-{{with .IgnoreAction}}<button type="button" class="btn quiet ld-ignore-btn" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}
+<div class="ld-actions-main">{{range .Actions}}{{if ne .Action "stop"}}<button type="button" class="btn{{if .Primary}} primary{{end}}" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}{{end}}</div>
+<div class="ld-actions-more">{{range .Actions}}{{if eq .Action "stop"}}<button type="button" class="btn ghost ld-stop-btn" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}{{end}}{{with .IgnoreAction}}<button type="button" class="btn ghost ld-ignore-btn" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}</div>
 </div>
 {{end}}{{end}}
 
-{{define "loop-id"}}{{if .}}<p class="ld-id"><code title="Loop name for the looptender CLI">{{.}}</code><button type="button" class="btn quiet small" data-copy-loop-name="{{.}}">Copy<span class="visually-hidden"> loop name</span></button></p>{{end}}{{end}}
+{{define "loop-id"}}{{if .}}<p class="ld-id"><code title="Loop name for the looptender CLI">{{.}}</code><button type="button" class="btn ghost small" data-copy-loop-name="{{.}}">Copy<span class="visually-hidden"> loop name</span></button></p>{{end}}{{end}}
