@@ -3,8 +3,10 @@ package studio_test
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender-studio/studio"
 	"github.com/looptender/looptender-studio/test/fixturecore"
@@ -19,7 +21,7 @@ func TestWorkListsCoordinatorsAndTheirLanes(t *testing.T) {
 	body := get(t, h, "/work").Body.String()
 	for _, want := range []string{
 		`aria-current="page"`, ">Work<", "6 coordinators · 12 lanes (3 earlier) · 5 needs you", ">Retired <b>1</b>",
-		`Example API<span class="visually-hidden"> ·</span> <span class="name-part">Coordinator</span>`, "docs-page", "usage-reading", "#3 review", "Error · auth", "No handoff",
+		`Example API<span class="visually-hidden"> ·</span> <span class="name-part">Coordinator</span>`, "docs-page", "usage-reading", ">review<", "Error · auth", "No handoff",
 		`class="chip info">complete`, `class="chip attn">waiting`, `class="chip">missing`, "wakes 59/200",
 		"A dash means no reading.", "Dimmed: nothing for 24h, or never active and not live.", `data-work-new-open`, "New lane…", `id="work-new-dialog"`,
 	} {
@@ -298,5 +300,47 @@ func TestWorkLaneDetailShowsTheSessionAndSaysWhenNoTranscriptIsRecorded(t *testi
 	}
 	if list := get(t, h, "/work").Body.String(); strings.Contains(list, "00000000-0000-4000-8000-0000000000c1") {
 		t.Error("the work list shows a session ID")
+	}
+}
+
+func TestWorkNamesEachLaneOnceByItsTitle(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	body := get(t, h, "/work").Body.String()
+	if regexp.MustCompile(`data-nav[^>]*>#\d`).MatchString(body) {
+		t.Error("a lane is named by its number")
+	}
+	for _, block := range strings.Split(body, `<tr class="loop coord`)[1:] {
+		seen := map[string]bool{}
+		for _, m := range regexp.MustCompile(`<tr class="lane[^"]*" data-lane="[^"]*">\s*<th scope="row" class="name"><span class="branch" aria-hidden="true"></span><a class="loop-link" href="[^"]*" data-nav[^>]*>([^<]*)</a>`).FindAllStringSubmatch(block, -1) {
+			name := strings.ToLower(strings.NewReplacer("-", " ", "_", " ").Replace(regexp.MustCompile(`^#\d+ `).ReplaceAllString(m[1], "")))
+			if seen[name] {
+				t.Errorf("lane %q is listed twice under one coordinator", m[1])
+			}
+			seen[name] = true
+		}
+	}
+}
+
+func TestLaneSubsIgnoreCaseAndFallBackToStartTime(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	early, late := now.Add(-3*time.Hour), now.Add(-20*time.Minute)
+	subs := studio.LaneSubsForTest([]studio.WorkLane{
+		{ID: "bb-1", Kind: "bb", Name: "Docs page", Harness: "bb"},
+		{ID: "docs_page", Kind: "native", Name: "docs_page", Harness: "codex", StartedAt: &early},
+		{ID: "docs-page", Kind: "native", Name: "docs-page", Harness: "codex", StartedAt: &late},
+		{ID: "other", Kind: "native", Name: "other", Harness: "codex", StartedAt: &late},
+	}, now)
+	want := map[string]string{
+		"bb-1":      "BB thread",
+		"docs_page": "Codex headless · started 3h ago",
+		"docs-page": "Codex headless · started 20m ago",
+	}
+	for id, sub := range want {
+		if subs[id] != sub {
+			t.Errorf("lane %s detail = %q, want %q", id, subs[id], sub)
+		}
+	}
+	if _, ok := subs["other"]; ok {
+		t.Error("a lane with a name of its own got a detail")
 	}
 }

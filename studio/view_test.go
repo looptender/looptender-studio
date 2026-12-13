@@ -426,6 +426,7 @@ func TestOverviewLanesShowTitleContextAndClickThrough(t *testing.T) {
 				Loop: "k-api",
 				Lanes: []WorkLane{
 					{ID: "usage-reading", Kind: "native", Name: "usage reading", Harness: "codex", State: "working", Phrase: "Working"},
+					{ID: "bb-1", Kind: "bb", Name: "usage reading", Harness: "bb", State: "working", Phrase: "Working"},
 				},
 			}},
 		},
@@ -438,8 +439,8 @@ func TestOverviewLanesShowTitleContextAndClickThrough(t *testing.T) {
 	if len(loop.Items) != 2 || len(loop.Folded) != 1 {
 		t.Fatalf("items=%d folded=%d", len(loop.Items), len(loop.Folded))
 	}
-	if loop.Items[0].Name != "usage reading" || loop.Items[0].Href != "work?lane=usage-reading&loop=k-api" || loop.Items[0].Context != "Codex" {
-		t.Errorf("matched work lane = %+v", loop.Items[0])
+	if loop.Items[0].Name != "usage reading" || loop.Items[0].Href != "work?lane=bb-1&loop=k-api" || strings.Contains(loop.Items[0].Context, "Codex") {
+		t.Errorf("a BB lane matched a native lane with the same title instead of its own row: %+v", loop.Items[0])
 	}
 	if loop.Items[1].Name != "Lane 3" || loop.Items[1].Href != "?loop=k-api" || loop.Items[1].Context != "" {
 		t.Errorf("redacted fallback lane = %+v", loop.Items[1])
@@ -746,8 +747,8 @@ func TestNeedsShowTheLoopsDisplayNameRouteAndNoteAge(t *testing.T) {
 			t.Errorf("need = %+v, want the display name, raw name aside and route", n)
 		}
 	}
-	if len(b.Reviews()) != 1 || !b.Reviews()[0].Approval || b.Holds() != 1 {
-		t.Errorf("reviews = %+v holds = %d, want only the approval listed", b.Reviews(), b.Holds())
+	if len(b.Reviews()) != 1 || !b.Reviews()[0].Approval || needsYouCount(snap) != 1 {
+		t.Errorf("reviews = %+v needs you = %d, want only the approval listed and one loop needing you", b.Reviews(), needsYouCount(snap))
 	}
 	if b.Selected == nil || b.Selected.NoteAge != "3d" {
 		t.Errorf("selected = %+v, want the note's age", b.Selected)
@@ -895,6 +896,44 @@ func TestSessionHoldIsSaidAsWhoItWaitsFor(t *testing.T) {
 	} {
 		if chip, text := sessionHoldWords(c.hold); chip != c.chip || text != c.text {
 			t.Errorf("sessionHoldWords(%q) = %q, %q; want %q, %q", c.hold, chip, text, c.chip, c.text)
+		}
+	}
+}
+
+func TestOverviewTellsSameNamedLanesApartAndLinksEachToItsOwnRow(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	snap := Snapshot{SchemaVersion: 2, ReadAt: now, Complete: true,
+		Accounts: AccountsPart{State: "available", Complete: true, Items: []Account{}},
+		Loops: []Loop{{Key: "k-api", Name: "Example API", State: "supervising", Phrase: "Supervising", Lanes: LanesPart{Availability: "available", Usage: "not_reported", Items: []Lane{
+			{Number: 1, State: "working", Phrase: "Working", Title: "docs page"},
+			{Number: 2, State: "working", Phrase: "Working", Title: "docs page"},
+			{Number: 3, State: "working", Phrase: "Working"},
+			{Number: 5, State: "working", Phrase: "Working", Title: "Lane 3"},
+		}}}},
+		Work: &WorkPart{Availability: "available", Usage: "not_reported", PullRequests: "not_reported", Items: []WorkItem{{
+			Loop: "k-api",
+			Lanes: []WorkLane{
+				{ID: "docs-page", Kind: "native", Name: "docs page", Harness: "codex", State: "working", Phrase: "Working"},
+				{ID: "bb-1", Kind: "bb", Name: "#1 docs page", Harness: "bb", State: "working", Phrase: "Working"},
+				{ID: "bb-2", Kind: "bb", Name: "docs page", Harness: "bb", State: "working", Phrase: "Working"},
+				{ID: "bb-3", Kind: "bb", Name: "Lane 3", Harness: "bb", State: "working", Phrase: "Working"},
+				{ID: "bb-5", Kind: "bb", Name: "Lane 3", Harness: "bb", State: "working", Phrase: "Working"},
+			},
+		}}},
+	}
+	items := buildBoard(snap, now, "").Loops[0].Items
+	want := []struct{ href, number string }{
+		{"work?lane=bb-1&loop=k-api", "number 1"},
+		{"work?lane=bb-2&loop=k-api", "number 2"},
+		{"work?lane=bb-3&loop=k-api", "number 3"},
+		{"work?lane=bb-5&loop=k-api", "number 5"},
+	}
+	if len(items) != len(want) {
+		t.Fatalf("items = %+v", items)
+	}
+	for i, w := range want {
+		if items[i].Href != w.href || !strings.HasPrefix(items[i].Context, w.number) {
+			t.Errorf("lane %d = %+v, want link %s and %q first", i, items[i], w.href, w.number)
 		}
 	}
 }

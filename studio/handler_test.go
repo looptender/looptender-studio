@@ -913,8 +913,11 @@ func TestOverviewListsOnlyReviewsAndLinksHoldsToWork(t *testing.T) {
 	if !strings.Contains(body, `<a class="needs-link" href="work?filter=needs" data-needs-link>Needs you <b>5</b>`) {
 		t.Error("Overview lacks the Needs you link to Work")
 	}
-	if !strings.Contains(body, `class="need wake" data-key="k-docs"`) || !strings.Contains(body, `data-needs="1"`) {
-		t.Error("the wake-limit item must stay listed and counted on Overview")
+	if !strings.Contains(body, `class="need wake" data-key="k-docs"`) {
+		t.Error("the wake-limit item must stay listed on Overview")
+	}
+	if strings.Contains(body, `data-badge="needs"`) {
+		t.Error("Overview has a second needs badge that counts something else")
 	}
 }
 

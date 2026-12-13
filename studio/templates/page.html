@@ -21,8 +21,8 @@
 <nav class="side" aria-label="Studio">
 <a class="brand" href="./">{{template "icon" "logo"}}<span>looptender <span class="brand-sub">studio</span></span></a>
 <ul class="side-nav" id="side-nav-list">
-<li><a href="./"{{if eq .View "overview"}} aria-current="page"{{end}}>{{template "icon" "overview"}}<span class="nav-label">Overview</span><span class="badge attn" data-badge="needs"{{if not .NeedsNow}} hidden{{end}}><span data-badge-count>{{.NeedsNow}}</span><span class="visually-hidden"> need you</span></span></a></li>
-<li><a href="work"{{if eq .View "work"}} aria-current="page"{{end}}>{{template "icon" "work"}}<span class="nav-label">Work</span><span class="badge attn" data-badge="work"{{if not .WorkNow}} hidden{{end}}><span data-badge-count>{{.WorkNow}}</span><span class="visually-hidden"> need you</span></span></a></li>
+<li><a href="./"{{if eq .View "overview"}} aria-current="page"{{end}}>{{template "icon" "overview"}}<span class="nav-label">Overview</span></a></li>
+<li><a href="work"{{if eq .View "work"}} aria-current="page"{{end}}>{{template "icon" "work"}}<span class="nav-label">Work</span><span class="badge attn" data-badge="work"{{if not .WorkBadge}} hidden{{end}}><span data-badge-count>{{.WorkBadge}}</span><span class="visually-hidden"> need you</span></span></a></li>
 <li><a href="accounts"{{if eq .View "accounts"}} aria-current="page"{{end}}>{{template "icon" "accounts"}}<span class="nav-label">Accounts</span></a></li>
 <li><a href="routes"{{if eq .View "routes"}} aria-current="page"{{end}}>{{template "icon" "routes"}}<span class="nav-label">Routes</span></a></li>
 <li><a href="memory"{{if eq .View "memory"}} aria-current="page"{{end}}>{{template "icon" "memory"}}<span class="nav-label">Memory</span><span class="badge attn" data-badge="due"{{if not .DueNow}} hidden{{end}}><span data-badge-count>{{.DueNow}}</span><span class="visually-hidden"> due</span></span></a></li>
@@ -204,7 +204,7 @@
 </html>
 {{end}}
 
-{{define "live"}}<div id="board-meta" hidden data-needs="{{.NeedsNow}}" data-due="{{.DueNow}}" data-work="{{.WorkNow}}" data-read="{{.Board.ReadAge}}"></div>{{if eq .View "overview"}}{{template "overview" .}}{{else if eq .View "work"}}{{template "work" .}}{{else if eq .View "accounts"}}{{template "accounts" .}}{{else if and (eq .View "routes") .Routes}}{{template "routes" .}}{{else if and (eq .View "skills") .Skills}}{{template "skills" .}}{{else if and (eq .View "schedules") .Schedules}}{{template "schedules" .}}{{else if and (eq .View "settings") .Settings}}{{template "settings" .}}{{end}}{{end}}
+{{define "live"}}<div id="board-meta" hidden data-due="{{.DueNow}}" data-work="{{.WorkBadge}}" data-read="{{.Board.ReadAge}}"></div>{{if eq .View "overview"}}{{template "overview" .}}{{else if eq .View "work"}}{{template "work" .}}{{else if eq .View "accounts"}}{{template "accounts" .}}{{else if and (eq .View "routes") .Routes}}{{template "routes" .}}{{else if and (eq .View "skills") .Skills}}{{template "skills" .}}{{else if and (eq .View "schedules") .Schedules}}{{template "schedules" .}}{{else if and (eq .View "settings") .Settings}}{{template "settings" .}}{{end}}{{end}}
 
 {{define "ask"}}
 <aside id="ask" class="ask" aria-labelledby="ask-title">
