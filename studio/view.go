@@ -181,6 +181,7 @@ type LoopView struct {
 	RouteMode      string
 	RouteModeLabel string
 	RouteActions   []ActionView
+	AtLimit        *AtLimitView
 	MoveTargets    []MoveTargetView
 	MoveToProvider bool
 	PersonMoves    *PersonMovesView
@@ -414,7 +415,11 @@ type Board struct {
 	Usage             []UsageCard
 	WindowNames       []string
 	DefaultRouteOrder bool
+	RouteOrderLoops   string
+	RouteOrderNote    *Note
 	Switching         *Switching
+	SwitchingCovers   string
+	SwitchingNote     *Note
 	ProviderUse       []ProviderUseView
 	Accounts          []AccountView
 	NoSuchAccount     bool
@@ -493,13 +498,21 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	b.WindowNames = accountWindowColumns
 	b.AccountsOmitted = snap.Accounts.Omitted
 	b.DefaultRouteOrder = snap.Accounts.DefaultRouteOrder
+	b.RouteOrderLoops, b.RouteOrderNote = routeOrderLoops(snap.Accounts, notes)
 	b.Switching = snap.Accounts.Switching
+	b.SwitchingCovers, b.SwitchingNote = switchingCovers(snap.Accounts, notes)
 	for _, pu := range snap.Accounts.Providers {
 		b.ProviderUse = append(b.ProviderUse, buildProviderUse(pu, notes))
 	}
 	totalAccounts := len(snap.Accounts.Items)
+	atLimitOf := loopsAtLimit(snap.Loops)
 	for i, a := range snap.Accounts.Items {
 		av := buildAccount(a, now, notes)
+		if a.Warning == "" {
+			if text := accountLoopsAtLimit(a, atLimitOf); text != "" {
+				av.Loops.Note = notes.note(text)
+			}
+		}
 		av.Rank = i + 1
 		av.CanMoveUp = i > 0
 		av.CanMoveDown = i+1 < totalAccounts
@@ -1177,6 +1190,7 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 		RouteMode:      l.RouteMode,
 		RouteModeLabel: routeModeLabels[l.RouteMode],
 		RouteActions:   loopRouteActions(l),
+		AtLimit:        buildAtLimit(l.AtLimit, notes),
 		State:          Cell{Value: phrase, Class: class, Note: notes.note(l.Reason)},
 		Cadence:        cadence(class, l.Inactive || l.Archived),
 		Account:        muted,

@@ -286,6 +286,13 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 		}
 		stdRoutes = append(stdRoutes, row)
 	}
+	stdState := "ok"
+	if c.standardMissing {
+		stdState, stdRoutes = "missing", []studio.StandardRoute{}
+	}
+	if c.standardEmpty {
+		stdRoutes = []studio.StandardRoute{}
+	}
 	followers := []string{}
 	loopsOut := make([]studio.LoopRoutes, 0, len(c.loops))
 	for _, l := range c.loops {
@@ -330,8 +337,12 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 			}
 			rows = append(rows, r)
 		}
+		mode := cfg.mode
+		if (c.standardMissing || c.standardEmpty) && mode == "standard" {
+			rows = []studio.LoopRouteRow{}
+		}
 		can := []string{"set_send_allowance", "set_timing_reserve"}
-		switch cfg.mode {
+		switch mode {
 		case "standard":
 			can = append([]string{"own"}, can...)
 		case "own":
@@ -347,7 +358,7 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 		lr := studio.LoopRoutes{
 			Key:                   l.Key,
 			Name:                  l.Name,
-			Mode:                  cfg.mode,
+			Mode:                  mode,
 			Revision:              c.loopRevisionStringLocked(l.Key),
 			Handoff:               cfg.handoff,
 			AllowsNewConversation: cfg.allowsNewConversation,
@@ -387,7 +398,7 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 			History: slices.Clone(c.timingHistory),
 		},
 		Standard: studio.StandardRoutes{
-			State:             "ok",
+			State:             stdState,
 			Revision:          c.standardRevisionStringLocked(),
 			DefaultRouteOrder: c.defaultRouteOrder,
 			Routes:            stdRoutes,

@@ -20,6 +20,7 @@ type RoutesView struct {
 	StandardLabel     string
 	StandardClass     string
 	StandardProblem   string
+	StandardLink      string
 	DefaultRouteOrder bool
 	FollowersCount    int
 	StandardRoutes    []StandardRouteView
@@ -55,6 +56,7 @@ type LoopRoutesView struct {
 	FallbackCount int
 	SendAllowance string
 	TimingSummary string
+	AtLimit       *AtLimitView
 }
 
 func buildRoutes(ctx context.Context, b Backend, loops []Loop) *RoutesView {
@@ -100,6 +102,12 @@ func arrangeRouteLoops(v *RoutesView, d LoopDirectory) {
 			continue
 		}
 		lv.Name, lv.Title, lv.InternalName, lv.Detail, lv.Group = c.CardTitle(), c.Title, c.Name, c.Detail, c.Group
+		if c.AtLimit != nil && c.AtLimit.Text != "" {
+			lv.AtLimit = &AtLimitView{Kind: c.AtLimit.Kind, Text: c.AtLimit.Text, Class: firstNonEmpty(atLimitClasses[c.AtLimit.Kind], "muted")}
+			if c.AtLimit.Detail != "" {
+				lv.AtLimit.Note = &Note{ID: "route-at-limit-" + c.Key, Text: c.AtLimit.Detail}
+			}
+		}
 		out = append(out, lv)
 	}
 	for _, lv := range v.Loops {
@@ -160,13 +168,20 @@ func buildRoutesFromDoc(doc RoutesDoc) *RoutesView {
 	case "ok":
 		v.StandardLabel = "Configured"
 		v.StandardClass = "good"
+		if len(doc.Standard.Routes) == 0 {
+			v.StandardLabel, v.StandardClass = "Empty", "muted"
+		}
 	case "missing":
 		v.StandardLabel = "Not configured"
 		v.StandardClass = "muted"
+		if v.DefaultRouteOrder {
+			v.StandardLabel = "Empty"
+		}
 	default:
 		v.StandardLabel = "Unreadable"
 		v.StandardClass = "warn"
 	}
+	v.StandardLink = standardLink(doc.Standard.State, doc.Standard.DefaultRouteOrder, len(doc.Standard.Routes))
 	for _, rt := range doc.Standard.Routes {
 		v.StandardRoutes = append(v.StandardRoutes, StandardRouteView{
 			Rank:         rt.Rank,
@@ -230,4 +245,16 @@ func buildRoutesFromDoc(doc RoutesDoc) *RoutesView {
 		v.Loops = append(v.Loops, lv)
 	}
 	return v
+}
+
+func standardLink(state string, linked bool, routes int) string {
+	switch {
+	case !linked:
+		return ""
+	case state == "ok" && routes > 0:
+		return "Linked to account order"
+	case state == "ok" || state == "missing":
+		return "Linked to account order · nothing to order yet"
+	}
+	return "Linked to account order"
 }
