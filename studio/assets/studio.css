@@ -1268,22 +1268,35 @@ td.limit,
 
 .ld-actions-more {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
-  margin-inline-start: calc(var(--space-3) * -1);
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
-.ld-actions-more .btn {
-  padding-inline: var(--space-3);
+.ld-actions-more .btn,
+.ld-id .btn {
+  padding-inline: 0;
+  border-color: transparent;
+  background: transparent;
   color: var(--muted);
+  text-decoration-line: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 0.25em;
 }
 
-.ld-actions-more .ld-stop-btn {
-  color: var(--warn);
+.ld-actions-more .btn:hover:not(:disabled),
+.ld-id .btn:hover:not(:disabled) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--fg);
+  text-decoration-color: currentColor;
 }
 
+.ld-actions-more .ld-ignore-btn {
+  margin-inline-start: auto;
+}
+
+.ld-actions-more .ld-stop-btn,
 .ld-actions-more .ld-stop-btn:hover:not(:disabled) {
-  background: var(--warn-soft);
   color: var(--warn);
 }
 
@@ -5297,7 +5310,7 @@ table.accounts tbody tr:hover .ghost-refresh,
 
 .ld-id {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2);
   margin: var(--space-4) 0 0;

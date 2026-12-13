@@ -2984,3 +2984,43 @@ test("the move list is a person's: not rendered for a non-person session or a re
   await expect(page.locator('body[data-person="false"]')).toHaveCount(1);
   await expect(page.locator(".loop-detail .ld-move-pick")).toHaveCount(0);
 });
+
+test("loop detail actions, Stop, Ignore and Copy share the action area's edges", async ({ page, request }) => {
+  for (const key of ["k-api", "k-site", "k-paused", "k-old"]) {
+    await open(page, request, `?loop=${key}`);
+    const detail = page.locator(".loop-detail");
+    await detail.locator(".ld-actions").scrollIntoViewIfNeeded();
+    const edges = await detail.evaluate((root) => {
+      const area = root.querySelector(".ld-actions").getBoundingClientRect();
+      const text = (el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el.firstChild);
+        return range.getBoundingClientRect();
+      };
+      const box = (sel) => root.querySelector(sel)?.getBoundingClientRect() ?? null;
+      const main = [...root.querySelectorAll(".ld-actions-main .btn")].map((b) => b.getBoundingClientRect());
+      const stop = root.querySelector(".ld-stop-btn");
+      const ignore = root.querySelector(".ld-ignore-btn");
+      return {
+        left: area.left,
+        right: area.right,
+        mainLeft: main.length ? main[0].left : null,
+        mainRight: main.length ? main[main.length - 1].right : null,
+        mainCount: main.length,
+        stopLeft: stop ? text(stop).left : null,
+        ignoreRight: ignore ? text(ignore).right : null,
+        idLeft: box(".ld-id code").left,
+        copyRight: text(root.querySelector("[data-copy-loop-name]")).right,
+      };
+    });
+    const near = (value, edge, what) => expect(Math.abs(value - edge), `${key}: ${what}`).toBeLessThanOrEqual(2);
+    if (edges.mainCount) {
+      near(edges.mainLeft, edges.left, "main row left");
+      if (edges.mainCount === 2) near(edges.mainRight, edges.right, "main row right");
+    }
+    if (edges.stopLeft !== null) near(edges.stopLeft, edges.left, "Stop… label left");
+    near(edges.ignoreRight, edges.right, "Ignore… label right");
+    near(edges.idLeft, edges.left, "loop name left");
+    near(edges.copyRight, edges.right, "Copy label right");
+  }
+});
