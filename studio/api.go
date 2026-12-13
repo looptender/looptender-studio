@@ -473,6 +473,57 @@ type MemoryProjectBackend interface {
 	MemoryRecordFor(ctx context.Context, project, id string) (json.RawMessage, error)
 }
 
+type MemoryImportsBackend interface {
+	MemoryImports(ctx context.Context, project string) (json.RawMessage, error)
+}
+
+type MemoryImports struct {
+	SchemaVersion int                `json:"schemaVersion"`
+	ReadAt        time.Time          `json:"readAt"`
+	Project       string             `json:"project,omitempty"`
+	Runs          []MemoryImportRun  `json:"runs"`
+	Items         []MemoryImportItem `json:"items"`
+	Loops         []MemoryImportLoop `json:"loops"`
+}
+
+type MemoryImportRun struct {
+	RunID     string `json:"runId"`
+	State     string `json:"state"`
+	Compacted bool   `json:"compacted,omitempty"`
+	Proposals int    `json:"proposals"`
+	OK        int    `json:"ok"`
+	Rejected  int    `json:"rejected"`
+	Remaining int    `json:"remaining"`
+}
+
+type MemoryImportItem struct {
+	Run           string   `json:"run"`
+	Name          string   `json:"name"`
+	State         string   `json:"state"`
+	Kind          string   `json:"kind,omitempty"`
+	Date          string   `json:"date,omitempty"`
+	Claim         string   `json:"claim,omitempty"`
+	Words         string   `json:"words,omitempty"`
+	Supersedes    []string `json:"supersedes,omitempty"`
+	ConflictsWith []string `json:"conflictsWith,omitempty"`
+	Overlaps      []string `json:"overlaps,omitempty"`
+	Reasons       []string `json:"reasons,omitempty"`
+}
+
+type MemoryImportLoop struct {
+	Name       string `json:"name"`
+	CanRequest bool   `json:"canRequest"`
+	Refusal    string `json:"refusal,omitempty"`
+}
+
+type MemoryImportActionRequest struct {
+	Action  string `json:"action"`
+	Project string `json:"project,omitempty"`
+	Run     string `json:"run,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Loop    string `json:"loop,omitempty"`
+}
+
 type MemorySharedBackend interface {
 	MemoryShared(ctx context.Context) (json.RawMessage, error)
 }

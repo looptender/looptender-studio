@@ -77,6 +77,9 @@ type Core struct {
 	host                studio.HostNotice
 	schedules           []studio.ScheduleItem
 	scheduleForms       map[string]pendingSchedule
+	imports             []studio.MemoryImportItem
+	importForms         map[string]pendingImport
+	importRequested     bool
 	notifyBrowser       bool
 	notifyKinds         map[string]bool
 	settingsRevision    int
@@ -321,6 +324,9 @@ func (c *Core) Reset() {
 	c.host = fixtureHostForLevel("ok")
 	c.schedules = initialSchedules(now)
 	c.scheduleForms = map[string]pendingSchedule{}
+	c.imports = initialImports()
+	c.importForms = map[string]pendingImport{}
+	c.importRequested = false
 	c.notifyBrowser = false
 	c.notifyKinds = initialNotifyKinds()
 	c.settingsRevision = 0
