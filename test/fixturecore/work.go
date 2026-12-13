@@ -34,7 +34,10 @@ func fixtureLanes(now time.Time) map[string][]fixtureLane {
 			{lane: native("usage-reading", "claude-code", "settled", "complete", "", 50*time.Minute, 18*time.Minute),
 				brief:  "Add the fictional usage reading.\n",
 				report: "# usage-reading\n\nOpened example-app pull request 42 with the usage reading.\nChecks: 9 of 9 passed on the head commit.\nOpen: nothing.\n"},
-			{lane: native("flaky-test", "codex", "error", "", "auth", 70*time.Minute, 40*time.Minute), brief: "Fix the fictional flaky test.\n"},
+			{lane: withSession(native("flaky-test", "codex", "error", "", "auth", 70*time.Minute, 40*time.Minute), "00000000-0000-4000-8000-0000000000c1", "route",
+				"cd '/example/state/native-lanes/flaky-test/worktree' && codex resume 00000000-0000-4000-8000-0000000000c1",
+				"The session is saved in the config folder the lane's route sets with CODEX_HOME. Run this with CODEX_HOME set to that folder."),
+				brief: "Fix the fictional flaky test.\n"},
 			{lane: native("api-review", "claude-code", "no_handoff", "", "", 31*time.Hour, 30*time.Hour), brief: "Review the fictional API change.\n"},
 		},
 		"k-site": {
@@ -43,6 +46,12 @@ func fixtureLanes(now time.Time) map[string][]fixtureLane {
 				report: "# landing-copy\n\nDraft pull request 7 is open.\nWaiting on a person: the headline needs a decision.\n"},
 		},
 	}
+}
+
+func withSession(l studio.WorkLane, id, home, command, note string) studio.WorkLane {
+	l.SessionID, l.SessionHome = id, home
+	l.Resume = &studio.LaneResume{Command: command, Note: note}
+	return l
 }
 
 var fixtureActivity = map[string]time.Duration{
@@ -99,6 +108,7 @@ func (c *Core) workLocked() *studio.WorkPart {
 		}
 		for _, f := range c.lanes[l.Key] {
 			lane := f.lane
+			lane.SessionID, lane.SessionHome, lane.Resume = "", "", nil
 			lane.LastAt, lane.LastBasis = lane.StartedAt, "started"
 			if lane.SettledAt != nil {
 				lane.LastAt, lane.LastBasis = lane.SettledAt, "settled"
@@ -164,6 +174,7 @@ func (c *Core) WorkLane(_ context.Context, loop, id string) (json.RawMessage, er
 		return nil, errNoLane
 	}
 	meta := c.laneCheckpointMetaLocked(loop, f)
+	_, recorded := c.workEvents[workLaneKey(loop, id)]
 	now := c.now().UTC().Truncate(time.Second)
 	c.mu.Unlock()
 	sum := sha256.Sum256([]byte(f.brief))
@@ -174,7 +185,11 @@ func (c *Core) WorkLane(_ context.Context, loop, id string) (json.RawMessage, er
 		Lane:          f.lane,
 		Brief:         studio.LaneFile{State: "available", File: "prompt.md", Bytes: int64(len(f.brief)), Digest: "sha256:" + hex.EncodeToString(sum[:])},
 		Report:        studio.LaneFile{State: "missing", File: "report.md"},
+		Transcript:    studio.LaneFile{State: "missing", File: "events.jsonl"},
 		Checkpoint:    meta,
+	}
+	if recorded {
+		doc.Transcript.State = "available"
 	}
 	if f.report != "" {
 		doc.Report = studio.LaneFile{State: "available", File: "report.md", Bytes: int64(len(f.report))}

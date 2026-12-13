@@ -121,27 +121,53 @@ type WorkCoordinatorDetail struct {
 }
 
 type WorkLaneDetail struct {
-	LoopKey     string
-	LoopName    string
-	LaneID      string
-	Name        string
-	Native      bool
-	Harness     string
-	HarnessName string
-	State       Cell
-	Reason      string
-	Facts       []Cell
-	Brief       *BriefView
-	BriefError  string
-	Turns       []TurnLine
-	ReportHref  string
-	ReportOpen  bool
-	Report      *ReportView
-	PullText    string
-	Transcript  string
-	Checkpoint  *LaneCheckpointView
-	Close       string
-	LoopHref    string
+	LoopKey      string
+	LoopName     string
+	LaneID       string
+	Name         string
+	Native       bool
+	Harness      string
+	HarnessName  string
+	State        Cell
+	Reason       string
+	Facts        []Cell
+	Brief        *BriefView
+	BriefError   string
+	Turns        []TurnLine
+	ReportHref   string
+	ReportOpen   bool
+	Report       *ReportView
+	PullText     string
+	Transcript   string
+	NoTranscript bool
+	Session      *LaneSessionView
+	Checkpoint   *LaneCheckpointView
+	Close        string
+	LoopHref     string
+}
+
+type LaneSessionView struct {
+	ID      string
+	Where   string
+	Command string
+	Note    string
+}
+
+var sessionHomeWords = map[string]string{
+	"default":     "Saved in the provider's default folder.",
+	"route":       "Saved in the folder the lane's route sets.",
+	"environment": "Saved in the folder set when the lane was started.",
+}
+
+func laneSession(ln WorkLane) *LaneSessionView {
+	if ln.SessionID == "" {
+		return nil
+	}
+	v := &LaneSessionView{ID: ln.SessionID, Where: sessionHomeWords[ln.SessionHome]}
+	if r := ln.Resume; r != nil && r.Command != "" {
+		v.Command, v.Note = r.Command, r.Note
+	}
+	return v
 }
 
 type LaneCheckpointView struct {
@@ -618,6 +644,8 @@ func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery
 		return d
 	}
 	d.Brief = briefView(doc.Brief)
+	d.NoTranscript = doc.Transcript.State == "missing"
+	d.Session = laneSession(doc.Lane)
 	if doc.Checkpoint != nil {
 		d.Checkpoint = checkpointView(doc.Checkpoint, now)
 	}

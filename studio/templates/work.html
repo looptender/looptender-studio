@@ -75,6 +75,12 @@
 {{range .Facts}}<div><dt>{{.Label}}</dt><dd{{if .Class}} class="{{.Class}}"{{end}}>{{.Value}}</dd></div>{{end}}
 </dl>
 {{if .Native}}
+{{with .Session}}<section class="ld-session" aria-label="Lane session">
+<p class="ld-id"><span class="sub">Session</span> <code title="The lane's session ID, from its runner's structured output">{{.ID}}</code></p>
+{{with .Where}}<p class="muted small">{{.}}</p>{{end}}
+{{if .Command}}<p class="ld-id"><code class="ld-resume" title="Resume this settled lane in a terminal">{{.Command}}</code><button type="button" class="btn ghost small" data-copy-command="{{.Command}}">Copy<span class="visually-hidden"> resume command</span></button></p>
+{{with .Note}}<p class="muted small">{{.}}</p>{{end}}{{end}}
+</section>{{end}}
 <section class="wd-header" data-work-header aria-label="Lane route and quota" hidden></section>
 <section class="wc-reserve-banner" data-wc-reserve-banner data-loop="{{.LoopKey}}" data-lane="{{.LaneID}}" role="status" aria-label="Personal usage reserve notice"{{if or (not .Checkpoint) (not .Checkpoint.SuggestCheckpoint)}} hidden{{end}}>
 <div class="wc-reserve-body">
@@ -98,7 +104,10 @@
 <button type="button" class="wt-tab" id="wt-tab-diff" role="tab" aria-selected="false" aria-controls="wt-panel-diff" tabindex="-1" data-wt-tab="diff">Diff &amp; PR<span class="wt-tab-count" data-wd-file-count hidden></span></button>
 </div>
 <div id="wt-panel-transcript" class="wt-panel" role="tabpanel" aria-labelledby="wt-tab-transcript" data-wt-panel="transcript">
-<section class="work-transcript" data-work-transcript data-loop="{{.LoopKey}}" data-lane="{{.LaneID}}" aria-label="Lane transcript">
+{{if .NoTranscript}}<section class="work-transcript" aria-label="Lane transcript">
+<div class="wt-head"><h3>Transcript</h3></div>
+<p class="wt-empty muted">No transcript recorded for this lane</p>
+</section>{{else}}<section class="work-transcript" data-work-transcript data-loop="{{.LoopKey}}" data-lane="{{.LaneID}}" aria-label="Lane transcript">
 <div class="wt-head">
 <h3>Transcript</h3>
 <span class="wt-live" data-wt-live data-state="off" role="status">connecting</span>
@@ -115,7 +124,7 @@
 <button type="button" class="btn quiet small" data-wt-interrupt>Interrupt…</button>
 </div>
 </form>
-</section>
+</section>{{end}}
 <h3>Brief</h3>
 {{with .Brief}}<p class="brief-file">{{template "icon" "file"}}<span class="mono">{{.File}}</span><span class="sub">{{.Meta}}</span></p>{{end}}
 {{if .BriefError}}<p class="muted">{{.BriefError}}</p>{{end}}
