@@ -1,6 +1,8 @@
 package studio
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/url"
@@ -110,6 +112,8 @@ type AccountView struct {
 	FixTitle       string
 	CanReauth      bool
 	NeedsReauth    bool
+	DefaultLogin   bool
+	DefaultHeld    string
 	Windows        []Cell
 	Resets         Cell
 	Burn           Cell
@@ -120,6 +124,7 @@ type AccountView struct {
 	Rank           int
 	CanMoveUp      bool
 	CanMoveDown    bool
+	Selected       bool
 }
 
 type LaneView struct {
@@ -171,6 +176,7 @@ type LoopView struct {
 	InternalName   string
 	Reason         string
 	NoteAge        string
+	HoldNote       *HoldNote
 	Route          []string
 	RouteMode      string
 	RouteModeLabel string
@@ -180,6 +186,7 @@ type LoopView struct {
 	PersonMoves    *PersonMovesView
 	MoveWaiting    *MoveWaitingView
 	MoveOutcome    *MoveOutcomeView
+	Session        *SessionView
 	Account        Cell
 	State          Cell
 	Cadence        []string
@@ -271,6 +278,124 @@ func buildMove(v *LoopView, l Loop, now time.Time) {
 	}
 }
 
+type SessionView struct {
+	Key           string
+	Loop          string
+	ID            string
+	StateLabel    string
+	TurnLabel     string
+	TurnClass     string
+	HoldLabel     string
+	PersonOpen    bool
+	OfferPause    bool
+	OfferHandBack bool
+	Unsupported   string
+	Unreadable    bool
+	Rule          string
+	Ways          []OpenWayView
+}
+
+type OpenWayView struct {
+	Key              string
+	Loop             string
+	ID               string
+	Label            string
+	KindLabel        string
+	Command          string
+	DefaultLoginOnly bool
+	Tried            bool
+	Evidence         string
+	Launch           bool
+	Copy             bool
+	Withheld         bool
+	Note             string
+	Setup            string
+	Doc              string
+}
+
+var sessionTurnLabels = map[string][2]string{
+	"running":     {"Turn running", "work"},
+	"not_running": {"No turn running", "calm"},
+	"never_run":   {"No turn yet", "calm"},
+	"unknown":     {"Turn unknown", "warn"},
+}
+
+var sessionStateLabels = map[string]string{
+	"saved":       "",
+	"missing":     "No session saved yet",
+	"unavailable": "Saved session unreadable",
+}
+
+func readLoopSession(ctx context.Context, b Backend, key string) (*Session, bool) {
+	sb, ok := b.(LoopSessionBackend)
+	if !ok {
+		return nil, true
+	}
+	raw, err := sb.LoopSession(ctx, key)
+	if err != nil {
+		return nil, false
+	}
+	var s *Session
+	if json.Unmarshal(raw, &s) != nil || (s != nil && s.Key != key) {
+		return nil, false
+	}
+	return s, true
+}
+
+func attachSession(ctx context.Context, b Backend, v *LoopView, l Loop) {
+	if v != nil {
+		v.Session = loopSession(ctx, b, l)
+	}
+}
+
+func loopSession(ctx context.Context, b Backend, l Loop) *SessionView {
+	if l.Archived {
+		return nil
+	}
+	s, ok := readLoopSession(ctx, b, l.Key)
+	if !ok {
+		return &SessionView{Key: l.Key, Loop: l.Name, Unreadable: true}
+	}
+	if s == nil {
+		return nil
+	}
+	return buildSession(*s, l)
+}
+
+func buildSession(s Session, l Loop) *SessionView {
+	turn, ok := sessionTurnLabels[s.Turn]
+	if !ok {
+		turn = sessionTurnLabels["unknown"]
+	}
+	out := &SessionView{Key: l.Key, Loop: l.Name, ID: s.ID, StateLabel: sessionStateLabels[s.State], TurnLabel: turn[0], TurnClass: turn[1], PersonOpen: s.PersonOpen, Unsupported: strings.TrimSpace(s.Unsupported), Rule: strings.TrimSpace(s.Rule)}
+	if s.State == "saved" && s.ID == "" {
+		out.StateLabel = "Session saved"
+	}
+	if hold := strings.TrimSpace(s.Hold); s.Held && (!s.PersonOpen || hold != "paused") {
+		out.HoldLabel = hold
+	}
+	active := !l.Ignored && !l.Inactive
+	for _, w := range s.Ways {
+		if w.ID == "" || w.Label == "" {
+			continue
+		}
+		kind := "Terminal"
+		if w.Kind == "app" {
+			kind = "App"
+		}
+		view := OpenWayView{Key: l.Key, Loop: l.Name, ID: w.ID, Label: w.Label, KindLabel: kind, DefaultLoginOnly: w.DefaultLoginOnly, Tried: w.Tried, Evidence: strings.TrimSpace(w.Evidence), Withheld: w.Withheld || !w.Allowed, Note: strings.TrimSpace(w.Note), Setup: strings.TrimSpace(w.Setup), Doc: w.Doc}
+		if w.Allowed && !w.Withheld {
+			view.Command = w.Command
+		}
+		view.Launch = w.Launch && w.Allowed && w.Kind == "app" && active
+		view.Copy = view.Command != ""
+		out.Ways = append(out.Ways, view)
+	}
+	out.OfferPause = len(out.Ways) > 0 && s.CanPause && active
+	out.OfferHandBack = s.PersonOpen && active
+	return out
+}
+
 type Wakes struct {
 	Used  int
 	Max   int
@@ -292,6 +417,8 @@ type Board struct {
 	Switching         *Switching
 	ProviderUse       []ProviderUseView
 	Accounts          []AccountView
+	NoSuchAccount     bool
+	AccountsOmitted   int
 	Updating          int
 	NotUpdating       int
 	CannotUpdate      int
@@ -308,6 +435,19 @@ type Board struct {
 }
 
 const dash = "—"
+
+func (b *Board) selectAccount(id string) {
+	if id == "" {
+		return
+	}
+	for i := range b.Accounts {
+		if b.Accounts[i].ID == id {
+			b.Accounts[i].Selected = true
+			return
+		}
+	}
+	b.NoSuchAccount = true
+}
 
 var muted = Cell{Value: dash, Class: "muted"}
 
@@ -344,12 +484,14 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		b.Needs = append(b.Needs, v)
 	}
 	noteAges := needNoteAges(snap.NeedsYou, now)
+	holdNotes := needHoldNotes(snap.NeedsYou)
 	for _, l := range snap.Loops {
 		if n, ok := wakeNeed(l); ok {
 			b.Needs = append(b.Needs, n)
 		}
 	}
 	b.WindowNames = accountWindowColumns
+	b.AccountsOmitted = snap.Accounts.Omitted
 	b.DefaultRouteOrder = snap.Accounts.DefaultRouteOrder
 	b.Switching = snap.Accounts.Switching
 	for _, pu := range snap.Accounts.Providers {
@@ -386,6 +528,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	for _, l := range snap.Loops {
 		v := buildLoop(l, accounts, workByLoop[l.Key], now, notes)
 		v.NoteAge = noteAges[l.Key]
+		v.HoldNote = holdNotes[l.Key]
 		if l.Key == selected && selected != "" {
 			v.Selected = true
 			detail := v
@@ -405,6 +548,58 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	}
 	b.CanBulk = b.CanPauseAll || b.CanStopAll
 	return b
+}
+
+type HoldNote struct {
+	Text     string
+	Withheld bool
+	Long     bool
+}
+
+const holdNoteShortRunes = 160
+
+func needHoldNotes(needs []Need) map[string]*HoldNote {
+	out := map[string]*HoldNote{}
+	for _, n := range needs {
+		if n.Kind == "handoff_approval" || n.Kind == "local_claim_approval" {
+			continue
+		}
+		if _, seen := out[n.Key]; seen {
+			continue
+		}
+		text := holdNoteText(n.Note)
+		switch {
+		case text != "":
+			out[n.Key] = &HoldNote{Text: text, Long: utf8.RuneCountInString(text) > holdNoteShortRunes || strings.Count(text, "\n") >= 3}
+		case n.NoteWithheld:
+			out[n.Key] = &HoldNote{Withheld: true}
+		}
+	}
+	return out
+}
+
+const holdNoteMaxRunes = 280
+
+func holdNoteText(note string) string {
+	var b strings.Builder
+	for _, r := range strings.ToValidUTF8(note, "\uFFFD") {
+		switch {
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+		case r == '\r':
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0):
+			b.WriteRune('\uFFFD')
+		case (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) || r == 0x200e || r == 0x200f || r == 0x061c:
+			b.WriteRune('\uFFFD')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	text := strings.TrimSpace(b.String())
+	if runes := []rune(text); len(runes) > holdNoteMaxRunes {
+		text = strings.TrimSpace(string(runes[:holdNoteMaxRunes-1])) + "…"
+	}
+	return text
 }
 
 func needNoteAges(needs []Need, now time.Time) map[string]string {
@@ -754,6 +949,13 @@ func buildAccount(a Account, now time.Time, notes *noteSet) AccountView {
 		}
 	}
 	v.CanReauth = a.CanReauth
+	v.DefaultLogin = a.ID != "" && a.DefaultLogin
+	if v.DefaultLogin && a.DefaultLoginHeldAt != nil {
+		v.DefaultHeld = "The provider refused the default login " + a.DefaultLoginHeldAt.Local().Format("Jan 2 15:04") + ". Its sessions stay on their own login until a person lifts it with looptender router retry --default-login --lift-restriction."
+		if a.DefaultLoginHeldUnsaved {
+			v.DefaultHeld += " Not saved yet: a router restart would forget it."
+		}
+	}
 	v.NeedsReauth = a.ID != "" && a.CanReauth && (a.FailedRefreshAt != nil || a.FailedRefreshText != "" || a.Freshness == "stale" || a.Freshness == "expired" || (a.Updates != nil && a.Updates.Action == "reauth"))
 	v.NeedsReview = a.ID != "" && a.Updates != nil && a.Updates.Action == "review_selection"
 	if a.ID != "" && a.Updates != nil {

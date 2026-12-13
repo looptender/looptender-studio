@@ -25,7 +25,7 @@
 {{range .Rows}}
 <tr class="loop coord{{if .Selected}} selected{{end}}{{if .Quiet}} quiet{{end}}" data-key="{{.Key}}">
 <th scope="row" class="name"><a class="loop-link" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}{{with .Tip}} title="{{.}}"{{end}}>{{.Name}}</a>{{if .Sub}}<span class="sub coord-sub">{{.Sub}}</span>{{end}}</th>
-<td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></td>
+<td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span>{{with .HoldNote}}<span class="row-note{{if .Withheld}} withheld{{end}}" data-row-note{{if not .Withheld}} dir="auto"{{end}}>{{if .Withheld}}Note withheld{{else}}{{.Text}}{{end}}</span>{{end}}</td>
 <td class="route wide" data-label="Route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</td>
 <td class="wide"></td>
 <td class="wide"></td>
@@ -182,13 +182,15 @@
 </div>
 <a class="icon-btn" href="{{.Close}}" data-nav data-close aria-label="Close {{.Name}}">{{template "icon" "close"}}</a>
 </div>
-{{if .Reason}}<p class="ld-reason">{{.Reason}}{{with .NoteAge}} <span class="age">note from {{.}} ago</span>{{end}}</p>{{end}}
+{{if .Reason}}<p class="ld-reason">{{.Reason}}{{if not .HoldNote}}{{with .NoteAge}} <span class="age">since {{.}} ago</span>{{end}}{{end}}</p>{{end}}
+{{template "hold-note" .}}
 {{with .Reviews}}<p class="ld-review"><a class="needs-link" href="./#h-review">To review <b>{{.}}</b><span aria-hidden="true"> →</span></a></p>{{end}}
 <dl class="ld-facts">
 {{range .Facts}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}
 </dl>
 <h3>Route</h3>
 <p class="ld-route">{{range $i, $part := .Route}}{{if $i}} · {{end}}<span class="nowrap">{{$part}}</span>{{else}}—{{end}}</p>
+{{with .Session}}{{template "loop-session" .}}{{end}}
 {{template "loop-actions" .}}
 {{template "loop-id" .InternalName}}
 </aside>

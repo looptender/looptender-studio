@@ -101,6 +101,10 @@ type Need struct {
 	RequiresPresence bool       `json:"requiresPresence,omitempty"`
 	ExpiresAt        *time.Time `json:"expiresAt,omitempty"`
 	ActionNote       string     `json:"actionNote,omitempty"`
+	Note             string     `json:"note,omitempty"`
+	NoteMasked       bool       `json:"noteMasked,omitempty"`
+	MaskedNote       string     `json:"maskedNote,omitempty"`
+	NoteWithheld     bool       `json:"noteWithheld,omitempty"`
 }
 
 type LoopLimit struct {
@@ -236,24 +240,27 @@ type Switching struct {
 }
 
 type Account struct {
-	ID                string          `json:"id,omitempty"`
-	Label             string          `json:"label"`
-	Provider          string          `json:"provider"`
-	ProviderName      string          `json:"providerName,omitempty"`
-	State             string          `json:"state"`
-	Text              string          `json:"text,omitempty"`
-	Freshness         string          `json:"freshness,omitempty"`
-	ObservedAt        *time.Time      `json:"observedAt,omitempty"`
-	FailedRefreshAt   *time.Time      `json:"failedRefreshAt,omitempty"`
-	FailedRefreshText string          `json:"failedRefreshText,omitempty"`
-	Windows           []Window        `json:"windows"`
-	Loops             []string        `json:"loops"`
-	Use               string          `json:"use,omitempty"`
-	Warning           string          `json:"warning,omitempty"`
-	ReservePercent    int             `json:"reservePercent,omitempty"`
-	CanReauth         bool            `json:"canReauth"`
-	Updates           *AccountUpdates `json:"updates,omitempty"`
-	Stale             bool            `json:"stale,omitempty"`
+	ID                      string          `json:"id,omitempty"`
+	Label                   string          `json:"label"`
+	Provider                string          `json:"provider"`
+	ProviderName            string          `json:"providerName,omitempty"`
+	State                   string          `json:"state"`
+	Text                    string          `json:"text,omitempty"`
+	Freshness               string          `json:"freshness,omitempty"`
+	ObservedAt              *time.Time      `json:"observedAt,omitempty"`
+	FailedRefreshAt         *time.Time      `json:"failedRefreshAt,omitempty"`
+	FailedRefreshText       string          `json:"failedRefreshText,omitempty"`
+	Windows                 []Window        `json:"windows"`
+	Loops                   []string        `json:"loops"`
+	Use                     string          `json:"use,omitempty"`
+	Warning                 string          `json:"warning,omitempty"`
+	ReservePercent          int             `json:"reservePercent,omitempty"`
+	CanReauth               bool            `json:"canReauth"`
+	DefaultLogin            bool            `json:"defaultLogin,omitempty"`
+	DefaultLoginHeldAt      *time.Time      `json:"defaultLoginHeldAt,omitempty"`
+	DefaultLoginHeldUnsaved bool            `json:"defaultLoginHeldUnsaved,omitempty"`
+	Updates                 *AccountUpdates `json:"updates,omitempty"`
+	Stale                   bool            `json:"stale,omitempty"`
 }
 
 type AccountUpdates struct {
@@ -290,6 +297,42 @@ type ActionRequest struct {
 	Model          string `json:"model,omitempty"`
 	Reasoning      string `json:"reasoning,omitempty"`
 	PermissionMode string `json:"permissionMode,omitempty"`
+	Way            string `json:"way,omitempty"`
+}
+
+type LoopSessionBackend interface {
+	LoopSession(ctx context.Context, key string) (json.RawMessage, error)
+}
+
+type Session struct {
+	Key         string    `json:"key"`
+	ID          string    `json:"id,omitempty"`
+	State       string    `json:"state"`
+	Turn        string    `json:"turn"`
+	Held        bool      `json:"held"`
+	Hold        string    `json:"hold,omitempty"`
+	PersonOpen  bool      `json:"personOpen"`
+	CanPause    bool      `json:"canPause"`
+	Provider    string    `json:"provider,omitempty"`
+	Unsupported string    `json:"unsupported,omitempty"`
+	Ways        []OpenWay `json:"ways,omitempty"`
+	Rule        string    `json:"rule,omitempty"`
+}
+
+type OpenWay struct {
+	ID               string `json:"id"`
+	Label            string `json:"label"`
+	Kind             string `json:"kind"`
+	Command          string `json:"command,omitempty"`
+	DefaultLoginOnly bool   `json:"defaultLoginOnly,omitempty"`
+	Tried            bool   `json:"tried"`
+	Evidence         string `json:"evidence"`
+	Allowed          bool   `json:"allowed"`
+	Withheld         bool   `json:"withheld,omitempty"`
+	Launch           bool   `json:"launch"`
+	Note             string `json:"note,omitempty"`
+	Setup            string `json:"setup,omitempty"`
+	Doc              string `json:"doc"`
 }
 
 type PersonMoves struct {
@@ -398,6 +441,12 @@ type Result struct {
 	Text    string   `json:"text"`
 	Retry   bool     `json:"retry,omitempty"`
 	Lines   []string `json:"lines,omitempty"`
+	Choices []Choice `json:"choices,omitempty"`
+}
+
+type Choice struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
 }
 
 type ChangeReply struct {

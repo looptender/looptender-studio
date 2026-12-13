@@ -230,72 +230,195 @@ test("accounts lists every provider with usage bars", async ({ page, request }) 
   );
 });
 
-test("turning switching on adds the default Claude Code login from the same dialog", async ({ page, request }, testInfo) => {
+test("turning switching on asks which account is the default Claude Code login", async ({ page, request }, testInfo) => {
   await open(page, request, "accounts");
   await request.post("/fixture/default-login?value=missing");
   await page.reload();
   const card = page.locator(".accounts-switching");
   await expect(card.locator(".accounts-routing-desc").first()).toHaveText("Off · 1 step left: name the default login");
   await expect(card).not.toContainText("looptender accounts add");
-  await expect(card).not.toContainText("no home to come back to");
   await page.locator('[data-account-action="set_subscription_switching"]').click();
   const dialog = page.locator("#review");
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator("#review-title")).toHaveText("Step 1 of 2 · Name your default Claude Code login");
+  await expect(dialog.locator("#review-title")).toHaveText("Step 1 of 2 · Default Claude Code login");
   const remedy = dialog.locator("#review-remedy");
   await expect(remedy).toBeVisible();
-  const why = remedy.locator("#review-remedy-why");
-  await expect(why).toHaveText(
-    "Switching moves a session to another subscription at its limit, and back again. Each Claude login needs a name in Accounts for that, and the login the claude command uses by default on this computer has none yet.",
-  );
-  await expect(why).toHaveAttribute("title", "Login folder: /home/example/.claude");
-  await expect(dialog.locator("#review-result")).toHaveText("");
+  const question = remedy.locator("#review-remedy-question");
+  await expect(question).toHaveText("Which account is the default claude login?");
+  await expect(question).toHaveAttribute("title", /Login folder: \/home\/example\/\.claude\nNot checked: no sign-in runs\./);
+  await expect(remedy.locator("#review-remedy-why")).toBeHidden();
+  const group = remedy.getByRole("group", { name: "Which account is the default claude login?" });
+  await expect(group.getByRole("radio")).toHaveCount(5);
+  await expect(remedy.locator(".review-remedy-option")).toHaveText(["claude-a", "claude-b", "claude-c", "claude-d", "New account"]);
+  await expect(group.getByRole("radio", { name: "claude-a" })).toBeFocused();
+  await expect(group.getByRole("radio").first()).not.toBeChecked();
+  await expect(remedy.locator("#review-remedy-field")).toBeHidden();
   await expect(dialog).not.toContainText("/home/example/.claude");
-  await expect(dialog).not.toContainText("no home to come back to");
-  await expect(dialog).not.toContainText("from the switch");
-  const name = remedy.locator("#review-remedy-name");
-  await expect(remedy.getByLabel("Display name for this login")).toBeFocused();
-  await expect(name).toHaveValue("Default login");
-  await expect(remedy.locator("#review-remedy-hint")).toHaveText("Shown in Accounts · rename any time");
-  await expect(remedy.locator("#review-remedy-only")).toHaveText("Only adds it to Accounts · no sign-in · no login copied · switching stays off");
-  await expect(remedy.locator("#review-remedy-compare")).toContainText("Not compared with the accounts already listed");
-  await expect(remedy.locator("#review-remedy-go")).toHaveText("Add to Accounts");
-  await expect(remedy.locator("#review-remedy-next")).toHaveText("Next · Step 2 of 2: review turning switching on, which also sets up its background service");
+  await expect(dialog).not.toContainText("Not compared");
+  await expect(remedy.locator("#review-remedy-next")).toHaveText("Next · Step 2 of 2: turn switching on");
   await expect(dialog.locator("#review-confirm")).toBeHidden();
-  const order = await remedy.evaluate((box) =>
-    ["review-remedy-why", "review-remedy-name", "review-remedy-only", "review-remedy-compare", "review-remedy-go", "review-remedy-next"].map((id) =>
-      Math.round(box.querySelector(`#${id}`).getBoundingClientRect().top),
-    ),
-  );
-  expect([...order].sort((x, y) => x - y)).toEqual(order);
   await noViolations(page);
   await shoot(page, testInfo, "switching-needs-default-login");
 
-  await name.fill("   ");
+  await expect(remedy.locator("#review-remedy-go")).toHaveText("Continue");
   await remedy.locator("#review-remedy-go").click();
-  await expect(dialog.locator("#review-result")).toHaveText("Enter a display name.");
-  await expect(name).toBeFocused();
-  await name.fill("claude-a");
+  await expect(dialog.locator("#review-result")).toHaveText("Pick an account or New account.");
+
+  await group.getByRole("radio", { name: "claude-b" }).check();
+  await expect(remedy.locator("#review-remedy-only")).toHaveText("Not checked · adds no account");
+  await expect(remedy.locator("#review-remedy-go")).toHaveText("Use this account");
+  await expect(remedy.locator("#review-remedy-field")).toBeHidden();
+  await noViolations(page);
+  await shoot(page, testInfo, "switching-default-login-picked");
   await remedy.locator("#review-remedy-go").click();
-  await expect(dialog.locator("#review-result")).toContainText("already named claude-a");
-  await expect(dialog.locator("#review-title")).toHaveText("Step 1 of 2 · Name your default Claude Code login");
-  await expect(why).toBeVisible();
-  await expect(remedy).toBeVisible();
-  await name.fill("Example default");
-  await remedy.locator("#review-remedy-go").click();
-  await expect(dialog.locator("#review-title")).toHaveText("Step 1 of 2 · Add this computer's default Claude Code login as an account?");
-  await expect(dialog.locator("#review-lines")).toContainText("Reads no credential and signs nothing in.");
+  await expect(dialog.locator("#review-title")).toHaveText("Step 1 of 2 · Use this account for the default login?");
+  await expect(dialog.locator("#review-lines")).toContainText("Marks claude-b as this computer's default Claude Code login");
+  await expect(dialog.locator("#review-lines")).toContainText("Adds no account.");
   await expect(remedy).toBeHidden();
   await dialog.locator("#review-confirm").click();
   await expect(dialog.locator("#review-title")).toHaveText("Step 2 of 2 · Turn on subscription switching?");
-  await expect(dialog.locator("#review-lines")).toContainText("First installs the router service");
   await shoot(page, testInfo, "switching-step-two");
   await dialog.locator("#review-confirm").click();
   await expect(dialog).toBeHidden();
   await expect(page.locator(".accounts-switching")).toHaveAttribute("data-subscription-switching", "true");
+  await expect(page.locator("#board tr[data-account]")).toHaveCount(7);
 
   await page.locator('[data-account-action="set_default_route_order"]').click();
   await expect(dialog.locator("#review-title")).not.toContainText("Step");
+});
+
+test("an account marked as the default login can be changed or cleared from its row", async ({ page, request }, testInfo) => {
+  await open(page, request, "accounts");
+  await request.post("/fixture/default-login-mark?value=acct-1");
+  await page.reload();
+  const row = page.locator('#board tr[data-account="claude-a"]');
+  await expect(row.locator("[data-default-login]")).toHaveText("default login · not checked");
+  await noViolations(page);
+  await shoot(page, testInfo, "default-login-marked-row");
+
+  await row.locator('[data-account-action="set_default_login"]').click();
+  const dialog = page.locator("#review");
+  const remedy = dialog.locator("#review-remedy");
+  await expect(dialog.locator("#review-title")).toHaveText("Default Claude Code login");
+  const group = remedy.getByRole("group", { name: "Which account is the default claude login?" });
+  await expect(remedy.locator(".review-remedy-option")).toHaveText(["claude-b", "claude-c", "claude-d"]);
+  await expect(remedy.locator("#review-remedy-next")).toBeHidden();
+  await expect(remedy.locator("#review-remedy-field")).toBeHidden();
+  await expect(remedy.locator("#review-remedy-only")).toHaveText("Not checked · adds no account");
+  await remedy.locator("#review-remedy-go").click();
+  await expect(dialog.locator("#review-result")).toHaveText("Pick an account.");
+  await group.getByRole("radio", { name: "claude-b" }).check();
+  await noViolations(page);
+  await remedy.locator("#review-remedy-go").click();
+  await expect(dialog.locator("#review-title")).toHaveText("Use this account for the default login?");
+  await expect(dialog.locator("#review-lines")).toContainText("Marks claude-b instead of claude-a");
+  await expect(dialog.locator("#review-lines")).toContainText("Older looptender builds refuse the accounts file until the mark is cleared.");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  const moved = page.locator('#board tr[data-account="claude-b"]');
+  await expect(moved.locator("[data-default-login]")).toBeVisible();
+  await expect(row.locator("[data-default-login]")).toHaveCount(0);
+
+  await moved.locator('[data-account-action="clear_default_login"]').click();
+  await expect(dialog.locator("#review-title")).toHaveText("Clear the default login mark?");
+  await expect(dialog.locator("#review-lines")).toContainText("stop switching until the default login is named again");
+  await noViolations(page);
+  await shoot(page, testInfo, "default-login-clear-review");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("[data-default-login]")).toHaveCount(0);
+});
+
+test("a new account name still adds the default Claude Code login", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  await request.post("/fixture/default-login?value=missing");
+  await page.reload();
+  await page.locator('[data-account-action="set_subscription_switching"]').click();
+  const dialog = page.locator("#review");
+  const remedy = dialog.locator("#review-remedy");
+  await remedy.getByRole("radio", { name: "New account" }).check();
+  const name = remedy.getByLabel("Name");
+  await expect(name).toBeVisible();
+  await expect(name).toHaveValue("Default login");
+  await expect(remedy.locator("#review-remedy-only")).toHaveText("Adds it to Accounts · no sign-in");
+  await expect(remedy.locator("#review-remedy-go")).toHaveText("Add to Accounts");
+  await name.fill("   ");
+  await remedy.locator("#review-remedy-go").click();
+  await expect(dialog.locator("#review-result")).toHaveText("Enter a name.");
+  await expect(name).toBeFocused();
+  await name.fill("claude-a");
+  await remedy.locator("#review-remedy-go").click();
+  await expect(dialog.locator("#review-result")).toContainText("already named claude-a");
+  await expect(dialog.locator("#review-title")).toHaveText("Step 1 of 2 · Default Claude Code login");
+  await expect(remedy.getByRole("radio", { name: "New account" })).toBeChecked();
+  await expect(name).toBeVisible();
+  await name.fill("Example default");
+  await remedy.locator("#review-remedy-go").click();
+  await expect(dialog.locator("#review-title")).toHaveText("Step 1 of 2 · Add the default login as an account?");
+  await expect(dialog.locator("#review-lines")).toContainText("Reads no credential and signs nothing in.");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog.locator("#review-title")).toHaveText("Step 2 of 2 · Turn on subscription switching?");
+});
+
+test("an account address scrolls to that account, marks it and keeps it marked live", async ({ page, request }, testInfo) => {
+  await open(page, request, "accounts?account=acct-4");
+  const row = page.locator('table.accounts tr[data-account-id="acct-4"]');
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(row).toBeInViewport();
+  await expect(row.locator('th[scope="row"]')).toBeFocused();
+  await expect(page.locator("table.accounts tr[aria-current]")).toHaveCount(1);
+  await expect(page.locator("[data-no-such-account]")).toHaveCount(0);
+  await noViolations(page);
+  await shoot(page, testInfo, "accounts-one-account");
+  await row.evaluate((el) => {
+    el.dataset.beforeRefresh = "1";
+  });
+  await request.post("/fixture/advance");
+  await expect(page.locator("table.accounts tr[data-before-refresh]")).toHaveCount(0);
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(row.locator('th[scope="row"]')).toBeFocused();
+});
+
+for (const theme of ["light", "dark"]) {
+  test(`a marked account stays visible without focus, at least 3:1 against other rows (${theme})`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await open(page, request, "accounts?account=acct-2");
+    const row = page.locator('table.accounts tr[data-account-id="acct-2"]');
+    await page.locator("h1").click();
+    await expect(row.locator('th[scope="row"]')).not.toBeFocused();
+    const ratio = await page.evaluate(() => {
+      const channel = (v) => {
+        const c = v / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      };
+      const luminance = (rgb) => {
+        const [r, g, b] = rgb.match(/\d+(\.\d+)?/g).map(Number);
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+      };
+      const marked = document.querySelector('tr[data-account-id="acct-2"]');
+      const shadow = [marked.querySelector("td"), marked].map((el) => getComputedStyle(el).boxShadow).find((v) => v !== "none");
+      const ring = shadow.match(/rgba?\([^)]*\)/)[0];
+      let el = document.querySelector('tr[data-account-id="acct-3"]');
+      let other = "rgba(0, 0, 0, 0)";
+      while (el && /rgba\(0, 0, 0, 0\)|transparent/.test(other)) {
+        other = getComputedStyle(el).backgroundColor;
+        el = el.parentElement;
+      }
+      const [a, b] = [luminance(ring), luminance(other)].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05);
+    });
+    expect(ratio).toBeGreaterThanOrEqual(3);
+    await shoot(page, testInfo, `accounts-one-account-${theme}`);
+  });
+}
+
+test("an unknown account address shows every account and says so", async ({ page, request }, testInfo) => {
+  await open(page, request, "accounts?account=acct-missing");
+  await expect(page.locator("[data-no-such-account]")).toHaveText("No such account. Showing all accounts.");
+  await expect(page.locator("table.accounts tbody tr")).toHaveCount(7);
+  await expect(page.locator("table.accounts tr[aria-current]")).toHaveCount(0);
+  await noViolations(page);
+  await shoot(page, testInfo, "accounts-no-such-account");
 });
 
 test("the default-login name suggestion avoids a name already in Accounts", async ({ page, request }) => {
@@ -306,6 +429,7 @@ test("the default-login name suggestion avoids a name already in Accounts", asyn
     row.dataset.account = "Default login";
   });
   await page.locator('[data-account-action="set_subscription_switching"]').click();
+  await page.getByRole("radio", { name: "New account" }).check();
   await expect(page.locator("#review-remedy-name")).toHaveValue("Default login 2");
 });
 
@@ -584,6 +708,8 @@ test("overview has no needs-you banner and reaches Needs you in Work by keyboard
   await expect(page.locator('.filters a[aria-current="true"]')).toContainText("Needs you");
   await expect(page.locator('tr.loop[data-key="k-site"]')).toBeVisible();
   await expect(page.locator('tr.loop[data-key="k-held"]')).toBeVisible();
+  await expect(page.locator('tr.loop[data-key="k-site"] [data-row-note]')).toContainText("Which pricing table");
+  await expect(page.locator('tr.loop[data-key="k-held"] [data-row-note]')).toHaveText("Note withheld");
 });
 
 test("work coordinator detail resumes a held loop through review and confirm", async ({ page, request }, testInfo) => {
@@ -596,7 +722,18 @@ test("work coordinator detail resumes a held loop through review and confirm", a
   const actionsBox = await detail.locator(".ld-actions").boundingBox();
   const detailBox = await detail.boundingBox();
   expect(actionsBox.x + actionsBox.width).toBeLessThanOrEqual(detailBox.x + detailBox.width);
-  await expect(detail.locator(".ld-reason .age")).toHaveText("note from 41h ago");
+  const note = detail.locator("[data-hold-note]");
+  await expect(note.locator(".hold-note-head .age")).toHaveText("41h ago");
+  await expect(note.locator(".hold-note-text")).toContainText("<b>the March draft</b>");
+  const clamped = await note.locator(".hold-note-text").evaluate((el) => el.scrollHeight > el.clientHeight + 1);
+  expect(clamped).toBe(true);
+  await note.locator(".hold-note-more summary").click();
+  const expanded = await note.locator(".hold-note-text").evaluate((el) => el.scrollHeight <= el.clientHeight + 1);
+  expect(expanded).toBe(true);
+  await expect(note.locator(".hold-note-more .more-close")).toBeVisible();
+  await expect(note.locator(".hold-note-more .more-open")).toBeHidden();
+  await shoot(page, testInfo, "work-hold-note");
+  await note.locator(".hold-note-more summary").click();
   await expect(detail).not.toContainText("in Overview");
   await expect(detail).not.toContainText("Nothing here changes a loop");
   await noViolations(page);
@@ -727,6 +864,20 @@ test("usage changes arrive over the live stream", async ({ page, request }) => {
   await expect(accountCell(page, "claude-a", 0).locator(".win-value")).toHaveText("64%");
   await request.post("/fixture/advance");
   await expect(accountCell(page, "claude-a", 0).locator(".win-value")).toHaveText("69%");
+});
+
+test("an expanded hold note stays open with focus through a live refresh", async ({ page, request }) => {
+  await open(page, request, "work?loop=k-site");
+  const toggle = page.locator("#hold-note-more-k-site-toggle");
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#hold-note-more-k-site")).toHaveJSProperty("open", true);
+  await page.locator("[data-hold-note]").evaluate((el) => { el.dataset.beforeRefresh = "1"; });
+  await request.post("/fixture/advance");
+  await expect(page.locator("[data-hold-note][data-before-refresh]")).toHaveCount(0);
+  await expect(page.locator("[data-hold-note]")).toHaveCount(1);
+  await expect(page.locator("#hold-note-more-k-site")).toHaveJSProperty("open", true);
+  await expect(toggle).toBeFocused();
 });
 
 test("primary actions are brand blue in both schemes", async ({ page, request }) => {
@@ -3199,8 +3350,149 @@ test("the move list is a person's: not rendered for a non-person session or a re
   await expect(page.locator(".loop-detail .ld-move-pick")).toHaveCount(0);
 });
 
+async function openPick(detail) {
+  const pick = detail.locator(".ld-open-pick");
+  if (!(await pick.evaluate((d) => d.open))) {
+    await pick.locator("summary").click();
+  }
+  return pick;
+}
+
+test("while a turn runs no way to type into the session is offered, the Codex app included", async ({ page, request }, testInfo) => {
+  await open(page, request, "?loop=k-batch");
+  const detail = page.locator(".loop-detail");
+  const session = detail.locator("[data-loop-session]");
+  await expect(session.locator("[data-session-turn]")).toHaveText("Turn running");
+  await expect(session.locator(".ld-session-id")).toHaveText("00000000-0000-4000-8000-0000000000aa");
+  const pick = await openPick(detail);
+  const app = pick.locator('li[data-way="codex-app"]');
+  const term = pick.locator('li[data-way="codex-terminal"]');
+  await expect(app.locator(".ld-open-note").first()).toHaveText("A turn is running now, so this way is withheld: it lets you type into the session. Wait for the turn to end.");
+  await expect(app.locator('button[data-action="open_session"]')).toHaveCount(0);
+  await expect(app).toContainText("Tried");
+  await expect(app).toContainText("Default login only");
+  await expect(term.locator("[data-open-unverified]")).toHaveText("Unverified");
+  await expect(pick.locator(".ld-open-command")).toHaveCount(0);
+  await expect(pick.locator("button[data-copy-command]")).toHaveCount(0);
+  await expect(pick.locator('button[data-action="open_pause"]')).toHaveText("Pause for me…");
+  await noViolations(page);
+  await shoot(page, testInfo, "open-running");
+  await shootPart(detail, testInfo, "open-running");
+});
+
+test("pause for me, wait for the turn, open, then hand back only that pause", async ({ page, request }, testInfo) => {
+  await open(page, request, "?loop=k-batch");
+  const detail = page.locator(".loop-detail");
+  await (await openPick(detail)).locator('button[data-action="open_pause"]').click();
+  await expect(page.locator("#review-title")).toHaveText("Pause example-batch to open its session?");
+  await expect(page.locator("#review-lines")).toContainText("A running turn is not stopped.");
+  await expect(page.locator("#review-lines")).toContainText("Hand back lifts only this pause.");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#toast")).toContainText("example-batch is paused for you.");
+  await expect(detail.locator("[data-session-person-open]")).toContainText("Paused while you have it open.");
+  const main = detail.locator(".ld-actions-main");
+  await expect(main.locator("button").first()).toHaveText("Hand back…");
+  await expect(main.locator('button[data-action="open_hand_back"]')).toHaveClass(/\bprimary\b/);
+  await expect(main.locator('button[data-action="resume"]')).not.toHaveClass(/\bprimary\b/);
+  await expect(detail.locator(".ld-actions .btn.primary")).toHaveCount(1);
+  const app = (await openPick(detail)).locator('li[data-way="codex-app"]');
+  await expect(app.locator('button[data-action="open_session"]')).toHaveCount(0);
+
+  await request.post("/fixture/turn-end?key=k-batch");
+  await expect(detail.locator("[data-session-turn]")).toHaveText("No turn running");
+  const pick = await openPick(detail);
+  const term = pick.locator('li[data-way="codex-terminal"]');
+  await expect(term.locator(".ld-open-command")).toHaveText("cd ~/work/example-batch && env -u CODEX_HOME codex resume 00000000-0000-4000-8000-0000000000aa");
+  await expect(term.locator("button[data-copy-command]")).toHaveCount(1);
+  await expect(term.locator('button[data-action="open_session"]')).toHaveCount(0);
+  await expect(pick.locator('button[data-action="open_pause"]')).toHaveCount(0);
+  await noViolations(page);
+  await shoot(page, testInfo, "open-paused");
+  await shootPart(detail, testInfo, "open-paused");
+
+  await pick.locator('li[data-way="codex-app"] button[data-action="open_session"]').click();
+  await expect(page.locator("#review-title")).toHaveText("Open example-batch in Codex app?");
+  await expect(page.locator("#review-lines")).toContainText("Hand the session back when you are done.");
+  await shootPart(page.locator("#review"), testInfo, "open-review");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#toast")).toContainText("Opened example-batch's session in Codex app.");
+
+  await detail.locator('button[data-action="open_hand_back"]').click();
+  await expect(page.locator("#review-title")).toHaveText("Hand example-batch's session back?");
+  await expect(page.locator("#review-lines")).toContainText("a hold set while you had the session stays.");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#toast")).toContainText("Handed example-batch's session back; only your pause was lifted.");
+  await expect(detail.locator("[data-session-person-open]")).toHaveCount(0);
+  await expect(detail.locator('button[data-action="open_hand_back"]')).toHaveCount(0);
+  await expect((await openPick(detail)).locator('button[data-action="open_pause"]')).toHaveText("Pause for me…");
+});
+
+test("a loop already held opens on that hold, and a Claude route on its own config folder offers the terminal, not Claude desktop", async ({ page, request }, testInfo) => {
+  await open(page, request, "?loop=k-held");
+  const detail = page.locator(".loop-detail");
+  await expect(detail.locator("[data-session-held]")).toContainText("The loop is awaiting user, so it does not wake. Opening changes nothing.");
+  const pick = await openPick(detail);
+  await expect(pick.locator('button[data-action="open_pause"]')).toHaveCount(0);
+  const desk = pick.locator('li[data-way="claude-desktop"]');
+  await expect(desk).toHaveAttribute("data-withheld", "");
+  await expect(desk.locator("button")).toHaveCount(0);
+  await expect(desk.locator(".ld-open-command")).toHaveCount(0);
+  await expect(desk.locator(".ld-open-note").first()).toContainText("its own CLAUDE_CONFIG_DIR");
+  const term = pick.locator('li[data-way="claude-code-terminal"]');
+  await expect(term.locator(".ld-open-command")).toHaveText("cd ~/work/example-held && CLAUDE_CONFIG_DIR=~/accounts/example-b claude --resume 00000000-0000-4000-8000-0000000000aa");
+  await expect(term.locator("[data-open-setup]")).toContainText("first-run setup");
+  await expect(detail.locator('button[data-action="open_hand_back"]')).toHaveCount(0);
+  await noViolations(page);
+  await shootPart(detail, testInfo, "open-other-login");
+});
+
+test("the open control is absent from the document for a non-person session", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/person?value=false");
+  await page.goto(studio + "?loop=k-batch");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  const detail = page.locator(".loop-detail");
+  await expect(detail.locator("[data-session-turn]")).toHaveText("Turn running");
+  await expect(detail.locator(".ld-open-pick")).toHaveCount(0);
+  await expect(detail.locator('button[data-action="open_session"]')).toHaveCount(0);
+  await expect(detail.locator('button[data-action="open_hand_back"]')).toHaveCount(0);
+});
+
+test("a hold set while you have the session stays when you hand it back, from the Work page", async ({ page, request }, testInfo) => {
+  await open(page, request, "work?loop=k-paused");
+  const detail = page.locator(".loop-detail");
+  await expect(detail.locator("[data-session-person-open]")).toContainText("Open by you");
+  await expect(detail.locator("[data-session-readonly]")).toHaveCount(0);
+  await request.post("/fixture/await-user?key=k-paused&note=Fictional%20question%20for%20the%20person");
+  await expect(detail.locator("[data-session-held]")).toContainText("paused, awaiting user");
+  await expect(detail.locator("[data-session-person-open]")).toContainText("Open by you");
+  await noViolations(page);
+  await shootPart(detail, testInfo, "open-work-newer-hold");
+  await detail.locator('button[data-action="open_hand_back"]').click();
+  await expect(page.locator("#review-title")).toHaveText("Hand example-paused's session back?");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#toast")).toContainText("It is still awaiting user");
+  await expect(detail.locator("[data-session-person-open]")).toHaveCount(0);
+  await expect(detail.locator("[data-session-held]")).toContainText("awaiting user");
+  await expect(detail.locator('button[data-action="open_hand_back"]')).toHaveCount(0);
+});
+
+test("with changes off the session is shown read-only and says why", async ({ page, request }, testInfo) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/changes?value=off");
+  await page.goto(studio + "work?loop=k-paused");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  const detail = page.locator(".loop-detail");
+  await expect(detail.locator("[data-session-turn]")).toHaveText("No turn running");
+  await expect(detail.locator("[data-session-person-open]")).toContainText("Open by you");
+  await expect(detail.locator("[data-session-readonly]")).toContainText("with changes on");
+  await expect(detail.locator('button[data-action="open_hand_back"]')).toHaveCount(0);
+  await expect(detail.locator(".ld-open-pick")).toHaveCount(0);
+  await shootPart(detail, testInfo, "open-changes-off");
+});
+
 test("loop detail actions, Stop, Archive and Copy share the action area's edges", async ({ page, request }) => {
-  for (const key of ["k-api", "k-site", "k-paused", "k-old"]) {
+  for (const key of ["k-api", "k-site", "k-paused", "k-old", "k-batch", "k-held"]) {
     await open(page, request, `?loop=${key}`);
     const detail = page.locator(".loop-detail");
     await detail.locator(".ld-actions").scrollIntoViewIfNeeded();
@@ -3221,6 +3513,9 @@ test("loop detail actions, Stop, Archive and Copy share the action area's edges"
         mainLeft: main.length ? main[0].left : null,
         mainRight: main.length ? main[main.length - 1].right : null,
         mainCount: main.length,
+        primaries: root.querySelectorAll(".ld-actions .btn.primary").length,
+        open: box(".ld-actions > .ld-open-pick > summary"),
+        openBesideStop: Boolean(root.querySelector(".ld-actions-more .ld-open-pick, .ld-actions-main .ld-open-pick")),
         stopLeft: stop ? text(stop).left : null,
         ignoreRight: ignore ? text(ignore).right : null,
         idLeft: box(".ld-id code").left,
@@ -3231,6 +3526,12 @@ test("loop detail actions, Stop, Archive and Copy share the action area's edges"
     if (edges.mainCount) {
       near(edges.mainLeft, edges.left, "main row left");
       if (edges.mainCount === 2) near(edges.mainRight, edges.right, "main row right");
+    }
+    expect(edges.primaries, `${key}: one primary at most`).toBeLessThanOrEqual(1);
+    expect(edges.openBesideStop, `${key}: Open session shares a row`).toBe(false);
+    if (edges.open) {
+      near(edges.open.left, edges.left, "Open session left");
+      near(edges.open.right, edges.right, "Open session right");
     }
     if (edges.stopLeft !== null) near(edges.stopLeft, edges.left, "Stop… label left");
     near(edges.ignoreRight, edges.right, "Archive… label right");

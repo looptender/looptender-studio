@@ -49,15 +49,17 @@
 <div id="review-reauth" class="reauth-box" hidden></div>
 <form id="review-remedy" class="review-remedy" novalidate hidden>
 <p id="review-remedy-why" class="review-remedy-why" hidden></p>
+<fieldset id="review-remedy-choices" class="review-remedy-choices" hidden>
+<legend id="review-remedy-question" class="review-remedy-why"></legend>
+<div id="review-remedy-options" class="review-remedy-options"></div>
+</fieldset>
 <div class="review-remedy-field" id="review-remedy-field">
-<label for="review-remedy-name" id="review-remedy-label">Display name for this login</label>
-<input id="review-remedy-name" name="label" type="text" maxlength="120" autocomplete="off" spellcheck="false" aria-describedby="review-remedy-hint review-remedy-only">
-<p id="review-remedy-hint" class="review-remedy-hint">Shown in Accounts · rename any time</p>
+<label for="review-remedy-name" id="review-remedy-label">Name</label>
+<input id="review-remedy-name" name="label" type="text" maxlength="120" autocomplete="off" spellcheck="false" aria-describedby="review-remedy-only">
 </div>
-<p id="review-remedy-only" class="review-remedy-only">Only adds it to Accounts · no sign-in · no login copied · switching stays off</p>
-<p id="review-remedy-compare" class="review-remedy-compare" hidden></p>
+<p id="review-remedy-only" class="review-remedy-only"></p>
 <button type="submit" class="btn" id="review-remedy-go">Add to Accounts</button>
-<p id="review-remedy-next" class="review-remedy-next">Next · Step 2 of 2: review turning switching on, which also sets up its background service</p>
+<p id="review-remedy-next" class="review-remedy-next">Next · Step 2 of 2: turn switching on</p>
 </form>
 <p id="review-result" class="review-result" role="status"></p>
 <div class="dialog-actions">

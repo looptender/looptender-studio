@@ -307,11 +307,23 @@ func (c *Core) Controls() http.Handler {
 			c.SetPerson(r.URL.Query().Get("value") != "false")
 		case "changes":
 			c.SetChanges(r.URL.Query().Get("value"))
+		case "default-login-mark":
+			c.SetDefaultLoginMarked(r.URL.Query().Get("value"))
 		case "default-login":
 			c.SetDefaultLoginMissing(r.URL.Query().Get("value") == "missing")
 			c.SetDefaultLoginOutsideSet(r.URL.Query().Get("value") == "outside-set")
 		case "move-check":
 			if err := c.SettleMove(r.URL.Query().Get("key"), r.URL.Query().Get("outcome")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+		case "turn-end":
+			if err := c.EndTurn(r.URL.Query().Get("key")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+		case "await-user":
+			if err := c.AwaitUser(r.URL.Query().Get("key"), r.URL.Query().Get("note")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}

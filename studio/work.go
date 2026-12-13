@@ -85,6 +85,7 @@ type WorkCoordinatorRow struct {
 	Last     Cell
 	Quiet    bool
 	Selected bool
+	HoldNote *HoldNote
 	Lanes    []WorkLaneRow
 	Omitted  int
 }
@@ -109,12 +110,14 @@ type WorkCoordinatorDetail struct {
 	State        Cell
 	Reason       string
 	NoteAge      string
+	HoldNote     *HoldNote
 	Reviews      int
 	Route        []string
 	Facts        []Cell
 	Close        string
 	Actions      []ActionView
 	IgnoreAction *ActionView
+	Session      *SessionView
 }
 
 type WorkLaneDetail struct {
@@ -401,12 +404,14 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 		}
 		v.Filters = append(v.Filters, FilterView{Label: f.label, Count: counts[f.key], Href: workHref(f.key, "", "", false), Current: f.key == q.filter})
 	}
+	holdNotes := needHoldNotes(snap.NeedsYou)
 	for _, it := range order {
 		l := loops[it.Loop]
 		if q.filter == "" && q.loop != l.Key && retiredQuiet(l, it) {
 			continue
 		}
 		row := coordinatorRow(l, it, q, now)
+		row.HoldNote = holdNotes[l.Key]
 		for _, ln := range it.Lanes {
 			if !laneMatches(q.filter, l, ln) {
 				continue
@@ -429,7 +434,9 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 		}
 		if q.lane == "" {
 			v.Coordinator = coordinatorDetail(l, needNoteAges(snap.NeedsYou, now)[l.Key], q, now)
+			v.Coordinator.HoldNote = holdNotes[l.Key]
 			v.Coordinator.Reviews = approvalsFor(snap.NeedsYou, l.Key)
+			v.Coordinator.Session = loopSession(ctx, b, l)
 			continue
 		}
 		for _, ln := range it.Lanes {
