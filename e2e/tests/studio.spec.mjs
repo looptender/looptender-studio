@@ -1003,23 +1003,23 @@ for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, request, "skills");
     await expect(page.locator("h1")).toHaveText("Skills");
-    await expect(page.locator(".page-sub")).toHaveText("5 skills · 3 in several folders · 1 differ · 1 broken link · 6 of 8 folders found");
-    await expect(page.locator(".skill .skill-name")).toHaveText(["changelog-entry", "deploy", "old-release", "pdf", "review"]);
+    await expect(page.locator(".page-sub")).toHaveText("6 skills · 3 in several folders · 1 differ · 1 broken link · 8 of 10 folders found");
+    await expect(page.locator(".skill .skill-name")).toHaveText(["changelog-entry", "deploy", "old-release", "pdf", "release-notes", "review"]);
     const harnesses = page.locator(".skill-harnesses .chip");
     await expect(harnesses).toHaveText(["Claude Code 5", "Codex 1", "Gemini missing", "Antigravity 1", "Agents 1", "Grok Build missing", "Copilot 0"]);
     await harnesses.filter({ hasText: "Copilot" }).click();
     await expect(page.locator(".note-pop:popover-open")).toHaveText("~/.copilot/skills: empty");
     await page.keyboard.press("Escape");
     const deploy = page.locator('.skill[data-skill="deploy"]');
-    await expect(deploy.locator(".chip")).toHaveText(["2 Folders · Contents Differ"]);
-    await expect(deploy.locator(".skill-where")).toHaveText("~/.claude/skills · ~/.agents/skills");
+    await expect(deploy.locator(".chip")).toHaveText(["3 Folders · Contents Differ"]);
+    await expect(deploy.locator(".skill-where")).toHaveText("~/.claude/skills · ~/.agents/skills · Routes 2, 4 · skills");
     await expect(page.locator('.skill[data-skill="review"] .chip')).toHaveText(["2 Folders · Identical"]);
     await deploy.locator("a.skill-row").click();
     const detail = page.locator(".skills-detail");
     await expect(detail.locator("#skill-detail-title")).toHaveText("deploy");
-    await expect(detail.locator(".skill-detail-meta")).toHaveText("In 2 folders · 2 harnesses");
+    await expect(detail.locator(".skill-detail-meta")).toHaveText("In 3 folders · 2 harnesses");
     await expect(detail.locator(".digest-summary")).toHaveText("Contents Differ · Newest in ~/.claude/skills");
-    await expect(detail.locator(".skill-copy-folder")).toHaveText(["~/.claude/skills", "~/.agents/skills"]);
+    await expect(detail.locator(".skill-copy-folder")).toHaveText(["~/.claude/skills", "~/.agents/skills", "Routes 2, 4 · skills"]);
     await expect(detail.locator(".skill-copy-item").first().locator(".chip")).toHaveText("Newest");
     await expect(detail.locator(".skill-copy-meta").first()).toHaveText("Claude Code · Your Folder · Modified 2d ago · Differs");
     expect(await detail.innerText()).not.toContain("sha256");
@@ -1035,6 +1035,20 @@ for (const scheme of ["light", "dark"]) {
     await expect(page.locator("main [data-action], main [data-account-action], main form[method='post']")).toHaveCount(0);
     await noViolations(page);
     await shoot(page, testInfo, `${scheme}-skills`);
+    const routes = page.locator(".skill-routes .chip");
+    await expect(routes).toHaveText(["Routes 2, 4 3 skills · 1 only here · 1 differs", "Route 3 0 skills · 1 not loaded"]);
+    await routes.first().click();
+    await expect(page).toHaveURL(/skills\?route=2$/);
+    await expect(page.locator(".skill-route-line")).toHaveText("Routes 2, 4 · 3 skills · 1 only here · 1 differs vs ~/.claude/skills");
+    await expect(page.locator(".skill .skill-name")).toHaveText(["deploy", "pdf", "release-notes"]);
+    await expect(page.locator('.skill[data-skill="deploy"] .chip').first()).toHaveText("Differs");
+    await expect(page.locator('.skill[data-skill="release-notes"] .chip')).toHaveText("Only Here");
+    expect(await page.locator("main").innerText()).not.toMatch(/claude-second|accounts[/]/);
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-skills-route`);
+    await page.locator(".skill-routes .chip.current").click();
+    await expect(page).toHaveURL(/\/skills$/);
+    await expect(page.locator(".skill-route-line")).toHaveCount(0);
 
     await page.locator('.skill[data-skill="review"] a.skill-row').click();
     await expect(detail.locator("#skill-detail-title")).toHaveText("review");
@@ -1050,11 +1064,11 @@ for (const scheme of ["light", "dark"]) {
     await expect(page).toHaveURL(/skills\?filter=multiple$/);
     await expect(page.locator(".skill .skill-name")).toHaveText(["deploy", "pdf", "review"]);
     await page.locator('.skill[data-skill="pdf"] a.skill-row').click();
-    await expect(detail.locator(".skill-copy-folder")).toHaveText(["~/.claude/skills/synced/aaaaaaaa…", "~/.claude/skills/synced/bbbbbbbb…"]);
+    await expect(detail.locator(".skill-copy-folder")).toHaveText(["~/.claude/skills/synced/aaaaaaaa…", "~/.claude/skills/synced/bbbbbbbb…", "Routes 2, 4 · skills"]);
 
     await page.locator(".skills-filters a", { hasText: "All" }).click();
     await expect(page).toHaveURL(/\/skills$/);
-    await expect(page.locator(".skill .skill-name")).toHaveCount(5);
+    await expect(page.locator(".skill .skill-name")).toHaveCount(6);
     await page.locator("#skills-q").fill("agents/skills");
     await expect(page.locator(".skill:visible .skill-name")).toHaveText(["deploy"]);
   });
@@ -2930,6 +2944,97 @@ test("a waiting move the next check will drop says so", async ({ page, request }
   await shootPart(detail, testInfo, "move-dropping");
 });
 
+test("move to another provider offers BB's choices so nothing is typed, and core reviews the pick", async ({ page, request }, testInfo) => {
+  await open(page, request, "?loop=k-docs");
+  const detail = page.locator(".loop-detail");
+  const pick = detail.locator(".ld-move-provider");
+  await pick.locator("summary").click();
+  const box = pick.locator("[data-move-choices]");
+  await expect(box).toContainText("Now on Claude Code · claude-sonnet-5-5 · medium");
+  await expect(box.locator('input[type="radio"]')).toHaveCount(1);
+  await expect(box.getByLabel("Codex")).toBeChecked();
+  await expect(box.getByLabel("Model")).toHaveValue("example-codex-model");
+  await expect(box.getByLabel("Effort")).toHaveValue("medium");
+  await box.getByLabel("Model").selectOption("example-codex-small");
+  await expect(box.getByLabel("Effort")).toHaveCount(0);
+  await box.getByLabel("Model").selectOption("example-codex-model");
+  await box.getByLabel("Effort").selectOption("high");
+  await noViolations(page);
+  await shoot(page, testInfo, "move-provider-pick");
+  await shootPart(detail, testInfo, "move-provider-pick");
+
+  await box.getByRole("button", { name: "Review move…" }).click();
+  await expect(page.locator("#review")).toBeVisible();
+  await expect(page.locator("#review-title")).toHaveText("Move Example docs to codex?");
+  await expect(page.locator("#review-lines")).toContainText("Adds the route move-codex-example: a new BB thread on codex, model example-codex-model, effort high, permission mode accept-edits");
+  await expect(page.locator("#review-lines")).toContainText("nobody types anything");
+  await expect(page.locator("#review-lines")).toContainText("A person's move does not count toward the 3 threads this loop may start by itself.");
+  await expect(page.locator("#review-confirm")).toHaveText("Move");
+  await noViolations(page);
+  await shoot(page, testInfo, "move-provider-review");
+  await shootPart(page.locator("#review"), testInfo, "move-provider-review");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#review")).toBeHidden();
+  await expect(page.locator("#toast")).toContainText("Example docs moves to a new BB thread on codex on its next check.");
+  const waiting = detail.locator("[data-move-waiting]");
+  await expect(waiting).toContainText("Move to move-codex-example: Waits for the loop's next check.");
+  await noViolations(page);
+  await shootPart(detail, testInfo, "move-provider-waiting");
+});
+
+test("move to another provider shows an unreadable provider and core's refusal, and is absent where core does not offer it", async ({ page, request }) => {
+  await open(page, request, "?loop=k-docs");
+  await request.post("/fixture/move-to-unreadable?provider=codex");
+  const pick = page.locator(".loop-detail .ld-move-provider");
+  await pick.locator("summary").click();
+  const box = pick.locator("[data-move-choices]");
+  await expect(box).toContainText("BB's list can't be read");
+  await expect(box.locator('input[type="radio"][value="codex"]')).toBeDisabled();
+  await expect(box).toContainText("BB lists no model for another provider now.");
+  await expect(box.getByRole("button", { name: "Review move…" })).toHaveCount(0);
+
+  await page.goto(studio + "?loop=k-api");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator(".loop-detail .ld-move-pick").first()).toBeAttached();
+  await expect(page.locator(".loop-detail .ld-move-provider")).toHaveCount(0);
+
+  await request.post("/fixture/person?value=false");
+  await page.goto(studio + "?loop=k-docs");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator(".loop-detail .ld-move-provider")).toHaveCount(0);
+});
+
+test("a person renews the threads a person's move may start through core's review", async ({ page, request }, testInfo) => {
+  await open(page, request, "?loop=k-api");
+  const detail = page.locator(".loop-detail");
+  const line = detail.locator("[data-person-moves]");
+  await expect(line).toContainText("3 of 3 threads a person's move may start are used.");
+  const renew = detail.getByRole("button", { name: "Renew person moves…" });
+  await expect(renew).toBeVisible();
+  await noViolations(page);
+  await shootPart(detail, testInfo, "person-moves-used");
+  await renew.click();
+  await expect(page.locator("#review-title")).toHaveText("Renew person moves for Example API · Coordinator?");
+  await expect(page.locator("#review-lines")).toContainText("back to 0 of 3; 3 are used now");
+  await expect(page.locator("#review-confirm")).toHaveText("Renew");
+  await shootPart(page.locator("#review"), testInfo, "person-moves-review");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#review")).toBeHidden();
+  await expect(page.locator("#toast")).toContainText("may start 3 more threads by a person's move.");
+  await expect(detail.locator("[data-person-moves]")).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: "Renew person moves…" })).toHaveCount(0);
+
+  await request.post("/fixture/person-moves?key=k-api&unreadable=true");
+  await expect(detail.locator("[data-person-moves]")).toContainText("can't be read");
+  await expect(detail.getByRole("button", { name: "Renew person moves…" })).toBeVisible();
+
+  await request.post("/fixture/person?value=false");
+  await page.goto(studio + "?loop=k-api");
+  await expect(page.locator('body[data-person="false"]')).toHaveCount(1);
+  await expect(page.locator(".loop-detail [data-person-moves]")).toBeVisible();
+  await expect(page.locator(".loop-detail .ld-move-renew")).toHaveCount(0);
+});
+
 test("the move menu and its review work from the keyboard", async ({ page, request }) => {
   await open(page, request, "?loop=k-api");
   const pick = page.locator(".loop-detail .ld-move-pick");
@@ -2982,6 +3087,34 @@ for (const [outcome, label, text] of [
   });
 }
 
+test("a board read that answers after a newer push does not put the older board back", async ({ page, request }) => {
+  await open(page, request, "?loop=k-api");
+  const detail = page.locator(".loop-detail");
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let read;
+  const readDone = new Promise((resolve) => { read = resolve; });
+  await page.route(/\/board\?/, async (route) => {
+    const response = await route.fetch();
+    read();
+    await held;
+    await route.fulfill({ response });
+  });
+  await detail.locator(".ld-move-pick summary").click();
+  await detail.locator('button[data-route="codex-headless"]').click();
+  await page.locator("#review-confirm").click();
+  await readDone;
+  await request.post("/fixture/move-check?key=k-api&outcome=failed");
+  const shown = detail.locator('[data-move-outcome="failed"]');
+  await expect(shown).toContainText("The move failed; the loop's log has the error.");
+  const finished = page.waitForEvent("requestfinished", (r) => /\/board\?/.test(r.url()));
+  release();
+  await finished;
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(shown).toHaveCount(1);
+  await expect(detail.locator("[data-move-waiting]")).toHaveCount(0);
+});
+
 test("the move list is not rendered in remote and controls-only sessions, with the outcome still shown", async ({ page, request }) => {
   for (const [setup, ready] of [["/fixture/changes?value=remote", 'body[data-mode="remote"]'], ["/fixture/changes?value=controls", 'body[data-changes="controls"]']]) {
     await request.post("/fixture/reset");
@@ -2998,7 +3131,8 @@ test("the move list is not rendered in remote and controls-only sessions, with t
 test("the move list is a person's: not rendered for a non-person session or a read-only panel", async ({ page, request }) => {
   await open(page, request, "?loop=k-docs");
   const detail = page.locator(".loop-detail");
-  await expect(detail.locator(".ld-move-pick")).toBeVisible();
+  await expect(detail.locator(".ld-move-pick")).toHaveCount(2);
+  await expect(detail.locator(".ld-move-provider")).toBeVisible();
   await expect(detail.locator('[data-move-outcome="refused"]')).toContainText("Move to codex-headless: The network was down, so the move was dropped.");
   await request.post("/fixture/person?value=false");
   await page.goto(studio + "?loop=k-docs");
@@ -3050,4 +3184,21 @@ test("loop detail actions, Stop, Archive and Copy share the action area's edges"
     near(edges.idLeft, edges.left, "loop name left");
     near(edges.copyRight, edges.right, "Copy label right");
   }
+});
+
+test("a first run says how to start a loop", async ({ page, request }, testInfo) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/empty");
+  await page.goto(studio);
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  const firstRun = page.locator("#first-run");
+  await expect(firstRun).toContainText("No loops yet.");
+  await expect(firstRun).toContainText("looptender init");
+  await expect(firstRun).toContainText("Add to Looptender");
+  await expect(firstRun).toContainText("Start background supervision");
+  await expect(page.locator("main")).toContainText("No accounts yet.");
+  await expect(page.locator("main")).not.toContainText("No active loops.");
+  await noViolations(page);
+  await shoot(page, testInfo, "first-run");
+  await request.post("/fixture/reset");
 });

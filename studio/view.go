@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"fmt"
 	"math"
 	"net/url"
 	"slices"
@@ -176,6 +177,8 @@ type LoopView struct {
 	RouteModeLabel string
 	RouteActions   []ActionView
 	MoveTargets    []MoveTargetView
+	MoveToProvider bool
+	PersonMoves    *PersonMovesView
 	MoveWaiting    *MoveWaitingView
 	MoveOutcome    *MoveOutcomeView
 	Account        Cell
@@ -202,6 +205,12 @@ type MoveTargetView struct {
 	ID        string
 	ModeLabel string
 	Loop      string
+}
+
+type PersonMovesView struct {
+	Text  string
+	Renew bool
+	Class string
 }
 
 type MoveWaitingView struct {
@@ -235,6 +244,17 @@ var moveOutcomeLabels = map[string][2]string{
 }
 
 func buildMove(v *LoopView, l Loop, now time.Time) {
+	v.MoveToProvider = l.MoveToProvider
+	if p := l.PersonMoves; p != nil && p.Max > 0 {
+		switch {
+		case p.Unreadable:
+			v.PersonMoves = &PersonMovesView{Text: "The count of threads started by a person's move can't be read, so moves that start a new BB thread are refused until you renew it.", Renew: true, Class: "warn"}
+		case p.Used >= p.Max:
+			v.PersonMoves = &PersonMovesView{Text: fmt.Sprintf("%d of %d threads a person's move may start are used. Moves that start a new BB thread wait until you renew them.", p.Used, p.Max), Renew: true, Class: "attn"}
+		case p.Used > 0:
+			v.PersonMoves = &PersonMovesView{Text: fmt.Sprintf("%d of %d threads a person's move may start are used.", p.Used, p.Max), Class: "calm"}
+		}
+	}
 	for _, t := range l.MoveTo {
 		label, ok := moveModeLabels[t.Mode]
 		if !ok || t.ID == "" {
