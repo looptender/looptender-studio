@@ -1134,9 +1134,9 @@ func loopIgnoreAction(l Loop) *ActionView {
 		return nil
 	}
 	if l.Ignored || l.Archived {
-		return &ActionView{Action: "unignore", Label: "Unignore…", Loop: l.Name}
+		return &ActionView{Action: "unignore", Label: "Unarchive…", Loop: l.Name}
 	}
-	return &ActionView{Action: "ignore", Label: "Ignore…", Loop: l.Name}
+	return &ActionView{Action: "ignore", Label: "Archive…", Loop: l.Name}
 }
 
 func buildLoopLimits(limits []LoopLimit) []LoopLimitView {

@@ -927,7 +927,7 @@ func TestRoutesListLiveLoopsByTitleWithRetiredHidden(t *testing.T) {
 	}
 }
 
-func TestLoopActionsKeepStopAndIgnoreApartFromTheMainActions(t *testing.T) {
+func TestLoopActionsKeepStopAndArchiveApartFromTheMainActions(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	for path, want := range map[string][2]string{
 		"/?loop=k-site":     {`data-action="resume"`, `data-action="stop"`},
@@ -953,7 +953,7 @@ func TestLoopActionsKeepStopAndIgnoreApartFromTheMainActions(t *testing.T) {
 			t.Errorf("%s: %s is not among the separated actions", path, want[1])
 		}
 		if strings.Contains(main, `data-action="stop"`) || strings.Contains(main, `data-action="ignore"`) {
-			t.Errorf("%s: stop or ignore sits beside the main action", path)
+			t.Errorf("%s: stop or archive sits beside the main action", path)
 		}
 	}
 }

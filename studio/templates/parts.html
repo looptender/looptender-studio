@@ -52,7 +52,7 @@
 <div class="ld-head">
 <div>
 <h2 id="loop-title" tabindex="-1">{{.Name}}</h2>
-<p class="ld-state state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span>{{template "cadence" .Cadence}}</span>{{if .Ignored}}<span class="chip" data-loop-ignored>Ignored</span>{{end}}</p>
+<p class="ld-state state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span>{{template "cadence" .Cadence}}</span>{{if .Ignored}}<span class="chip" data-loop-ignored>Archived</span>{{end}}</p>
 </div>
 <a class="icon-btn" href="./" data-nav data-close aria-label="Close {{.Name}}">{{template "icon" "close"}}</a>
 </div>

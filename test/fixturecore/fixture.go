@@ -444,10 +444,10 @@ var verbs = map[string]string{
 	"resume":          "Resume",
 	"own":             "Use own list",
 	"follow_standard": "Follow default",
-	"archive":         "Ignore",
-	"unarchive":       "Unignore",
-	"ignore":          "Ignore",
-	"unignore":        "Unignore",
+	"archive":         "Archive",
+	"unarchive":       "Unarchive",
+	"ignore":          "Archive",
+	"unignore":        "Unarchive",
 }
 
 func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMessage, form string) (json.RawMessage, error) {
@@ -500,23 +500,23 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 	loop := c.loops[i]
 	if action == "archive" || action == "unarchive" || action == "ignore" || action == "unignore" {
 		if !c.person || c.changes != "all" {
-			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can ignore or unignore a loop."}
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can archive or unarchive a loop."}
 		}
 		wantIgnore := action == "archive" || action == "ignore"
 		if wantIgnore && (loop.Archived || loop.Ignored) {
-			return refused("unchanged", loop.InternalName+" is already ignored. Nothing was changed.", false)
+			return refused("unchanged", loop.InternalName+" is already archived. Nothing was changed.", false)
 		}
 		if !wantIgnore && !loop.Archived && !loop.Ignored {
-			return refused("unchanged", loop.InternalName+" is not ignored. Nothing was changed.", false)
+			return refused("unchanged", loop.InternalName+" is not archived. Nothing was changed.", false)
 		}
 		now := c.now().UTC()
 		c.nextForm++
 		token := "review-" + strconv.Itoa(c.nextForm)
 		c.pending[token] = pending{key: key, action: action, revision: c.revisions[key], expires: now.Add(2 * time.Minute)}
-		title := "Ignore " + loop.InternalName + "?"
-		lines := [][]studio.TextPart{{{T: "Moves " + loop.InternalName + " to the ignored/archived list."}}}
+		title := "Archive " + loop.InternalName + "?"
+		lines := [][]studio.TextPart{{{T: "Moves " + loop.InternalName + " to the archived list."}}}
 		if !wantIgnore {
-			title = "Unignore " + loop.InternalName + "?"
+			title = "Unarchive " + loop.InternalName + "?"
 			lines = [][]studio.TextPart{{{T: "Returns " + loop.InternalName + " to the active loops list."}}}
 		}
 		return reply(studio.ChangeReply{Preview: &studio.Preview{
@@ -689,23 +689,23 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 	case "archive", "ignore":
 		if c.changes != "all" {
 			c.mu.Unlock()
-			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can ignore a loop."}
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can archive a loop."}
 		}
 		loop.Archived = true
 		loop.Ignored = true
-		loop.State, loop.Phrase, loop.Reason, loop.NeedsYou = "archived", "Archived", "Ignored by a person.", false
+		loop.State, loop.Phrase, loop.Reason, loop.NeedsYou = "archived", "Archived", "Archived by a person.", false
 		loop.Can = []string{}
-		text = "Ignored " + loop.InternalName + "."
+		text = "Archived " + loop.InternalName + "."
 	case "unarchive", "unignore":
 		if c.changes != "all" {
 			c.mu.Unlock()
-			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can unignore a loop."}
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can unarchive a loop."}
 		}
 		loop.Archived = false
 		loop.Ignored = false
-		loop.State, loop.Phrase, loop.Reason = "paused", "Paused", "Unignored by a person."
+		loop.State, loop.Phrase, loop.Reason = "paused", "Paused", "Unarchived by a person."
 		loop.Can = []string{"resume", "stop"}
-		text = "Unignored " + loop.InternalName + "."
+		text = "Unarchived " + loop.InternalName + "."
 	}
 	if !loop.NeedsYou {
 		c.needs = slices.DeleteFunc(c.needs, func(n studio.Need) bool { return n.Key == key })
