@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender-studio/studio"
 	"github.com/looptender/looptender-studio/test/fixturecore"
@@ -317,5 +318,29 @@ func TestWorkNamesEachLaneOnceByItsTitle(t *testing.T) {
 			}
 			seen[name] = true
 		}
+	}
+}
+
+func TestLaneSubsIgnoreCaseAndFallBackToStartTime(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	early, late := now.Add(-3*time.Hour), now.Add(-20*time.Minute)
+	subs := studio.LaneSubsForTest([]studio.WorkLane{
+		{ID: "bb-1", Kind: "bb", Name: "Docs page", Harness: "bb"},
+		{ID: "docs_page", Kind: "native", Name: "docs_page", Harness: "codex", StartedAt: &early},
+		{ID: "docs-page", Kind: "native", Name: "docs-page", Harness: "codex", StartedAt: &late},
+		{ID: "other", Kind: "native", Name: "other", Harness: "codex", StartedAt: &late},
+	}, now)
+	want := map[string]string{
+		"bb-1":      "BB thread",
+		"docs_page": "Codex headless · started 3h ago",
+		"docs-page": "Codex headless · started 20m ago",
+	}
+	for id, sub := range want {
+		if subs[id] != sub {
+			t.Errorf("lane %s detail = %q, want %q", id, subs[id], sub)
+		}
+	}
+	if _, ok := subs["other"]; ok {
+		t.Error("a lane with a name of its own got a detail")
 	}
 }
