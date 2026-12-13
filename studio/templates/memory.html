@@ -55,6 +55,7 @@
 {{with $m.Imports}}
 <section aria-labelledby="h-imports" data-imports-root data-project="{{.Project}}" data-import-reviewed="{{.Reviewed}}">
 <div class="section-head"><h2 id="h-imports">Imported, to review <span class="count-badge{{if .ToReview}} attn{{end}}">{{.ToReview}}</span></h2><span class="hint-line">cortex import · accept and reject ask you to confirm</span></div>
+<p class="calm-line" role="status" aria-live="polite" data-import-said></p>
 {{if .Error}}<p class="error-line" role="alert">Can't read imports. <span class="sub">{{.Error}}</span></p>{{end}}
 {{range .Notices}}<p class="calm-line" data-import-notice>{{.}}</p>{{end}}
 {{if .Items}}

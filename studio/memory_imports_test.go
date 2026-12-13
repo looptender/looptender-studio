@@ -86,3 +86,19 @@ func TestImportedToReviewOnlyWithTheBackendAndShowsErrors(t *testing.T) {
 		t.Error("empty state")
 	}
 }
+
+func TestImportedToReviewNamesWritingAndNotSentRuns(t *testing.T) {
+	base := multiProjectMemoryBackend{stores: []MemoryStoreOption{{Slug: "alpha", Name: "alpha"}}}
+	doc := &MemoryImports{SchemaVersion: 2, ReadAt: time.Date(2030, 1, 4, 9, 0, 0, 0, time.UTC),
+		Runs: []MemoryImportRun{{RunID: "20300104T090000Z", State: "writing"}, {RunID: "20300103T090000Z", State: "not_sent"}},
+	}
+	body := renderMemory(t, importsMemoryBackend{multiProjectMemoryBackend: base, doc: doc})
+	for _, want := range []string{"Import 20300104T090000Z · Writing:", "Import 20300103T090000Z · Not sent: the loop moved to another conversation"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if strings.Contains(body, "not written") {
+		t.Error("a run still being written was shown as not written")
+	}
+}

@@ -2039,6 +2039,23 @@ dialog h2 {
   margin-top: var(--space-1);
 }
 
+.review-record {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2);
+  max-height: 16rem;
+  overflow: auto;
+  font: 400 12px/1.45 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg-quiet);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+
+.import-list [data-import-item]:focus-within {
+  scroll-margin-block: 25vh;
+}
+
 .review-details {
   margin-top: var(--space-2);
   font-size: 13px;

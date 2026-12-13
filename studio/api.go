@@ -370,6 +370,7 @@ type Preview struct {
 	Summary   string       `json:"summary,omitempty"`
 	Lines     [][]TextPart `json:"lines"`
 	Details   [][]TextPart `json:"details,omitempty"`
+	Record    string       `json:"record,omitempty"`
 	Confirm   string       `json:"confirm"`
 	Form      string       `json:"form"`
 	ExpiresAt time.Time    `json:"expiresAt"`
