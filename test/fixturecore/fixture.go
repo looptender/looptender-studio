@@ -49,6 +49,8 @@ type Core struct {
 	mu                  sync.Mutex
 	moveRoutes          map[string]string
 	moveBlocked         map[string]string
+	opened              []string
+	sessions            map[string]*fixtureOpen
 	moveToUnreadable    map[string]struct{}
 	now                 func() time.Time
 	person              bool
@@ -132,6 +134,12 @@ func (c *Core) Reset() {
 	c.revisions = map[string]int{}
 	c.moveRoutes = map[string]string{}
 	c.moveBlocked = map[string]string{}
+	c.opened = nil
+	c.sessions = map[string]*fixtureOpen{
+		"k-held":   fixtureSession("k-held", "claude-own-folder", "not_running", "awaiting user", false),
+		"k-batch":  fixtureSession("k-batch", "codex", "running", "", false),
+		"k-paused": fixtureSession("k-paused", "antigravity", "not_running", "", true),
+	}
 	c.moveToUnreadable = map[string]struct{}{}
 	c.pending = map[string]pending{}
 	c.accounts = []studio.Account{
@@ -418,6 +426,8 @@ func (c *Core) loopIndex(key string) int {
 	return slices.IndexFunc(c.loops, func(l studio.Loop) bool { return l.Key == key })
 }
 
+var openActions = map[string]bool{"open_session": true, "open_pause": true, "open_hand_back": true}
+
 func parseAction(body json.RawMessage) (string, string, error) {
 	var req studio.ActionRequest
 	if err := json.Unmarshal(body, &req); err != nil {
@@ -429,6 +439,16 @@ func parseAction(body json.RawMessage) (string, string, error) {
 			return "", "", &Refusal{Status: http.StatusBadRequest, Text: "refused"}
 		}
 		return req.Action, req.Route, nil
+	case "open_session":
+		if !slices.Contains(openWayIDs, req.Way) || req.Route != "" {
+			return "", "", &Refusal{Status: http.StatusBadRequest, Text: "refused"}
+		}
+		return req.Action, req.Way, nil
+	case "open_pause", "open_hand_back":
+		if req.Route != "" || req.Way != "" {
+			return "", "", &Refusal{Status: http.StatusBadRequest, Text: "refused"}
+		}
+		return req.Action, "", nil
 	case "pause", "stop", "resume", "own", "follow_standard", "archive", "unarchive", "ignore", "unignore":
 		if req.Route != "" {
 			return "", "", &Refusal{Status: http.StatusBadRequest, Text: "Only move takes a route."}
@@ -485,6 +505,9 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 	}
 	if action == "move" {
 		return c.prepareMove(key, route)
+	}
+	if action == "open_session" || action == "open_pause" || action == "open_hand_back" {
+		return c.prepareOpen(key, action, route)
 	}
 	if key == "all" {
 		if action != "pause" && action != "stop" {
@@ -656,6 +679,14 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 	if !ok {
 		c.mu.Unlock()
 		return refused("review_again", "This review was already used or has expired.", true)
+	}
+	if openActions[action] || openActions[p.action] {
+		out, err := c.confirmOpen(key, route, action, p)
+		c.mu.Unlock()
+		if err == nil {
+			c.broadcast()
+		}
+		return out, err
 	}
 	if action == "move" || p.action == "move" {
 		out, err := c.confirmMove(key, route, action, p)

@@ -297,6 +297,42 @@ type ActionRequest struct {
 	Model          string `json:"model,omitempty"`
 	Reasoning      string `json:"reasoning,omitempty"`
 	PermissionMode string `json:"permissionMode,omitempty"`
+	Way            string `json:"way,omitempty"`
+}
+
+type LoopSessionBackend interface {
+	LoopSession(ctx context.Context, key string) (json.RawMessage, error)
+}
+
+type Session struct {
+	Key         string    `json:"key"`
+	ID          string    `json:"id,omitempty"`
+	State       string    `json:"state"`
+	Turn        string    `json:"turn"`
+	Held        bool      `json:"held"`
+	Hold        string    `json:"hold,omitempty"`
+	PersonOpen  bool      `json:"personOpen"`
+	CanPause    bool      `json:"canPause"`
+	Provider    string    `json:"provider,omitempty"`
+	Unsupported string    `json:"unsupported,omitempty"`
+	Ways        []OpenWay `json:"ways,omitempty"`
+	Rule        string    `json:"rule,omitempty"`
+}
+
+type OpenWay struct {
+	ID               string `json:"id"`
+	Label            string `json:"label"`
+	Kind             string `json:"kind"`
+	Command          string `json:"command,omitempty"`
+	DefaultLoginOnly bool   `json:"defaultLoginOnly,omitempty"`
+	Tried            bool   `json:"tried"`
+	Evidence         string `json:"evidence"`
+	Allowed          bool   `json:"allowed"`
+	Withheld         bool   `json:"withheld,omitempty"`
+	Launch           bool   `json:"launch"`
+	Note             string `json:"note,omitempty"`
+	Setup            string `json:"setup,omitempty"`
+	Doc              string `json:"doc"`
 }
 
 type PersonMoves struct {

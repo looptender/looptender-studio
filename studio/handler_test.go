@@ -1018,6 +1018,40 @@ func TestRoutesListLiveLoopsByTitleWithRetiredHidden(t *testing.T) {
 	}
 }
 
+type countingSessions struct {
+	*fixturecore.Core
+	reads []string
+}
+
+func (c *countingSessions) LoopSession(ctx context.Context, key string) (json.RawMessage, error) {
+	c.reads = append(c.reads, key)
+	return c.Core.LoopSession(ctx, key)
+}
+
+func TestTheSessionIsReadOnlyForAnOpenLoopDetail(t *testing.T) {
+	core := &countingSessions{Core: fixturecore.New(nil)}
+	h := studio.New(core)
+	for _, path := range []string{"/", "/work", "/accounts"} {
+		get(t, h, path)
+	}
+	if len(core.reads) != 0 {
+		t.Fatalf("read without an open detail: %v", core.reads)
+	}
+	if body := get(t, h, "/?loop=k-batch").Body.String(); !strings.Contains(body, "Turn running") {
+		t.Fatalf("detail lacks the session: %s", body)
+	}
+	if len(core.reads) != 1 || core.reads[0] != "k-batch" {
+		t.Fatalf("reads %v", core.reads)
+	}
+	body := get(t, h, "/work?loop=k-paused").Body.String()
+	if !strings.Contains(body, "data-loop-session") || !strings.Contains(body, `data-action="open_hand_back"`) || !strings.Contains(body, "data-session-readonly") {
+		t.Fatalf("the Work detail lacks the session or Hand back: %s", body)
+	}
+	if len(core.reads) != 2 || core.reads[1] != "k-paused" {
+		t.Fatalf("reads %v", core.reads)
+	}
+}
+
 func TestLoopActionsKeepStopAndArchiveApartFromTheMainActions(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	for path, want := range map[string][2]string{

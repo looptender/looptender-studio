@@ -946,9 +946,11 @@ function openReview(button) {
   review.titlePrefix = "";
   review.payload = button.dataset.route
     ? { route: button.dataset.route }
-    : button.dataset.action === "move_to"
-      ? moveToPayload(button)
-      : null;
+    : button.dataset.way
+      ? { way: button.dataset.way }
+      : button.dataset.action === "move_to"
+        ? moveToPayload(button)
+        : null;
   if (review.payload === false) return;
   review.preparePath = "";
   review.confirmPath = "";
@@ -990,8 +992,16 @@ async function detectMode() {
 
 function mountMovePicks() {
   if (!canMove) return;
-  for (const pick of document.querySelectorAll("#board template[data-move-pick]")) {
+  for (const pick of document.querySelectorAll("#board template[data-move-pick], #board template[data-open-pick]")) {
     pick.replaceWith(pick.content.cloneNode(true));
+  }
+  for (const note of document.querySelectorAll("#board [data-session-readonly]")) {
+    note.remove();
+  }
+  for (const handBack of document.querySelectorAll('#board .ld-actions-main [data-action="open_hand_back"]')) {
+    for (const other of handBack.parentElement.querySelectorAll(".btn.primary")) {
+      if (other !== handBack) other.classList.remove("primary");
+    }
   }
 }
 
@@ -1627,6 +1637,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const copyName = event.target.closest("button[data-copy-loop-name]");
     if (copyName) {
       copyLoopName(copyName);
+      return;
+    }
+    const copyCommand = event.target.closest("button[data-copy-command]");
+    if (copyCommand) {
+      copySessionCommand(copyCommand);
       return;
     }
     const button = event.target.closest("button[data-action]");
@@ -3663,6 +3678,20 @@ async function copySignInLink(url, button) {
     showMessage("Sign-in link copied.");
   } else {
     showMessage("Could not copy sign-in link.");
+  }
+}
+
+async function copySessionCommand(button) {
+  const command = button.dataset.copyCommand || "";
+  if (!command) return;
+  if (await copyText(command)) {
+    button.firstChild.textContent = "Copied";
+    setTimeout(() => {
+      if (button.isConnected) button.firstChild.textContent = "Copy";
+    }, 2000);
+    showMessage("Command copied. Run it in a terminal.");
+  } else {
+    showMessage("Could not copy the command.");
   }
 }
 

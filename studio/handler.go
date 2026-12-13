@@ -206,6 +206,13 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 		p.Board = buildBoard(snap, h.now(), req.loop)
 		p.Board.selectAccount(req.account)
 	}
+	if req.view == "overview" && p.Board.Selected != nil && err == nil {
+		for _, l := range snap.Loops {
+			if l.Key == p.Board.Selected.Key {
+				attachSession(ctx, h.backend, p.Board.Selected, l)
+			}
+		}
+	}
 	p.NeedsNow = len(p.Board.Reviews())
 	p.WorkNow = workNeedsCount(snap)
 	if req.view == "work" {

@@ -1,6 +1,8 @@
 package studio
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/url"
@@ -184,6 +186,7 @@ type LoopView struct {
 	PersonMoves    *PersonMovesView
 	MoveWaiting    *MoveWaitingView
 	MoveOutcome    *MoveOutcomeView
+	Session        *SessionView
 	Account        Cell
 	State          Cell
 	Cadence        []string
@@ -273,6 +276,124 @@ func buildMove(v *LoopView, l Loop, now time.Time) {
 			v.MoveOutcome = &MoveOutcomeView{Route: o.Route, Outcome: o.Outcome, Label: label[0], Class: label[1], Text: strings.TrimSpace(o.Text), Age: age(now, o.At)}
 		}
 	}
+}
+
+type SessionView struct {
+	Key           string
+	Loop          string
+	ID            string
+	StateLabel    string
+	TurnLabel     string
+	TurnClass     string
+	HoldLabel     string
+	PersonOpen    bool
+	OfferPause    bool
+	OfferHandBack bool
+	Unsupported   string
+	Unreadable    bool
+	Rule          string
+	Ways          []OpenWayView
+}
+
+type OpenWayView struct {
+	Key              string
+	Loop             string
+	ID               string
+	Label            string
+	KindLabel        string
+	Command          string
+	DefaultLoginOnly bool
+	Tried            bool
+	Evidence         string
+	Launch           bool
+	Copy             bool
+	Withheld         bool
+	Note             string
+	Setup            string
+	Doc              string
+}
+
+var sessionTurnLabels = map[string][2]string{
+	"running":     {"Turn running", "work"},
+	"not_running": {"No turn running", "calm"},
+	"never_run":   {"No turn yet", "calm"},
+	"unknown":     {"Turn unknown", "warn"},
+}
+
+var sessionStateLabels = map[string]string{
+	"saved":       "",
+	"missing":     "No session saved yet",
+	"unavailable": "Saved session unreadable",
+}
+
+func readLoopSession(ctx context.Context, b Backend, key string) (*Session, bool) {
+	sb, ok := b.(LoopSessionBackend)
+	if !ok {
+		return nil, true
+	}
+	raw, err := sb.LoopSession(ctx, key)
+	if err != nil {
+		return nil, false
+	}
+	var s *Session
+	if json.Unmarshal(raw, &s) != nil || (s != nil && s.Key != key) {
+		return nil, false
+	}
+	return s, true
+}
+
+func attachSession(ctx context.Context, b Backend, v *LoopView, l Loop) {
+	if v != nil {
+		v.Session = loopSession(ctx, b, l)
+	}
+}
+
+func loopSession(ctx context.Context, b Backend, l Loop) *SessionView {
+	if l.Archived {
+		return nil
+	}
+	s, ok := readLoopSession(ctx, b, l.Key)
+	if !ok {
+		return &SessionView{Key: l.Key, Loop: l.Name, Unreadable: true}
+	}
+	if s == nil {
+		return nil
+	}
+	return buildSession(*s, l)
+}
+
+func buildSession(s Session, l Loop) *SessionView {
+	turn, ok := sessionTurnLabels[s.Turn]
+	if !ok {
+		turn = sessionTurnLabels["unknown"]
+	}
+	out := &SessionView{Key: l.Key, Loop: l.Name, ID: s.ID, StateLabel: sessionStateLabels[s.State], TurnLabel: turn[0], TurnClass: turn[1], PersonOpen: s.PersonOpen, Unsupported: strings.TrimSpace(s.Unsupported), Rule: strings.TrimSpace(s.Rule)}
+	if s.State == "saved" && s.ID == "" {
+		out.StateLabel = "Session saved"
+	}
+	if hold := strings.TrimSpace(s.Hold); s.Held && (!s.PersonOpen || hold != "paused") {
+		out.HoldLabel = hold
+	}
+	active := !l.Ignored && !l.Inactive
+	for _, w := range s.Ways {
+		if w.ID == "" || w.Label == "" {
+			continue
+		}
+		kind := "Terminal"
+		if w.Kind == "app" {
+			kind = "App"
+		}
+		view := OpenWayView{Key: l.Key, Loop: l.Name, ID: w.ID, Label: w.Label, KindLabel: kind, DefaultLoginOnly: w.DefaultLoginOnly, Tried: w.Tried, Evidence: strings.TrimSpace(w.Evidence), Withheld: w.Withheld || !w.Allowed, Note: strings.TrimSpace(w.Note), Setup: strings.TrimSpace(w.Setup), Doc: w.Doc}
+		if w.Allowed && !w.Withheld {
+			view.Command = w.Command
+		}
+		view.Launch = w.Launch && w.Allowed && w.Kind == "app" && active
+		view.Copy = view.Command != ""
+		out.Ways = append(out.Ways, view)
+	}
+	out.OfferPause = len(out.Ways) > 0 && s.CanPause && active
+	out.OfferHandBack = s.PersonOpen && active
+	return out
 }
 
 type Wakes struct {

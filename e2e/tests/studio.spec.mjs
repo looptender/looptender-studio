@@ -3270,8 +3270,149 @@ test("the move list is a person's: not rendered for a non-person session or a re
   await expect(page.locator(".loop-detail .ld-move-pick")).toHaveCount(0);
 });
 
+async function openPick(detail) {
+  const pick = detail.locator(".ld-open-pick");
+  if (!(await pick.evaluate((d) => d.open))) {
+    await pick.locator("summary").click();
+  }
+  return pick;
+}
+
+test("while a turn runs no way to type into the session is offered, the Codex app included", async ({ page, request }, testInfo) => {
+  await open(page, request, "?loop=k-batch");
+  const detail = page.locator(".loop-detail");
+  const session = detail.locator("[data-loop-session]");
+  await expect(session.locator("[data-session-turn]")).toHaveText("Turn running");
+  await expect(session.locator(".ld-session-id")).toHaveText("00000000-0000-4000-8000-0000000000aa");
+  const pick = await openPick(detail);
+  const app = pick.locator('li[data-way="codex-app"]');
+  const term = pick.locator('li[data-way="codex-terminal"]');
+  await expect(app.locator(".ld-open-note").first()).toHaveText("A turn is running now, so this way is withheld: it lets you type into the session. Wait for the turn to end.");
+  await expect(app.locator('button[data-action="open_session"]')).toHaveCount(0);
+  await expect(app).toContainText("Tried");
+  await expect(app).toContainText("Default login only");
+  await expect(term.locator("[data-open-unverified]")).toHaveText("Unverified");
+  await expect(pick.locator(".ld-open-command")).toHaveCount(0);
+  await expect(pick.locator("button[data-copy-command]")).toHaveCount(0);
+  await expect(pick.locator('button[data-action="open_pause"]')).toHaveText("Pause for me…");
+  await noViolations(page);
+  await shoot(page, testInfo, "open-running");
+  await shootPart(detail, testInfo, "open-running");
+});
+
+test("pause for me, wait for the turn, open, then hand back only that pause", async ({ page, request }, testInfo) => {
+  await open(page, request, "?loop=k-batch");
+  const detail = page.locator(".loop-detail");
+  await (await openPick(detail)).locator('button[data-action="open_pause"]').click();
+  await expect(page.locator("#review-title")).toHaveText("Pause example-batch to open its session?");
+  await expect(page.locator("#review-lines")).toContainText("A running turn is not stopped.");
+  await expect(page.locator("#review-lines")).toContainText("Hand back lifts only this pause.");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#toast")).toContainText("example-batch is paused for you.");
+  await expect(detail.locator("[data-session-person-open]")).toContainText("Paused while you have it open.");
+  const main = detail.locator(".ld-actions-main");
+  await expect(main.locator("button").first()).toHaveText("Hand back…");
+  await expect(main.locator('button[data-action="open_hand_back"]')).toHaveClass(/\bprimary\b/);
+  await expect(main.locator('button[data-action="resume"]')).not.toHaveClass(/\bprimary\b/);
+  await expect(detail.locator(".ld-actions .btn.primary")).toHaveCount(1);
+  const app = (await openPick(detail)).locator('li[data-way="codex-app"]');
+  await expect(app.locator('button[data-action="open_session"]')).toHaveCount(0);
+
+  await request.post("/fixture/turn-end?key=k-batch");
+  await expect(detail.locator("[data-session-turn]")).toHaveText("No turn running");
+  const pick = await openPick(detail);
+  const term = pick.locator('li[data-way="codex-terminal"]');
+  await expect(term.locator(".ld-open-command")).toHaveText("cd ~/work/example-batch && env -u CODEX_HOME codex resume 00000000-0000-4000-8000-0000000000aa");
+  await expect(term.locator("button[data-copy-command]")).toHaveCount(1);
+  await expect(term.locator('button[data-action="open_session"]')).toHaveCount(0);
+  await expect(pick.locator('button[data-action="open_pause"]')).toHaveCount(0);
+  await noViolations(page);
+  await shoot(page, testInfo, "open-paused");
+  await shootPart(detail, testInfo, "open-paused");
+
+  await pick.locator('li[data-way="codex-app"] button[data-action="open_session"]').click();
+  await expect(page.locator("#review-title")).toHaveText("Open example-batch in Codex app?");
+  await expect(page.locator("#review-lines")).toContainText("Hand the session back when you are done.");
+  await shootPart(page.locator("#review"), testInfo, "open-review");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#toast")).toContainText("Opened example-batch's session in Codex app.");
+
+  await detail.locator('button[data-action="open_hand_back"]').click();
+  await expect(page.locator("#review-title")).toHaveText("Hand example-batch's session back?");
+  await expect(page.locator("#review-lines")).toContainText("a hold set while you had the session stays.");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#toast")).toContainText("Handed example-batch's session back; only your pause was lifted.");
+  await expect(detail.locator("[data-session-person-open]")).toHaveCount(0);
+  await expect(detail.locator('button[data-action="open_hand_back"]')).toHaveCount(0);
+  await expect((await openPick(detail)).locator('button[data-action="open_pause"]')).toHaveText("Pause for me…");
+});
+
+test("a loop already held opens on that hold, and a Claude route on its own config folder offers the terminal, not Claude desktop", async ({ page, request }, testInfo) => {
+  await open(page, request, "?loop=k-held");
+  const detail = page.locator(".loop-detail");
+  await expect(detail.locator("[data-session-held]")).toContainText("The loop is awaiting user, so it does not wake. Opening changes nothing.");
+  const pick = await openPick(detail);
+  await expect(pick.locator('button[data-action="open_pause"]')).toHaveCount(0);
+  const desk = pick.locator('li[data-way="claude-desktop"]');
+  await expect(desk).toHaveAttribute("data-withheld", "");
+  await expect(desk.locator("button")).toHaveCount(0);
+  await expect(desk.locator(".ld-open-command")).toHaveCount(0);
+  await expect(desk.locator(".ld-open-note").first()).toContainText("its own CLAUDE_CONFIG_DIR");
+  const term = pick.locator('li[data-way="claude-code-terminal"]');
+  await expect(term.locator(".ld-open-command")).toHaveText("cd ~/work/example-held && CLAUDE_CONFIG_DIR=~/accounts/example-b claude --resume 00000000-0000-4000-8000-0000000000aa");
+  await expect(term.locator("[data-open-setup]")).toContainText("first-run setup");
+  await expect(detail.locator('button[data-action="open_hand_back"]')).toHaveCount(0);
+  await noViolations(page);
+  await shootPart(detail, testInfo, "open-other-login");
+});
+
+test("the open control is absent from the document for a non-person session", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/person?value=false");
+  await page.goto(studio + "?loop=k-batch");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  const detail = page.locator(".loop-detail");
+  await expect(detail.locator("[data-session-turn]")).toHaveText("Turn running");
+  await expect(detail.locator(".ld-open-pick")).toHaveCount(0);
+  await expect(detail.locator('button[data-action="open_session"]')).toHaveCount(0);
+  await expect(detail.locator('button[data-action="open_hand_back"]')).toHaveCount(0);
+});
+
+test("a hold set while you have the session stays when you hand it back, from the Work page", async ({ page, request }, testInfo) => {
+  await open(page, request, "work?loop=k-paused");
+  const detail = page.locator(".loop-detail");
+  await expect(detail.locator("[data-session-person-open]")).toContainText("Open by you");
+  await expect(detail.locator("[data-session-readonly]")).toHaveCount(0);
+  await request.post("/fixture/await-user?key=k-paused&note=Fictional%20question%20for%20the%20person");
+  await expect(detail.locator("[data-session-held]")).toContainText("paused, awaiting user");
+  await expect(detail.locator("[data-session-person-open]")).toContainText("Open by you");
+  await noViolations(page);
+  await shootPart(detail, testInfo, "open-work-newer-hold");
+  await detail.locator('button[data-action="open_hand_back"]').click();
+  await expect(page.locator("#review-title")).toHaveText("Hand example-paused's session back?");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#toast")).toContainText("It is still awaiting user");
+  await expect(detail.locator("[data-session-person-open]")).toHaveCount(0);
+  await expect(detail.locator("[data-session-held]")).toContainText("awaiting user");
+  await expect(detail.locator('button[data-action="open_hand_back"]')).toHaveCount(0);
+});
+
+test("with changes off the session is shown read-only and says why", async ({ page, request }, testInfo) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/changes?value=off");
+  await page.goto(studio + "work?loop=k-paused");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  const detail = page.locator(".loop-detail");
+  await expect(detail.locator("[data-session-turn]")).toHaveText("No turn running");
+  await expect(detail.locator("[data-session-person-open]")).toContainText("Open by you");
+  await expect(detail.locator("[data-session-readonly]")).toContainText("with changes on");
+  await expect(detail.locator('button[data-action="open_hand_back"]')).toHaveCount(0);
+  await expect(detail.locator(".ld-open-pick")).toHaveCount(0);
+  await shootPart(detail, testInfo, "open-changes-off");
+});
+
 test("loop detail actions, Stop, Archive and Copy share the action area's edges", async ({ page, request }) => {
-  for (const key of ["k-api", "k-site", "k-paused", "k-old"]) {
+  for (const key of ["k-api", "k-site", "k-paused", "k-old", "k-batch", "k-held"]) {
     await open(page, request, `?loop=${key}`);
     const detail = page.locator(".loop-detail");
     await detail.locator(".ld-actions").scrollIntoViewIfNeeded();
@@ -3292,6 +3433,9 @@ test("loop detail actions, Stop, Archive and Copy share the action area's edges"
         mainLeft: main.length ? main[0].left : null,
         mainRight: main.length ? main[main.length - 1].right : null,
         mainCount: main.length,
+        primaries: root.querySelectorAll(".ld-actions .btn.primary").length,
+        open: box(".ld-actions > .ld-open-pick > summary"),
+        openBesideStop: Boolean(root.querySelector(".ld-actions-more .ld-open-pick, .ld-actions-main .ld-open-pick")),
         stopLeft: stop ? text(stop).left : null,
         ignoreRight: ignore ? text(ignore).right : null,
         idLeft: box(".ld-id code").left,
@@ -3302,6 +3446,12 @@ test("loop detail actions, Stop, Archive and Copy share the action area's edges"
     if (edges.mainCount) {
       near(edges.mainLeft, edges.left, "main row left");
       if (edges.mainCount === 2) near(edges.mainRight, edges.right, "main row right");
+    }
+    expect(edges.primaries, `${key}: one primary at most`).toBeLessThanOrEqual(1);
+    expect(edges.openBesideStop, `${key}: Open session shares a row`).toBe(false);
+    if (edges.open) {
+      near(edges.open.left, edges.left, "Open session left");
+      near(edges.open.right, edges.right, "Open session right");
     }
     if (edges.stopLeft !== null) near(edges.stopLeft, edges.left, "Stop… label left");
     near(edges.ignoreRight, edges.right, "Archive… label right");

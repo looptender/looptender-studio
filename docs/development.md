@@ -28,6 +28,7 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 | `POST /fixture/person-moves?key=k-api&used=3&unreadable=false` | set a loop's count of threads started by a person's move, or mark it unreadable, as core reports it |
 | `POST /fixture/move-to-unreadable?provider=codex` | make BB's model list for that provider unreadable, so Move to another provider shows it unavailable (`&value=false` clears it) |
 | `POST /fixture/move-drop?key=k-api&drop=expired` | mark the waiting move as one the next check will drop: `expired`, `stopped`, `held` or `inactive` |
+| `POST /fixture/turn-end?key=k-batch` | stand in for a headless loop's running turn ending, so continue ways are offered once the loop is paused |
 | `POST /fixture/reauth-complete?attempt=<id>` | finish a pending Re-auth sign-in successfully |
 | `POST /fixture/reauth-fail?attempt=<id>&reason=<reason>` | fail a pending Re-auth sign-in with that reason |
 

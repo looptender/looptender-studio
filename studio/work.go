@@ -117,6 +117,7 @@ type WorkCoordinatorDetail struct {
 	Close        string
 	Actions      []ActionView
 	IgnoreAction *ActionView
+	Session      *SessionView
 }
 
 type WorkLaneDetail struct {
@@ -435,6 +436,7 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 			v.Coordinator = coordinatorDetail(l, needNoteAges(snap.NeedsYou, now)[l.Key], q, now)
 			v.Coordinator.HoldNote = holdNotes[l.Key]
 			v.Coordinator.Reviews = approvalsFor(snap.NeedsYou, l.Key)
+			v.Coordinator.Session = loopSession(ctx, b, l)
 			continue
 		}
 		for _, ln := range it.Lanes {
