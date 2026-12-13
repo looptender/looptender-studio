@@ -3590,3 +3590,29 @@ for (const scheme of ["light", "dark"]) {
     await shootPart(page.locator(".routes-preview-controls"), testInfo, `${scheme}-routes-selects`);
   });
 }
+
+test("account controls say what they cover and each loop says what happens at a limit", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  await expect(page.locator("[data-switching-covers]")).toHaveText("Claude Code only · 2 accounts");
+  await expect(page.locator("[data-route-order-loops]")).toHaveText("3 loops follow it");
+  await noViolations(page);
+  await page.goto(studio + "?loop=k-api");
+  await expect(page.locator(".loop-detail [data-at-limit]")).toContainText("next at 85%: Codex · gpt-5.3-codex · other provider");
+  await noViolations(page);
+});
+
+test("an empty default route order is one state, and loops say they wait", async ({ page, request }, testInfo) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/routes-empty");
+  await page.goto(studio + "routes");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-routes-standard-chip]")).toHaveText("Empty");
+  await expect(page.locator("[data-routes-followers]")).toHaveText("Linked to account order · nothing to order yet");
+  await expect(page.getByText("Not configured")).toHaveCount(0);
+  await expect(page.getByText("Default route order active")).toHaveCount(0);
+  await expect(page.locator('[data-route-loop="k-api"] [data-at-limit]')).toContainText("waits for reset · no other route");
+  await shoot(page, testInfo, "routes-empty-order");
+  await noViolations(page);
+  await page.goto(studio + "accounts");
+  await expect(page.locator("[data-route-order-loops]")).toHaveText("no loop follows it");
+});

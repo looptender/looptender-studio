@@ -21,6 +21,7 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 | `POST /fixture/reset` | back to the starting data |
 | `POST /fixture/advance` | move usage on by half an hour of burn |
 | `POST /fixture/empty` | no loops and no accounts, as on a first run (`reset` restores them) |
+| `POST /fixture/routes-empty` | no default route order written while account order is linked to it, so no loop follows it (`reset` restores it) |
 | `POST /fixture/person?value=false` | treat the session as not a person's, so resume is refused |
 | `POST /fixture/touch?key=k-site` | change a loop's control record, so an open review must be redone |
 | `POST /fixture/move-check?key=k-api&outcome=moved` | stand in for the loop's next check taking a waiting move: `moved`, `not_moved`, `held`, `failed` or `refused` |

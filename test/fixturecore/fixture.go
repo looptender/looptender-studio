@@ -56,6 +56,7 @@ type Core struct {
 	person              bool
 	changes             string
 	defaultRouteOrder   bool
+	standardMissing     bool
 	switching           bool
 	routerService       bool
 	defaultLoginMissing bool
@@ -128,6 +129,7 @@ func (c *Core) Reset() {
 	c.person = true
 	c.changes = "all"
 	c.defaultRouteOrder = false
+	c.standardMissing = false
 	c.switching = false
 	c.routerService = false
 	c.defaultLoginMissing = false
@@ -358,8 +360,12 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		Host:          &hostCopy,
 		NeedsYou:      needs,
 		Loops:         slices.Clone(c.loops),
-		Accounts:      studio.AccountsPart{State: "available", Complete: true, DefaultRouteOrder: c.defaultRouteOrder, Switching: c.switchingPart(), Providers: fixtureProviderUse(), Items: slices.Clone(c.accounts)},
+		Accounts:      studio.AccountsPart{State: "available", Complete: true, DefaultRouteOrder: c.defaultRouteOrder, RouteOrderLoops: c.routeOrderLoopsLocked(), Switching: c.switchingPart(), Providers: fixtureProviderUse(), Items: slices.Clone(c.accounts)},
 		Work:          c.workLocked(),
+	}
+	for i, l := range s.Loops {
+		s.Loops[i].RouteMode = c.routeModeLocked(l)
+		s.Loops[i].AtLimit = c.atLimitLocked(l)
 	}
 	for _, l := range c.loops {
 		switch {
@@ -1643,18 +1649,18 @@ func (c *Core) SetDefaultLoginOutsideSet(outside bool) {
 
 func (c *Core) switchingPart() *studio.Switching {
 	if c.defaultLoginOutside && !c.switching {
-		return &studio.Switching{Text: "Off · 1 step left: add example-default to the router's set"}
+		return &studio.Switching{Provider: "claude-code", ProviderName: "Claude Code", Accounts: intPtr(2), Text: "Off · 1 step left: add example-default to the router's set"}
 	}
 	if c.defaultLoginMissing && !c.switching {
-		return &studio.Switching{Text: "Off · 1 step left: name the default login"}
+		return &studio.Switching{Provider: "claude-code", ProviderName: "Claude Code", Accounts: intPtr(2), Text: "Off · 1 step left: name the default login"}
 	}
 	if c.switching {
-		return &studio.Switching{On: true, Available: true, Text: "On for Claude Code sessions in the example directory. Order: claude-a, claude-b."}
+		return &studio.Switching{Provider: "claude-code", ProviderName: "Claude Code", Accounts: intPtr(2), On: true, Available: true, Text: "On for Claude Code sessions in the example directory. Order: claude-a, claude-b."}
 	}
 	if !c.routerService {
-		return &studio.Switching{Text: "Off. Ready to turn on for the example directory, order claude-a, claude-b. Turning it on also installs the router service."}
+		return &studio.Switching{Provider: "claude-code", ProviderName: "Claude Code", Accounts: intPtr(2), Text: "Off. Ready to turn on for the example directory, order claude-a, claude-b. Turning it on also installs the router service."}
 	}
-	return &studio.Switching{Available: true, Text: "Off. Ready to turn on for the example directory, order claude-a, claude-b."}
+	return &studio.Switching{Provider: "claude-code", ProviderName: "Claude Code", Accounts: intPtr(2), Available: true, Text: "Off. Ready to turn on for the example directory, order claude-a, claude-b."}
 }
 
 func personOnlyAccountAction(action string) bool {

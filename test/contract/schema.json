@@ -577,6 +577,82 @@
           },
           "description": "Route-mode transitions the loop supports via POST api/v2/loops/<key>/prepare and confirm."
         },
+        "atLimit": {
+          "type": "object",
+          "description": "What this loop does at a usage limit, from the same facts the supervisor's decision uses: its resolved route list, recorded route checks, errors.failover_on, switch_at, personal reserve, its controls and subscription switching. Never from conversation text. Absent for archived and inactive loops.",
+          "required": [
+            "kind",
+            "text",
+            "detail"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "next",
+                "waits",
+                "held",
+                "stopped"
+              ]
+            },
+            "why": {
+              "type": "string",
+              "enum": [
+                "handoff_off",
+                "no_list",
+                "list_empty",
+                "list_unreadable",
+                "all_off",
+                "not_usable_here",
+                "none_ready",
+                "too_few_ready"
+              ]
+            },
+            "route": {
+              "type": "string",
+              "description": "The next route as provider and model."
+            },
+            "routeId": {
+              "type": "string",
+              "description": "The next route's id, only when identifiers are shown."
+            },
+            "provider": {
+              "type": "string"
+            },
+            "providerName": {
+              "type": "string"
+            },
+            "otherProvider": {
+              "type": "boolean"
+            },
+            "newConversation": {
+              "type": "boolean"
+            },
+            "early": {
+              "type": "string",
+              "enum": [
+                "switch_at",
+                "reserve"
+              ]
+            },
+            "earlyAt": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 99
+            },
+            "router": {
+              "type": "boolean",
+              "description": "Subscription switching covers this loop's provider and moves it between subscriptions first."
+            },
+            "text": {
+              "type": "string"
+            },
+            "detail": {
+              "type": "string"
+            }
+          }
+        },
         "moveTo": {
           "type": "array",
           "items": {
@@ -1110,6 +1186,11 @@
               "type": "boolean",
               "description": "True when the Accounts page priority order is linked to the standard route list (routes.yaml)."
             },
+            "routeOrderLoops": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many live loops follow the default route order (loop.routes: standard). Zero means nothing follows it, whatever defaultRouteOrder says."
+            },
             "switching": {
               "type": "object",
               "description": "Subscription switching at a limit: one switch a person turns on or off.",
@@ -1124,6 +1205,18 @@
                 },
                 "available": {
                   "type": "boolean"
+                },
+                "provider": {
+                  "type": "string",
+                  "description": "The one provider this switch moves sessions within (claude-code). Other providers' accounts are not covered."
+                },
+                "providerName": {
+                  "type": "string"
+                },
+                "accounts": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "How many of that provider's accounts the switch moves between; absent when the accounts catalog cannot be read."
                 },
                 "text": {
                   "type": "string"

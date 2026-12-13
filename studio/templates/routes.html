@@ -32,7 +32,7 @@
 <section class="routes-section" aria-labelledby="h-routes-standard">
 <div class="section-head">
 <h2 id="h-routes-standard">Standard routes <span class="chip {{.Routes.StandardClass}}" data-routes-standard-chip>{{.Routes.StandardLabel}}</span></h2>
-<span class="muted" data-routes-followers>{{if .Routes.FollowersCount}}{{.Routes.FollowersCount}} following{{end}}</span>
+<span class="muted" data-routes-followers>{{if .Routes.FollowersCount}}{{.Routes.FollowersCount}} following{{end}}{{if and .Routes.FollowersCount .Routes.StandardLink}} · {{end}}{{.Routes.StandardLink}}</span>
 </div>
 {{if .Routes.StandardProblem}}<p class="error-line" role="alert">{{.Routes.StandardProblem}}</p>{{end}}
 <div data-routes-standard-body>
@@ -122,6 +122,7 @@
 <div><dt>Send allowance</dt><dd>{{.SendAllowance}}</dd></div>
 <div><dt>Timing</dt><dd>{{.TimingSummary}}</dd></div>
 </dl>
+{{template "at-limit" .AtLimit}}
 </li>
 {{end}}
 </ul>

@@ -303,6 +303,8 @@ func (c *Core) Controls() http.Handler {
 			c.Advance()
 		case "empty":
 			c.Empty()
+		case "routes-empty":
+			c.EmptyStandardRoutes()
 		case "person":
 			c.SetPerson(r.URL.Query().Get("value") != "false")
 		case "changes":

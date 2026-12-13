@@ -7,13 +7,14 @@ import (
 )
 
 type LoopChoice struct {
-	Key     string `json:"key"`
-	Title   string `json:"title"`
-	Name    string `json:"name,omitempty"`
-	Detail  string `json:"detail,omitempty"`
-	Group   string `json:"group"`
-	Retired bool   `json:"retired,omitempty"`
-	Reason  string `json:"reason,omitempty"`
+	Key     string   `json:"key"`
+	Title   string   `json:"title"`
+	Name    string   `json:"name,omitempty"`
+	Detail  string   `json:"detail,omitempty"`
+	Group   string   `json:"group"`
+	Retired bool     `json:"retired,omitempty"`
+	Reason  string   `json:"reason,omitempty"`
+	AtLimit *AtLimit `json:"atLimit,omitempty"`
 }
 
 type LoopDirectory struct {
@@ -61,7 +62,7 @@ func loopDirectory(loops []Loop) LoopDirectory {
 	groupLive := map[string]bool{}
 	d := LoopDirectory{Loops: []LoopChoice{}}
 	for _, l := range loops {
-		c := LoopChoice{Key: l.Key, Title: l.Name, Detail: l.Distinct, Group: loopGroup(l.Name)}
+		c := LoopChoice{Key: l.Key, Title: l.Name, Detail: l.Distinct, Group: loopGroup(l.Name), AtLimit: l.AtLimit}
 		if l.InternalName != "" && l.InternalName != l.Name {
 			c.Name = l.InternalName
 		}

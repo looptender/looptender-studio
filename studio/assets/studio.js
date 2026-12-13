@@ -5782,6 +5782,27 @@ async function loadLoopDirectory() {
   }
 }
 
+const atLimitClasses = { next: "good", waits: "limit", held: "attn", stopped: "muted" };
+
+function atLimitLine(a, id) {
+  if (!a || !a.text) return null;
+  const p = el("p", "at-limit");
+  p.dataset.atLimit = a.kind || "";
+  p.append(el("span", "at-limit-label", "At a limit"), el("span", `chip ${atLimitClasses[a.kind] || "muted"}`, a.text));
+  if (a.detail) {
+    const btn = el("button", "note", "i");
+    btn.type = "button";
+    btn.setAttribute("popovertarget", id);
+    btn.setAttribute("aria-label", "More about this");
+    btn.title = a.detail;
+    const pop = el("span", "note-pop", a.detail);
+    pop.id = id;
+    pop.setAttribute("popover", "");
+    p.append(btn, pop);
+  }
+  return p;
+}
+
 function orderedLoops(loops, dir) {
   const byKey = new Map(loops.map((lp) => [lp.key, lp]));
   const out = [];
@@ -5789,10 +5810,10 @@ function orderedLoops(loops, dir) {
     const lp = byKey.get(choice.key);
     if (!lp) continue;
     byKey.delete(choice.key);
-    out.push({ loop: lp, title: choice.title || lp.name, name: choice.name || "", detail: choice.detail || "", group: choice.group, retired: Boolean(choice.retired), reason: choice.reason || "" });
+    out.push({ loop: lp, title: choice.title || lp.name, name: choice.name || "", detail: choice.detail || "", group: choice.group, retired: Boolean(choice.retired), reason: choice.reason || "", atLimit: choice.atLimit || null });
   }
   for (const lp of byKey.values()) {
-    out.push({ loop: lp, title: lp.name, name: "", detail: "", group: "Other loops", retired: false, reason: "" });
+    out.push({ loop: lp, title: lp.name, name: "", detail: "", group: "Other loops", retired: false, reason: "", atLimit: null });
   }
   return out;
 }
@@ -6196,10 +6217,14 @@ function renderRoutes(doc, canEdit, isRemote) {
 
   const std = doc.standard || {};
   const stdChip = root.querySelector("[data-routes-standard-chip]");
+  const stdCount = Array.isArray(std.routes) ? std.routes.length : 0;
   if (stdChip) {
-    if (std.state === "ok") {
+    if (std.state === "ok" && stdCount > 0) {
       stdChip.className = "chip good";
       stdChip.textContent = "Configured";
+    } else if (std.state === "ok" || (std.state === "missing" && std.defaultRouteOrder)) {
+      stdChip.className = "chip muted";
+      stdChip.textContent = "Empty";
     } else if (std.state === "missing") {
       stdChip.className = "chip muted";
       stdChip.textContent = "Not configured";
@@ -6213,7 +6238,10 @@ function renderRoutes(doc, canEdit, isRemote) {
     const count = Array.isArray(std.followers) ? std.followers.length : 0;
     const parts = [];
     if (count > 0) parts.push(`${count} ${count === 1 ? "loop" : "loops"} following`);
-    if (std.defaultRouteOrder) parts.push("Default route order active");
+    if (std.defaultRouteOrder) {
+      const nothingToOrder = (std.state === "ok" || std.state === "missing") && stdCount === 0;
+      parts.push(nothingToOrder ? "Linked to account order · nothing to order yet" : "Linked to account order");
+    }
     followersEl.textContent = parts.join(" · ");
   }
 
@@ -6449,6 +6477,8 @@ function renderRoutes(doc, canEdit, isRemote) {
         }
         facts.append(scheduleFact("Timing", tmText));
         li.append(facts);
+        const atLimit = atLimitLine(entry.atLimit, `route-at-limit-${lp.key}`);
+        if (atLimit) li.append(atLimit);
 
         if (canEdit && (can.includes("set_send_allowance") || can.includes("set_timing_reserve"))) {
           const edits = el("div", "routes-loop-edits");
