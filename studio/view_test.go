@@ -789,3 +789,33 @@ func TestLoopMoveShowsTargetsWaitingAndOutcomeFromCore(t *testing.T) {
 		t.Errorf("a waiting move without a route or with a drop: %+v", v.MoveWaiting)
 	}
 }
+
+func TestLoopMoveToProviderFollowsCore(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	if v := buildLoop(Loop{Key: "k-example", Name: "Example", MoveToProvider: true}, nil, nil, now, &noteSet{}); !v.MoveToProvider {
+		t.Error("core offers another provider but the view does not")
+	}
+	if v := buildLoop(Loop{Key: "k-example", Name: "Example"}, nil, nil, now, &noteSet{}); v.MoveToProvider {
+		t.Error("the view offers another provider core did not")
+	}
+}
+
+func TestPersonMovesShowCoresCountAndOfferRenewOnlyWhenNeeded(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		p     *PersonMoves
+		shown bool
+		renew bool
+	}{
+		{nil, false, false},
+		{&PersonMoves{Used: 0, Max: 3}, false, false},
+		{&PersonMoves{Used: 1, Max: 3}, true, false},
+		{&PersonMoves{Used: 3, Max: 3}, true, true},
+		{&PersonMoves{Max: 3, Unreadable: true}, true, true},
+	} {
+		v := buildLoop(Loop{Key: "k-example", Name: "Example", PersonMoves: c.p}, nil, nil, now, &noteSet{})
+		if (v.PersonMoves != nil) != c.shown || (v.PersonMoves != nil && v.PersonMoves.Renew != c.renew) {
+			t.Errorf("%+v: view = %+v", c.p, v.PersonMoves)
+		}
+	}
+}
