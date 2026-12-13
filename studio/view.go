@@ -1086,7 +1086,7 @@ func foldedLane(lane Lane, availability string) bool {
 
 const wakesHint = "Messages Looptender sent to keep this loop going; it stops at the cap."
 
-var actionLabels = map[string]string{"pause": "Pause", "stop": "Stop…", "resume": "Resume…"}
+var actionLabels = map[string]string{"pause": "Pause…", "stop": "Stop…", "resume": "Resume…"}
 
 var routeModeLabels = map[string]string{
 	"standard": "Follows default route order",

@@ -533,8 +533,8 @@ test("work coordinator detail resumes a held loop through review and confirm", a
 test("work coordinator detail pauses, stops and ignores through the same review", async ({ page, request }) => {
   await open(page, request, "work?loop=k-api");
   const detail = page.locator(".work-detail");
-  await expect(detail.locator(".ld-actions button")).toHaveText(["Pause", "Stop…", "Ignore…"]);
-  await expect(detail.locator(".ld-actions-main button")).toHaveText(["Pause"]);
+  await expect(detail.locator(".ld-actions button")).toHaveText(["Pause…", "Stop…", "Ignore…"]);
+  await expect(detail.locator(".ld-actions-main button")).toHaveText(["Pause…"]);
   await expect(detail.locator(".ld-actions-more button")).toHaveText(["Stop…", "Ignore…"]);
   await detail.locator('button[data-action="pause"]').click();
   await expect(page.locator("#review-title")).toHaveText("Pause Example API · Coordinator");
