@@ -364,7 +364,6 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		Work:          c.workLocked(),
 	}
 	for i, l := range s.Loops {
-		s.Loops[i].RouteMode = c.routeModeLocked(l)
 		s.Loops[i].AtLimit = c.atLimitLocked(l)
 	}
 	for _, l := range c.loops {

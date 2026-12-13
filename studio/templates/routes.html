@@ -54,7 +54,7 @@
 </table>
 </div>
 {{else}}
-<p class="calm-line">No standard routes configured.</p>
+<p class="calm-line">{{if eq .Routes.StandardLabel "Empty"}}No routes yet.{{else}}No standard routes configured.{{end}}</p>
 {{end}}
 </div>
 </section>

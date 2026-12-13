@@ -5782,7 +5782,7 @@ async function loadLoopDirectory() {
   }
 }
 
-const atLimitClasses = { next: "good", waits: "limit", held: "attn", stopped: "muted" };
+const atLimitClasses = { next: "good", waits: "limit", holds: "attn", held: "attn", stopped: "muted" };
 
 function atLimitLine(a, id) {
   if (!a || !a.text) return null;
@@ -6250,7 +6250,7 @@ function renderRoutes(doc, canEdit, isRemote) {
   if (stdBody) {
     const routes = Array.isArray(std.routes) ? std.routes : [];
     if (routes.length === 0) {
-      stdBody.replaceChildren(el("p", "calm-line", "No standard routes configured."));
+      stdBody.replaceChildren(el("p", "calm-line", stdChip && stdChip.textContent === "Empty" ? "No routes yet." : "No standard routes configured."));
     } else {
       const wrap = el("div", "scroll");
       wrap.tabIndex = 0;

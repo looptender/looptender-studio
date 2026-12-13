@@ -579,7 +579,7 @@
         },
         "atLimit": {
           "type": "object",
-          "description": "What this loop does at a usage limit, from the same facts the supervisor's decision uses: its resolved route list, recorded route checks, errors.failover_on, switch_at, personal reserve, its controls and subscription switching. Never from conversation text. Absent for archived and inactive loops.",
+          "description": "What this loop does at a usage limit, computed by running the supervisor's decision on the same facts it uses: its resolved route list, recorded route checks, errors.failover_on, errors.wait_if_reset_within, the new-thread cap and any unconfirmed new-thread attempt, switch_at and personal reserve with a fresh usage reading, and its controls. Never from conversation text. Absent for archived and inactive loops and when route checks cannot be read.",
           "required": [
             "kind",
             "text",
@@ -592,6 +592,7 @@
               "enum": [
                 "next",
                 "waits",
+                "holds",
                 "held",
                 "stopped"
               ]
@@ -605,8 +606,13 @@
                 "list_unreadable",
                 "all_off",
                 "not_usable_here",
+                "same_group",
                 "none_ready",
-                "too_few_ready"
+                "too_few_ready",
+                "new_thread_cap",
+                "new_thread_pending",
+                "completed",
+                "disabled"
               ]
             },
             "route": {
@@ -643,7 +649,7 @@
             },
             "router": {
               "type": "boolean",
-              "description": "Subscription switching covers this loop's provider and moves it between subscriptions first."
+              "description": "Subscription switching is on and serves the login folder this loop's session uses, so it moves the loop between subscriptions before this line applies."
             },
             "text": {
               "type": "string"

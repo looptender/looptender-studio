@@ -297,7 +297,7 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 		if !ok {
 			continue
 		}
-		if cfg.mode == "standard" && !c.standardMissing {
+		if cfg.mode == "standard" {
 			followers = append(followers, l.Key)
 		}
 		first := cfg.first
@@ -336,7 +336,7 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 		}
 		mode := cfg.mode
 		if c.standardMissing && mode == "standard" {
-			mode, rows = "none", []studio.LoopRouteRow{}
+			rows = []studio.LoopRouteRow{}
 		}
 		can := []string{"set_send_allowance", "set_timing_reserve"}
 		switch mode {

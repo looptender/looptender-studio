@@ -47,6 +47,7 @@ func TestStandardRoutesHeaderHasOneTruthfulState(t *testing.T) {
 		{"written but empty", "ok", true, nil, "Empty", "Linked to account order · nothing to order yet"},
 		{"configured and linked", "ok", true, route, "Configured", "Linked to account order"},
 		{"configured, not linked", "ok", false, route, "Configured", ""},
+		{"unreadable and linked", "unreadable", true, nil, "Unreadable", "Linked to account order"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var doc RoutesDoc
@@ -83,5 +84,38 @@ func TestAtLimitLineOnLoopsAndAccounts(t *testing.T) {
 		if (c.Key == "k-a") != (c.AtLimit != nil) {
 			t.Fatalf("the loop directory must carry exactly the loops' lines: %+v", c)
 		}
+	}
+}
+
+func TestAccountLoopsCellCarriesAtLimitNote(t *testing.T) {
+	snap := Snapshot{
+		Loops: []Loop{
+			{Key: "k-a", Name: "Example A", InternalName: "example-a", AtLimit: &AtLimit{Kind: "holds", Why: "new_thread_cap", Text: "holds for you · new-thread cap used"}},
+		},
+		Accounts: AccountsPart{Items: []Account{
+			{ID: "acct-a", Label: "example-a-account", Provider: "codex", Loops: []string{"example-a"}},
+			{ID: "acct-b", Label: "example-b-account", Provider: "codex", Loops: []string{"example-a"}, Warning: "Sign-in expired."},
+		}},
+	}
+	b := buildBoard(snap, testNow, "")
+	if n := b.Accounts[0].Loops.Note; n == nil || n.Text != "At a limit: Example A: holds for you · new-thread cap used" {
+		t.Fatalf("loops note = %+v", n)
+	}
+	if n := b.Accounts[1].Loops.Note; n != nil && n.Text == "At a limit: Example A: holds for you · new-thread cap used" {
+		t.Fatalf("a warning must keep its own note: %+v", n)
+	}
+	if v := buildAtLimit(snap.Loops[0].AtLimit, &noteSet{}); v == nil || v.Class != "attn" || v.Note != nil {
+		t.Fatalf("holds line = %+v", v)
+	}
+}
+
+func TestRouteCardAtLimitWithoutDetailHasNoNote(t *testing.T) {
+	var doc RoutesDoc
+	doc.SchemaVersion = SchemaVersion
+	doc.Loops = []LoopRoutes{{Key: "k-a"}}
+	v := buildRoutesFromDoc(doc)
+	arrangeRouteLoops(v, LoopDirectory{Loops: []LoopChoice{{Key: "k-a", Title: "Example A", AtLimit: &AtLimit{Kind: "waits", Text: "waits for reset · no other route"}}}})
+	if len(v.Loops) != 1 || v.Loops[0].AtLimit == nil || v.Loops[0].AtLimit.Note != nil {
+		t.Fatalf("route card = %+v", v.Loops)
 	}
 }

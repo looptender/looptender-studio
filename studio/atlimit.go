@@ -12,6 +12,7 @@ type AtLimitView struct {
 var atLimitClasses = map[string]string{
 	"next":    "good",
 	"waits":   "limit",
+	"holds":   "attn",
 	"held":    "attn",
 	"stopped": "muted",
 }
@@ -61,7 +62,7 @@ func routeOrderLoops(a AccountsPart, notes *noteSet) (string, *Note) {
 	if n == 0 {
 		return "no loop follows it", notes.note("No loop follows the default route order, so linking changes no loop's routes. A loop follows it with Follow default order… on its page.")
 	}
-	return followCount(n), notes.note("Loops that follow the default route order use it at their next check. Other loops keep their own list or have none.")
+	return followCount(n), notes.note("Loops that follow the default route order use it at their next check. Other loops keep their own list or have none. Counts live loops; archived and inactive loops are left out.")
 }
 
 func switchingCovers(a AccountsPart, notes *noteSet) (string, *Note) {
@@ -74,7 +75,7 @@ func switchingCovers(a AccountsPart, notes *noteSet) (string, *Note) {
 		covers += " · " + plural(*sw.Accounts, "account")
 	}
 	var others []string
-	seen := map[string]bool{sw.Provider: true}
+	seen := map[string]bool{sw.Provider: true, sw.ProviderName: true}
 	for _, it := range a.Items {
 		name := firstNonEmpty(it.ProviderName, it.Provider)
 		if it.Provider == "" || seen[it.Provider] || seen[name] {

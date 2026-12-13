@@ -103,7 +103,10 @@ func arrangeRouteLoops(v *RoutesView, d LoopDirectory) {
 		}
 		lv.Name, lv.Title, lv.InternalName, lv.Detail, lv.Group = c.CardTitle(), c.Title, c.Name, c.Detail, c.Group
 		if c.AtLimit != nil && c.AtLimit.Text != "" {
-			lv.AtLimit = &AtLimitView{Kind: c.AtLimit.Kind, Text: c.AtLimit.Text, Class: firstNonEmpty(atLimitClasses[c.AtLimit.Kind], "muted"), Note: &Note{ID: "route-at-limit-" + c.Key, Text: c.AtLimit.Detail}}
+			lv.AtLimit = &AtLimitView{Kind: c.AtLimit.Kind, Text: c.AtLimit.Text, Class: firstNonEmpty(atLimitClasses[c.AtLimit.Kind], "muted")}
+			if c.AtLimit.Detail != "" {
+				lv.AtLimit.Note = &Note{ID: "route-at-limit-" + c.Key, Text: c.AtLimit.Detail}
+			}
 		}
 		out = append(out, lv)
 	}
