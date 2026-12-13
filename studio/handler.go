@@ -145,6 +145,7 @@ type Page struct {
 	Routes    *RoutesView
 	NeedsYou  int
 	NeedsHref string
+	WorkBadge int
 	DueNow    int
 }
 
@@ -245,6 +246,7 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 		p.NeedsHref = "#h-loops"
 		if snap.Work != nil {
 			p.NeedsHref = "work?filter=needs"
+			p.WorkBadge = p.NeedsYou
 		}
 	}
 	if req.view == "work" {

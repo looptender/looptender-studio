@@ -666,6 +666,22 @@ test("resume goes through review and confirm, and the page updates live", async 
   expect(await page.evaluate(() => window.sameDocument)).toBe(true);
 });
 
+test("the Work badge and Needs you link follow live updates on one count", async ({ page, request }) => {
+  await open(page, request, "work");
+  await page.evaluate(() => {
+    window.sameDocument = true;
+  });
+  const badge = page.locator('[data-badge="work"]');
+  await expect(badge.locator("[data-badge-count]")).toHaveText("5");
+  await request.post("/fixture/approvals?state=pending");
+  await expect(badge.locator("[data-badge-count]")).toHaveText("7");
+  await expect(page.locator(".filters a", { hasText: "Needs you" })).toContainText("7");
+  await request.post("/fixture/empty");
+  await expect(badge).toBeHidden();
+  await expect(page.locator('[data-badge="needs"]')).toHaveCount(0);
+  expect(await page.evaluate(() => window.sameDocument)).toBe(true);
+});
+
 test("pause from the loop detail goes through review", async ({ page, request }) => {
   await open(page, request, "?loop=k-api");
   await page.locator('.loop-detail button[data-action="pause"]').click();

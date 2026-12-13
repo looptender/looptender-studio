@@ -857,3 +857,41 @@ func TestPersonMovesShowCoresCountAndOfferRenewOnlyWhenNeeded(t *testing.T) {
 		}
 	}
 }
+
+func TestOverviewTellsSameNamedLanesApartAndLinksEachToItsOwnRow(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	snap := Snapshot{SchemaVersion: 2, ReadAt: now, Complete: true,
+		Accounts: AccountsPart{State: "available", Complete: true, Items: []Account{}},
+		Loops: []Loop{{Key: "k-api", Name: "Example API", State: "supervising", Phrase: "Supervising", Lanes: LanesPart{Availability: "available", Usage: "not_reported", Items: []Lane{
+			{Number: 1, State: "working", Phrase: "Working", Title: "docs page"},
+			{Number: 2, State: "working", Phrase: "Working", Title: "docs page"},
+			{Number: 3, State: "working", Phrase: "Working"},
+			{Number: 5, State: "working", Phrase: "Working", Title: "Lane 3"},
+		}}}},
+		Work: &WorkPart{Availability: "available", Usage: "not_reported", PullRequests: "not_reported", Items: []WorkItem{{
+			Loop: "k-api",
+			Lanes: []WorkLane{
+				{ID: "docs-page", Kind: "native", Name: "docs page", Harness: "codex", State: "working", Phrase: "Working"},
+				{ID: "bb-1", Kind: "bb", Name: "#1 docs page", Harness: "bb", State: "working", Phrase: "Working"},
+				{ID: "bb-2", Kind: "bb", Name: "docs page", Harness: "bb", State: "working", Phrase: "Working"},
+				{ID: "bb-3", Kind: "bb", Name: "Lane 3", Harness: "bb", State: "working", Phrase: "Working"},
+				{ID: "bb-5", Kind: "bb", Name: "Lane 3", Harness: "bb", State: "working", Phrase: "Working"},
+			},
+		}}},
+	}
+	items := buildBoard(snap, now, "").Loops[0].Items
+	want := []struct{ href, number string }{
+		{"work?lane=bb-1&loop=k-api", "number 1"},
+		{"work?lane=bb-2&loop=k-api", "number 2"},
+		{"work?lane=bb-3&loop=k-api", "number 3"},
+		{"work?lane=bb-5&loop=k-api", "number 5"},
+	}
+	if len(items) != len(want) {
+		t.Fatalf("items = %+v", items)
+	}
+	for i, w := range want {
+		if items[i].Href != w.href || !strings.HasPrefix(items[i].Context, w.number) {
+			t.Errorf("lane %d = %+v, want link %s and %q first", i, items[i], w.href, w.number)
+		}
+	}
+}

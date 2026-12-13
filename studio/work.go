@@ -75,26 +75,28 @@ type FilterView struct {
 }
 
 type WorkCoordinatorRow struct {
-	Needs    bool
-	Key      string
-	Name     string
-	Tip      string
-	Href     string
-	Sub      string
-	State    Cell
-	Route    []string
-	Usage    Cell
-	Last     Cell
-	Quiet    bool
-	Selected bool
-	HoldNote *HoldNote
-	Lanes    []WorkLaneRow
-	Omitted  int
+	Needs     bool
+	Approvals int
+	Key       string
+	Name      string
+	Tip       string
+	Href      string
+	Sub       string
+	State     Cell
+	Route     []string
+	Usage     Cell
+	Last      Cell
+	Quiet     bool
+	Selected  bool
+	HoldNote  *HoldNote
+	Lanes     []WorkLaneRow
+	Omitted   int
 }
 
 type WorkLaneRow struct {
 	ID       string
 	Name     string
+	Sub      string
 	Href     string
 	State    Cell
 	Report   Cell
@@ -444,11 +446,15 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 		row := coordinatorRow(l, it, q, now)
 		row.HoldNote = holdNotes[l.Key]
 		row.Needs = needs.loop(l)
+		row.Approvals = needs.approvals[l.Key]
+		subs := laneSubs(it.Lanes, now)
 		for _, ln := range it.Lanes {
 			if !laneMatches(q.filter, l, ln) {
 				continue
 			}
-			row.Lanes = append(row.Lanes, laneRow(l.Key, ln, q, now))
+			lr := laneRow(l.Key, ln, q, now)
+			lr.Sub = subs[ln.ID]
+			row.Lanes = append(row.Lanes, lr)
 		}
 		row.Omitted = it.Omitted
 		if len(row.Lanes) == 0 && !loopMatches(q.filter, l, needs) {
@@ -766,4 +772,43 @@ func reportView(ctx context.Context, wb WorkBackend, loop, lane, close string) *
 		r.Meta += " · first " + strconv.Itoa(len(rep.Text)) + " bytes shown"
 	}
 	return r
+}
+
+func laneNameKey(name string) string {
+	return strings.Join(strings.Fields(strings.ToLower(strings.NewReplacer("-", " ", "_", " ").Replace(name))), " ")
+}
+
+func laneSubs(lanes []WorkLane, now time.Time) map[string]string {
+	byName := map[string][]WorkLane{}
+	for _, l := range lanes {
+		byName[laneNameKey(l.Name)] = append(byName[laneNameKey(l.Name)], l)
+	}
+	out := map[string]string{}
+	for _, same := range byName {
+		if len(same) < 2 {
+			continue
+		}
+		harnesses := map[string]int{}
+		for _, l := range same {
+			harnesses[laneHarness(l)]++
+		}
+		for _, l := range same {
+			sub := laneHarness(l)
+			if harnesses[sub] > 1 {
+				sub += " · " + laneTellApart(l, now)
+			}
+			out[l.ID] = sub
+		}
+	}
+	return out
+}
+
+func laneTellApart(l WorkLane, now time.Time) string {
+	if n, ok := strings.CutPrefix(l.ID, "bb-"); ok && l.Kind == "bb" {
+		return "number " + n
+	}
+	if l.StartedAt != nil {
+		return "started " + age(now, *l.StartedAt) + " ago"
+	}
+	return l.ID
 }

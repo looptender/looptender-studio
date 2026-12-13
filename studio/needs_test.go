@@ -3,8 +3,10 @@ package studio_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/looptender/looptender-studio/studio"
@@ -78,7 +80,41 @@ func TestNeedsYouIsOneCountEverywhere(t *testing.T) {
 				}
 			}
 		})}, 7, true},
+		{"an approval for an archived loop", brokenBackend{snapshot: snapshotWith(t, withApprovals(), func(s map[string]any) {
+			for _, n := range s["needsYou"].([]any) {
+				need := n.(map[string]any)
+				if need["kind"] == "handoff_approval" && need["key"] == "k-api" {
+					need["key"] = "k-2025"
+				}
+			}
+		})}, 7, true},
+		{"two approvals for one unlisted key", brokenBackend{snapshot: snapshotWith(t, withApprovals(), func(s map[string]any) {
+			needs := s["needsYou"].([]any)
+			for _, n := range needs {
+				need := n.(map[string]any)
+				if need["kind"] == "handoff_approval" && need["key"] == "k-api" {
+					need["key"] = "k-gone"
+					second := map[string]any{}
+					for k, v := range need {
+						second[k] = v
+					}
+					second["approvalId"] = "ap-second"
+					s["needsYou"] = append(needs, second)
+					break
+				}
+			}
+		})}, 8, true},
 		{"no loops", empty, 0, true},
+		{"unreadable core", brokenBackend{err: errors.New("core unreadable")}, 0, false},
+		{"older core with an archived loop marked", brokenBackend{snapshot: snapshotWith(t, fixturecore.New(nil), func(s map[string]any) {
+			delete(s, "work")
+			for _, l := range s["loops"].([]any) {
+				loop := l.(map[string]any)
+				if loop["archived"] == true {
+					loop["needsYou"] = true
+				}
+			}
+		})}, 2, false},
 		{"older core with no work part", brokenBackend{snapshot: snapshotWith(t, fixturecore.New(nil), func(s map[string]any) { delete(s, "work") })}, 2, false},
 	}
 	for _, tc := range cases {
@@ -102,8 +138,12 @@ func TestNeedsYouIsOneCountEverywhere(t *testing.T) {
 				if m == nil {
 					t.Fatalf("%s has no Work badge", page)
 				}
-				if n, _ := strconv.Atoi(m[2]); n != tc.want || (m[1] != "") != (tc.want == 0) {
-					t.Errorf("%s: Work badge %s (hidden %q), want %d", page, m[2], m[1], tc.want)
+				wantBadge := tc.want
+				if !tc.listed {
+					wantBadge = 0
+				}
+				if n, _ := strconv.Atoi(m[2]); n != wantBadge || (m[1] != "") != (wantBadge == 0) {
+					t.Errorf("%s: Work badge %s (hidden %q), want %d", page, m[2], m[1], wantBadge)
 				}
 				if regexp.MustCompile(`data-badge="needs"`).MatchString(body) {
 					t.Errorf("%s has a second needs badge", page)
@@ -125,5 +165,67 @@ func TestNeedsYouIsOneCountEverywhere(t *testing.T) {
 				t.Errorf("Needs you lists %d items, want %d", rows, tc.want)
 			}
 		})
+	}
+}
+
+func TestWorkTellsSameNamedLanesApart(t *testing.T) {
+	raw := snapshotWith(t, fixturecore.New(nil), func(s map[string]any) {
+		for _, it := range s["work"].(map[string]any)["items"].([]any) {
+			item := it.(map[string]any)
+			if item["loop"] != "k-api" {
+				continue
+			}
+			lanes := item["lanes"].([]any)
+			for _, extra := range []map[string]any{
+				{"id": "bb-7", "kind": "bb", "name": "docs page", "harness": "bb", "state": "failed", "phrase": "Failed"},
+				{"id": "bb-8", "kind": "bb", "name": "docs page", "harness": "bb", "state": "working", "phrase": "Working"},
+				{"id": "bb-9", "kind": "bb", "name": "Lane 3", "harness": "bb", "state": "working", "phrase": "Working"},
+				{"id": "bb-3", "kind": "bb", "name": "Lane 3", "harness": "bb", "state": "working", "phrase": "Working"},
+			} {
+				lanes = append(lanes, extra)
+			}
+			item["lanes"] = lanes
+		}
+	})
+	body := get(t, studio.New(brokenBackend{snapshot: raw}), "/work").Body.String()
+	row := regexp.MustCompile(`<tr class="lane[^"]*" data-lane="([^"]*)">\s*<th scope="row" class="name"><span class="branch" aria-hidden="true"></span><a class="loop-link" href="[^"]*" data-nav[^>]*>([^<]*)</a>(?:<span class="sub coord-sub" data-lane-sub>([^<]*)</span>)?`)
+	seen := map[string]string{}
+	subs := map[string]string{}
+	for _, m := range row.FindAllStringSubmatch(body, -1) {
+		subs[m[1]] = m[3]
+		key := m[2] + "|" + m[3]
+		if other, dup := seen[key]; dup {
+			t.Errorf("lanes %s and %s read the same: %q", other, m[1], key)
+		}
+		seen[key] = m[1]
+	}
+	want := map[string]string{
+		"docs-page":  "Claude Code headless",
+		"bb-7":       "BB thread · number 7",
+		"bb-8":       "BB thread · number 8",
+		"bb-3":       "BB thread · number 3",
+		"bb-9":       "BB thread · number 9",
+		"flaky-test": "",
+	}
+	for id, sub := range want {
+		if got, ok := subs[id]; !ok || got != sub {
+			t.Errorf("lane %s detail = %q (listed %v), want %q", id, got, ok, sub)
+		}
+	}
+}
+
+func TestNeedsYouRowSaysAnApprovalIsWaiting(t *testing.T) {
+	c := fixturecore.New(nil)
+	c.SetApprovalsState("pending")
+	body := get(t, studio.New(c), "/work?filter=needs").Body.String()
+	for _, row := range strings.Split(body, `<tr class="loop coord`)[1:] {
+		end := strings.Index(row, "</tr>")
+		row = row[:end]
+		if strings.Contains(row, "data-needs") && !strings.Contains(row, `data-row-note`) && !strings.Contains(row, `data-row-approval`) && !strings.Contains(row, `Waiting for you`) {
+			t.Errorf("a row counted under Needs you does not say why: %.120s", row)
+		}
+	}
+	if !regexp.MustCompile(`data-key="k-api" data-needs>[\s\S]*?data-row-approval>Approval waiting</span>`).MatchString(body) {
+		t.Error("Example API's row does not say an approval is waiting")
 	}
 }
