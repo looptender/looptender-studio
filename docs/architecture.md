@@ -23,7 +23,8 @@ Studio never handles authentication, cookies or the listener. A request for `/s/
 | `/memory` | Memory; `?q=` searches, `?record=<id>` shows a record, `?shared=1` shows the shared rules and `&rule=<n>` one rule |
 | `/board?view=…&loop=…` | a view's live content alone, for a refresh or an in-page move to a loop's detail; `&account=<id>` keeps Accounts' marked row |
 | `/events?view=…&loop=…` | `event: board` frames with freshly rendered content: once at connect, after each snapshot from `Subscribe`, and every 15 seconds so ages stay current; `: keep-alive` every 25 seconds; `retry: 5000`. For Memory a frame carries only the counts the sidebar shows. |
-| `/assets/…` | `tokens.css`, `studio.css`, `studio.js` |
+| `/assets/…` | `tokens.css`, `studio.css`, `studio.js`; the site's icons `favicon.svg`, `favicon.ico` (16 and 32 px) and `apple-touch-icon.png` (180 px), with their own content types and a one-day cache |
+| `/favicon.ico` | the same `favicon.ico`, for a browser that asks the mount for it directly |
 
 Every other method than `GET` and `HEAD` is answered with `405`. Studio serves nothing that changes anything. The Memory search is a `GET` form, so the content security policy allows `form-action 'self'`.
 

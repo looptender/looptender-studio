@@ -94,6 +94,69 @@ func TestAssetsAreEmbedded(t *testing.T) {
 	}
 }
 
+func TestIconsAreServedWithTheirTypesAndACache(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	for path, want := range map[string]struct {
+		kind  string
+		magic string
+	}{
+		"/assets/favicon.svg":          {"image/svg+xml", "<svg"},
+		"/assets/favicon.ico":          {"image/x-icon", "\x00\x00\x01\x00"},
+		"/favicon.ico":                 {"image/x-icon", "\x00\x00\x01\x00"},
+		"/assets/apple-touch-icon.png": {"image/png", "\x89PNG"},
+	} {
+		rec := get(t, h, path)
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: status %d", path, rec.Code)
+			continue
+		}
+		if got := rec.Header().Get("Content-Type"); got != want.kind {
+			t.Errorf("%s: content type %q, want %q", path, got, want.kind)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "public, max-age=86400" {
+			t.Errorf("%s: cache control %q", path, got)
+		}
+		if !strings.HasPrefix(rec.Body.String(), want.magic) {
+			t.Errorf("%s: body does not start with %q", path, want.magic)
+		}
+		if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: lacks nosniff", path)
+		}
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, "/favicon.ico", nil))
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/x-icon" {
+		t.Errorf("HEAD /favicon.ico: %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	for _, path := range []string{"/favicon.svg", "/assets/favicon.gif", "/apple-touch-icon.png"} {
+		if rec := get(t, h, path); rec.Code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", path, rec.Code)
+		}
+	}
+}
+
+func TestEveryPageLinksTheIcons(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	links := []string{
+		`<link rel="icon" href="assets/favicon.ico" sizes="32x32">`,
+		`<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">`,
+		`<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">`,
+	}
+	for _, path := range []string{"/", "/work", "/accounts", "/routes", "/memory", "/skills", "/schedules", "/settings"} {
+		rec := get(t, h, path)
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: status %d", path, rec.Code)
+			continue
+		}
+		head, _, _ := strings.Cut(rec.Body.String(), "</head>")
+		for _, link := range links {
+			if !strings.Contains(head, link) {
+				t.Errorf("%s: head lacks %s", path, link)
+			}
+		}
+	}
+}
+
 type brokenBackend struct {
 	studio.Backend
 	snapshot json.RawMessage
