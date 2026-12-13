@@ -662,6 +662,20 @@ test("usage changes arrive over the live stream", async ({ page, request }) => {
   await expect(accountCell(page, "claude-a", 0).locator(".win-value")).toHaveText("69%");
 });
 
+test("an expanded hold note stays open with focus through a live refresh", async ({ page, request }) => {
+  await open(page, request, "work?loop=k-site");
+  const toggle = page.locator("#hold-note-more-k-site-toggle");
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#hold-note-more-k-site")).toHaveJSProperty("open", true);
+  await page.locator("[data-hold-note]").evaluate((el) => { el.dataset.beforeRefresh = "1"; });
+  await request.post("/fixture/advance");
+  await expect(page.locator("[data-hold-note][data-before-refresh]")).toHaveCount(0);
+  await expect(page.locator("[data-hold-note]")).toHaveCount(1);
+  await expect(page.locator("#hold-note-more-k-site")).toHaveJSProperty("open", true);
+  await expect(toggle).toBeFocused();
+});
+
 test("primary actions are brand blue in both schemes", async ({ page, request }) => {
   const resume = page.locator('.loop-detail button[data-action="resume"]');
   await page.emulateMedia({ colorScheme: "light" });

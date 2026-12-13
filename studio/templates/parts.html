@@ -133,8 +133,8 @@
 
 {{define "hold-note"}}{{with .HoldNote}}<section class="hold-note{{if .Withheld}} withheld{{end}}" data-hold-note aria-label="Note left with the hold">
 <p class="hold-note-head"><span class="hold-note-label">Note</span>{{with $.NoteAge}}<span class="age">{{.}} ago</span>{{end}}</p>
-{{if .Withheld}}<p class="hold-note-text" data-hold-note-withheld>Note withheld</p>{{else}}<p class="hold-note-text{{if .Long}} clamped{{end}}">{{.Text}}</p>
-{{if .Long}}<details class="hold-note-more"><summary><span class="more-open">Show all</span><span class="more-close">Show less</span></summary></details>{{end}}{{end}}
+{{if .Withheld}}<p class="hold-note-text" data-hold-note-withheld>Note withheld <span class="hold-note-why">· shown only in Studio on the loop's own device, or with looptender status there</span></p>{{else}}<p class="hold-note-text{{if .Long}} clamped{{end}}" dir="auto">{{.Text}}</p>
+{{if .Long}}<details class="hold-note-more" id="hold-note-more-{{$.Key}}"><summary id="hold-note-more-{{$.Key}}-toggle"><span class="more-open">Show all</span><span class="more-close">Show less</span></summary></details>{{end}}{{end}}
 </section>{{end}}{{end}}
 
 {{define "loop-actions"}}{{if or .Actions .IgnoreAction}}

@@ -1175,6 +1175,11 @@ td.limit,
   color: var(--fg);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+
+.hold-note-why {
+  font-style: normal;
 }
 
 .hold-note-text.clamped {
@@ -1248,6 +1253,7 @@ td.limit,
   color: var(--muted);
   white-space: normal;
   overflow-wrap: anywhere;
+  unicode-bidi: isolate;
 }
 
 .work-table .row-note.withheld {
