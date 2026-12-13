@@ -14,8 +14,8 @@
 {{if $m.Error}}<p class="error-line" role="alert">Can't read memory. <span class="sub">{{$m.Error}}</span></p>{{end}}
 {{if or (gt (len $m.Stores) 1) $m.SharedOn}}
 <nav class="mem-stores" aria-label="Memory stores">
-{{if $m.SharedOn}}<a class="mem-store mem-shared{{if $m.Shared}} active{{end}}" href="{{$m.SharedHref}}"{{if $m.Shared}} aria-current="page"{{end}} title="Rules for every project · read-only">Shared</a>{{end}}
 {{range $m.Stores}}<a class="mem-store{{if .Selected}} active{{end}}" href="{{.Href}}"{{if .Selected}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+{{if $m.SharedOn}}<a class="mem-store mem-shared{{if $m.Shared}} active{{end}}" href="{{$m.SharedHref}}"{{if $m.Shared}} aria-current="page"{{end}} title="Rules for every project · read-only">Shared rules</a>{{end}}
 </nav>
 {{end}}
 {{if $m.Shared}}
@@ -55,7 +55,7 @@
 {{with $m.Imports}}
 <section aria-labelledby="h-imports" data-imports-root data-project="{{.Project}}" data-import-reviewed="{{.Reviewed}}">
 <div class="section-head"><h2 id="h-imports">Imported, to review <span class="count-badge{{if .ToReview}} attn{{end}}">{{.ToReview}}</span></h2><span class="hint-line">cortex import · accept and reject ask you to confirm</span></div>
-<p class="calm-line" role="status" aria-live="polite" data-import-said></p>
+<p class="calm-line import-said" role="status" aria-live="polite" data-import-said></p>
 {{if .Error}}<p class="error-line" role="alert">Can't read imports. <span class="sub">{{.Error}}</span></p>{{end}}
 {{range .Notices}}<p class="calm-line" data-import-notice>{{.}}</p>{{end}}
 {{if .Items}}

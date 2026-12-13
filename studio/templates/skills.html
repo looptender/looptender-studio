@@ -9,7 +9,7 @@
 {{if $s.Incomplete}}
 <div class="partial-banner" role="status">
 <span class="partial-icon">{{template "icon" "warn"}}</span>
-<div class="partial-body"><span class="partial-title">Partial Read</span><span class="partial-desc">{{if $s.Unread}}Not read: {{range $i, $f := $s.Unread}}{{if $i}} · {{end}}<span class="mono nowrap">{{$f}}</span>{{end}}. {{end}}Counts cover the folders that were read.</span></div>
+<div class="partial-body"><span class="partial-title">Partial read</span><span class="partial-desc">{{if $s.Unread}}Not read: {{range $i, $f := $s.Unread}}{{if $i}} · {{end}}<span class="mono nowrap">{{$f}}</span>{{end}}. {{end}}Counts cover the folders that were read.</span></div>
 </div>
 {{end}}
 {{if $s.Harnesses}}
@@ -49,7 +49,7 @@
 <span class="skill-head"><span class="skill-name{{if .Unnamed}} muted{{end}}">{{.Name}}</span>{{with .RouteMark}}{{if .Value}}<span class="chip {{.Class}}">{{.Value}}</span>{{end}}{{end}}{{range .Tags}}<span class="chip {{.Class}}">{{.Value}}</span>{{end}}</span>
 </span>
 {{if .Description}}<span class="skill-desc">{{.Description}}</span>{{end}}
-<span class="skill-where mono">{{range $i, $w := .Where}}{{if $i}} · {{end}}<span class="nowrap">{{$w}}</span>{{end}}</span>
+<span class="skill-where mono">{{range $i, $w := .Where}}{{if $i}} {{end}}<span class="nowrap">{{if $i}}· {{end}}{{$w}}</span>{{end}}</span>
 </a>
 </li>
 {{end}}

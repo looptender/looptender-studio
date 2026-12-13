@@ -209,7 +209,6 @@ func buildRoutesFromDoc(doc RoutesDoc) *RoutesView {
 			lv.ModeClass = "good"
 		case "own":
 			lv.ModeLabel = "Own route list"
-			lv.ModeClass = "attn"
 		default:
 			lv.ModeLabel = "No fallbacks"
 			lv.ModeClass = "muted"

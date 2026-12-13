@@ -298,6 +298,9 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *
 		if err == nil {
 			v.SharedOn = true
 			v.SharedHref = sharedHref(v.Project, 0)
+			if len(v.Stores) == 0 && v.Store != "" {
+				v.Stores = []StoreTabView{{Slug: v.Project, Name: v.Store, Href: memoryHref(v.Project, "", ""), Selected: true}}
+			}
 		}
 		if q.shared {
 			if err != nil {

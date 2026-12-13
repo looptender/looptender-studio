@@ -36,7 +36,7 @@ func WithLiveFiles(files fs.FS) Option {
 }
 
 func parseTemplates(files fs.FS) (*template.Template, error) {
-	return template.New("").Funcs(template.FuncMap{"dict": dict}).ParseFS(files, "templates/*.html")
+	return template.New("").Funcs(template.FuncMap{"dict": dict, "dotparts": dotParts, "about": about, "quietNote": quietNote}).ParseFS(files, "templates/*.html")
 }
 
 type handler struct {
@@ -181,6 +181,32 @@ func requestFor(view string, r *http.Request) pageRequest {
 		req.skills = parseSkillsQuery(q)
 	}
 	return req
+}
+
+func about(subject, of any) string {
+	sub := strings.ToLower(fmt.Sprint(subject))
+	name := ""
+	if of != nil {
+		name = fmt.Sprint(of)
+	}
+	if name == "" {
+		return sub
+	}
+	return sub + " for " + name
+}
+
+func quietNote(after string) string {
+	if after == "" {
+		return ""
+	}
+	return " Dimmed: nothing for " + after + ", or never active and not live."
+}
+
+func dotParts(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, " · ")
 }
 
 func dict(pairs ...any) (map[string]any, error) {
