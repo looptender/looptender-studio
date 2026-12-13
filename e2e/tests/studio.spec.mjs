@@ -72,9 +72,10 @@ test("overview shows needs, a usage strip for every account and the loops table"
   await expect(page.locator("table.loops").first().locator("thead th")).toHaveText([
     "Loop", "State", "Route", "Lanes", "Burn", "Checked",
   ]);
-  await expect(page.locator('tr.loop[data-key="k-docs"] td.route .nowrap')).toHaveText([
-    "claude-a", "· claude-sonnet-5-5",
+  await expect(page.locator('tr.loop[data-key="k-docs"] td.route .part')).toHaveText([
+    "claude-a", "claude-sonnet-5-5",
   ]);
+  await expect(page.locator('tr.loop[data-key="k-docs"] td.route')).toHaveText("claude-a · claude-sonnet-5-5");
   await expect(page.locator('tr.loop[data-key="k-site"] .cadence i.gate')).toHaveCount(2);
   await expect(page.locator('tr.loop[data-key="k-batch"] .cadence i.lim')).toHaveCount(1);
   await expect(page.locator('tr.loop[data-key="k-batch"] .cadence')).toHaveAttribute("title", "Current state, not check history");

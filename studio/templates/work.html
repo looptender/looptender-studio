@@ -24,9 +24,9 @@
 {{if .Label}}<tr class="group-head"><th scope="colgroup" colspan="7">{{.Label}} <b>{{.Count}}</b></th></tr>{{end}}
 {{range .Rows}}
 <tr class="loop coord{{if .Selected}} selected{{end}}{{if .Quiet}} quiet{{end}}" data-key="{{.Key}}">
-<th scope="row" class="name"><a class="loop-link" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}{{with .Tip}} title="{{.}}"{{end}}>{{template "parts" (dotparts .Name)}}</a>{{if .Sub}}<span class="sub coord-sub">{{template "parts" (dotparts .Sub)}}</span>{{end}}</th>
+<th scope="row" class="name"><a class="loop-link" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}{{with .Tip}} title="{{.}}"{{end}}>{{template "name-parts" (dotparts .Name)}}</a>{{if .Sub}}<span class="sub coord-sub">{{template "parts" (dotparts .Sub)}}</span>{{end}}</th>
 <td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span>{{with .HoldNote}}<span class="row-note{{if .Withheld}} withheld{{end}}" data-row-note{{if not .Withheld}} dir="auto"{{end}}>{{if .Withheld}}Note withheld{{else}}{{.Text}}{{end}}</span>{{end}}</td>
-<td class="route wide" data-label="Route">{{template "parts" .Route}}</td>
+<td class="route wide" data-label="Route">{{template "stacked-parts" .Route}}</td>
 <td class="wide"></td>
 <td class="wide"></td>
 <td class="wide {{.Usage.Class}}" data-label="Usage">{{.Usage.Value}}</td>

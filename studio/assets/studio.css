@@ -1059,6 +1059,20 @@ table.accounts tbody th[tabindex="-1"]:focus-visible {
   font-weight: 400;
 }
 
+td.route .part {
+  display: block;
+  white-space: nowrap;
+}
+
+td.route .part + .part {
+  color: var(--muted);
+}
+
+.name-part {
+  color: var(--muted);
+  font-weight: 500;
+}
+
 .branch {
   display: inline-block;
   width: 9px;
@@ -1167,12 +1181,12 @@ td.limit,
 }
 
 .win-cell {
-  display: inline-grid;
+  display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
   column-gap: 8px;
   row-gap: 3px;
-  width: 7.5rem;
+  min-width: 5rem;
   font: 400 12px/1.4 var(--mono);
   text-align: left;
 }

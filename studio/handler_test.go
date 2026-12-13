@@ -33,7 +33,7 @@ func TestPageShowsTheFixtureFleet(t *testing.T) {
 		t.Fatalf("status %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{`Example-site</span> <span class="nowrap">· Coordinator`, `href="work?filter=needs"`, "claude-a", "9%/h", "antigravity-a", "Grok Build", "No reading", "<summary>Retired 2</summary>", "near wake limit", "Ask is off", "Don't keep history"} {
+	for _, want := range []string{`Example-site<span class="visually-hidden"> ·</span> <span class="name-part">Coordinator</span>`, `href="work?filter=needs"`, "claude-a", "9%/h", "antigravity-a", "Grok Build", "No reading", "<summary>Retired 2</summary>", "near wake limit", "Ask is off", "Don't keep history"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}

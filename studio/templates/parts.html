@@ -4,6 +4,10 @@
 
 {{define "parts"}}{{range $i, $p := .}}{{if $i}} {{end}}<span class="nowrap">{{if $i}}· {{end}}{{$p}}</span>{{else}}—{{end}}{{end}}
 
+{{define "stacked-parts"}}{{range $i, $p := .}}{{if $i}}<span class="visually-hidden"> ·</span> {{end}}<span class="part">{{$p}}</span>{{else}}—{{end}}{{end}}
+
+{{define "name-parts"}}{{range $i, $p := .}}{{if $i}}<span class="visually-hidden"> ·</span> <span class="name-part">{{$p}}</span>{{else}}{{$p}}{{end}}{{end}}{{end}}
+
 {{define "col-note"}}<button type="button" class="note" popovertarget="{{.ID}}" aria-label="About {{.S}}" title="{{.Text}}"><span class="note-i" aria-hidden="true">i</span></button><span id="{{.ID}}" class="note-pop" popover>{{.Text}}</span>{{end}}
 
 {{define "cell"}}<td class="{{.C.Class}}" data-label="{{.L}}">{{.C.Value}}{{template "note-about" (dict "N" .C.Note "S" (about .L .R))}}</td>{{end}}
@@ -27,9 +31,9 @@
 <tbody>
 {{range .Loops}}
 <tr class="loop{{if .Selected}} selected{{end}}" data-key="{{.Key}}">
-<th scope="row" class="name"><a class="loop-link" href="?loop={{.Key}}" data-nav{{if .Selected}} aria-current="true"{{end}}{{with .Tip}} title="{{.}}"{{end}}>{{template "parts" (dotparts .Name)}}</a>{{with .Distinct}}<span class="sub name-sub">{{.}}</span>{{end}}</th>
+<th scope="row" class="name"><a class="loop-link" href="?loop={{.Key}}" data-nav{{if .Selected}} aria-current="true"{{end}}{{with .Tip}} title="{{.}}"{{end}}>{{template "name-parts" (dotparts .Name)}}</a>{{with .Distinct}}<span class="sub name-sub">{{.}}</span>{{end}}</th>
 <td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span>{{template "cadence" .Cadence}}</span></td>
-<td class="route" data-label="Route">{{template "parts" .Route}}</td>
+<td class="route" data-label="Route">{{template "stacked-parts" .Route}}</td>
 {{template "cell" (dict "C" .Lanes "L" "Lanes" "R" .Name)}}
 {{template "cell" (dict "C" .Burn "L" "Burn" "R" .Name)}}
 {{template "cell" (dict "C" .Checked "L" "Checked" "R" .Name)}}
