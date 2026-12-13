@@ -429,8 +429,10 @@ test("reviewing imported proposals by keyboard keeps focus on the next proposal"
   await page.keyboard.press("Enter");
   await expect(page.locator("#review-confirm")).toBeEnabled();
   await expect(page.locator("#review-cancel")).toBeFocused();
-  await expect(page.locator("#review-record")).toBeVisible();
-  await expect(page.locator("#review-record")).toContainText('"claim": "Ship the example release on Thursdays only"');
+  const record = page.locator("#review-lines .review-line-block");
+  await expect(record).toContainText('"claim": "Ship the example release on Thursdays only"');
+  await expect(record).toHaveCSS("white-space", "pre-wrap");
+  await expect(page.locator("#review-lines")).toContainText("decision-release-window.md (0123456789abcdef):");
   await page.locator("#review-confirm").focus();
   await page.keyboard.press("Enter");
   await expect(section.locator('[data-import-name="decision-release-window.md"]')).toHaveCount(0);
@@ -441,7 +443,7 @@ test("reviewing imported proposals by keyboard keeps focus on the next proposal"
   await expect(section.locator('[data-import-name="rule-changelog.md"] button[data-import-action="reject"]')).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("#review-confirm")).toBeEnabled();
-  await expect(page.locator("#review-record")).toBeHidden();
+  await expect(page.locator("#review-lines .review-line-block")).toHaveCount(0);
   await page.locator("#review-confirm").focus();
   await page.keyboard.press("Enter");
   await expect(section.locator('[data-import-name="rule-changelog.md"]')).toHaveCount(0);

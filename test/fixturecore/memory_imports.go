@@ -102,7 +102,7 @@ func (c *Core) PrepareMemoryImport(_ context.Context, _ string, body json.RawMes
 	if err != nil {
 		return nil, err
 	}
-	var title, confirm, record string
+	var title, confirm string
 	var lines [][]studio.TextPart
 	switch req.Action {
 	case "accept":
@@ -111,8 +111,11 @@ func (c *Core) PrepareMemoryImport(_ context.Context, _ string, body json.RawMes
 			return refused("refused", "This proposal is not waiting for review. Nothing was changed.", false)
 		}
 		title, confirm = "Accept into memory?", "Accept"
-		lines = [][]studio.TextPart{{{T: c.imports[i].Claim}}, {{T: "Writes " + req.Name + " into project memory and proposes one index line."}}}
-		record = fmt.Sprintf("```cortex-record\n{\n  \"kind\": %q,\n  \"claim\": %q\n}\n```\n", c.imports[i].Kind, c.imports[i].Claim)
+		lines = [][]studio.TextPart{
+			{{T: "Writes " + req.Name + " into project memory and proposes one index line."}},
+			{{T: req.Name + " (0123456789abcdef):"}},
+			{{T: fmt.Sprintf("```cortex-record\n{\n  \"kind\": %q,\n  \"claim\": %q\n}\n```", c.imports[i].Kind, c.imports[i].Claim)}},
+		}
 	case "reject":
 		title, confirm = "Reject this proposal?", "Reject"
 		lines = [][]studio.TextPart{{{T: "Keeps it in the import folder as rejected, so a later import does not propose it again unchanged."}}}
@@ -130,7 +133,7 @@ func (c *Core) PrepareMemoryImport(_ context.Context, _ string, body json.RawMes
 	token := fmt.Sprintf("import-form-%d", c.nextForm)
 	expires := c.now().UTC().Add(2 * time.Minute)
 	c.importForms[token] = pendingImport{req: req, expires: expires}
-	return reply(studio.ChangeReply{Preview: &studio.Preview{Action: req.Action, Key: req.Name + req.Loop, Title: title, Lines: lines, Record: record, Confirm: confirm, Form: token, ExpiresAt: expires}})
+	return reply(studio.ChangeReply{Preview: &studio.Preview{Action: req.Action, Key: req.Name + req.Loop, Title: title, Lines: lines, Confirm: confirm, Form: token, ExpiresAt: expires}})
 }
 
 func (c *Core) ConfirmMemoryImport(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {

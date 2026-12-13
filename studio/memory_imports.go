@@ -61,9 +61,9 @@ func buildImports(ctx context.Context, b Backend, project string) *ImportsView {
 			v.Notices = append(v.Notices, "Import "+r.RunID+" requested · waiting for the loop's next full wake.")
 		case "writing":
 			v.Requested = true
-			v.Notices = append(v.Notices, "Import "+r.RunID+" · Writing: the request was carried; proposals are due before the loop's next wake.")
+			v.Notices = append(v.Notices, "Import "+r.RunID+" writing · the conversation has until its next wake to finish.")
 		case "not_sent":
-			v.Notices = append(v.Notices, "Import "+r.RunID+" · Not sent: the loop moved to another conversation. Ask again from the conversation you want.")
+			v.Notices = append(v.Notices, "Import "+r.RunID+" not sent · the loop moved to another conversation. Ask again from the one you want.")
 		case "not_written":
 			v.Notices = append(v.Notices, "Import "+r.RunID+" not written · the request was carried but no proposals were finished. Ask again to retry.")
 		}

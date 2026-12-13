@@ -93,7 +93,7 @@ func TestImportedToReviewNamesWritingAndNotSentRuns(t *testing.T) {
 		Runs: []MemoryImportRun{{RunID: "20300104T090000Z", State: "writing"}, {RunID: "20300103T090000Z", State: "not_sent"}},
 	}
 	body := renderMemory(t, importsMemoryBackend{multiProjectMemoryBackend: base, doc: doc})
-	for _, want := range []string{"Import 20300104T090000Z · Writing:", "Import 20300103T090000Z · Not sent: the loop moved to another conversation"} {
+	for _, want := range []string{"Import 20300104T090000Z writing · the conversation has until its next wake to finish.", "Import 20300103T090000Z not sent · the loop moved to another conversation. Ask again from the one you want."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}
