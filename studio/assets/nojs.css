@@ -1,0 +1,26 @@
+@media (max-width: 760px) {
+  body {
+    padding-bottom: 136px;
+  }
+
+  .side-nav {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .side-nav li {
+    flex: 1 1 18%;
+    min-width: 0;
+  }
+
+  .side-nav a {
+    min-height: 52px;
+    padding: 4px 2px;
+  }
+
+  .side-nav .nav-label {
+    overflow: hidden;
+    max-width: 100%;
+    text-overflow: ellipsis;
+  }
+}

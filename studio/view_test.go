@@ -882,7 +882,7 @@ func TestScheduleCadenceIsSaidInWordsWhenItIsSimple(t *testing.T) {
 		}
 	}
 	iv := buildScheduleItemView(ScheduleItem{ID: "s", Trigger: ScheduleTrigger{Cron: "0 9 * * 1-5", Timezone: "UTC", Summary: "0 9 * * 1-5 (UTC)"}, Caps: ScheduleItemCaps{RunsLast24h: 1, MaxPerDay: 96}}, testNow)
-	if iv.TriggerSummary != "Weekdays 09:00 UTC" || iv.TriggerDetail != "0 9 * * 1-5 (UTC)" || iv.CapsText != "1 run today" {
+	if iv.TriggerSummary != "Weekdays 09:00 UTC" || iv.TriggerDetail != "0 9 * * 1-5 (UTC)" || iv.CapsText != "1 run" {
 		t.Errorf("schedule item = %q %q %q", iv.TriggerSummary, iv.TriggerDetail, iv.CapsText)
 	}
 }

@@ -10,6 +10,7 @@
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="stylesheet" href="assets/tokens.css">
 <link rel="stylesheet" href="assets/studio.css">
+<noscript><link rel="stylesheet" href="assets/nojs.css"></noscript>
 <script src="assets/studio.js" defer></script>
 </head>
 <body data-view="{{.View}}">
@@ -26,7 +27,7 @@
 <li><a href="accounts"{{if eq .View "accounts"}} aria-current="page"{{end}}>{{template "icon" "accounts"}}<span class="nav-label">Accounts</span></a></li>
 <li><a href="routes"{{if eq .View "routes"}} aria-current="page"{{end}}>{{template "icon" "routes"}}<span class="nav-label">Routes</span></a></li>
 <li><a href="memory"{{if eq .View "memory"}} aria-current="page"{{end}}>{{template "icon" "memory"}}<span class="nav-label">Memory</span><span class="badge attn" data-badge="due"{{if not .DueNow}} hidden{{end}}><span data-badge-count>{{.DueNow}}</span><span class="visually-hidden"> due</span></span></a></li>
-<li class="nav-more-item"><button type="button" class="nav-more" aria-expanded="false" aria-controls="side-nav-list"{{if or (eq .View "skills") (eq .View "schedules") (eq .View "settings")}} data-current{{end}}>{{template "icon" "more"}}<span class="nav-label">More</span></button></li>
+<li class="nav-more-item"><button type="button" class="nav-more" aria-expanded="false" aria-controls="side-nav-list"{{if or (eq .View "skills") (eq .View "schedules") (eq .View "settings")}} data-current aria-label="More, holds the current page"{{end}}>{{template "icon" "more"}}<span class="nav-label">More</span></button></li>
 <li class="nav-extra"><a href="skills"{{if eq .View "skills"}} aria-current="page"{{end}}>{{template "icon" "skills"}}<span class="nav-label">Skills</span></a></li>
 <li class="nav-extra"><a href="schedules"{{if eq .View "schedules"}} aria-current="page"{{end}}>{{template "icon" "schedules"}}<span class="nav-label">Schedules</span></a></li>
 <li class="nav-extra"><a href="settings"{{if eq .View "settings"}} aria-current="page"{{end}}>{{template "icon" "settings"}}<span class="nav-label">Settings</span></a></li>

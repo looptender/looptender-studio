@@ -466,7 +466,9 @@ test("turning switching on adds the default login's account to the router's set 
 
 test("a reading that is not updating is faded, aged, gives no verdict and says why", async ({ page, request }, testInfo) => {
   await open(page, request, "accounts");
-  await expect(page.locator(".page-sub")).toContainText("4 not live");
+  await expect(page.locator(".page-sub")).toContainText("3 live");
+  await expect(page.locator(".page-sub button.hint")).toHaveText(["2 not updating", "1 can't update", "1 unknown"]);
+  await expect(page.locator(".page-sub")).not.toContainText("not live");
   const frozen = page.locator('tr[data-account="claude-c"]');
   await expect(frozen).toHaveAttribute("data-stale", "");
   await expect(frozen.locator("[data-update-state]")).toContainText("not updating · program missing");
@@ -2711,7 +2713,7 @@ test("schedules lists owned schedules, respects redaction, and enables/disables 
   await expect(morning).toContainText("Morning digest");
   await expect(morning).toContainText("Weekdays 09:00 UTC");
   await expect(morning.getByText("Weekdays 09:00 UTC")).toHaveAttribute("title", "0 9 * * 1-5 (UTC)");
-  await expect(morning).toContainText("2 runs today");
+  await expect(morning.getByText("2 runs", { exact: true })).toBeVisible();
   await expect(morning).toContainText("Enabled");
   await expect(morning).toContainText("example-docs");
   await expect(morning).not.toContainText("~/work/example-app");
@@ -2771,6 +2773,7 @@ test("settings renders host notice, notification toggles, outbound channels, and
   await expect(page.locator("[data-host-facts]")).toContainText("7.2 load on 8 cores");
   await expect(page.locator("[data-host-facts]")).toContainText("18%");
   await expect(page.locator("[data-host-facts]")).toContainText("8.4 GB free of 500 GB");
+  await expect(page.locator("[data-host-facts]")).not.toContainText("memory free");
 
   await expect(page.locator("[data-notify-channels]")).toContainText("Telegram");
   await expect(page.locator("[data-notify-channels]")).toContainText("Webhook");
@@ -3700,4 +3703,129 @@ test("info buttons are named after what they explain", async ({ page, request })
   await expect(page.locator('tr[data-account="claude-a"] .win-name button').first()).toHaveAttribute("tabindex", "-1");
   await open(page, request);
   await expect(page.locator('tr.loop[data-key="k-api"] td[data-label="Burn"] .note')).toHaveAttribute("aria-label", "About burn for Example API · Coordinator");
+});
+
+test("the standard routes table shows every row control without scrolling at laptop widths", async ({ page, request }, testInfo) => {
+  test.skip(isPhone(testInfo), "laptop widths");
+  for (const width of [1024, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, request, "routes");
+    const table = page.locator("table.routes-table").first();
+    await expect(table.locator("tbody tr").first()).toBeVisible();
+    const report = await table.evaluate((el) => {
+      const box = el.closest(".scroll");
+      const b = box.getBoundingClientRect();
+      const clipped = [...el.querySelectorAll("tbody button, tbody input, tbody .chip")]
+        .filter((c) => c.getClientRects().length)
+        .filter((c) => {
+          const r = c.getBoundingClientRect();
+          return r.left < b.left - 0.5 || r.right > b.right + 0.5;
+        })
+        .map((c) => c.getAttribute("aria-label") || c.textContent.trim());
+      return { room: box.scrollWidth - box.clientWidth, clipped };
+    });
+    expect(report.room, `routes table scrolls at ${width}px`).toBeLessThanOrEqual(0);
+    expect(report.clipped, `clipped controls at ${width}px`).toEqual([]);
+  }
+});
+
+for (const width of [390, 1024]) {
+  test(`an open loop sheet keeps focus inside at ${width}px and hands it back to the link that opened it`, async ({ page, request }, testInfo) => {
+    test.skip(isPhone(testInfo) !== (width === 390), "one width per project");
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, request, "work");
+    const opener = page.locator('tr.loop[data-key="k-site"] a.loop-link');
+    const href = await opener.getAttribute("href");
+    await opener.click();
+    const sheet = page.locator(".loop-detail");
+    await expect(page.locator("#loop-title")).toBeFocused();
+    await expect(sheet).toHaveAttribute("role", "dialog");
+    await expect(sheet).toHaveAttribute("aria-modal", "true");
+    expect(await page.locator(".filters").evaluate((el) => Boolean(el.closest("[inert]")))).toBe(true);
+    for (let i = 0; i < 30; i += 1) {
+      await page.keyboard.press("Tab");
+      const inside = await page.evaluate(() => {
+        const a = document.activeElement;
+        return Boolean(a && (a.closest(".loop-detail") || a === document.body));
+      });
+      expect(inside, `Tab ${i + 1} stays in the sheet`).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(page.locator(`#board a[data-nav][href="${href}"]`).first()).toBeFocused();
+    expect(await page.locator(".filters").evaluate((el) => Boolean(el.closest("[inert]")))).toBe(false);
+  });
+}
+
+test("phones keep the column explanations as a short key under the table", async ({ page, request }, testInfo) => {
+  test.skip(!isPhone(testInfo), "the key is the phone layout");
+  await open(page, request, "accounts");
+  const key = page.locator(".phone-key");
+  await expect(key).toBeVisible();
+  await expect(key.locator("div")).toHaveText([
+    "BurnShare of a window used per hour.",
+    "Reserve0–50% of fresh windows kept for you.",
+    "No readingantigravity-a and Grok Build report no usage reading yet.",
+  ]);
+  await open(page, request, "work");
+  await expect(page.locator(".phone-key div")).toHaveText([
+    "UsageA dash means no reading.",
+    "DimmedNothing for 24h, or never active and not live.",
+  ]);
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(page.locator(".phone-key")).toBeHidden();
+});
+
+test("without JavaScript the phone tab bar wraps and every page stays on screen", async ({ browser }, testInfo) => {
+  test.skip(!isPhone(testInfo), "the tab bar is the phone layout");
+  const context = await browser.newContext({ ...testInfo.project.use, javaScriptEnabled: false });
+  const page = await context.newPage();
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: 760 });
+    await page.goto(studio + "accounts");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `page overflow at ${width}px`).toBeLessThanOrEqual(0);
+    await expect(page.locator(".nav-more")).toBeHidden();
+    for (const href of ["./", "work", "accounts", "routes", "memory", "skills", "schedules", "settings"]) {
+      await expect(page.locator(`.side-nav a[href="${href}"]`)).toBeInViewport({ ratio: 1 });
+    }
+  }
+  await context.close();
+});
+
+test("the icon sidebar names each page on hover and on focus", async ({ page, request }, testInfo) => {
+  test.skip(isPhone(testInfo), "the icon sidebar is 761 to 960 px");
+  await page.setViewportSize({ width: 860, height: 800 });
+  await open(page, request, "accounts");
+  const label = (href) => page.locator(`.side-nav a[href="${href}"] .nav-label`);
+  const shown = (loc) => loc.evaluate((el) => el.getBoundingClientRect().width > 20 && getComputedStyle(el).clipPath === "none");
+  expect(await shown(label("routes"))).toBe(false);
+  await page.locator('.side-nav a[href="routes"]').hover();
+  expect(await shown(label("routes"))).toBe(true);
+  await expect(label("routes")).toBeInViewport({ ratio: 1 });
+  await page.mouse.move(600, 400);
+  await page.locator('.side-nav a[href="memory"]').focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  expect(await shown(label("memory"))).toBe(true);
+});
+
+test("the More tab says it holds the current page, and the scroll fade is off in forced colours", async ({ page, request }, testInfo) => {
+  if (isPhone(testInfo)) {
+    await open(page, request, "schedules");
+    const more = page.locator(".nav-more");
+    await expect(more).toHaveAccessibleName("More, holds the current page");
+    const mark = await more.evaluate((el) => getComputedStyle(el, "::before").borderTopWidth);
+    expect(mark).toBe("3px");
+    await open(page, request, "accounts");
+    await expect(page.locator(".nav-more")).toHaveAccessibleName("More");
+    return;
+  }
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await open(page, request, "accounts");
+  const box = page.locator("table.accounts").locator("xpath=..");
+  await expect(box).toHaveAttribute("data-cue-end", "");
+  await expect(box).not.toHaveCSS("mask-image", "none");
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(box).toHaveCSS("mask-image", "none");
 });

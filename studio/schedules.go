@@ -118,7 +118,7 @@ func buildScheduleItemView(s ScheduleItem, now time.Time) ScheduleItemView {
 		TargetRoute:      s.Target.Route,
 		TargetWorkdir:    s.Target.Workdir,
 		TargetPromptFile: s.Target.PromptFile,
-		CapsText:         runsToday(s.Caps.RunsLast24h),
+		CapsText:         runCount(s.Caps.RunsLast24h),
 		AtDailyCap:       s.Caps.AtDailyCap,
 		RevisionChanged:  s.RevisionChanged,
 		CurrentRevision:  s.CurrentRevision,
@@ -198,11 +198,11 @@ func buildScheduleItemView(s ScheduleItem, now time.Time) ScheduleItemView {
 	return iv
 }
 
-func runsToday(n int) string {
+func runCount(n int) string {
 	if n == 1 {
-		return "1 run today"
+		return "1 run"
 	}
-	return strconv.Itoa(n) + " runs today"
+	return strconv.Itoa(n) + " runs"
 }
 
 var cronDays = map[string]string{

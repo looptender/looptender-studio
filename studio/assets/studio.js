@@ -149,6 +149,7 @@ function swapBoard(html, force = false) {
     if (again) again.focus();
   }
   askDecorateAccounts();
+  syncSheetModal();
 }
 
 function setupNavMore() {
@@ -183,8 +184,12 @@ function setupNavMore() {
 function syncScrollCue(box) {
   const room = box.scrollWidth - box.clientWidth;
   const scrollable = room > 1 && getComputedStyle(box).overflowX !== "visible";
-  box.toggleAttribute("data-cue-end", scrollable && box.scrollLeft < room - 1);
-  box.toggleAttribute("data-cue-start", scrollable && box.scrollLeft > 1);
+  const before = box.scrollLeft;
+  const after = room - before;
+  box.toggleAttribute("data-cue-end", scrollable && after > 1);
+  box.toggleAttribute("data-cue-start", scrollable && before > 1);
+  box.style.setProperty("--cue-end", `${Math.round(Math.min(72, Math.max(16, after)))}px`);
+  box.style.setProperty("--cue-start", `${Math.round(Math.min(72, Math.max(16, before)))}px`);
 }
 
 function syncScrollCues() {
@@ -315,6 +320,41 @@ function connect() {
   });
 }
 
+const sheetState = { opener: null, inert: [] };
+
+function sheetIsModal(layer) {
+  const scrim = layer?.querySelector(":scope > .scrim");
+  return Boolean(scrim) && getComputedStyle(scrim).display !== "none";
+}
+
+function syncSheetModal() {
+  for (const node of sheetState.inert) node.inert = false;
+  sheetState.inert = [];
+  const layer = document.querySelector(".loop-layer");
+  const sheet = layer?.querySelector(".loop-detail");
+  if (!sheet) return;
+  if (!sheetIsModal(layer)) {
+    sheet.removeAttribute("role");
+    sheet.removeAttribute("aria-modal");
+    return;
+  }
+  sheet.setAttribute("role", "dialog");
+  sheet.setAttribute("aria-modal", "true");
+  for (let node = layer; node && node !== document.body; node = node.parentElement) {
+    for (const sibling of node.parentElement.children) {
+      if (sibling === node || sibling.inert) continue;
+      if (sibling.matches("dialog, script, template, #toast")) continue;
+      sibling.inert = true;
+      sheetState.inert.push(sibling);
+    }
+  }
+}
+
+function setupSheetModal() {
+  syncSheetModal();
+  window.matchMedia("(min-width: 1180px)").addEventListener("change", syncSheetModal);
+}
+
 async function navigate(href, push) {
   const target = new URL(href, location.href);
   const closing = document.querySelector(".loop-detail")?.dataset.key;
@@ -336,9 +376,12 @@ async function navigate(href, push) {
     title.focus();
   } else if (view() !== "skills") {
     const key = closing;
-    const link = key
-      ? document.querySelector(`a.loop-link[href="?loop=${CSS.escape(key)}"]`)
+    const opener = key && sheetState.opener
+      ? document.querySelector(`#board a[data-nav][href="${CSS.escape(sheetState.opener)}"]`)
       : null;
+    const link = opener || (key
+      ? document.querySelector(`a.loop-link[href="?loop=${CSS.escape(key)}"]`)
+      : null);
     (link || document.getElementById("board")).focus();
   }
 }
@@ -1071,7 +1114,11 @@ function mountMovePicks() {
   }
   for (const handBack of document.querySelectorAll('#board .ld-actions-main [data-action="open_hand_back"]')) {
     for (const other of handBack.parentElement.querySelectorAll(".btn.primary")) {
-      if (other !== handBack) other.classList.remove("primary");
+      if (other === handBack) continue;
+      other.style.transition = "none";
+      other.classList.remove("primary");
+      void other.offsetWidth;
+      other.style.removeProperty("transition");
     }
   }
 }
@@ -1633,6 +1680,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   setupNavMore();
   setupScrollCues();
+  setupSheetModal();
   document
     .getElementById("review-cancel")
     .addEventListener("click", () => review.dialog.close());
@@ -1822,6 +1870,7 @@ document.addEventListener("DOMContentLoaded", () => {
       event.button === 0
     ) {
       event.preventDefault();
+      if (!link.closest(".loop-layer")) sheetState.opener = link.getAttribute("href");
       navigate(link.getAttribute("href"), true);
     }
   });
@@ -5291,7 +5340,7 @@ function renderSchedules(doc, canEdit) {
 
     const itemCaps = item.caps || {};
     const runs = itemCaps.runsLast24h ?? 0;
-    facts.append(scheduleFact("Today", `${runs} ${runs === 1 ? "run" : "runs"} today`));
+    facts.append(scheduleFact("Today", `${runs} ${runs === 1 ? "run" : "runs"}`));
     li.append(facts);
 
     if (tgt.workdir || tgt.promptFile) {
@@ -5412,10 +5461,10 @@ function renderSettings(doc) {
     rows.push(scheduleFact("Session", host.session || "unknown"));
     const memoryShown = load.memoryFreePercent !== undefined && load.memoryFreePercent !== null;
     let loadVal = load.message || load.level || "unknown";
-    if (load.load1 !== undefined && load.cores) {
+    if (load.message && memoryShown) {
+      loadVal = load.message.replace(/\s*\(\d+% memory free\)/, "") || loadVal;
+    } else if (!load.message && load.load1 !== undefined && load.cores) {
       loadVal = `${load.load1} load on ${load.cores} cores`;
-    } else if (load.message && memoryShown) {
-      loadVal = load.message.replace(/\s*\(\d+% memory free\)\s*$/, "");
     }
     if (load.deferred) loadVal += " · deferring new work";
     rows.push(scheduleFact("Load", loadVal));
@@ -5968,6 +6017,19 @@ function routeDisplayName(rt) {
   return out;
 }
 
+function appendRouteNameParts(node, rt) {
+  const model = rt.model && rt.effort ? `${rt.model} (${rt.effort})` : rt.model;
+  const parts = [rt.providerName || rt.provider, model].filter(Boolean);
+  if (!parts.length) {
+    node.append(routeDisplayName(rt));
+    return;
+  }
+  parts.forEach((part, i) => {
+    if (i) node.append(el("span", "visually-hidden", " ·"), " ");
+    node.append(el("span", "part", part));
+  });
+}
+
 function buildRouteActionButtons(list, index, loopKey, expectedRevision, onDone) {
   const rt = list[index];
   const wrap = el("div", "routes-row-actions");
@@ -6388,7 +6450,8 @@ function renderRoutes(doc, canEdit, isRemote) {
         rTd.dataset.label = "Rank";
         tr.append(rTd);
 
-        const nameTh = el("th", "name", routeDisplayName(rt));
+        const nameTh = el("th", "name");
+        appendRouteNameParts(nameTh, rt);
         nameTh.scope = "row";
         if (showIdent && rt.id) {
           nameTh.append(document.createTextNode(" "));

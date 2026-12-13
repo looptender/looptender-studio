@@ -83,7 +83,7 @@ func TestMountWithoutTrailingSlashRedirectsRelatively(t *testing.T) {
 
 func TestAssetsAreEmbedded(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
-	for path, kind := range map[string]string{"/assets/studio.css": "text/css", "/assets/tokens.css": "text/css", "/assets/studio.js": "javascript"} {
+	for path, kind := range map[string]string{"/assets/studio.css": "text/css", "/assets/tokens.css": "text/css", "/assets/nojs.css": "text/css", "/assets/studio.js": "javascript"} {
 		rec := get(t, h, path)
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), kind) {
 			t.Errorf("%s: %d %q", path, rec.Code, rec.Header().Get("Content-Type"))
@@ -300,7 +300,7 @@ func TestEachSectionHasItsPage(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	cases := map[string][]string{
 		"/":                    {`aria-current="page">`, "Loops and lanes", `id="ask"`, `title="Current state, not check history"`},
-		"/accounts":            {"7 accounts · ", "3 live</span>", "4 not live</button>", "2 not updating: the row says why and offers the fix · 1 can&#39;t update: no model-free usage read here · 1 unknown: Looptender has not said whether usage is polled", "antigravity-a and Grok Build report no usage reading yet."},
+		"/accounts":            {"7 accounts · ", "3 live</span>", ">2 not updating</button>", ">1 can&#39;t update</button>", ">1 unknown</button>", "Looptender has not said whether usage is polled.", "antigravity-a and Grok Build report no usage reading yet."},
 		"/memory":              {"private · loopback", "Re-check codex-a", "Confirm on your device · nothing changed", "Recent decisions", "MEMORY.md"},
 		"/?loop=k-api":         {`class="loop-detail"`, "Wakes used <strong>59</strong> of 200", "it stops at the cap", `data-action="pause"`},
 		"/board?view=accounts": {`id="board-meta"`, "Runs out"},

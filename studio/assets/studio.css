@@ -172,6 +172,10 @@ body {
   flex: 1;
 }
 
+.phone-key {
+  display: none;
+}
+
 .nav-more-item {
   display: none;
 }
@@ -248,6 +252,28 @@ body {
     min-width: 17px;
     height: 17px;
     font-size: 10px;
+  }
+
+  .side {
+    z-index: 19;
+  }
+
+  .side-nav a:hover .nav-label,
+  .side-nav a:focus-visible .nav-label {
+    top: 50%;
+    left: calc(100% + 10px);
+    z-index: 30;
+    width: auto;
+    height: auto;
+    padding: 4px 8px;
+    overflow: visible;
+    clip-path: none;
+    translate: 0 -50%;
+    border-radius: 4px;
+    background: var(--fg);
+    color: var(--bg);
+    font-size: 12.5px;
+    pointer-events: none;
   }
 }
 
@@ -864,19 +890,26 @@ select:dir(rtl) {
 }
 
 .scroll[data-cue-end] {
-  mask-image: linear-gradient(to right, #000 calc(100% - 72px), rgb(0 0 0 / 0.12));
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--cue-end, 72px)), rgb(0 0 0 / 0.12));
 }
 
 .scroll[data-cue-start] {
-  mask-image: linear-gradient(to left, #000 calc(100% - 72px), rgb(0 0 0 / 0.12));
+  mask-image: linear-gradient(to left, #000 calc(100% - var(--cue-start, 72px)), rgb(0 0 0 / 0.12));
 }
 
 .scroll[data-cue-start][data-cue-end] {
-  mask-image: linear-gradient(to right, rgb(0 0 0 / 0.12), #000 72px, #000 calc(100% - 72px), rgb(0 0 0 / 0.12));
+  mask-image: linear-gradient(to right, rgb(0 0 0 / 0.12), #000 var(--cue-start, 72px), #000 calc(100% - var(--cue-end, 72px)), rgb(0 0 0 / 0.12));
 }
 
 .scroll:focus-within {
   mask-image: none;
+}
+
+@media (forced-colors: active) {
+  .scroll[data-cue-end],
+  .scroll[data-cue-start] {
+    mask-image: none;
+  }
 }
 
 .grid {
@@ -922,6 +955,15 @@ select:dir(rtl) {
 .routes-table thead th:nth-child(2),
 .routes-table tbody th[scope="row"] {
   text-align: left;
+}
+
+.routes-table tbody th[scope="row"] .part {
+  display: block;
+}
+
+.routes-table tbody th[scope="row"] .part ~ .part {
+  font-weight: 400;
+  color: var(--muted);
 }
 
 .grid thead th {
@@ -1066,7 +1108,7 @@ td.route .part {
   white-space: nowrap;
 }
 
-td.route .part + .part {
+td.route .part ~ .part {
   color: var(--muted);
 }
 
@@ -2690,6 +2732,21 @@ dialog h2 {
     color: var(--accent-ink);
   }
 
+  .nav-more[data-current]::before {
+    content: "";
+    position: absolute;
+    top: 1px;
+    left: 50%;
+    width: 22px;
+    translate: -50% 0;
+    border-top: 3px solid currentColor;
+    border-radius: 2px;
+  }
+
+  .nav-more[aria-expanded="true"] {
+    border-color: currentColor;
+  }
+
   .side[data-more] .side-nav .nav-label {
     overflow: hidden;
     max-width: 100%;
@@ -2729,6 +2786,30 @@ dialog h2 {
 
   .grid thead .note {
     display: none;
+  }
+
+  .phone-key {
+    display: grid;
+    gap: 4px;
+    margin: var(--space-3) 0 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+
+  .phone-key dt {
+    display: inline;
+    font-weight: 600;
+    color: var(--fg);
+  }
+
+  .phone-key dt::after {
+    content: ": ";
+  }
+
+  .phone-key dd {
+    display: inline;
+    margin: 0;
   }
 
   .grid thead {
@@ -5547,7 +5628,7 @@ table.accounts tbody tr:hover .ghost-refresh,
   height: 32px;
 }
 
-@media (min-width: 761px) {
+@media (min-width: 1400px) {
   .routes-table .routes-inline-edit,
   .routes-table .routes-row-actions {
     flex-wrap: nowrap;

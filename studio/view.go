@@ -627,22 +627,25 @@ func (b Board) Reviews() []NeedView {
 	return out
 }
 
-func (b Board) NotLive() int {
-	return b.NotUpdating + b.CannotUpdate + b.UpdatesUnknown
+type UpdateGroup struct {
+	ID    string
+	Count int
+	Label string
+	Text  string
 }
 
-func (b Board) NotLiveText() string {
-	var parts []string
-	if b.NotUpdating > 0 {
-		parts = append(parts, strconv.Itoa(b.NotUpdating)+" not updating: the row says why and offers the fix")
+func (b Board) UpdateGroups() []UpdateGroup {
+	var out []UpdateGroup
+	for _, g := range []UpdateGroup{
+		{"not-updating", b.NotUpdating, "not updating", "Usage is not being polled. The row says why and offers the fix."},
+		{"cannot-update", b.CannotUpdate, "can't update", "No model-free usage read exists here."},
+		{"unknown", b.UpdatesUnknown, "unknown", "Looptender has not said whether usage is polled."},
+	} {
+		if g.Count > 0 {
+			out = append(out, g)
+		}
 	}
-	if b.CannotUpdate > 0 {
-		parts = append(parts, strconv.Itoa(b.CannotUpdate)+" can't update: no model-free usage read here")
-	}
-	if b.UpdatesUnknown > 0 {
-		parts = append(parts, strconv.Itoa(b.UpdatesUnknown)+" unknown: Looptender has not said whether usage is polled")
-	}
-	return strings.Join(parts, " · ")
+	return out
 }
 
 func (b Board) NoReadingText() string {

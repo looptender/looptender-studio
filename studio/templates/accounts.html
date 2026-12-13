@@ -1,7 +1,7 @@
 {{define "accounts"}}
 <div class="wrap wide">
 <header class="page-head">
-<div><h1>Accounts</h1><p class="page-sub">{{len .Board.Accounts}} accounts{{with .Board.Updating}} · <span title="Usage is polled for these accounts.">{{.}} live</span>{{end}}{{with .Board.NotLive}} · <button type="button" class="hint" popovertarget="note-accounts-not-live" title="{{$.Board.NotLiveText}}">{{.}} not live</button><span id="note-accounts-not-live" class="note-pop" popover>{{$.Board.NotLiveText}}</span>{{end}} · read {{.Board.ReadAge}} ago</p></div>
+<div><h1>Accounts</h1><p class="page-sub">{{len .Board.Accounts}} accounts{{with .Board.Updating}} · <span title="Usage is polled for these accounts.">{{.}} live</span>{{end}}{{range .Board.UpdateGroups}} · <button type="button" class="hint" popovertarget="note-accounts-{{.ID}}" title="{{.Text}}">{{.Count}} {{.Label}}</button><span id="note-accounts-{{.ID}}" class="note-pop" popover>{{.Text}}</span>{{end}} · read {{.Board.ReadAge}} ago</p></div>
 {{template "ask-button"}}
 </header>
 {{template "status" .Board}}
@@ -46,6 +46,7 @@
 </tbody>
 </table>
 </div>
+<dl class="phone-key"><div><dt>Burn</dt><dd>Share of a window used per hour.</dd></div><div><dt>Reserve</dt><dd>0–50% of fresh windows kept for you.</dd></div>{{with .Board.NoReadingText}}<div><dt>No reading</dt><dd>{{.}}</dd></div>{{end}}</dl>
 {{else}}<p class="calm-line">No accounts yet. Loops use your agents' current sign-in. Accounts you add with <code>looptender accounts connect</code> show their usage here.</p>{{end}}
 </section>
 </div>
