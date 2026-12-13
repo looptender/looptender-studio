@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"fmt"
 	"math"
 	"net/url"
 	"slices"
@@ -171,11 +172,14 @@ type LoopView struct {
 	InternalName   string
 	Reason         string
 	NoteAge        string
+	HoldNote       *HoldNote
 	Route          []string
 	RouteMode      string
 	RouteModeLabel string
 	RouteActions   []ActionView
 	MoveTargets    []MoveTargetView
+	MoveToProvider bool
+	PersonMoves    *PersonMovesView
 	MoveWaiting    *MoveWaitingView
 	MoveOutcome    *MoveOutcomeView
 	Account        Cell
@@ -202,6 +206,12 @@ type MoveTargetView struct {
 	ID        string
 	ModeLabel string
 	Loop      string
+}
+
+type PersonMovesView struct {
+	Text  string
+	Renew bool
+	Class string
 }
 
 type MoveWaitingView struct {
@@ -235,6 +245,17 @@ var moveOutcomeLabels = map[string][2]string{
 }
 
 func buildMove(v *LoopView, l Loop, now time.Time) {
+	v.MoveToProvider = l.MoveToProvider
+	if p := l.PersonMoves; p != nil && p.Max > 0 {
+		switch {
+		case p.Unreadable:
+			v.PersonMoves = &PersonMovesView{Text: "The count of threads started by a person's move can't be read, so moves that start a new BB thread are refused until you renew it.", Renew: true, Class: "warn"}
+		case p.Used >= p.Max:
+			v.PersonMoves = &PersonMovesView{Text: fmt.Sprintf("%d of %d threads a person's move may start are used. Moves that start a new BB thread wait until you renew them.", p.Used, p.Max), Renew: true, Class: "attn"}
+		case p.Used > 0:
+			v.PersonMoves = &PersonMovesView{Text: fmt.Sprintf("%d of %d threads a person's move may start are used.", p.Used, p.Max), Class: "calm"}
+		}
+	}
 	for _, t := range l.MoveTo {
 		label, ok := moveModeLabels[t.Mode]
 		if !ok || t.ID == "" {
@@ -340,6 +361,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		b.Needs = append(b.Needs, v)
 	}
 	noteAges := needNoteAges(snap.NeedsYou, now)
+	holdNotes := needHoldNotes(snap.NeedsYou)
 	for _, l := range snap.Loops {
 		if n, ok := wakeNeed(l); ok {
 			b.Needs = append(b.Needs, n)
@@ -383,6 +405,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	for _, l := range snap.Loops {
 		v := buildLoop(l, accounts, workByLoop[l.Key], now, notes)
 		v.NoteAge = noteAges[l.Key]
+		v.HoldNote = holdNotes[l.Key]
 		if l.Key == selected && selected != "" {
 			v.Selected = true
 			detail := v
@@ -402,6 +425,58 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	}
 	b.CanBulk = b.CanPauseAll || b.CanStopAll
 	return b
+}
+
+type HoldNote struct {
+	Text     string
+	Withheld bool
+	Long     bool
+}
+
+const holdNoteShortRunes = 160
+
+func needHoldNotes(needs []Need) map[string]*HoldNote {
+	out := map[string]*HoldNote{}
+	for _, n := range needs {
+		if n.Kind == "handoff_approval" || n.Kind == "local_claim_approval" {
+			continue
+		}
+		if _, seen := out[n.Key]; seen {
+			continue
+		}
+		text := holdNoteText(n.Note)
+		switch {
+		case text != "":
+			out[n.Key] = &HoldNote{Text: text, Long: utf8.RuneCountInString(text) > holdNoteShortRunes || strings.Count(text, "\n") >= 3}
+		case n.NoteWithheld:
+			out[n.Key] = &HoldNote{Withheld: true}
+		}
+	}
+	return out
+}
+
+const holdNoteMaxRunes = 280
+
+func holdNoteText(note string) string {
+	var b strings.Builder
+	for _, r := range strings.ToValidUTF8(note, "\uFFFD") {
+		switch {
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+		case r == '\r':
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0):
+			b.WriteRune('\uFFFD')
+		case (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) || r == 0x200e || r == 0x200f || r == 0x061c:
+			b.WriteRune('\uFFFD')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	text := strings.TrimSpace(b.String())
+	if runes := []rune(text); len(runes) > holdNoteMaxRunes {
+		text = strings.TrimSpace(string(runes[:holdNoteMaxRunes-1])) + "…"
+	}
+	return text
 }
 
 func needNoteAges(needs []Need, now time.Time) map[string]string {
@@ -1103,7 +1178,7 @@ func foldedLane(lane Lane, availability string) bool {
 
 const wakesHint = "Messages Looptender sent to keep this loop going; it stops at the cap."
 
-var actionLabels = map[string]string{"pause": "Pause", "stop": "Stop…", "resume": "Resume…"}
+var actionLabels = map[string]string{"pause": "Pause…", "stop": "Stop…", "resume": "Resume…"}
 
 var routeModeLabels = map[string]string{
 	"standard": "Follows default route order",
@@ -1151,9 +1226,9 @@ func loopIgnoreAction(l Loop) *ActionView {
 		return nil
 	}
 	if l.Ignored || l.Archived {
-		return &ActionView{Action: "unignore", Label: "Unignore…", Loop: l.Name}
+		return &ActionView{Action: "unignore", Label: "Unarchive…", Loop: l.Name}
 	}
-	return &ActionView{Action: "ignore", Label: "Ignore…", Loop: l.Name}
+	return &ActionView{Action: "ignore", Label: "Archive…", Loop: l.Name}
 }
 
 func buildLoopLimits(limits []LoopLimit) []LoopLimitView {
