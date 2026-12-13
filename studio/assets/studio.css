@@ -499,6 +499,24 @@ h3 {
   color: var(--muted);
 }
 
+.calm-line code {
+  font: 500 12.5px/1.3 var(--mono);
+  color: var(--fg);
+}
+
+.first-run p {
+  margin: 0;
+  max-width: 68ch;
+}
+
+.first-run p + p {
+  margin-top: var(--space-2);
+}
+
+.first-run b {
+  color: var(--fg);
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -2384,6 +2402,10 @@ body[data-mode="remote"] .drag-handle,
 body[data-mode="remote"] .reserve-slider,
 body[data-mode="remote"] .order-btn,
 body[data-mode="remote"] .ld-move-pick,
+body[data-mode="remote"] .ld-move-renew,
+body[data-person="false"] .ld-move-renew,
+body[data-changes="controls"] .ld-move-renew,
+body[data-changes="off"] .ld-move-renew,
 body[data-person="false"] .ld-move-pick,
 body[data-changes="controls"] .ld-move-pick,
 body[data-changes="off"] .ld-move-pick,
@@ -3036,7 +3058,8 @@ body[data-mode="remote"] .ld-route-pin button {
   color: var(--warn);
 }
 
-.skill-harnesses {
+.skill-harnesses,
+.skill-routes {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -3045,28 +3068,69 @@ body[data-mode="remote"] .ld-route-pin button {
   list-style: none;
 }
 
-.skill-harnesses .chip {
+.skill-harnesses .chip,
+.skill-routes .chip {
   cursor: pointer;
   background: none;
   color: var(--fg);
 }
 
-.skill-harnesses .chip b {
+.skill-harnesses .chip b,
+.skill-routes .chip b {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.skill-harnesses .chip.muted {
+.skill-harnesses .chip.muted,
+.skill-routes .chip.muted {
   color: var(--muted);
 }
 
-.skill-harnesses .chip.warn {
+.skill-harnesses .chip.warn,
+.skill-routes .chip.warn {
   background: var(--warn-soft);
   color: var(--warn);
 }
 
-.skill-harnesses .chip:hover {
+.skill-harnesses .chip:hover,
+.skill-routes .chip:hover {
   border-color: var(--border-ui);
+}
+
+.skill-routes {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.skill-routes li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.skill-routes .chip {
+  text-decoration: none;
+}
+
+.skill-harnesses .chip.info,
+.skill-routes .chip.info {
+  border-color: var(--accent-line);
+  background: var(--good-soft);
+  color: var(--accent-ink);
+}
+
+.skill-routes .chip.current {
+  border-color: var(--fg);
+}
+
+.skill-route-line {
+  margin: 0 0 var(--space-3);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.skill-route-line b {
+  color: var(--fg);
+  font-weight: 600;
 }
 
 .skills-toolbar {
@@ -5495,6 +5559,79 @@ table.accounts tbody tr:hover .ghost-refresh,
 .ld-move-mode {
   color: var(--muted);
   font-size: 13px;
+}
+
+.ld-move-renew {
+  align-self: flex-start;
+}
+
+.ld-move-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-control);
+}
+
+.ld-move-form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ld-move-form legend,
+.ld-move-form label.ld-move-label {
+  margin: 0 0 4px;
+  padding: 0;
+  color: var(--muted);
+  font: 500 11px/1.2 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.ld-move-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  font-size: 14px;
+}
+
+.ld-move-choice:has(input:disabled) {
+  color: var(--muted);
+}
+
+.ld-move-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ld-move-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-ui);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 14px/1.4 var(--sans);
+}
+
+.ld-move-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ld-move-form .btn {
+  align-self: flex-start;
 }
 
 @media (prefers-reduced-motion: reduce) {
