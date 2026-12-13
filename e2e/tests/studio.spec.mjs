@@ -511,7 +511,11 @@ test("work coordinator detail resumes a held loop through review and confirm", a
   await page.locator('tr.loop[data-key="k-site"] a.loop-link').click();
   const detail = page.locator(".work-detail");
   await expect(detail.locator("#loop-title")).toHaveText("Example-site · Coordinator");
-  await expect(detail.locator(".ld-actions button")).toHaveText(["Resume…", "Stop…", "Ignore…"]);
+  await expect(detail.locator(".ld-actions button")).toHaveText(["Resume…", "Stop…", "Archive…"]);
+  await expect(detail.locator(".ld-actions-main button.primary")).toHaveText(["Resume…"]);
+  const actionsBox = await detail.locator(".ld-actions").boundingBox();
+  const detailBox = await detail.boundingBox();
+  expect(actionsBox.x + actionsBox.width).toBeLessThanOrEqual(detailBox.x + detailBox.width);
   await expect(detail.locator(".ld-reason .age")).toHaveText("note from 41h ago");
   await expect(detail).not.toContainText("in Overview");
   await expect(detail).not.toContainText("Nothing here changes a loop");
@@ -526,10 +530,12 @@ test("work coordinator detail resumes a held loop through review and confirm", a
   await expect(page.locator('[data-badge="work"] [data-badge-count]')).toHaveText("4");
 });
 
-test("work coordinator detail pauses, stops and ignores through the same review", async ({ page, request }) => {
+test("work coordinator detail pauses, stops and archives through the same review", async ({ page, request }) => {
   await open(page, request, "work?loop=k-api");
   const detail = page.locator(".work-detail");
-  await expect(detail.locator(".ld-actions button")).toHaveText(["Pause", "Stop…", "Ignore…"]);
+  await expect(detail.locator(".ld-actions button")).toHaveText(["Pause…", "Stop…", "Archive…"]);
+  await expect(detail.locator(".ld-actions-main button")).toHaveText(["Pause…"]);
+  await expect(detail.locator(".ld-actions-more button")).toHaveText(["Stop…", "Archive…"]);
   await detail.locator('button[data-action="pause"]').click();
   await expect(page.locator("#review-title")).toHaveText("Pause Example API · Coordinator");
   await page.locator("#review-confirm").click();
@@ -2091,7 +2097,7 @@ test("accounts refresh and re-auth actions are hidden in non-person, controls-on
 });
 
 for (const scheme of ["light", "dark"]) {
-  test(`S5 loop detail renders limits, freshness, assignments, repository, Ignore/Unignore and bulk Pause/Stop all in ${scheme}`, async ({ page, request }, testInfo) => {
+  test(`S5 loop detail renders limits, freshness, assignments, repository, Archive/Unarchive and bulk Pause/Stop all in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, request, "?loop=k-api");
 
@@ -2105,7 +2111,7 @@ for (const scheme of ["light", "dark"]) {
       "href",
       "https://github.com/example-org/example-app",
     );
-    await expect(detail.locator(".ld-ignore-btn")).toHaveText("Ignore…");
+    await expect(detail.locator(".ld-ignore-btn")).toHaveText("Archive…");
     await noViolations(page);
 
     const overflow = await page.evaluate(
@@ -2118,15 +2124,15 @@ for (const scheme of ["light", "dark"]) {
     await expect(dialog).toBeVisible();
     await dialog.locator("#review-confirm").click();
     await expect(dialog).toBeHidden();
-    await expect(page.locator("#toast")).toHaveText("Ignored Example API · Coordinator.");
-    await expect(detail.locator("[data-loop-ignored]")).toHaveText("Ignored");
-    await expect(detail.locator(".ld-ignore-btn")).toHaveText("Unignore…");
+    await expect(page.locator("#toast")).toHaveText("Archived Example API · Coordinator.");
+    await expect(detail.locator("[data-loop-ignored]")).toHaveText("Archived");
+    await expect(detail.locator(".ld-ignore-btn")).toHaveText("Unarchive…");
 
     await detail.locator(".ld-ignore-btn").click();
     await expect(dialog).toBeVisible();
     await dialog.locator("#review-confirm").click();
     await expect(dialog).toBeHidden();
-    await expect(page.locator("#toast")).toHaveText("Unignored Example API · Coordinator.");
+    await expect(page.locator("#toast")).toHaveText("Unarchived Example API · Coordinator.");
 
     await detail.locator("[data-close]").click();
     await expect(detail).toBeHidden();
@@ -2145,7 +2151,7 @@ for (const scheme of ["light", "dark"]) {
   });
 }
 
-test("S5 ignore button is hidden in non-person, controls-only, and remote sessions", async ({ page, request }) => {
+test("S5 archive button is hidden in non-person, controls-only, and remote sessions", async ({ page, request }) => {
   for (const setup of [
     "/fixture/person?value=false",
     "/fixture/changes?value=controls",
@@ -3111,6 +3117,46 @@ test("the move list is a person's: not rendered for a non-person session or a re
   await page.goto(studio + "?loop=k-docs");
   await expect(page.locator('body[data-person="false"]')).toHaveCount(1);
   await expect(page.locator(".loop-detail .ld-move-pick")).toHaveCount(0);
+});
+
+test("loop detail actions, Stop, Archive and Copy share the action area's edges", async ({ page, request }) => {
+  for (const key of ["k-api", "k-site", "k-paused", "k-old"]) {
+    await open(page, request, `?loop=${key}`);
+    const detail = page.locator(".loop-detail");
+    await detail.locator(".ld-actions").scrollIntoViewIfNeeded();
+    const edges = await detail.evaluate((root) => {
+      const area = root.querySelector(".ld-actions").getBoundingClientRect();
+      const text = (el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el.firstChild);
+        return range.getBoundingClientRect();
+      };
+      const box = (sel) => root.querySelector(sel)?.getBoundingClientRect() ?? null;
+      const main = [...root.querySelectorAll(".ld-actions-main .btn")].map((b) => b.getBoundingClientRect());
+      const stop = root.querySelector(".ld-stop-btn");
+      const ignore = root.querySelector(".ld-ignore-btn");
+      return {
+        left: area.left,
+        right: area.right,
+        mainLeft: main.length ? main[0].left : null,
+        mainRight: main.length ? main[main.length - 1].right : null,
+        mainCount: main.length,
+        stopLeft: stop ? text(stop).left : null,
+        ignoreRight: ignore ? text(ignore).right : null,
+        idLeft: box(".ld-id code").left,
+        copyRight: text(root.querySelector("[data-copy-loop-name]")).right,
+      };
+    });
+    const near = (value, edge, what) => expect(Math.abs(value - edge), `${key}: ${what}`).toBeLessThanOrEqual(2);
+    if (edges.mainCount) {
+      near(edges.mainLeft, edges.left, "main row left");
+      if (edges.mainCount === 2) near(edges.mainRight, edges.right, "main row right");
+    }
+    if (edges.stopLeft !== null) near(edges.stopLeft, edges.left, "Stop… label left");
+    near(edges.ignoreRight, edges.right, "Archive… label right");
+    near(edges.idLeft, edges.left, "loop name left");
+    near(edges.copyRight, edges.right, "Copy label right");
+  }
 });
 
 test("a first run says how to start a loop", async ({ page, request }, testInfo) => {

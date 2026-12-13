@@ -1106,7 +1106,7 @@ func foldedLane(lane Lane, availability string) bool {
 
 const wakesHint = "Messages Looptender sent to keep this loop going; it stops at the cap."
 
-var actionLabels = map[string]string{"pause": "Pause", "stop": "Stop…", "resume": "Resume…"}
+var actionLabels = map[string]string{"pause": "Pause…", "stop": "Stop…", "resume": "Resume…"}
 
 var routeModeLabels = map[string]string{
 	"standard": "Follows default route order",
@@ -1154,9 +1154,9 @@ func loopIgnoreAction(l Loop) *ActionView {
 		return nil
 	}
 	if l.Ignored || l.Archived {
-		return &ActionView{Action: "unignore", Label: "Unignore…", Loop: l.Name}
+		return &ActionView{Action: "unignore", Label: "Unarchive…", Loop: l.Name}
 	}
-	return &ActionView{Action: "ignore", Label: "Ignore…", Loop: l.Name}
+	return &ActionView{Action: "ignore", Label: "Archive…", Loop: l.Name}
 }
 
 func buildLoopLimits(limits []LoopLimit) []LoopLimitView {

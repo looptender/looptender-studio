@@ -1265,10 +1265,63 @@ td.limit,
 }
 
 .ld-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.ld-actions-main {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
-  margin-top: 24px;
+}
+
+.ld-actions-main:empty {
+  display: none;
+}
+
+.ld-actions .btn {
+  min-width: 0;
+}
+
+.ld-actions-more {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.ld-actions-more .btn,
+.ld-id .btn {
+  padding-inline: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  text-decoration-line: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 0.25em;
+}
+
+.ld-actions-more .btn:hover:not(:disabled),
+.ld-id .btn:hover:not(:disabled) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--fg);
+  text-decoration-color: currentColor;
+}
+
+.ld-actions-more .ld-ignore-btn {
+  margin-inline-start: auto;
+}
+
+.ld-actions-more .ld-stop-btn,
+.ld-actions-more .ld-stop-btn:hover:not(:disabled) {
+  color: var(--warn);
+}
+
+@media (pointer: coarse) {
+  .ld-actions .btn {
+    min-height: 2.75rem;
+  }
 }
 
 .ld-limits {
@@ -5321,9 +5374,12 @@ table.accounts tbody tr:hover .ghost-refresh,
 
 .ld-id {
   display: flex;
-  align-items: center;
+  align-items: baseline;
+  justify-content: space-between;
   gap: var(--space-2);
   margin: var(--space-4) 0 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line-soft);
 }
 
 .ld-id code {
