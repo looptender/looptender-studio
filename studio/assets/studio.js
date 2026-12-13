@@ -463,6 +463,10 @@ function renderLinesInto(list, lines) {
     ...items.map((line) => {
       const item = document.createElement("li");
       item.textContent = Array.isArray(line) ? line.map(formatPart).join("") : String(line || "");
+      if (item.textContent.includes("\n")) {
+        item.className = "review-line-block";
+        item.tabIndex = 0;
+      }
       return item;
     }),
   );
@@ -561,16 +565,7 @@ function showMessage(text) {
   }, 6000);
 }
 
-function showPreviewRecord(text) {
-  const pre = document.getElementById("review-record");
-  if (!pre) return;
-  const value = typeof text === "string" ? text : "";
-  pre.textContent = value;
-  pre.hidden = !value;
-}
-
 async function prepare() {
-  showPreviewRecord("");
   if (review.scope === "work_action") {
     await workActionPrepare();
     return;
@@ -637,7 +632,6 @@ async function prepare() {
         parts.presence.textContent = note;
         parts.presence.hidden = !note;
       }
-      showPreviewRecord(reply.preview.record);
       parts.confirm.textContent = reply.preview.confirm || "Confirm";
       parts.confirm.disabled = false;
       if (review.scope === "proposal" && review.focusCancel) {
