@@ -42,12 +42,14 @@ type pending struct {
 	workNew       *pendingWorkNew
 	route         string
 	replaces      string
+	moveTo        *studio.ActionRequest
 }
 
 type Core struct {
 	mu                  sync.Mutex
 	moveRoutes          map[string]string
 	moveBlocked         map[string]string
+	moveToUnreadable    map[string]struct{}
 	now                 func() time.Time
 	person              bool
 	changes             string
@@ -113,6 +115,8 @@ func projected(perHour float64, exhausts time.Time, beforeReset bool) *studio.Bu
 
 func i64(v int64) *int64 { return &v }
 
+const fixtureHoldNote = "Which pricing table should the launch page use: <b>the March draft</b> or the one at https://example.com/pricing?\nThe March draft drops the team tier; the newer one keeps it but needs copy for the annual discount.\nResume once you pick one, or stop if the launch moved."
+
 func (c *Core) Reset() {
 	c.mu.Lock()
 	now := c.now().UTC().Truncate(time.Second)
@@ -128,6 +132,7 @@ func (c *Core) Reset() {
 	c.revisions = map[string]int{}
 	c.moveRoutes = map[string]string{}
 	c.moveBlocked = map[string]string{}
+	c.moveToUnreadable = map[string]struct{}{}
 	c.pending = map[string]pending{}
 	c.accounts = []studio.Account{
 		{
@@ -214,7 +219,8 @@ func (c *Core) Reset() {
 			Key: "k-api", Name: "Example API · Coordinator", InternalName: "example-api", Project: "example-api", NameSource: "display_name", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
 			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-opus-5-5", CheckedAt: at(now.Add(-time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, RouteMode: "standard", RouteCan: []string{"own"}, Sends: &studio.Sends{Used: 59, Max: 200}, Account: "claude-a",
-			MoveTo: []studio.MoveTarget{{ID: "claude-in-place", Mode: "in_place"}, {ID: "codex-headless", Mode: "own_session"}},
+			MoveTo:      []studio.MoveTarget{{ID: "claude-in-place", Mode: "in_place"}, {ID: "codex-headless", Mode: "own_session"}},
+			PersonMoves: &studio.PersonMoves{Used: 3, Max: 3},
 			Limits: []studio.LoopLimit{
 				{Label: "Send allowance", Phrase: "59 of 200 used", Used: i64(59), Max: i64(200), Effect: "Stops sending when reached."},
 				{Label: "Context handoff threshold", Phrase: "110k of 160k tokens", Used: i64(110000), Max: i64(160000)},
@@ -247,9 +253,11 @@ func (c *Core) Reset() {
 			Key: "k-docs", Name: "example-docs", InternalName: "example-docs", NameSource: "slug", State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
 			Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-4 * time.Minute)), Supervisor: "answering",
 			Can: []string{"pause", "stop"}, RouteMode: "own", RouteCan: []string{"follow_standard"}, Sends: &studio.Sends{Used: 186, Max: 200}, Account: "claude-a",
-			MoveTo:      []studio.MoveTarget{{ID: "codex-headless", Mode: "own_session"}},
-			MoveOutcome: &studio.MoveOutcome{Route: "codex-headless", Outcome: "refused", Reason: "network_down", Text: "The network was down, so the move was dropped.", At: now.Add(-12 * time.Minute)},
-			Lanes:       noLanes,
+			MoveTo:         []studio.MoveTarget{{ID: "codex-headless", Mode: "own_session"}},
+			MoveToProvider: true,
+			PersonMoves:    &studio.PersonMoves{Used: 1, Max: 3},
+			MoveOutcome:    &studio.MoveOutcome{Route: "codex-headless", Outcome: "refused", Reason: "network_down", Text: "The network was down, so the move was dropped.", At: now.Add(-12 * time.Minute)},
+			Lanes:          noLanes,
 		},
 		{
 			Key: "k-site", Name: "example-site COORDINATOR", InternalName: "example-site-coordinator-2", Project: "example-site", NameSource: "display_name", State: "waiting_for_you", Phrase: "Waiting for you", Reason: "Its own thread asked for a person.",
@@ -292,8 +300,8 @@ func (c *Core) Reset() {
 		},
 	}
 	c.needs = []studio.Need{
-		{Key: "k-site", Loop: "example-site", Kind: "waiting", Waiting: "asked", By: "agent", Reason: "Its own thread asked for a person.", Since: at(now.Add(-41 * time.Hour)), Actions: []string{"resume", "stop"}},
-		{Key: "k-held", Loop: "example-held", Kind: "waiting", Waiting: "held", By: "person", Reason: "Held by a person.", Since: at(now.Add(-10 * time.Minute)), Actions: []string{"resume", "stop"}},
+		{Key: "k-site", Loop: "example-site", Kind: "waiting", Waiting: "asked", By: "agent", Reason: "Its own thread asked for a person.", Since: at(now.Add(-41 * time.Hour)), Actions: []string{"resume", "stop"}, Note: fixtureHoldNote},
+		{Key: "k-held", Loop: "example-held", Kind: "waiting", Waiting: "held", By: "person", Reason: "Held by a person.", Since: at(now.Add(-10 * time.Minute)), Actions: []string{"resume", "stop"}, NoteWithheld: true},
 	}
 	c.lanes = fixtureLanes(now)
 	c.workEvents = initialWorkEvents(now)
@@ -445,13 +453,27 @@ var verbs = map[string]string{
 	"resume":          "Resume",
 	"own":             "Use own list",
 	"follow_standard": "Follow default",
-	"archive":         "Ignore",
-	"unarchive":       "Unignore",
-	"ignore":          "Ignore",
-	"unignore":        "Unignore",
+	"archive":         "Archive",
+	"unarchive":       "Unarchive",
+	"ignore":          "Archive",
+	"unignore":        "Unarchive",
 }
 
 func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMessage, form string) (json.RawMessage, error) {
+	if req, ok, err := isMoveTo(body); ok {
+		if err != nil {
+			return nil, err
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if form != c.form {
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "The form value does not belong to this session."}
+		}
+		if req.Action == "renew_person_moves" {
+			return c.prepareRenew(key)
+		}
+		return c.prepareMoveTo(key, req)
+	}
 	action, route, err := parseAction(body)
 	if err != nil {
 		return nil, err
@@ -501,23 +523,23 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 	loop := c.loops[i]
 	if action == "archive" || action == "unarchive" || action == "ignore" || action == "unignore" {
 		if !c.person || c.changes != "all" {
-			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can ignore or unignore a loop."}
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can archive or unarchive a loop."}
 		}
 		wantIgnore := action == "archive" || action == "ignore"
 		if wantIgnore && (loop.Archived || loop.Ignored) {
-			return refused("unchanged", loop.InternalName+" is already ignored. Nothing was changed.", false)
+			return refused("unchanged", loop.InternalName+" is already archived. Nothing was changed.", false)
 		}
 		if !wantIgnore && !loop.Archived && !loop.Ignored {
-			return refused("unchanged", loop.InternalName+" is not ignored. Nothing was changed.", false)
+			return refused("unchanged", loop.InternalName+" is not archived. Nothing was changed.", false)
 		}
 		now := c.now().UTC()
 		c.nextForm++
 		token := "review-" + strconv.Itoa(c.nextForm)
 		c.pending[token] = pending{key: key, action: action, revision: c.revisions[key], expires: now.Add(2 * time.Minute)}
-		title := "Ignore " + loop.InternalName + "?"
-		lines := [][]studio.TextPart{{{T: "Moves " + loop.InternalName + " to the ignored/archived list."}}}
+		title := "Archive " + loop.InternalName + "?"
+		lines := [][]studio.TextPart{{{T: "Moves " + loop.InternalName + " to the archived list."}}}
 		if !wantIgnore {
-			title = "Unignore " + loop.InternalName + "?"
+			title = "Unarchive " + loop.InternalName + "?"
 			lines = [][]studio.TextPart{{{T: "Returns " + loop.InternalName + " to the active loops list."}}}
 		}
 		return reply(studio.ChangeReply{Preview: &studio.Preview{
@@ -598,6 +620,32 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 }
 
 func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMessage, form string) (json.RawMessage, error) {
+	if req, ok, err := isMoveTo(body); ok {
+		if err != nil {
+			return nil, err
+		}
+		if req.Action == "move_to_options" {
+			return nil, &Refusal{Status: http.StatusBadRequest, Text: "Choices are read with prepare only."}
+		}
+		c.mu.Lock()
+		p, found := c.pending[form]
+		delete(c.pending, form)
+		if !found {
+			c.mu.Unlock()
+			return refused("review_again", "This review was already used or has expired.", true)
+		}
+		var out json.RawMessage
+		if req.Action == "renew_person_moves" {
+			out, err = c.confirmRenew(key, p)
+		} else {
+			out, err = c.confirmMoveTo(key, req, p)
+		}
+		c.mu.Unlock()
+		if err == nil {
+			c.broadcast()
+		}
+		return out, err
+	}
 	action, route, err := parseAction(body)
 	if err != nil {
 		return nil, err
@@ -690,23 +738,23 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 	case "archive", "ignore":
 		if c.changes != "all" {
 			c.mu.Unlock()
-			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can ignore a loop."}
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can archive a loop."}
 		}
 		loop.Archived = true
 		loop.Ignored = true
-		loop.State, loop.Phrase, loop.Reason, loop.NeedsYou = "archived", "Archived", "Ignored by a person.", false
+		loop.State, loop.Phrase, loop.Reason, loop.NeedsYou = "archived", "Archived", "Archived by a person.", false
 		loop.Can = []string{}
-		text = "Ignored " + loop.InternalName + "."
+		text = "Archived " + loop.InternalName + "."
 	case "unarchive", "unignore":
 		if c.changes != "all" {
 			c.mu.Unlock()
-			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can unignore a loop."}
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with --allow-changes can unarchive a loop."}
 		}
 		loop.Archived = false
 		loop.Ignored = false
-		loop.State, loop.Phrase, loop.Reason = "paused", "Paused", "Unignored by a person."
+		loop.State, loop.Phrase, loop.Reason = "paused", "Paused", "Unarchived by a person."
 		loop.Can = []string{"resume", "stop"}
-		text = "Unignored " + loop.InternalName + "."
+		text = "Unarchived " + loop.InternalName + "."
 	}
 	if !loop.NeedsYou {
 		c.needs = slices.DeleteFunc(c.needs, func(n studio.Need) bool { return n.Key == key })
@@ -1534,6 +1582,14 @@ func (c *Core) SetDefaultLoginMarked(id string) {
 	c.mu.Lock()
 	c.markDefaultLogin(id)
 	c.mu.Unlock()
+}
+
+func (c *Core) Empty() {
+	c.mu.Lock()
+	c.accounts = []studio.Account{}
+	c.loops = []studio.Loop{}
+	c.mu.Unlock()
+	c.broadcast()
 }
 
 func (c *Core) SetDefaultLoginMissing(missing bool) {

@@ -101,6 +101,10 @@ type Need struct {
 	RequiresPresence bool       `json:"requiresPresence,omitempty"`
 	ExpiresAt        *time.Time `json:"expiresAt,omitempty"`
 	ActionNote       string     `json:"actionNote,omitempty"`
+	Note             string     `json:"note,omitempty"`
+	NoteMasked       bool       `json:"noteMasked,omitempty"`
+	MaskedNote       string     `json:"maskedNote,omitempty"`
+	NoteWithheld     bool       `json:"noteWithheld,omitempty"`
 }
 
 type LoopLimit struct {
@@ -159,6 +163,8 @@ type Loop struct {
 	RouteMode      string           `json:"routeMode,omitempty"`
 	RouteCan       []string         `json:"routeCan,omitempty"`
 	MoveTo         []MoveTarget     `json:"moveTo,omitempty"`
+	MoveToProvider bool             `json:"moveToProvider,omitempty"`
+	PersonMoves    *PersonMoves     `json:"personMoves,omitempty"`
 	MoveWaiting    *MoveWaiting     `json:"moveWaiting,omitempty"`
 	MoveOutcome    *MoveOutcome     `json:"moveOutcome,omitempty"`
 	Sends          *Sends           `json:"sends,omitempty"`
@@ -285,8 +291,43 @@ type Burn struct {
 }
 
 type ActionRequest struct {
-	Action string `json:"action"`
-	Route  string `json:"route,omitempty"`
+	Action         string `json:"action"`
+	Route          string `json:"route,omitempty"`
+	Provider       string `json:"provider,omitempty"`
+	Model          string `json:"model,omitempty"`
+	Reasoning      string `json:"reasoning,omitempty"`
+	PermissionMode string `json:"permissionMode,omitempty"`
+}
+
+type PersonMoves struct {
+	Used       int  `json:"used"`
+	Max        int  `json:"max"`
+	Renewals   int  `json:"renewals,omitempty"`
+	Unreadable bool `json:"unreadable,omitempty"`
+}
+
+type MoveChoice struct {
+	Provider  string `json:"provider"`
+	Model     string `json:"model,omitempty"`
+	Reasoning string `json:"reasoning,omitempty"`
+}
+
+type MoveModel struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name,omitempty"`
+	Default bool     `json:"default,omitempty"`
+	Efforts []string `json:"efforts"`
+}
+
+type MoveProvider struct {
+	ID        string      `json:"id"`
+	Available bool        `json:"available"`
+	Models    []MoveModel `json:"models"`
+}
+
+type MoveChoices struct {
+	Current   MoveChoice     `json:"current"`
+	Providers []MoveProvider `json:"providers"`
 }
 
 type MoveTarget struct {
@@ -377,6 +418,7 @@ type ChangeReply struct {
 	Preview       *Preview        `json:"preview,omitempty"`
 	Result        *Result         `json:"result,omitempty"`
 	Connect       *AccountConnect `json:"connect,omitempty"`
+	MoveChoices   *MoveChoices    `json:"moveChoices,omitempty"`
 }
 
 type MemoryBackend interface {

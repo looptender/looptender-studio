@@ -290,6 +290,8 @@ func (c *Core) Controls() http.Handler {
 			c.Reset()
 		case "advance":
 			c.Advance()
+		case "empty":
+			c.Empty()
 		case "person":
 			c.SetPerson(r.URL.Query().Get("value") != "false")
 		case "changes":
@@ -309,6 +311,14 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
+		case "person-moves":
+			used, _ := strconv.Atoi(r.URL.Query().Get("used"))
+			if err := c.SetPersonMoves(r.URL.Query().Get("key"), used, r.URL.Query().Get("unreadable") == "true"); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+		case "move-to-unreadable":
+			c.SetMoveToUnreadable(r.URL.Query().Get("provider"), r.URL.Query().Get("value") != "false")
 		case "move-drop":
 			if err := c.DropMove(r.URL.Query().Get("key"), r.URL.Query().Get("drop")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)

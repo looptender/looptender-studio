@@ -241,7 +241,7 @@ func TestEachSectionHasItsPage(t *testing.T) {
 		"/memory":              {"private · loopback", "Re-check codex-a", "Confirm on your device · nothing changed", "Recent decisions", "MEMORY.md"},
 		"/?loop=k-api":         {`class="loop-detail"`, "Wakes used <strong>59</strong> of 200", "it stops at the cap", `data-action="pause"`},
 		"/board?view=accounts": {`id="board-meta"`, "Runs out"},
-		"/skills":              {"5 skills · 3 in several folders · 1 differ · 1 broken link · 6 of 8 folders found", "2 Folders · Contents Differ", `<span class="nowrap">~/.claude/skills</span> · <span class="nowrap">~/.agents/skills</span>`, "example-app/.claude/skills", "Content hash sha256:3f2a9c0d41be, from SKILL.md only.", "Your Folder", "read-only"},
+		"/skills":              {"6 skills · 3 in several folders · 1 differ · 1 broken link · 8 of 10 folders found", "3 Folders · Contents Differ", `<span class="nowrap">~/.claude/skills</span> · <span class="nowrap">~/.agents/skills</span>`, "example-app/.claude/skills", "Content hash sha256:3f2a9c0d41be, from SKILL.md only.", "Your Folder", "read-only"},
 	}
 	for path, wants := range cases {
 		body := get(t, h, path).Body.String()
@@ -951,10 +951,10 @@ func TestSkillsHarnessChipsAndCopiesInOneFolderAreToldApart(t *testing.T) {
 		`Claude Code <b>5</b>`, `Gemini <b>missing</b>`, `Grok Build <b>missing</b>`, `Copilot <b>0</b>`,
 		"~/.claude/skills: 3 skills, skipped .trash",
 		"~/.copilot/skills: empty",
-		"6 of 8 folders found",
+		"8 of 10 folders found",
 		`<span class="skill-copy-folder mono">~/.claude/skills/synced/aaaaaaaa…</span>`,
 		`<span class="skill-copy-folder mono">~/.claude/skills/synced/bbbbbbbb…</span>`,
-		"In 2 folders · 1 harness",
+		"In 3 folders · 1 harness",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("skills page lacks %q", want)
@@ -1015,5 +1015,205 @@ func TestRoutesListLiveLoopsByTitleWithRetiredHidden(t *testing.T) {
 	}
 	if strings.Contains(body, `data-route-loop="k-old"`) || strings.Contains(body, "Loop: ") {
 		t.Error("routes page shows a retired loop or the old Loop: label")
+	}
+}
+
+func TestLoopActionsKeepStopAndArchiveApartFromTheMainActions(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	for path, want := range map[string][2]string{
+		"/?loop=k-site":     {`data-action="resume"`, `data-action="stop"`},
+		"/work?loop=k-site": {`data-action="resume"`, `data-action="stop"`},
+		"/?loop=k-api":      {`data-action="pause"`, `data-action="stop"`},
+		"/?loop=k-old":      {"", `data-action="ignore"`},
+	} {
+		body := get(t, h, path).Body.String()
+		start := strings.Index(body, `<div class="ld-actions-main">`)
+		split := strings.Index(body, `<div class="ld-actions-more">`)
+		if start < 0 || split < start {
+			t.Fatalf("%s: actions are not split into main and more", path)
+		}
+		end := split + strings.Index(body[split:], "</div>")
+		main, more := body[start:split], body[split:end]
+		if want[0] == "" && strings.Contains(main, "<button") {
+			t.Errorf("%s: main actions should be empty: %s", path, main)
+		}
+		if want[0] != "" && !strings.Contains(main, want[0]) {
+			t.Errorf("%s: main actions lack %s", path, want[0])
+		}
+		if !strings.Contains(more, want[1]) || strings.Contains(more, `class="btn primary"`) {
+			t.Errorf("%s: %s is not among the separated actions", path, want[1])
+		}
+		if strings.Contains(main, `data-action="stop"`) || strings.Contains(main, `data-action="ignore"`) {
+			t.Errorf("%s: stop or archive sits beside the main action", path)
+		}
+	}
+}
+
+func TestFirstRunSaysHowToStart(t *testing.T) {
+	core := fixturecore.New(nil)
+	core.Empty()
+	h := studio.New(core)
+	overview := get(t, h, "/").Body.String()
+	for _, want := range []string{"No loops yet.", "<code>looptender init</code>", "<b>Add to Looptender</b>", "<b>Start background supervision</b>", "No accounts yet.", "<code>looptender accounts connect</code>"} {
+		if !strings.Contains(overview, want) {
+			t.Errorf("overview lacks %q", want)
+		}
+	}
+	if strings.Contains(overview, "No active loops.") {
+		t.Error("first run still says no active loops")
+	}
+	if accounts := get(t, h, "/accounts").Body.String(); !strings.Contains(accounts, "No accounts yet.") {
+		t.Error("accounts page lacks the first-run line")
+	}
+	if full := get(t, studio.New(fixturecore.New(nil)), "/").Body.String(); strings.Contains(full, "No loops yet.") || strings.Contains(full, "No accounts yet.") {
+		t.Error("a fleet with loops shows the first-run lines")
+	}
+}
+
+func TestSkillsRouteChipsShowWhatEachRouteLoads(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	body := get(t, h, "/skills").Body.String()
+	for _, want := range []string{
+		`aria-label="Skills each route loads"`,
+		`href="skills?route=2" data-nav title="Route 2: Claude Code example-large medium · Route 4: Claude Code example-small. Its login folder&#39;s skills/ replaces ~/.claude/skills. Routes 2, 4 · skills: 3 skills."`,
+		`Routes 2, 4 <b>3 skills · 1 only here · 1 differs</b>`,
+		`Route 3 <b>0 skills · 1 not loaded</b>`,
+		`Claude Code <b>5</b>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("skills page lacks %q", want)
+		}
+	}
+	routed := get(t, h, "/skills?route=2").Body.String()
+	for _, want := range []string{
+		`<b>Routes 2, 4</b> · 3 skills · 1 only here · 1 differs vs ~/.claude/skills`,
+		`<span class="skill-name">deploy</span><span class="chip info">Differs</span>`,
+		`<span class="skill-name">release-notes</span><span class="chip info">Only Here</span>`,
+		`<input type="hidden" name="route" value="2">`,
+		`href="skills?route=2&amp;skill=pdf"`,
+		`aria-current="true">Routes 2, 4`,
+	} {
+		if !strings.Contains(routed, want) {
+			t.Errorf("route 2 lacks %q", want)
+		}
+	}
+	for _, gone := range []string{`data-skill="changelog-entry"`, `data-skill="review"`, `<span class="skill-name">pdf</span><span class="chip info">`} {
+		if strings.Contains(routed, gone) {
+			t.Errorf("route 2 shows %q", gone)
+		}
+	}
+	codex := get(t, h, "/skills?route=3").Body.String()
+	if !strings.Contains(codex, `<span class="skill-name">review</span><span class="chip muted">Not Loaded</span>`) || strings.Contains(codex, `data-skill="deploy"`) {
+		t.Errorf("route 3 does not show review as not loaded")
+	}
+	for _, bad := range []string{"claude-second", "codex-second", "accounts/", "Route Login Folder</span> · <span>/"} {
+		if strings.Contains(body+routed+codex, bad) {
+			t.Errorf("skills page shows %q", bad)
+		}
+	}
+	if four := get(t, h, "/skills?route=4").Body.String(); !strings.Contains(four, `<b>Routes 2, 4</b> · 3 skills`) || strings.Contains(four, `data-skill="changelog-entry"`) || !strings.Contains(four, `href="skills?route=2&amp;skill=pdf"`) {
+		t.Errorf("the second rank of a shared folder does not select it")
+	}
+	if !strings.Contains(get(t, h, "/skills?route=9").Body.String(), `data-skill="changelog-entry"`) {
+		t.Errorf("an unknown route hid skills")
+	}
+}
+
+type routeProblemSkills struct{ brokenBackend }
+
+func (routeProblemSkills) Skills(context.Context, bool) (json.RawMessage, error) {
+	return json.Marshal(studio.Skills{SchemaVersion: studio.SchemaVersion, Coverage: "incomplete", Discovery: "not_verified", Ownership: "unknown", Comparison: "skill_md_bytes_only",
+		Roots: []studio.SkillRoot{
+			{Harness: "Claude Code", Scope: "user", Folder: "~/.claude/skills", State: "observed"},
+			{Harness: "Claude Code", Scope: "route", Folder: "Route 1 · skills", State: "observed", DefaultFolder: "~/.claude/skills", Routes: []studio.SkillRoute{{Rank: 1, ProviderName: "Claude Code", Model: "example-large"}}},
+		},
+		Skills: []studio.SkillGroup{}, RouteFoldersOmitted: 3, RouteFoldersProblem: "routes_unreadable"})
+}
+
+func TestSkillsSayWhenRouteFoldersAreLeftOutOrUnread(t *testing.T) {
+	raw, err := fixturecore.New(nil).Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := get(t, studio.New(routeProblemSkills{brokenBackend{snapshot: raw}}), "/skills").Body.String()
+	for _, want := range []string{
+		`<p class="footnote">3 more route login folders not read.</p>`,
+		`Route folders <b>unavailable</b>`,
+		`route login folders (routes.yaml could not be read)`,
+		`Partial Read`,
+		`Route 1 <b>0 skills</b>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("skills page lacks %q", want)
+		}
+	}
+}
+
+func TestAccountAddressMarksOnlyThatAccount(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	selected := regexp.MustCompile(`<tr [^>]*data-account-selected`)
+	for _, path := range []string{"/accounts?account=acct-3", "/board?view=accounts&account=acct-3"} {
+		rec := get(t, h, path)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status %d", path, rec.Code)
+		}
+		if rows := selected.FindAllString(body, -1); len(rows) != 1 || !strings.Contains(rows[0], `data-account-id="acct-3" class="selected" aria-current="true"`) {
+			t.Errorf("%s marks %q", path, rows)
+		}
+		if strings.Contains(body, "data-no-such-account") {
+			t.Errorf("%s says there is no such account", path)
+		}
+	}
+	for _, path := range []string{"/accounts", "/accounts?account=", "/?account=acct-3"} {
+		if body := get(t, h, path).Body.String(); strings.Contains(body, "data-account-selected") || strings.Contains(body, "data-no-such-account") {
+			t.Errorf("%s marks an account or a missing one", path)
+		}
+	}
+}
+
+func TestUnknownAccountAddressShowsEveryAccountAndANotice(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	for _, path := range []string{"/accounts?account=acct-missing", "/accounts?account=%3Cb%3E", "/board?view=accounts&account=acct-missing"} {
+		rec := get(t, h, path)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status %d", path, rec.Code)
+		}
+		if !strings.Contains(body, "No such account. Showing all accounts.") || strings.Contains(body, "data-account-selected") || strings.Count(body, "<tr data-account=") != 7 {
+			t.Errorf("%s: want the notice, no selection and all 7 accounts", path)
+		}
+		if strings.Contains(body, "<b>") {
+			t.Errorf("%s echoes the address", path)
+		}
+		if strings.Contains(body, `data-no-such-account role=`) || regexp.MustCompile(`<p[^>]*role="status"[^>]*data-no-such-account`).MatchString(body) {
+			t.Errorf("%s makes the notice a live region that is re-created on every refresh", path)
+		}
+	}
+}
+
+type omittingCore struct{ *fixturecore.Core }
+
+func (c omittingCore) Snapshot(ctx context.Context) (json.RawMessage, error) {
+	raw, err := c.Core.Snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var snap map[string]any
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		return nil, err
+	}
+	snap["accounts"].(map[string]any)["omitted"] = 8
+	return json.Marshal(snap)
+}
+
+func TestAccountAddressPastTheListedAccountsDoesNotClaimAll(t *testing.T) {
+	h := studio.New(omittingCore{fixturecore.New(nil)})
+	body := get(t, h, "/accounts?account=acct-missing").Body.String()
+	if !strings.Contains(body, "That account is not among the 7 shown; 8 more are not listed here.") || strings.Contains(body, "Showing all accounts") {
+		t.Error("an account past the listed ones is reported as missing from all accounts")
+	}
+	if body := get(t, h, "/accounts?account=acct-3").Body.String(); strings.Contains(body, "data-no-such-account") || !strings.Contains(body, `data-account-id="acct-3" class="selected"`) {
+		t.Error("a listed account is not marked when others were omitted")
 	}
 }
