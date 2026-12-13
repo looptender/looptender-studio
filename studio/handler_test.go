@@ -1058,7 +1058,6 @@ func TestSkillsSayWhenRouteFoldersAreLeftOutOrUnread(t *testing.T) {
 	}
 }
 
-
 func TestAccountAddressMarksOnlyThatAccount(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	selected := regexp.MustCompile(`<tr [^>]*data-account-selected`)
