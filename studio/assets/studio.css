@@ -2331,6 +2331,10 @@ body[data-mode="remote"] .drag-handle,
 body[data-mode="remote"] .reserve-slider,
 body[data-mode="remote"] .order-btn,
 body[data-mode="remote"] .ld-move-pick,
+body[data-mode="remote"] .ld-move-renew,
+body[data-person="false"] .ld-move-renew,
+body[data-changes="controls"] .ld-move-renew,
+body[data-changes="off"] .ld-move-renew,
 body[data-person="false"] .ld-move-pick,
 body[data-changes="controls"] .ld-move-pick,
 body[data-changes="off"] .ld-move-pick,
@@ -5481,6 +5485,79 @@ table.accounts tbody tr:hover .ghost-refresh,
 .ld-move-mode {
   color: var(--muted);
   font-size: 13px;
+}
+
+.ld-move-renew {
+  align-self: flex-start;
+}
+
+.ld-move-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-control);
+}
+
+.ld-move-form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ld-move-form legend,
+.ld-move-form label.ld-move-label {
+  margin: 0 0 4px;
+  padding: 0;
+  color: var(--muted);
+  font: 500 11px/1.2 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.ld-move-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  font-size: 14px;
+}
+
+.ld-move-choice:has(input:disabled) {
+  color: var(--muted);
+}
+
+.ld-move-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ld-move-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-ui);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 14px/1.4 var(--sans);
+}
+
+.ld-move-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ld-move-form .btn {
+  align-self: flex-start;
 }
 
 @media (prefers-reduced-motion: reduce) {

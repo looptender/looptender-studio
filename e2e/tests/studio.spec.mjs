@@ -2911,6 +2911,97 @@ test("a waiting move the next check will drop says so", async ({ page, request }
   await shootPart(detail, testInfo, "move-dropping");
 });
 
+test("move to another provider offers BB's choices so nothing is typed, and core reviews the pick", async ({ page, request }, testInfo) => {
+  await open(page, request, "?loop=k-docs");
+  const detail = page.locator(".loop-detail");
+  const pick = detail.locator(".ld-move-provider");
+  await pick.locator("summary").click();
+  const box = pick.locator("[data-move-choices]");
+  await expect(box).toContainText("Now on Claude Code · claude-sonnet-5-5 · medium");
+  await expect(box.locator('input[type="radio"]')).toHaveCount(1);
+  await expect(box.getByLabel("Codex")).toBeChecked();
+  await expect(box.getByLabel("Model")).toHaveValue("example-codex-model");
+  await expect(box.getByLabel("Effort")).toHaveValue("medium");
+  await box.getByLabel("Model").selectOption("example-codex-small");
+  await expect(box.getByLabel("Effort")).toHaveCount(0);
+  await box.getByLabel("Model").selectOption("example-codex-model");
+  await box.getByLabel("Effort").selectOption("high");
+  await noViolations(page);
+  await shoot(page, testInfo, "move-provider-pick");
+  await shootPart(detail, testInfo, "move-provider-pick");
+
+  await box.getByRole("button", { name: "Review move…" }).click();
+  await expect(page.locator("#review")).toBeVisible();
+  await expect(page.locator("#review-title")).toHaveText("Move Example docs to codex?");
+  await expect(page.locator("#review-lines")).toContainText("Adds the route move-codex-example: a new BB thread on codex, model example-codex-model, effort high, permission mode accept-edits");
+  await expect(page.locator("#review-lines")).toContainText("nobody types anything");
+  await expect(page.locator("#review-lines")).toContainText("A person's move does not count toward the 3 threads this loop may start by itself.");
+  await expect(page.locator("#review-confirm")).toHaveText("Move");
+  await noViolations(page);
+  await shoot(page, testInfo, "move-provider-review");
+  await shootPart(page.locator("#review"), testInfo, "move-provider-review");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#review")).toBeHidden();
+  await expect(page.locator("#toast")).toContainText("Example docs moves to a new BB thread on codex on its next check.");
+  const waiting = detail.locator("[data-move-waiting]");
+  await expect(waiting).toContainText("Move to move-codex-example: Waits for the loop's next check.");
+  await noViolations(page);
+  await shootPart(detail, testInfo, "move-provider-waiting");
+});
+
+test("move to another provider shows an unreadable provider and core's refusal, and is absent where core does not offer it", async ({ page, request }) => {
+  await open(page, request, "?loop=k-docs");
+  await request.post("/fixture/move-to-unreadable?provider=codex");
+  const pick = page.locator(".loop-detail .ld-move-provider");
+  await pick.locator("summary").click();
+  const box = pick.locator("[data-move-choices]");
+  await expect(box).toContainText("BB's list can't be read");
+  await expect(box.locator('input[type="radio"][value="codex"]')).toBeDisabled();
+  await expect(box).toContainText("BB lists no model for another provider now.");
+  await expect(box.getByRole("button", { name: "Review move…" })).toHaveCount(0);
+
+  await page.goto(studio + "?loop=k-api");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator(".loop-detail .ld-move-pick").first()).toBeAttached();
+  await expect(page.locator(".loop-detail .ld-move-provider")).toHaveCount(0);
+
+  await request.post("/fixture/person?value=false");
+  await page.goto(studio + "?loop=k-docs");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator(".loop-detail .ld-move-provider")).toHaveCount(0);
+});
+
+test("a person renews the threads a person's move may start through core's review", async ({ page, request }, testInfo) => {
+  await open(page, request, "?loop=k-api");
+  const detail = page.locator(".loop-detail");
+  const line = detail.locator("[data-person-moves]");
+  await expect(line).toContainText("3 of 3 threads a person's move may start are used.");
+  const renew = detail.getByRole("button", { name: "Renew person moves…" });
+  await expect(renew).toBeVisible();
+  await noViolations(page);
+  await shootPart(detail, testInfo, "person-moves-used");
+  await renew.click();
+  await expect(page.locator("#review-title")).toHaveText("Renew person moves for Example API · Coordinator?");
+  await expect(page.locator("#review-lines")).toContainText("back to 0 of 3; 3 are used now");
+  await expect(page.locator("#review-confirm")).toHaveText("Renew");
+  await shootPart(page.locator("#review"), testInfo, "person-moves-review");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#review")).toBeHidden();
+  await expect(page.locator("#toast")).toContainText("may start 3 more threads by a person's move.");
+  await expect(detail.locator("[data-person-moves]")).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: "Renew person moves…" })).toHaveCount(0);
+
+  await request.post("/fixture/person-moves?key=k-api&unreadable=true");
+  await expect(detail.locator("[data-person-moves]")).toContainText("can't be read");
+  await expect(detail.getByRole("button", { name: "Renew person moves…" })).toBeVisible();
+
+  await request.post("/fixture/person?value=false");
+  await page.goto(studio + "?loop=k-api");
+  await expect(page.locator('body[data-person="false"]')).toHaveCount(1);
+  await expect(page.locator(".loop-detail [data-person-moves]")).toBeVisible();
+  await expect(page.locator(".loop-detail .ld-move-renew")).toHaveCount(0);
+});
+
 test("the move menu and its review work from the keyboard", async ({ page, request }) => {
   await open(page, request, "?loop=k-api");
   const pick = page.locator(".loop-detail .ld-move-pick");
@@ -2979,7 +3070,8 @@ test("the move list is not rendered in remote and controls-only sessions, with t
 test("the move list is a person's: not rendered for a non-person session or a read-only panel", async ({ page, request }) => {
   await open(page, request, "?loop=k-docs");
   const detail = page.locator(".loop-detail");
-  await expect(detail.locator(".ld-move-pick")).toBeVisible();
+  await expect(detail.locator(".ld-move-pick")).toHaveCount(2);
+  await expect(detail.locator(".ld-move-provider")).toBeVisible();
   await expect(detail.locator('[data-move-outcome="refused"]')).toContainText("Move to codex-headless: The network was down, so the move was dropped.");
   await request.post("/fixture/person?value=false");
   await page.goto(studio + "?loop=k-docs");
