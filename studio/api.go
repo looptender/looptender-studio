@@ -101,6 +101,10 @@ type Need struct {
 	RequiresPresence bool       `json:"requiresPresence,omitempty"`
 	ExpiresAt        *time.Time `json:"expiresAt,omitempty"`
 	ActionNote       string     `json:"actionNote,omitempty"`
+	Note             string     `json:"note,omitempty"`
+	NoteMasked       bool       `json:"noteMasked,omitempty"`
+	MaskedNote       string     `json:"maskedNote,omitempty"`
+	NoteWithheld     bool       `json:"noteWithheld,omitempty"`
 }
 
 type LoopLimit struct {

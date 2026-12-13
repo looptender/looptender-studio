@@ -504,6 +504,8 @@ test("overview has no needs-you banner and reaches Needs you in Work by keyboard
   await expect(page.locator('.filters a[aria-current="true"]')).toContainText("Needs you");
   await expect(page.locator('tr.loop[data-key="k-site"]')).toBeVisible();
   await expect(page.locator('tr.loop[data-key="k-held"]')).toBeVisible();
+  await expect(page.locator('tr.loop[data-key="k-site"] [data-row-note]')).toContainText("Which pricing table");
+  await expect(page.locator('tr.loop[data-key="k-held"] [data-row-note]')).toHaveText("Note withheld");
 });
 
 test("work coordinator detail resumes a held loop through review and confirm", async ({ page, request }, testInfo) => {
@@ -516,7 +518,18 @@ test("work coordinator detail resumes a held loop through review and confirm", a
   const actionsBox = await detail.locator(".ld-actions").boundingBox();
   const detailBox = await detail.boundingBox();
   expect(actionsBox.x + actionsBox.width).toBeLessThanOrEqual(detailBox.x + detailBox.width);
-  await expect(detail.locator(".ld-reason .age")).toHaveText("note from 41h ago");
+  const note = detail.locator("[data-hold-note]");
+  await expect(note.locator(".hold-note-head .age")).toHaveText("41h ago");
+  await expect(note.locator(".hold-note-text")).toContainText("<b>the March draft</b>");
+  const clamped = await note.locator(".hold-note-text").evaluate((el) => el.scrollHeight > el.clientHeight + 1);
+  expect(clamped).toBe(true);
+  await note.locator(".hold-note-more summary").click();
+  const expanded = await note.locator(".hold-note-text").evaluate((el) => el.scrollHeight <= el.clientHeight + 1);
+  expect(expanded).toBe(true);
+  await expect(note.locator(".hold-note-more .more-close")).toBeVisible();
+  await expect(note.locator(".hold-note-more .more-open")).toBeHidden();
+  await shoot(page, testInfo, "work-hold-note");
+  await note.locator(".hold-note-more summary").click();
   await expect(detail).not.toContainText("in Overview");
   await expect(detail).not.toContainText("Nothing here changes a loop");
   await noViolations(page);

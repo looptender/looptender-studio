@@ -112,6 +112,8 @@ func projected(perHour float64, exhausts time.Time, beforeReset bool) *studio.Bu
 
 func i64(v int64) *int64 { return &v }
 
+const fixtureHoldNote = "Which pricing table should the launch page use: <b>the March draft</b> or the one at https://example.com/pricing? Both pass review.\nThe March draft drops the team tier; the newer one keeps it but needs copy for the annual discount.\nResume once you pick one, or stop if the launch moved."
+
 func (c *Core) Reset() {
 	c.mu.Lock()
 	now := c.now().UTC().Truncate(time.Second)
@@ -291,8 +293,8 @@ func (c *Core) Reset() {
 		},
 	}
 	c.needs = []studio.Need{
-		{Key: "k-site", Loop: "example-site", Kind: "waiting", Waiting: "asked", By: "agent", Reason: "Its own thread asked for a person.", Since: at(now.Add(-41 * time.Hour)), Actions: []string{"resume", "stop"}},
-		{Key: "k-held", Loop: "example-held", Kind: "waiting", Waiting: "held", By: "person", Reason: "Held by a person.", Since: at(now.Add(-10 * time.Minute)), Actions: []string{"resume", "stop"}},
+		{Key: "k-site", Loop: "example-site", Kind: "waiting", Waiting: "asked", By: "agent", Reason: "Its own thread asked for a person.", Since: at(now.Add(-41 * time.Hour)), Actions: []string{"resume", "stop"}, Note: fixtureHoldNote},
+		{Key: "k-held", Loop: "example-held", Kind: "waiting", Waiting: "held", By: "person", Reason: "Held by a person.", Since: at(now.Add(-10 * time.Minute)), Actions: []string{"resume", "stop"}, NoteWithheld: true},
 	}
 	c.lanes = fixtureLanes(now)
 	c.workEvents = initialWorkEvents(now)
