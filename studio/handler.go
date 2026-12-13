@@ -93,12 +93,39 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.events(w, r)
 	case path == "/loops":
 		h.loops(w, r)
+	case iconFile(path) != "":
+		h.icon(w, r, iconFile(path))
 	case strings.HasPrefix(path, "/assets/"):
 		w.Header().Set("Cache-Control", "no-cache")
 		h.assets.ServeHTTP(w, r)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+var iconTypes = map[string]string{"favicon.svg": "image/svg+xml", "favicon.ico": "image/x-icon", "apple-touch-icon.png": "image/png"}
+
+const iconCacheControl = "public, max-age=86400"
+
+func iconFile(path string) string {
+	if path == "/favicon.ico" {
+		return "favicon.ico"
+	}
+	if name, ok := strings.CutPrefix(path, "/assets/"); ok && iconTypes[name] != "" {
+		return name
+	}
+	return ""
+}
+
+func (h *handler) icon(w http.ResponseWriter, r *http.Request, name string) {
+	body, err := fs.ReadFile(h.files, "assets/"+name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", iconTypes[name])
+	w.Header().Set("Cache-Control", iconCacheControl)
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
 }
 
 var views = map[string]string{"/": "overview", "/work": "work", "/accounts": "accounts", "/routes": "routes", "/memory": "memory", "/skills": "skills", "/schedules": "schedules", "/settings": "settings"}
