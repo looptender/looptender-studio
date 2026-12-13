@@ -305,6 +305,8 @@ func (c *Core) Controls() http.Handler {
 			c.Empty()
 		case "routes-empty":
 			c.EmptyStandardRoutes()
+		case "same-titles":
+			c.SameTitles()
 		case "person":
 			c.SetPerson(r.URL.Query().Get("value") != "false")
 		case "changes":

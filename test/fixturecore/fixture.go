@@ -257,8 +257,8 @@ func (c *Core) Reset() {
 			},
 			UsageBurn: "At this rate the weekly window is used up in about 2 d, before it resets.",
 			Lanes: studio.LanesPart{Availability: "available", Usage: "not_reported", Items: []studio.Lane{
-				{Number: 1, State: "working", Phrase: "Working", Title: "docs page"},
-				{Number: 2, State: "waiting", Phrase: "Waiting", Title: "usage reading", Reason: "Its conversation is waiting for an answer."},
+				{Number: 1, State: "working", Phrase: "Working", Title: "changelog draft"},
+				{Number: 2, State: "waiting", Phrase: "Waiting", Title: "release notes check", Reason: "Its conversation is waiting for an answer."},
 				{Number: 3, State: "failed", Phrase: "Failed", Title: "review", Reason: "Its conversation reported an error at the loop's last check."},
 			}},
 		},
@@ -1626,10 +1626,26 @@ func (c *Core) SetDefaultLoginMarked(id string) {
 	c.mu.Unlock()
 }
 
+func (c *Core) SameTitles() {
+	c.mu.Lock()
+	for i := range c.loops {
+		if c.loops[i].Key == "k-api" {
+			c.loops[i].Lanes.Items = append(c.loops[i].Lanes.Items,
+				studio.Lane{Number: 7, State: "failed", Phrase: "Failed", Title: "docs page", Reason: "Its conversation reported an error at the loop's last check."},
+				studio.Lane{Number: 8, State: "working", Phrase: "Working", Title: "docs page"})
+		}
+	}
+	c.mu.Unlock()
+	c.broadcast()
+}
+
 func (c *Core) Empty() {
 	c.mu.Lock()
 	c.accounts = []studio.Account{}
 	c.loops = []studio.Loop{}
+	c.needs = []studio.Need{}
+	c.approvals = nil
+	c.lanes = map[string][]fixtureLane{}
 	c.mu.Unlock()
 	c.broadcast()
 }

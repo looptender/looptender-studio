@@ -638,10 +638,6 @@ func (b Board) Reviews() []NeedView {
 	return out
 }
 
-func (b Board) Holds() int {
-	return len(b.Needs) - len(b.Reviews())
-}
-
 func (b Board) NoReadingText() string {
 	n := len(b.NoReading)
 	switch n {
@@ -1247,6 +1243,10 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 	if l.Lanes.Usage != "reported" && len(l.Lanes.Items) > 0 {
 		laneBurn = Cell{Value: dash, Class: "muted", Note: notes.note("No harness reports a lane's own usage yet; the loop's figure covers its lanes.")}
 	}
+	named := map[string]int{}
+	for _, lane := range l.Lanes.Items {
+		named[laneNameKey(firstNonEmpty(lane.Title, "Lane "+strconv.Itoa(lane.Number)))]++
+	}
 	for _, lane := range l.Lanes.Items {
 		name := firstNonEmpty(lane.Title, "Lane "+strconv.Itoa(lane.Number))
 		wl, hasWork := matchOverviewWorkLane(lane, workLanes)
@@ -1259,6 +1259,9 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 			href = "?loop=" + url.QueryEscape(l.Key)
 		}
 		ctxText := overviewLaneContext(lane, wl, hasWork)
+		if named[laneNameKey(name)] > 1 {
+			ctxText = joinNonEmpty(" · ", "number "+strconv.Itoa(lane.Number), ctxText)
+		}
 		lv := LaneView{
 			Name:     name,
 			Href:     href,
@@ -1283,13 +1286,6 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 func matchOverviewWorkLane(lane Lane, workLanes []WorkLane) (WorkLane, bool) {
 	if len(workLanes) == 0 {
 		return WorkLane{}, false
-	}
-	if lane.Title != "" {
-		for _, wl := range workLanes {
-			if strings.EqualFold(strings.TrimSpace(wl.Name), strings.TrimSpace(lane.Title)) {
-				return wl, true
-			}
-		}
 	}
 	bbID := "bb-" + strconv.Itoa(lane.Number)
 	for _, wl := range workLanes {

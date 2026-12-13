@@ -52,7 +52,7 @@ function isPhone(testInfo) {
 test("overview shows needs, a usage strip for every account and the loops table", async ({ page, request }) => {
   await open(page, request);
   await expect(needs(page)).toHaveText("5");
-  await expect(page.locator('[data-badge="needs"] [data-badge-count]')).toHaveText("1");
+  await expect(page.locator('[data-badge="needs"]')).toHaveCount(0);
   await expect(page.locator('[data-badge="work"] [data-badge-count]')).toHaveText("5");
   await expect(page.locator(".usage-card .usage-name")).toHaveText([
     "claude-a", "claude-b", "codex-a", "antigravity-a", "claude-c", "claude-d", "Grok Build",
@@ -666,6 +666,22 @@ test("resume goes through review and confirm, and the page updates live", async 
   expect(await page.evaluate(() => window.sameDocument)).toBe(true);
 });
 
+test("the Work badge and Needs you link follow live updates on one count", async ({ page, request }) => {
+  await open(page, request, "work");
+  await page.evaluate(() => {
+    window.sameDocument = true;
+  });
+  const badge = page.locator('[data-badge="work"]');
+  await expect(badge.locator("[data-badge-count]")).toHaveText("5");
+  await request.post("/fixture/approvals?state=pending");
+  await expect(badge.locator("[data-badge-count]")).toHaveText("7");
+  await expect(page.locator(".filters a", { hasText: "Needs you" })).toContainText("7");
+  await request.post("/fixture/empty");
+  await expect(badge).toBeHidden();
+  await expect(page.locator('[data-badge="needs"]')).toHaveCount(0);
+  expect(await page.evaluate(() => window.sameDocument)).toBe(true);
+});
+
 test("pause from the loop detail goes through review", async ({ page, request }) => {
   await open(page, request, "?loop=k-api");
   await page.locator('.loop-detail button[data-action="pause"]').click();
@@ -1128,7 +1144,7 @@ test(`lanes show their titles and fold finished or failed ones behind a count in
   await expect(paused).toBeVisible();
   const fold = page.locator("tr.lane.folded details.lane-fold");
   await expect(fold.locator("summary")).toHaveText(["Finished or failed 1", "Finished or failed 3"]);
-  await expect(page.locator("tr.lane th.name")).toContainText(["docs page", "usage reading", "nightly report"]);
+  await expect(page.locator("tr.lane th.name")).toContainText(["changelog draft", "release notes check", "nightly report"]);
   const pausedFold = fold.nth(1);
   await expect(pausedFold.locator(".fold-name").first()).toBeHidden();
   await pausedFold.locator("summary").click();
