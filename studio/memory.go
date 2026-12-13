@@ -39,6 +39,7 @@ type MemoryView struct {
 	SharedOn    bool
 	Shared      *SharedView
 	SharedLink  *LinkView
+	Imports     *ImportsView
 }
 
 type SharedView struct {
@@ -310,6 +311,7 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *
 			return v
 		}
 	}
+	v.Imports = buildImports(ctx, b, v.Project)
 	var due MemoryDue
 	if err := decodeInto(&due)(m.due(ctx)); err != nil {
 		v.DueError = err.Error()
