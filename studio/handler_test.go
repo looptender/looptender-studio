@@ -1057,3 +1057,72 @@ func TestSkillsSayWhenRouteFoldersAreLeftOutOrUnread(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountAddressMarksOnlyThatAccount(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	selected := regexp.MustCompile(`<tr [^>]*data-account-selected`)
+	for _, path := range []string{"/accounts?account=acct-3", "/board?view=accounts&account=acct-3"} {
+		rec := get(t, h, path)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status %d", path, rec.Code)
+		}
+		if rows := selected.FindAllString(body, -1); len(rows) != 1 || !strings.Contains(rows[0], `data-account-id="acct-3" class="selected" aria-current="true"`) {
+			t.Errorf("%s marks %q", path, rows)
+		}
+		if strings.Contains(body, "data-no-such-account") {
+			t.Errorf("%s says there is no such account", path)
+		}
+	}
+	for _, path := range []string{"/accounts", "/accounts?account=", "/?account=acct-3"} {
+		if body := get(t, h, path).Body.String(); strings.Contains(body, "data-account-selected") || strings.Contains(body, "data-no-such-account") {
+			t.Errorf("%s marks an account or a missing one", path)
+		}
+	}
+}
+
+func TestUnknownAccountAddressShowsEveryAccountAndANotice(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	for _, path := range []string{"/accounts?account=acct-missing", "/accounts?account=%3Cb%3E", "/board?view=accounts&account=acct-missing"} {
+		rec := get(t, h, path)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status %d", path, rec.Code)
+		}
+		if !strings.Contains(body, "No such account. Showing all accounts.") || strings.Contains(body, "data-account-selected") || strings.Count(body, "<tr data-account=") != 7 {
+			t.Errorf("%s: want the notice, no selection and all 7 accounts", path)
+		}
+		if strings.Contains(body, "<b>") {
+			t.Errorf("%s echoes the address", path)
+		}
+		if strings.Contains(body, `data-no-such-account role=`) || regexp.MustCompile(`<p[^>]*role="status"[^>]*data-no-such-account`).MatchString(body) {
+			t.Errorf("%s makes the notice a live region that is re-created on every refresh", path)
+		}
+	}
+}
+
+type omittingCore struct{ *fixturecore.Core }
+
+func (c omittingCore) Snapshot(ctx context.Context) (json.RawMessage, error) {
+	raw, err := c.Core.Snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var snap map[string]any
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		return nil, err
+	}
+	snap["accounts"].(map[string]any)["omitted"] = 8
+	return json.Marshal(snap)
+}
+
+func TestAccountAddressPastTheListedAccountsDoesNotClaimAll(t *testing.T) {
+	h := studio.New(omittingCore{fixturecore.New(nil)})
+	body := get(t, h, "/accounts?account=acct-missing").Body.String()
+	if !strings.Contains(body, "That account is not among the 7 shown; 8 more are not listed here.") || strings.Contains(body, "Showing all accounts") {
+		t.Error("an account past the listed ones is reported as missing from all accounts")
+	}
+	if body := get(t, h, "/accounts?account=acct-3").Body.String(); strings.Contains(body, "data-no-such-account") || !strings.Contains(body, `data-account-id="acct-3" class="selected"`) {
+		t.Error("a listed account is not marked when others were omitted")
+	}
+}

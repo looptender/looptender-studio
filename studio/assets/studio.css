@@ -849,12 +849,52 @@ h2:focus-visible {
 }
 
 .loops tbody tr.loop:not(.selected):hover > *,
-table.accounts tbody tr:hover > * {
+table.accounts tbody tr:not(.selected):hover > * {
   background: var(--surface-hover);
 }
 
 .loop.selected > * {
   background: var(--good-soft);
+}
+
+table.accounts tbody tr.selected {
+  scroll-margin-block: var(--space-6);
+  background: var(--good-soft);
+}
+
+table.accounts tbody tr.selected > * {
+  box-shadow: inset 0 2px 0 var(--good), inset 0 -2px 0 var(--good);
+}
+
+table.accounts tbody tr.selected > :first-child {
+  box-shadow: inset 2px 0 0 var(--good), inset 0 2px 0 var(--good), inset 0 -2px 0 var(--good);
+}
+
+table.accounts tbody tr.selected > :last-child {
+  box-shadow: inset -2px 0 0 var(--good), inset 0 2px 0 var(--good), inset 0 -2px 0 var(--good);
+}
+
+table.accounts tbody th[tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -5px;
+}
+
+@media (max-width: 760px) {
+  table.accounts tbody tr.selected,
+  table.accounts tbody tr.selected:last-child {
+    border-radius: var(--radius-panel);
+    box-shadow: inset 0 0 0 2px var(--good);
+  }
+
+  table.accounts tbody tr.selected > *,
+  table.accounts tbody tr.selected > :first-child,
+  table.accounts tbody tr.selected > :last-child {
+    box-shadow: none;
+  }
+
+  table.accounts tbody th[tabindex="-1"]:focus-visible {
+    outline-offset: 2px;
+  }
 }
 
 .lane th.name,

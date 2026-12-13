@@ -124,6 +124,7 @@ type Page struct {
 type pageRequest struct {
 	view     string
 	loop     string
+	account  string
 	memory   memoryQuery
 	work     workQuery
 	skills   skillsQuery
@@ -138,6 +139,9 @@ func requestFor(view string, r *http.Request) pageRequest {
 	req := pageRequest{view: view}
 	if view == "overview" {
 		req.loop = q.Get("loop")
+	}
+	if view == "accounts" {
+		req.account = q.Get("account")
 	}
 	if view == "memory" {
 		req.memory = parseMemoryQuery(q)
@@ -200,6 +204,7 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 		p.Board = Board{Error: err.Error()}
 	} else {
 		p.Board = buildBoard(snap, h.now(), req.loop)
+		p.Board.selectAccount(req.account)
 	}
 	p.NeedsNow = len(p.Board.Reviews())
 	p.WorkNow = workNeedsCount(snap)
