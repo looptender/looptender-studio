@@ -82,6 +82,7 @@ type ActionView struct {
 type UsageCard struct {
 	Label    string
 	Provider string
+	Age      string
 	Windows  []UsageWindow
 	Reading  bool
 }
@@ -286,6 +287,7 @@ type SessionView struct {
 	TurnLabel     string
 	TurnClass     string
 	HoldLabel     string
+	HoldChip      string
 	PersonOpen    bool
 	OfferPause    bool
 	OfferHandBack bool
@@ -372,7 +374,7 @@ func buildSession(s Session, l Loop) *SessionView {
 		out.StateLabel = "Session saved"
 	}
 	if hold := strings.TrimSpace(s.Hold); s.Held && (!s.PersonOpen || hold != "paused") {
-		out.HoldLabel = hold
+		out.HoldChip, out.HoldLabel = sessionHoldWords(hold)
 	}
 	active := !l.Ignored && !l.Inactive
 	for _, w := range s.Ways {
@@ -504,7 +506,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		av.CanMoveUp = i > 0
 		av.CanMoveDown = i+1 < totalAccounts
 		b.Accounts = append(b.Accounts, av)
-		b.Usage = append(b.Usage, usageCard(a, notes))
+		b.Usage = append(b.Usage, usageCard(a, now, notes))
 		switch {
 		case a.Updates != nil && (a.Updates.State == "running" || a.Updates.State == "starting" || a.Updates.State == "retrying"):
 			b.Updating++
@@ -629,6 +631,24 @@ func (b Board) Holds() int {
 	return len(b.Needs) - len(b.Reviews())
 }
 
+func (b Board) NotLive() int {
+	return b.NotUpdating + b.CannotUpdate + b.UpdatesUnknown
+}
+
+func (b Board) NotLiveText() string {
+	var parts []string
+	if b.NotUpdating > 0 {
+		parts = append(parts, strconv.Itoa(b.NotUpdating)+" not updating: the row says why and offers the fix")
+	}
+	if b.CannotUpdate > 0 {
+		parts = append(parts, strconv.Itoa(b.CannotUpdate)+" can't update: no model-free usage read here")
+	}
+	if b.UpdatesUnknown > 0 {
+		parts = append(parts, strconv.Itoa(b.UpdatesUnknown)+" unknown: Looptender has not said whether usage is polled")
+	}
+	return strings.Join(parts, " · ")
+}
+
 func (b Board) NoReadingText() string {
 	n := len(b.NoReading)
 	switch n {
@@ -685,7 +705,7 @@ func providerName(a Account) string {
 
 const cardWindows = 2
 
-func usageCard(a Account, notes *noteSet) UsageCard {
+func usageCard(a Account, now time.Time, notes *noteSet) UsageCard {
 	c := UsageCard{Label: a.Label}
 	if p := providerName(a); !strings.EqualFold(p, a.Label) {
 		c.Provider = p
@@ -706,6 +726,9 @@ func usageCard(a Account, notes *noteSet) UsageCard {
 			if a.Stale {
 				uw.Class = "stale"
 				uw.Bar.Class = "stale"
+				if a.ObservedAt != nil {
+					c.Age = age(now, *a.ObservedAt) + " old"
+				}
 			}
 			c.Windows = append(c.Windows, uw)
 		}
@@ -806,7 +829,7 @@ func windowBar(w Window) *Bar {
 		return &Bar{}
 	}
 	if w.Ended {
-		return &Bar{Width: barWidth(*w.UsedPercent), Class: "ended"}
+		return &Bar{Class: "ended"}
 	}
 	b := &Bar{Width: barWidth(*w.UsedPercent), Class: "good"}
 	switch {
@@ -992,6 +1015,9 @@ func buildAccount(a Account, now time.Time, notes *noteSet) AccountView {
 		if v.Stale {
 			cell = staleCell(cell, a.ObservedAt, now)
 		}
+		if w.Ended && w.ResetsAt != nil {
+			cell.Age = age(now, *w.ResetsAt) + " ago"
+		}
 		v.Windows = append(v.Windows, labelled(name, cell))
 		if !w.Ended && earlier(w.ResetsAt, soonest) {
 			soonest = w.ResetsAt
@@ -1084,6 +1110,7 @@ func windowCell(w Window) Cell {
 	}
 	c := Cell{Value: pctText(*w.UsedPercent), Ended: w.Ended}
 	if w.Ended {
+		c.Value = "reset"
 		c.Class = "muted ended"
 		return c
 	}
@@ -1244,7 +1271,7 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 		if href == "" && l.Key != "" {
 			href = "?loop=" + url.QueryEscape(l.Key)
 		}
-		ctxText := overviewLaneContext(lane, wl, hasWork)
+		ctxText := overviewLaneContext(wl, hasWork)
 		lv := LaneView{
 			Name:     name,
 			Href:     href,
@@ -1286,7 +1313,7 @@ func matchOverviewWorkLane(lane Lane, workLanes []WorkLane) (WorkLane, bool) {
 	return WorkLane{}, false
 }
 
-func overviewLaneContext(lane Lane, wl WorkLane, hasWork bool) string {
+func overviewLaneContext(wl WorkLane, hasWork bool) string {
 	var parts []string
 	if hasWork {
 		if h := harnessName(wl.Harness); h != "" {
@@ -1295,9 +1322,6 @@ func overviewLaneContext(lane Lane, wl WorkLane, hasWork bool) string {
 		if wl.Outcome != "" {
 			parts = append(parts, words(wl.Outcome))
 		}
-	}
-	if lane.Reason != "" {
-		parts = append(parts, lane.Reason)
 	}
 	return strings.Join(parts, " · ")
 }
@@ -1601,4 +1625,27 @@ func buildProviderUse(pu ProviderUse, notes *noteSet) ProviderUseView {
 	v.Reasons = strings.Join(order, " ")
 	v.Why = notes.note(parts...)
 	return v
+}
+
+func sessionHoldWords(hold string) (string, string) {
+	parts := strings.Split(hold, ",")
+	chip := "Held"
+	var rest []string
+	for i, p := range parts {
+		p = strings.TrimSpace(p)
+		switch {
+		case p == "":
+		case i == 0 && p == "paused":
+			chip = "Paused"
+		case p == "awaiting user":
+			rest = append(rest, "held for you")
+		default:
+			rest = append(rest, p)
+		}
+	}
+	if chip == "Held" && len(rest) > 0 && rest[0] == "held for you" {
+		rest[0] = "for you"
+	}
+	rest = append(rest, "no wakes")
+	return chip, strings.Join(rest, " · ")
 }

@@ -512,7 +512,7 @@ func twinTip(l Loop) string {
 }
 
 func coordinatorRoute(l Loop) []string {
-	return nonEmpty(l.Account, firstNonEmpty(l.Model, l.Provider))
+	return nonEmpty(l.Account, firstNonEmpty(l.Model, l.ProviderName, harnessName(l.Provider)))
 }
 
 func coordinatorRow(l Loop, it WorkItem, q workQuery, now time.Time) WorkCoordinatorRow {

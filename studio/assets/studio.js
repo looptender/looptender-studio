@@ -152,6 +152,69 @@ function swapBoard(html, force = false) {
   askDecorateAccounts();
 }
 
+function setupNavMore() {
+  const nav = document.querySelector("nav.side");
+  const button = nav && nav.querySelector(".nav-more");
+  if (!button) return;
+  nav.dataset.more = "";
+  const setOpen = (open) => {
+    if (open) nav.dataset.moreOpen = "";
+    else delete nav.dataset.moreOpen;
+    button.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+  button.addEventListener("click", () => setOpen(!("moreOpen" in nav.dataset)));
+  nav.addEventListener("click", (event) => {
+    if (event.target.closest(".nav-extra a")) setOpen(false);
+  });
+  document.addEventListener("click", (event) => {
+    if ("moreOpen" in nav.dataset && !nav.contains(event.target)) setOpen(false);
+  });
+  nav.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && "moreOpen" in nav.dataset) {
+      event.stopPropagation();
+      setOpen(false);
+      button.focus();
+    }
+  });
+  nav.addEventListener("focusout", (event) => {
+    if ("moreOpen" in nav.dataset && event.relatedTarget && !nav.contains(event.relatedTarget)) setOpen(false);
+  });
+}
+
+function syncScrollCue(box) {
+  const room = box.scrollWidth - box.clientWidth;
+  const scrollable = room > 1 && getComputedStyle(box).overflowX !== "visible";
+  box.toggleAttribute("data-cue-end", scrollable && box.scrollLeft < room - 1);
+  box.toggleAttribute("data-cue-start", scrollable && box.scrollLeft > 1);
+}
+
+function syncScrollCues() {
+  for (const box of document.querySelectorAll(".scroll")) syncScrollCue(box);
+}
+
+function setupScrollCues() {
+  let queued = false;
+  const queue = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      syncScrollCues();
+    });
+  };
+  document.addEventListener(
+    "scroll",
+    (event) => {
+      if (event.target instanceof Element && event.target.matches(".scroll")) syncScrollCue(event.target);
+    },
+    true,
+  );
+  window.addEventListener("resize", queue);
+  const board = document.getElementById("board");
+  if (board) new MutationObserver(queue).observe(board, { childList: true, subtree: true });
+  queue();
+}
+
 const boardVersion = { seq: 0 };
 
 async function refreshBoard() {
@@ -1569,6 +1632,8 @@ document.addEventListener("DOMContentLoaded", () => {
   for (const button of document.querySelectorAll("[data-theme-toggle]")) {
     button.addEventListener("click", cycleTheme);
   }
+  setupNavMore();
+  setupScrollCues();
   document
     .getElementById("review-cancel")
     .addEventListener("click", () => review.dialog.close());
@@ -1646,6 +1711,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const copyName = event.target.closest("button[data-copy-loop-name]");
     if (copyName) {
       copyLoopName(copyName);
+      return;
+    }
+    const copySessionID = event.target.closest("button[data-copy-session-id]");
+    if (copySessionID) {
+      copySessionIdentifier(copySessionID);
       return;
     }
     const copyCommand = event.target.closest("button[data-copy-command]");
@@ -3704,6 +3774,20 @@ async function copySessionCommand(button) {
   }
 }
 
+async function copySessionIdentifier(button) {
+  const id = button.dataset.copySessionId || "";
+  if (!id) return;
+  if (await copyText(id)) {
+    button.firstChild.textContent = "Copied";
+    setTimeout(() => {
+      if (button.isConnected) button.firstChild.textContent = "Copy ID";
+    }, 2000);
+    showMessage("Session ID copied.");
+  } else {
+    showMessage("Could not copy the session ID.");
+  }
+}
+
 async function copyLoopName(button) {
   const name = button.dataset.copyLoopName || "";
   if (!name) return;
@@ -4972,6 +5056,49 @@ function scheduleStateMeta(state) {
   }
 }
 
+const scheduleCronDays = {
+  "*": "Daily",
+  "1-5": "Weekdays",
+  "0,6": "Weekends",
+  "6,0": "Weekends",
+  0: "Sundays",
+  7: "Sundays",
+  1: "Mondays",
+  2: "Tuesdays",
+  3: "Wednesdays",
+  4: "Thursdays",
+  5: "Fridays",
+  6: "Saturdays",
+};
+
+const notifyEventLabels = {
+  alerts: "Alerts",
+  all: "All notices",
+  await_user: "Waiting for you",
+  limit: "Usage limit",
+};
+
+function notifyEventLabel(id, kinds) {
+  if (Object.hasOwn(notifyEventLabels, id)) return notifyEventLabels[id];
+  const kind = kinds.find((k) => k.kind === id);
+  if (kind && kind.label) return kind.label;
+  const words = String(id).replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function scheduleCadenceWords(trig) {
+  if (!trig.cron) return trig.every ? `Every ${trig.every}` : "";
+  const f = String(trig.cron).trim().split(/\s+/);
+  if (f.length !== 5 || f[2] !== "*" || f[3] !== "*") return "";
+  if (!/^\d{1,2}$/.test(f[0]) || !/^\d{1,2}$/.test(f[1])) return "";
+  const minute = Number(f[0]);
+  const hour = Number(f[1]);
+  const days = Object.hasOwn(scheduleCronDays, f[4]) ? scheduleCronDays[f[4]] : "";
+  if (!days || minute > 59 || hour > 23) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${days} ${pad(hour)}:${pad(minute)}${trig.timezone ? ` ${trig.timezone}` : ""}`;
+}
+
 function scheduleRunClass(state) {
   if (state === "succeeded" || state === "reconciled") return "good";
   if (state === "failed" || state === "unknown" || state === "held") return "warn";
@@ -5106,9 +5233,16 @@ function renderSchedules(doc, canEdit) {
 
     const facts = el("dl", "schedule-facts");
     const trig = item.trigger || {};
-    facts.append(
-      scheduleFact("Cadence", el("code", "", trig.summary || trig.cron || trig.every || "—")),
-    );
+    const cadence = scheduleCadenceWords(trig);
+    if (cadence) {
+      const words = el("span", "", cadence);
+      words.title = trig.summary || trig.cron || trig.every || "";
+      facts.append(scheduleFact("Cadence", words));
+    } else {
+      facts.append(
+        scheduleFact("Cadence", el("code", "", trig.summary || trig.cron || trig.every || "—")),
+      );
+    }
 
     let nextText = "—";
     if (item.nextRunAt) {
@@ -5141,26 +5275,24 @@ function renderSchedules(doc, canEdit) {
     const targetNode = document.createDocumentFragment();
     if (targetParts.length === 0) targetNode.append(document.createTextNode("—"));
     targetParts.forEach((part, i) => {
-      if (i) targetNode.append(document.createTextNode(" · "));
-      targetNode.append(el("span", "nowrap", part));
+      if (i) targetNode.append(document.createTextNode(" "));
+      targetNode.append(el("span", "nowrap", i ? `· ${part}` : part));
     });
     if (tgt.loop) {
-      targetNode.append(document.createTextNode(" · "));
-      targetNode.append(el("span", "muted nowrap", tgt.loop));
+      targetNode.append(document.createTextNode(" "));
+      targetNode.append(el("span", "muted nowrap", `· ${tgt.loop}`));
     }
     if (tgt.route) {
-      targetNode.append(document.createTextNode(" · "));
-      targetNode.append(el("code", "schedule-route", tgt.route));
+      targetNode.append(document.createTextNode(" "));
+      const route = el("span", "nowrap", "· ");
+      route.append(el("code", "schedule-route", tgt.route));
+      targetNode.append(route);
     }
     facts.append(scheduleFact("Target", targetNode));
 
     const itemCaps = item.caps || {};
-    facts.append(
-      scheduleFact(
-        "Caps",
-        `${itemCaps.runsLast24h ?? 0}/${itemCaps.maxPerDay ?? 96} today`,
-      ),
-    );
+    const runs = itemCaps.runsLast24h ?? 0;
+    facts.append(scheduleFact("Today", `${runs} ${runs === 1 ? "run" : "runs"} today`));
     li.append(facts);
 
     if (tgt.workdir || tgt.promptFile) {
@@ -5279,19 +5411,22 @@ function renderSettings(doc) {
     const disk = host.disk || {};
     const rows = [];
     rows.push(scheduleFact("Session", host.session || "unknown"));
+    const memoryShown = load.memoryFreePercent !== undefined && load.memoryFreePercent !== null;
     let loadVal = load.message || load.level || "unknown";
-    if (!load.message && load.load1 !== undefined && load.cores) {
+    if (load.load1 !== undefined && load.cores) {
       loadVal = `${load.load1} load on ${load.cores} cores`;
+    } else if (load.message && memoryShown) {
+      loadVal = load.message.replace(/\s*\(\d+% memory free\)\s*$/, "");
     }
     if (load.deferred) loadVal += " · deferring new work";
     rows.push(scheduleFact("Load", loadVal));
-    if (load.memoryFreePercent !== undefined && load.memoryFreePercent !== null) {
+    if (memoryShown) {
       rows.push(scheduleFact("Free memory", `${load.memoryFreePercent}%`));
     }
     if (load.deferAt) {
       rows.push(scheduleFact("Defer threshold", load.deferAt));
     }
-    let diskVal = disk.message || "";
+    let diskVal = (disk.message || "").trim().replace(/\.$/, "");
     if (!diskVal && disk.totalBytes) {
       diskVal = `${formatBytesJS(disk.availableBytes)} free of ${formatBytesJS(disk.totalBytes)}`;
     }
@@ -5410,6 +5545,7 @@ function renderSettings(doc) {
     controlsEl.replaceChildren(list);
   }
 
+  const kinds = Array.isArray(notify.kinds) ? notify.kinds : [];
   const channelsEl = root.querySelector("[data-notify-channels]");
   if (channelsEl) {
     const channels = Array.isArray(notify.channels) ? notify.channels : [];
@@ -5421,7 +5557,7 @@ function renderSettings(doc) {
       const wrap = el("div", "scroll");
       wrap.tabIndex = 0;
       wrap.setAttribute("role", "region");
-      wrap.setAttribute("aria-label", "Configured outbound channels");
+      wrap.setAttribute("aria-label", "Outbound channels");
       const table = el("table", "grid settings-channels");
       const thead = document.createElement("thead");
       const headRow = document.createElement("tr");
@@ -5449,7 +5585,9 @@ function renderSettings(doc) {
         tr.append(scopeTd);
 
         const eventsList = Array.isArray(ch.events) ? ch.events : [];
-        const eventsText = [ch.mode, ...eventsList].filter(Boolean).join(" · ") || "—";
+        const eventsText =
+          [...new Set([ch.mode, ...eventsList].filter(Boolean).map((id) => notifyEventLabel(id, kinds)))].join(" · ") ||
+          "—";
         const eventsTd = el("td", "", eventsText);
         eventsTd.dataset.label = "Events";
         tr.append(eventsTd);
@@ -5750,7 +5888,8 @@ async function memoryImportsInit() {
       );
       request.append(btn);
     } else if (loop.dataset.refusal) {
-      request.append(el("p", "hint-line", `${name}: ${loop.dataset.refusal}`));
+      const line = el("p", "hint-line import-refusal", `Import from ${name} unavailable · ${loop.dataset.refusal}`);
+      request.append(line);
     }
   }
 }
@@ -5809,7 +5948,7 @@ function retiredToggle(count, onChange) {
   box.checked = routesState.showRetired;
   box.dataset.showRetired = "";
   box.addEventListener("change", () => onChange(box.checked));
-  label.append(box, el("span", "", `Show Retired (${count})`));
+  label.append(box, el("span", "", `Show retired (${count})`));
   return label;
 }
 
@@ -6380,7 +6519,7 @@ function renderRoutes(doc, canEdit, isRemote) {
         title.append(nameEl);
         if (entry.detail) title.append(el("span", "routes-loop-detail", entry.detail));
         if (entry.retired) title.append(el("span", "chip muted", entry.reason || "Retired"));
-        const modeCls = lp.mode === "standard" ? "good" : lp.mode === "own" ? "attn" : "muted";
+        const modeCls = lp.mode === "standard" ? "good" : lp.mode === "own" ? "" : "muted";
         const modeLabel = lp.mode === "standard" ? "Following standard" : lp.mode === "own" ? "Own route list" : "No fallbacks";
         title.append(el("span", `chip ${modeCls}`, modeLabel));
         title.append(el("span", "chip muted", lp.handoff === "on" ? "Handoff on" : "Handoff off"));

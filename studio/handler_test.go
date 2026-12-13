@@ -33,7 +33,7 @@ func TestPageShowsTheFixtureFleet(t *testing.T) {
 		t.Fatalf("status %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"Example-site · Coordinator", `href="work?filter=needs"`, "claude-a", "9%/h", "antigravity-a", "Grok Build", "No reading", "<summary>Retired 2</summary>", "near wake limit", "Ask is off", "Don't keep history"} {
+	for _, want := range []string{`Example-site</span> <span class="nowrap">· Coordinator`, `href="work?filter=needs"`, "claude-a", "9%/h", "antigravity-a", "Grok Build", "No reading", "<summary>Retired 2</summary>", "near wake limit", "Ask is off", "Don't keep history"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -300,11 +300,11 @@ func TestEachSectionHasItsPage(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	cases := map[string][]string{
 		"/":                    {`aria-current="page">`, "Loops and lanes", `id="ask"`, `title="Current state, not check history"`},
-		"/accounts":            {"7 accounts · ", "3 updating</span>", "2 not updating</span>", "1 can't update</span>", "1 update state unknown</span>", "antigravity-a and Grok Build report no usage reading yet."},
+		"/accounts":            {"7 accounts · ", "3 live</span>", "4 not live</button>", "2 not updating: the row says why and offers the fix · 1 can&#39;t update: no model-free usage read here · 1 unknown: Looptender has not said whether usage is polled", "antigravity-a and Grok Build report no usage reading yet."},
 		"/memory":              {"private · loopback", "Re-check codex-a", "Confirm on your device · nothing changed", "Recent decisions", "MEMORY.md"},
 		"/?loop=k-api":         {`class="loop-detail"`, "Wakes used <strong>59</strong> of 200", "it stops at the cap", `data-action="pause"`},
 		"/board?view=accounts": {`id="board-meta"`, "Runs out"},
-		"/skills":              {"6 skills · 3 in several folders · 1 differ · 1 broken link · 8 of 10 folders found", "3 Folders · Contents Differ", `<span class="nowrap">~/.claude/skills</span> · <span class="nowrap">~/.agents/skills</span>`, "example-app/.claude/skills", "Content hash sha256:3f2a9c0d41be, from SKILL.md only.", "Your Folder", "read-only"},
+		"/skills":              {"6 skills · 3 in several folders · 1 differ · 1 broken link · 8 of 10 folders found", "3 folders · Contents differ", `<span class="nowrap">~/.claude/skills</span> <span class="nowrap">· ~/.agents/skills</span>`, "example-app/.claude/skills", "Content hash sha256:3f2a9c0d41be, from SKILL.md only.", "Your folder", "read-only"},
 	}
 	for path, wants := range cases {
 		body := get(t, h, path).Body.String()
@@ -351,7 +351,7 @@ func TestMemorySharedRulesView(t *testing.T) {
 	}
 	body = get(t, h, "/memory?shared=1").Body.String()
 	for _, want := range []string{
-		`aria-current="page" title="Rules for every project · read-only">Shared</a>`,
+		`aria-current="page" title="Rules for every project · read-only">Shared rules</a>`,
 		"Cortex · Shared rules · 5 rules",
 		"Rev 3 · 2026-12-09 · edited 26h ago",
 		`<span class="rule-no">5</span>Takeover checklist`,
@@ -443,7 +443,7 @@ func TestSkillsFiltersSearchAndDetailSelection(t *testing.T) {
 	if !strings.Contains(differing, `data-skill="deploy"`) || strings.Contains(differing, `data-skill="changelog-entry"`) {
 		t.Errorf("differing filter did not isolate differing skills")
 	}
-	if !strings.Contains(differing, "Contents Differ · Newest in ~/.claude/skills") || !strings.Contains(differing, `<span class="chip good">Newest</span>`) || !strings.Contains(differing, "Modified 2d ago") {
+	if !strings.Contains(differing, "Contents differ · newest in ~/.claude/skills") || !strings.Contains(differing, `<span class="chip good">Newest</span>`) || !strings.Contains(differing, "Modified 2d ago") {
 		t.Errorf("differing detail does not say the contents differ and which copy is newest")
 	}
 	multiple := get(t, h, "/skills?filter=multiple").Body.String()
@@ -460,7 +460,7 @@ func TestSkillsFiltersSearchAndDetailSelection(t *testing.T) {
 		t.Errorf("search query did not filter skills")
 	}
 	selected := get(t, h, "/skills?skill=review").Body.String()
-	if !strings.Contains(selected, "Identical in 2 Folders") || !strings.Contains(selected, ">Identical</button>") || !strings.Contains(selected, "sha256:b81f60c2e7a3") || strings.Contains(selected, `class="chip good">Newest`) {
+	if !strings.Contains(selected, "Identical in 2 folders") || !strings.Contains(selected, ">Identical</button>") || !strings.Contains(selected, "sha256:b81f60c2e7a3") || strings.Contains(selected, `class="chip good">Newest`) {
 		t.Errorf("selected skill detail does not say its copies are identical, with the hash only behind a button")
 	}
 }
@@ -1203,7 +1203,7 @@ func TestSkillsRouteChipsShowWhatEachRouteLoads(t *testing.T) {
 	if !strings.Contains(codex, `<span class="skill-name">review</span><span class="chip muted">Not Loaded</span>`) || strings.Contains(codex, `data-skill="deploy"`) {
 		t.Errorf("route 3 does not show review as not loaded")
 	}
-	for _, bad := range []string{"claude-second", "codex-second", "accounts/", "Route Login Folder</span> · <span>/"} {
+	for _, bad := range []string{"claude-second", "codex-second", "accounts/", "Route login folder</span> · <span>/"} {
 		if strings.Contains(body+routed+codex, bad) {
 			t.Errorf("skills page shows %q", bad)
 		}
@@ -1237,7 +1237,7 @@ func TestSkillsSayWhenRouteFoldersAreLeftOutOrUnread(t *testing.T) {
 		`<p class="footnote">3 more route login folders not read.</p>`,
 		`Route folders <b>unavailable</b>`,
 		`route login folders (routes.yaml could not be read)`,
-		`Partial Read`,
+		`Partial read`,
 		`Route 1 <b>0 skills</b>`,
 	} {
 		if !strings.Contains(body, want) {

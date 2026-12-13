@@ -267,10 +267,10 @@ func TestWindowBarFlagsARunOutBeforeReset(t *testing.T) {
 func TestEndedWindowIsMutedInsteadOfLiveLimit(t *testing.T) {
 	w := window("5h", 100, -6*24*time.Hour, &Burn{State: "exhausted"})
 	w.Ended = true
-	if b := windowBar(w); b.Class != "ended" || b.Width != 100 {
+	if b := windowBar(w); b.Class != "ended" || b.Width != 0 {
 		t.Errorf("ended window bar = %+v, want ended class", b)
 	}
-	if c := windowCell(w); c.Class != "muted ended" || !c.Ended || c.Value != "100%" {
+	if c := windowCell(w); c.Class != "muted ended" || !c.Ended || c.Value != "reset" {
 		t.Errorf("ended window cell = %+v, want muted ended", c)
 	}
 	a := account(w)
@@ -278,8 +278,11 @@ func TestEndedWindowIsMutedInsteadOfLiveLimit(t *testing.T) {
 	if v.RunsOut.Value != dash {
 		t.Errorf("ended window runs out = %+v, want dash", v.RunsOut)
 	}
-	card := usageCard(a, &noteSet{})
-	if card.Windows[0].Bar.Class != "ended" || !card.Windows[0].Ended {
+	if v.Windows[0].Value != "reset" || v.Windows[0].Age != "6d ago" {
+		t.Errorf("ended account window = %+v, want reset and when", v.Windows[0])
+	}
+	card := usageCard(a, time.Now(), &noteSet{})
+	if card.Windows[0].Bar.Class != "ended" || !card.Windows[0].Ended || card.Windows[0].Value != "reset" {
 		t.Errorf("ended usage card = %+v, want ended bar and part", card)
 	}
 }
@@ -441,7 +444,7 @@ func TestOverviewLanesShowTitleContextAndClickThrough(t *testing.T) {
 	if loop.Items[1].Name != "Lane 3" || loop.Items[1].Href != "?loop=k-api" || loop.Items[1].Context != "" {
 		t.Errorf("redacted fallback lane = %+v", loop.Items[1])
 	}
-	if loop.Folded[0].Name != "quota sync" || loop.Folded[0].Href != "?loop=k-api" || !strings.Contains(loop.Folded[0].Context, "reported an error") {
+	if loop.Folded[0].Name != "quota sync" || loop.Folded[0].Href != "?loop=k-api" || loop.Folded[0].Context != "" || loop.Folded[0].State.Note == nil || !strings.Contains(loop.Folded[0].State.Note.Text, "reported an error") {
 		t.Errorf("folded failed lane = %+v", loop.Folded[0])
 	}
 }
@@ -649,12 +652,12 @@ func TestCurrentReadingKeepsItsVerdict(t *testing.T) {
 	if v.Stale || v.Updating != "" || v.RunsOut.Value != "used up" || v.Windows[0].Class != "limit" {
 		t.Fatalf("current reading changed: %+v", v)
 	}
-	c := usageCard(a, &noteSet{})
+	c := usageCard(a, time.Now(), &noteSet{})
 	if c.Windows[0].Bar.Class == "stale" {
 		t.Fatal("current usage card faded")
 	}
 	a.Stale = true
-	if c := usageCard(a, &noteSet{}); c.Windows[0].Bar.Class != "stale" || c.Windows[0].Class != "stale" {
+	if c := usageCard(a, time.Now(), &noteSet{}); c.Windows[0].Bar.Class != "stale" || c.Windows[0].Class != "stale" {
 		t.Fatalf("stale usage card = %+v", c)
 	}
 }
@@ -697,7 +700,7 @@ func TestWindowsAreLabelledByWhatTheyAreTightestFirst(t *testing.T) {
 		window("Gemini week", 41, 72*time.Hour, nil),
 		window("Other week", 7, 96*time.Hour, nil),
 	)
-	c := usageCard(a, &noteSet{})
+	c := usageCard(a, time.Now(), &noteSet{})
 	if len(c.Windows) != 2 || c.Windows[0].Label != "Gemini 5h" || c.Windows[0].Value != "99%" || c.Windows[1].Label != "Gemini week" {
 		t.Fatalf("card = %+v, want Gemini 5h then Gemini week", c.Windows)
 	}
@@ -818,7 +821,7 @@ func TestLoopSessionShowsTurnIDAndOnlyLaunchableApps(t *testing.T) {
 		t.Errorf("no session yet = %+v", s)
 	}
 	s = buildSession(Session{State: "saved", Turn: "sideways", Held: true, Hold: "awaiting user"}, l)
-	if s.TurnLabel != "Turn unknown" || s.StateLabel != "Session saved" || s.HoldLabel != "awaiting user" {
+	if s.TurnLabel != "Turn unknown" || s.StateLabel != "Session saved" || s.HoldLabel != "for you · no wakes" || s.HoldChip != "Held" {
 		t.Errorf("unknown turn, hidden ID or another hold = %+v", s)
 	}
 	inactive := buildSession(Session{CanPause: true, PersonOpen: true, Ways: []OpenWay{{ID: "a", Label: "A", Kind: "app", Allowed: true, Launch: true}}}, Loop{Key: "k", Inactive: true})
@@ -853,6 +856,45 @@ func TestPersonMovesShowCoresCountAndOfferRenewOnlyWhenNeeded(t *testing.T) {
 		v := buildLoop(Loop{Key: "k-example", Name: "Example", PersonMoves: c.p}, nil, nil, now, &noteSet{})
 		if (v.PersonMoves != nil) != c.shown || (v.PersonMoves != nil && v.PersonMoves.Renew != c.renew) {
 			t.Errorf("%+v: view = %+v", c.p, v.PersonMoves)
+		}
+	}
+}
+
+func TestScheduleCadenceIsSaidInWordsWhenItIsSimple(t *testing.T) {
+	for _, c := range []struct {
+		trigger ScheduleTrigger
+		want    string
+	}{
+		{ScheduleTrigger{Cron: "0 9 * * 1-5", Timezone: "UTC"}, "Weekdays 09:00 UTC"},
+		{ScheduleTrigger{Cron: "30 7 * * *"}, "Daily 07:30"},
+		{ScheduleTrigger{Cron: "0 10 * * 1", Timezone: "UTC"}, "Mondays 10:00 UTC"},
+		{ScheduleTrigger{Cron: "0 18 * * 0,6"}, "Weekends 18:00"},
+		{ScheduleTrigger{Every: "6h"}, "Every 6h"},
+		{ScheduleTrigger{Cron: "*/15 * * * *"}, ""},
+		{ScheduleTrigger{Cron: "0 9 1 * *"}, ""},
+		{ScheduleTrigger{Cron: "0 9 * * 1-3"}, ""},
+		{ScheduleTrigger{Cron: "61 9 * * *"}, ""},
+		{ScheduleTrigger{Cron: "0 9 * *"}, ""},
+	} {
+		if got := cadenceWords(c.trigger); got != c.want {
+			t.Errorf("cadenceWords(%+v) = %q, want %q", c.trigger, got, c.want)
+		}
+	}
+	iv := buildScheduleItemView(ScheduleItem{ID: "s", Trigger: ScheduleTrigger{Cron: "0 9 * * 1-5", Timezone: "UTC", Summary: "0 9 * * 1-5 (UTC)"}, Caps: ScheduleItemCaps{RunsLast24h: 1, MaxPerDay: 96}}, testNow)
+	if iv.TriggerSummary != "Weekdays 09:00 UTC" || iv.TriggerDetail != "0 9 * * 1-5 (UTC)" || iv.CapsText != "1 run today" {
+		t.Errorf("schedule item = %q %q %q", iv.TriggerSummary, iv.TriggerDetail, iv.CapsText)
+	}
+}
+
+func TestSessionHoldIsSaidAsWhoItWaitsFor(t *testing.T) {
+	for _, c := range []struct{ hold, chip, text string }{
+		{"awaiting user", "Held", "for you · no wakes"},
+		{"paused", "Paused", "no wakes"},
+		{"paused, awaiting user", "Paused", "held for you · no wakes"},
+		{"stopped", "Held", "stopped · no wakes"},
+	} {
+		if chip, text := sessionHoldWords(c.hold); chip != c.chip || text != c.text {
+			t.Errorf("sessionHoldWords(%q) = %q, %q; want %q, %q", c.hold, chip, text, c.chip, c.text)
 		}
 	}
 }

@@ -29,12 +29,14 @@ type ScheduleItemView struct {
 	StateLabel       string
 	StateClass       string
 	TriggerSummary   string
+	TriggerDetail    string
 	NextRunText      string
 	NextRunBasis     string
 	LastRunStatus    string
 	LastRunClass     string
 	LastRunTime      string
 	TargetSummary    string
+	TargetParts      []string
 	TargetLoop       string
 	TargetRoute      string
 	TargetWorkdir    string
@@ -110,12 +112,13 @@ func buildScheduleItemView(s ScheduleItem, now time.Time) ScheduleItemView {
 		Name:             firstNonEmpty(s.Name, s.ID),
 		Enabled:          s.Enabled,
 		TriggerSummary:   firstNonEmpty(s.Trigger.Summary, s.Trigger.Cron, s.Trigger.Every, dash),
+		TargetSummary:    dash,
 		NextRunBasis:     s.NextRunBasis,
 		TargetLoop:       s.Target.Loop,
 		TargetRoute:      s.Target.Route,
 		TargetWorkdir:    s.Target.Workdir,
 		TargetPromptFile: s.Target.PromptFile,
-		CapsText:         strconv.Itoa(s.Caps.RunsLast24h) + "/" + strconv.Itoa(s.Caps.MaxPerDay) + " today",
+		CapsText:         runsToday(s.Caps.RunsLast24h),
 		AtDailyCap:       s.Caps.AtDailyCap,
 		RevisionChanged:  s.RevisionChanged,
 		CurrentRevision:  s.CurrentRevision,
@@ -123,6 +126,10 @@ func buildScheduleItemView(s ScheduleItem, now time.Time) ScheduleItemView {
 		DefinitionError:  s.DefinitionError,
 		CanEnable:        slices.Contains(s.Can, "enable"),
 		CanDisable:       slices.Contains(s.Can, "disable"),
+	}
+	if words := cadenceWords(s.Trigger); words != "" {
+		iv.TriggerDetail = iv.TriggerSummary
+		iv.TriggerSummary = words
 	}
 	switch s.State {
 	case "enabled":
@@ -181,13 +188,65 @@ func buildScheduleItemView(s ScheduleItem, now time.Time) ScheduleItemView {
 	)
 	if len(targetParts) > 0 {
 		iv.TargetSummary = strings.Join(targetParts, " · ")
-	} else {
-		iv.TargetSummary = dash
 	}
+	iv.TargetParts = targetParts
 	if s.Hold != nil {
 		iv.HoldReason = firstNonEmpty(s.Hold.Reason, "Held ("+words(s.Hold.State)+").")
 		iv.HoldAction = s.Hold.Action
 		iv.HoldOccurrenceID = s.Hold.OccurrenceID
 	}
 	return iv
+}
+
+func runsToday(n int) string {
+	if n == 1 {
+		return "1 run today"
+	}
+	return strconv.Itoa(n) + " runs today"
+}
+
+var cronDays = map[string]string{
+	"*":   "Daily",
+	"1-5": "Weekdays",
+	"0,6": "Weekends",
+	"6,0": "Weekends",
+	"0":   "Sundays",
+	"7":   "Sundays",
+	"1":   "Mondays",
+	"2":   "Tuesdays",
+	"3":   "Wednesdays",
+	"4":   "Thursdays",
+	"5":   "Fridays",
+	"6":   "Saturdays",
+}
+
+func cadenceWords(t ScheduleTrigger) string {
+	if t.Cron == "" {
+		if t.Every != "" {
+			return "Every " + t.Every
+		}
+		return ""
+	}
+	f := strings.Fields(t.Cron)
+	if len(f) != 5 || f[2] != "*" || f[3] != "*" {
+		return ""
+	}
+	minute, errM := strconv.Atoi(f[0])
+	hour, errH := strconv.Atoi(f[1])
+	days, ok := cronDays[f[4]]
+	if errM != nil || errH != nil || !ok || minute < 0 || minute > 59 || hour < 0 || hour > 23 {
+		return ""
+	}
+	out := days + " " + twoDigits(hour) + ":" + twoDigits(minute)
+	if t.Timezone != "" {
+		out += " " + t.Timezone
+	}
+	return out
+}
+
+func twoDigits(n int) string {
+	if n < 10 {
+		return "0" + strconv.Itoa(n)
+	}
+	return strconv.Itoa(n)
 }

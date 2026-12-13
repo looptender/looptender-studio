@@ -73,7 +73,7 @@ test("overview shows needs, a usage strip for every account and the loops table"
     "Loop", "State", "Route", "Lanes", "Burn", "Checked",
   ]);
   await expect(page.locator('tr.loop[data-key="k-docs"] td.route .nowrap')).toHaveText([
-    "claude-a", "claude-sonnet-5-5",
+    "claude-a", "· claude-sonnet-5-5",
   ]);
   await expect(page.locator('tr.loop[data-key="k-site"] .cadence i.gate')).toHaveCount(2);
   await expect(page.locator('tr.loop[data-key="k-batch"] .cadence i.lim')).toHaveCount(1);
@@ -123,6 +123,9 @@ test("ask is docked on the wide overview and opens elsewhere, unavailable withou
   await open(page, request, "accounts");
   const ask = page.locator("#ask");
   await expect(ask).toBeHidden();
+  if (isPhone(testInfo)) {
+    await page.locator(".nav-more").click();
+  }
   await page.locator(".side-nav a.nav-ask").click();
   await expect(ask).toBeVisible();
   await expect(ask).toContainText("Ask is not available in this session");
@@ -223,7 +226,7 @@ test("accounts lists every provider with usage bars", async ({ page, request }) 
   await expect(accountCell(page, "claude-a", 4)).toContainText("2d · Week");
   await expect(page.locator("table.accounts")).not.toContainText(/primary|secondary/i);
   await expect(accountCell(page, "antigravity-a", 6)).toContainText("no reading");
-  await expect(page.locator(".footnote")).toContainText("antigravity-a and Grok Build report no usage reading yet.");
+  await expect(page.locator("#note-col-read")).toContainText("antigravity-a and Grok Build report no usage reading yet.");
   await page.locator('tr[data-account="Grok Build"] .note').click();
   await expect(page.locator(".note-pop:popover-open")).toHaveText(
     "No usage reader for this provider yet.",
@@ -462,7 +465,7 @@ test("turning switching on adds the default login's account to the router's set 
 
 test("a reading that is not updating is faded, aged, gives no verdict and says why", async ({ page, request }, testInfo) => {
   await open(page, request, "accounts");
-  await expect(page.locator(".page-sub")).toContainText("2 not updating");
+  await expect(page.locator(".page-sub")).toContainText("4 not live");
   const frozen = page.locator('tr[data-account="claude-c"]');
   await expect(frozen).toHaveAttribute("data-stale", "");
   await expect(frozen.locator("[data-update-state]")).toContainText("not updating · program missing");
@@ -1215,17 +1218,17 @@ for (const scheme of ["light", "dark"]) {
     await expect(page.locator(".note-pop:popover-open")).toHaveText("~/.copilot/skills: empty");
     await page.keyboard.press("Escape");
     const deploy = page.locator('.skill[data-skill="deploy"]');
-    await expect(deploy.locator(".chip")).toHaveText(["3 Folders · Contents Differ"]);
+    await expect(deploy.locator(".chip")).toHaveText(["3 folders · Contents differ"]);
     await expect(deploy.locator(".skill-where")).toHaveText("~/.claude/skills · ~/.agents/skills · Routes 2, 4 · skills");
-    await expect(page.locator('.skill[data-skill="review"] .chip')).toHaveText(["2 Folders · Identical"]);
+    await expect(page.locator('.skill[data-skill="review"] .chip')).toHaveText(["2 folders · Identical"]);
     await deploy.locator("a.skill-row").click();
     const detail = page.locator(".skills-detail");
     await expect(detail.locator("#skill-detail-title")).toHaveText("deploy");
     await expect(detail.locator(".skill-detail-meta")).toHaveText("In 3 folders · 2 harnesses");
-    await expect(detail.locator(".digest-summary")).toHaveText("Contents Differ · Newest in ~/.claude/skills");
+    await expect(detail.locator(".digest-summary")).toHaveText("Contents differ · newest in ~/.claude/skills");
     await expect(detail.locator(".skill-copy-folder")).toHaveText(["~/.claude/skills", "~/.agents/skills", "Routes 2, 4 · skills"]);
     await expect(detail.locator(".skill-copy-item").first().locator(".chip")).toHaveText("Newest");
-    await expect(detail.locator(".skill-copy-meta").first()).toHaveText("Claude Code · Your Folder · Modified 2d ago · Differs");
+    await expect(detail.locator(".skill-copy-meta").first()).toHaveText("Claude Code · Your folder · Modified 2d ago · Differs");
     expect(await detail.innerText()).not.toContain("sha256");
     await detail.locator(".skill-copy-meta button").first().click();
     await expect(page.locator(".note-pop:popover-open")).toHaveText("Content hash sha256:3f2a9c0d41be, from SKILL.md only.");
@@ -1234,7 +1237,7 @@ for (const scheme of ["light", "dark"]) {
     await page.keyboard.press("Enter");
     await expect(page.locator(".note-pop:popover-open")).toContainText("Being in a folder does not prove a harness loads the skill.");
     await page.keyboard.press("Escape");
-    await expect(page.locator('.skill[data-skill="old-release"] .chip.warn')).toHaveText("1 Broken Link");
+    await expect(page.locator('.skill[data-skill="old-release"] .chip.warn')).toHaveText("1 broken link");
     expect(await page.locator("main").innerText()).not.toMatch(/Variant|digest|copies differ|sha256/);
     await expect(page.locator("main [data-action], main [data-account-action], main form[method='post']")).toHaveCount(0);
     await noViolations(page);
@@ -1256,7 +1259,7 @@ for (const scheme of ["light", "dark"]) {
 
     await page.locator('.skill[data-skill="review"] a.skill-row').click();
     await expect(detail.locator("#skill-detail-title")).toHaveText("review");
-    await expect(detail.locator(".digest-summary")).toHaveText("Identical in 2 Folders");
+    await expect(detail.locator(".digest-summary")).toHaveText("Identical in 2 folders");
     await expect(detail.locator(".skill-copy-meta button")).toHaveText(["Identical", "Identical"]);
     await expect(detail.locator(".skill-copy-folder")).toHaveText(["~/.codex/skills", "example-app/.claude/skills"]);
 
@@ -1264,7 +1267,7 @@ for (const scheme of ["light", "dark"]) {
     await expect(page).toHaveURL(/skills\?filter=differing$/);
     await expect(page.locator(".skill .skill-name")).toHaveText(["deploy"]);
 
-    await page.locator(".skills-filters a", { hasText: "In Several Folders" }).click();
+    await page.locator(".skills-filters a", { hasText: "In several folders" }).click();
     await expect(page).toHaveURL(/skills\?filter=multiple$/);
     await expect(page.locator(".skill .skill-name")).toHaveText(["deploy", "pdf", "review"]);
     await page.locator('.skill[data-skill="pdf"] a.skill-row').click();
@@ -1771,6 +1774,7 @@ for (const scheme of ["light", "dark"]) {
 
     await open(page, request);
     if (isPhone(testInfo)) {
+      await page.locator(".nav-more").click();
       await page.locator(".side-nav a.nav-ask").click();
     }
     await expect(page.locator("#ask-input")).toBeEnabled();
@@ -2688,7 +2692,9 @@ test("schedules lists owned schedules, respects redaction, and enables/disables 
 
   const morning = page.locator('.schedule-row[data-schedule-id="morning-digest"]');
   await expect(morning).toContainText("Morning digest");
-  await expect(morning).toContainText("0 9 * * 1-5 (UTC)");
+  await expect(morning).toContainText("Weekdays 09:00 UTC");
+  await expect(morning.getByText("Weekdays 09:00 UTC")).toHaveAttribute("title", "0 9 * * 1-5 (UTC)");
+  await expect(morning).toContainText("2 runs today");
   await expect(morning).toContainText("Enabled");
   await expect(morning).toContainText("example-docs");
   await expect(morning).not.toContainText("~/work/example-app");
@@ -2923,7 +2929,7 @@ for (const scheme of ["light", "dark"]) {
     await expect(page.locator('[data-route-loop="k-old"]')).toHaveCount(0);
     await expect(page.locator(".routes-loop-group").first()).toHaveText("Example API");
     await expect(page.locator(".retired-toggle")).toHaveCount(1);
-    await expect(page.locator("[data-routes-retired] .retired-toggle")).toHaveText("Show Retired (1)");
+    await expect(page.locator("[data-routes-retired] .retired-toggle")).toHaveText("Show retired (1)");
     await expect(page.locator('[data-route-loop="k-api"] .routes-loop-name')).toHaveText("Coordinator");
     await noViolations(page);
     await shoot(page, testInfo, `routes-loops-${scheme}`);
@@ -3363,7 +3369,8 @@ test("while a turn runs no way to type into the session is offered, the Codex ap
   const detail = page.locator(".loop-detail");
   const session = detail.locator("[data-loop-session]");
   await expect(session.locator("[data-session-turn]")).toHaveText("Turn running");
-  await expect(session.locator(".ld-session-id")).toHaveText("00000000-0000-4000-8000-0000000000aa");
+  await expect(session.locator(".ld-session-id")).toHaveText("Copy ID");
+  await expect(session.locator(".ld-session-id")).toHaveAttribute("data-copy-session-id", "00000000-0000-4000-8000-0000000000aa");
   const pick = await openPick(detail);
   const app = pick.locator('li[data-way="codex-app"]');
   const term = pick.locator('li[data-way="codex-terminal"]');
@@ -3430,7 +3437,7 @@ test("pause for me, wait for the turn, open, then hand back only that pause", as
 test("a loop already held opens on that hold, and a Claude route on its own config folder offers the terminal, not Claude desktop", async ({ page, request }, testInfo) => {
   await open(page, request, "?loop=k-held");
   const detail = page.locator(".loop-detail");
-  await expect(detail.locator("[data-session-held]")).toContainText("The loop is awaiting user, so it does not wake. Opening changes nothing.");
+  await expect(detail.locator("[data-session-held]")).toHaveText("Heldfor you · no wakes");
   const pick = await openPick(detail);
   await expect(pick.locator('button[data-action="open_pause"]')).toHaveCount(0);
   const desk = pick.locator('li[data-way="claude-desktop"]');
@@ -3464,7 +3471,7 @@ test("a hold set while you have the session stays when you hand it back, from th
   await expect(detail.locator("[data-session-person-open]")).toContainText("Open by you");
   await expect(detail.locator("[data-session-readonly]")).toHaveCount(0);
   await request.post("/fixture/await-user?key=k-paused&note=Fictional%20question%20for%20the%20person");
-  await expect(detail.locator("[data-session-held]")).toContainText("paused, awaiting user");
+  await expect(detail.locator("[data-session-held]")).toHaveText("Pausedheld for you · no wakes");
   await expect(detail.locator("[data-session-person-open]")).toContainText("Open by you");
   await noViolations(page);
   await shootPart(detail, testInfo, "open-work-newer-hold");
@@ -3473,7 +3480,7 @@ test("a hold set while you have the session stays when you hand it back, from th
   await page.locator("#review-confirm").click();
   await expect(page.locator("#toast")).toContainText("It is still awaiting user");
   await expect(detail.locator("[data-session-person-open]")).toHaveCount(0);
-  await expect(detail.locator("[data-session-held]")).toContainText("awaiting user");
+  await expect(detail.locator("[data-session-held]")).toHaveText("Heldfor you · no wakes");
   await expect(detail.locator('button[data-action="open_hand_back"]')).toHaveCount(0);
 });
 
@@ -3590,3 +3597,90 @@ for (const scheme of ["light", "dark"]) {
     await shootPart(page.locator(".routes-preview-controls"), testInfo, `${scheme}-routes-selects`);
   });
 }
+
+test("every page is reachable from the phone tab bar by touch and by keyboard", async ({ page, request }, testInfo) => {
+  test.skip(!isPhone(testInfo), "the tab bar is the phone layout");
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: 760 });
+    for (const [href, title] of [["skills", "Skills"], ["schedules", "Schedules"], ["settings", "Settings"]]) {
+      await open(page, request, "accounts");
+      const more = page.locator(".nav-more");
+      await expect(more).toBeInViewport({ ratio: 1 });
+      await expect(page.locator(`.side-nav a[href="${href}"]`)).toBeHidden();
+      await more.tap();
+      await expect(more).toHaveAttribute("aria-expanded", "true");
+      const link = page.locator(`.side-nav a[href="${href}"]`);
+      await expect(link).toBeInViewport({ ratio: 1 });
+      await link.tap();
+      await expect(page.locator("h1")).toHaveText(title);
+      await expect(page.locator(".nav-more")).toHaveAttribute("data-current", "");
+    }
+    await open(page, request, "accounts");
+    for (const item of await page.locator(".side-nav > li:visible").all()) {
+      await expect(item).toBeInViewport({ ratio: 1 });
+    }
+    await page.locator('.side-nav a[href="memory"]').focus();
+    await page.keyboard.press("Tab");
+    await expect(page.locator(".nav-more")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(page.locator('.side-nav a[href="skills"]')).toBeFocused();
+    await expect(page.locator('.side-nav a[href="skills"]')).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".nav-more")).toBeFocused();
+    await expect(page.locator(".nav-more")).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator('.side-nav a[href="skills"]')).toBeHidden();
+    await page.locator(".nav-more").click();
+    await page.locator(".side-nav a.nav-ask").click();
+    await expect(page.locator("#ask")).toBeVisible();
+    await noViolations(page);
+  }
+  await shootPart(page.locator("nav.side"), testInfo, "tab-bar-more");
+});
+
+test("no page scrolls sideways from 360 px up, and wide tables scroll in their own box with a cue", async ({ page, request }, testInfo) => {
+  test.skip(isPhone(testInfo), "widths are set here");
+  for (const width of [360, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const path of ["", "work", "accounts", "routes", "memory", "skills", "schedules", "settings"]) {
+      await open(page, request, path);
+      await page.waitForLoadState("networkidle").catch(() => {});
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `${path || "overview"} at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  }
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await open(page, request, "accounts");
+  const box = page.locator("table.accounts").locator("xpath=..");
+  await expect(box).toHaveAttribute("data-cue-end", "");
+  await expect(box).not.toHaveAttribute("data-cue-start", "");
+  const slider = page.locator('tr[data-account="Grok Build"] [data-reserve-slider]');
+  await slider.focus();
+  await expect(slider).toBeInViewport({ ratio: 1 });
+  const inside = await slider.evaluate((el) => {
+    const s = el.getBoundingClientRect();
+    const b = el.closest(".scroll").getBoundingClientRect();
+    return s.left >= b.left && s.right <= b.right;
+  });
+  expect(inside).toBe(true);
+  await expect(box).toHaveCSS("mask-image", "none");
+  const down = page.locator('tr[data-account="claude-a"] button[data-move="down"]');
+  await down.focus();
+  await expect(down).toBeInViewport({ ratio: 1 });
+  await box.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+  await expect(box).not.toHaveAttribute("data-cue-end", "");
+  await expect(box).toHaveAttribute("data-cue-start", "");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, request, "accounts");
+  await expect(page.locator("table.accounts").locator("xpath=..")).not.toHaveAttribute("data-cue-end", "");
+});
+
+test("info buttons are named after what they explain", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  await expect(page.locator('tr[data-account="claude-a"] td[data-label="Burn"] .note')).toHaveAttribute("aria-label", "About burn for claude-a");
+  await expect(page.locator('tr[data-account="antigravity-a"] td[data-label="Read"] .note')).toHaveAttribute("aria-label", "About read for antigravity-a");
+  await expect(page.locator('tr[data-account="claude-c"] [data-update-state] .note')).toHaveAttribute("aria-label", "About updates for claude-c");
+  await expect(page.locator('tr[data-account="claude-a"] .win-name button').first()).toHaveAttribute("tabindex", "-1");
+  await open(page, request);
+  await expect(page.locator('tr.loop[data-key="k-api"] td[data-label="Burn"] .note')).toHaveAttribute("aria-label", "About burn for Example API · Coordinator");
+});

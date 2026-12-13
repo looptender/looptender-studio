@@ -33,11 +33,11 @@
 <div class="schedule-actions" data-schedule-actions></div>
 </div>
 <dl class="schedule-facts">
-<div><dt>Cadence</dt><dd><code>{{.TriggerSummary}}</code></dd></div>
+<div><dt>Cadence</dt><dd>{{if .TriggerDetail}}<span title="{{.TriggerDetail}}">{{.TriggerSummary}}</span>{{else}}<code>{{.TriggerSummary}}</code>{{end}}</dd></div>
 <div><dt>Next run</dt><dd>{{.NextRunText}}</dd></div>
 <div><dt>Last run</dt><dd><span class="{{.LastRunClass}}">{{.LastRunStatus}}</span>{{if .LastRunTime}} · <span class="muted">{{.LastRunTime}}</span>{{end}}</dd></div>
-<div><dt>Target</dt><dd>{{.TargetSummary}}{{if .TargetLoop}} · <span class="muted">{{.TargetLoop}}</span>{{end}}</dd></div>
-<div><dt>Caps</dt><dd>{{.CapsText}}</dd></div>
+<div><dt>Target</dt><dd>{{range $i, $p := .TargetParts}}{{if $i}} {{end}}<span class="nowrap">{{if $i}}· {{end}}{{$p}}</span>{{else}}—{{end}}{{if .TargetLoop}} <span class="muted nowrap">· {{.TargetLoop}}</span>{{end}}</dd></div>
+<div><dt>Today</dt><dd>{{.CapsText}}</dd></div>
 </dl>
 {{if .HoldReason}}
 <p class="schedule-hold" role="status"><strong>Held:</strong> {{.HoldReason}}{{if .HoldAction}} <span class="muted">{{.HoldAction}}</span>{{end}}</p>

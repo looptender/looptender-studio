@@ -22,7 +22,7 @@ Open one page, on your desk or on your phone, and know at a glance whether every
 - **Memory.** A read-only window into your project's Cortex memory: the index, search, what is due, recent decisions, and each record with where it came from and what it replaced. A Shared entry shows the rules that apply to every project and which projects have read the current revision.
 - **Ask.** A panel beside the overview for questions about your loops and memory, answered on a route you choose in its settings. A question that ends without an answer says why in a few words, such as "Program not found" or "Timed out", with the detail in its tooltip.
 - **Live.** The page updates as things change, without reloading.
-- **Light and dark**, with a sidebar on a desktop and tabs along the bottom on a phone.
+- **Light and dark**, with a sidebar on a desktop (icons only on a narrow window) and tabs along the bottom on a phone, where **More** holds Skills, Schedules, Settings and Ask. A table wider than its window scrolls inside its own box and fades at the edge that has more.
 
 ## Key details
 

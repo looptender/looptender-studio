@@ -19,7 +19,7 @@ func TestWorkListsCoordinatorsAndTheirLanes(t *testing.T) {
 	body := get(t, h, "/work").Body.String()
 	for _, want := range []string{
 		`aria-current="page"`, ">Work<", "6 coordinators · 12 lanes (3 earlier) · 5 needs you", ">Retired <b>1</b>",
-		"Example API · Coordinator", "docs-page", "usage-reading", "#3 review", "Error · auth", "No handoff",
+		`Example API</span> <span class="nowrap">· Coordinator`, "docs-page", "usage-reading", "#3 review", "Error · auth", "No handoff",
 		`class="chip info">complete`, `class="chip attn">waiting`, `class="chip">missing`, "wakes 59/200",
 		"A dash means no reading.", "Dimmed: nothing for 24h, or never active and not live.", `data-work-new-open`, "New lane…", `id="work-new-dialog"`,
 	} {
