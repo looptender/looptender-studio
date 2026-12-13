@@ -52,6 +52,32 @@
 {{else}}<p class="calm-line">Nothing is due.</p>{{end}}
 </section>
 
+{{with $m.Imports}}
+<section aria-labelledby="h-imports" data-imports-root data-project="{{.Project}}" data-import-reviewed="{{.Reviewed}}">
+<div class="section-head"><h2 id="h-imports">Imported, to review <span class="count-badge{{if .ToReview}} attn{{end}}">{{.ToReview}}</span></h2><span class="hint-line">cortex import · accept and reject ask you to confirm</span></div>
+{{if .Error}}<p class="error-line" role="alert">Can't read imports. <span class="sub">{{.Error}}</span></p>{{end}}
+{{range .Notices}}<p class="calm-line" data-import-notice>{{.}}</p>{{end}}
+{{if .Items}}
+<ul class="import-list">
+{{range .Items}}
+<li class="import-item{{if .Rejected}} rejected{{end}}" data-import-item data-import-run="{{.Run}}" data-import-name="{{.Name}}"{{if .Rejected}} data-import-rejected{{end}}>
+<div class="import-body">
+<p class="import-title">{{.Claim}}</p>
+{{if .Words}}<p class="import-meta">Your words: “{{.Words}}”</p>{{end}}
+{{if .Meta}}<p class="import-meta">{{.Meta}}</p>{{end}}
+{{if .Overlaps}}<p class="import-meta">{{.Overlaps}}</p>{{end}}
+{{if .Reasons}}<p class="import-meta">{{.Reasons}}</p>{{end}}
+</div>
+<span class="chip">{{.Kind}}</span>
+<div class="import-actions" data-import-actions></div>
+</li>
+{{end}}
+</ul>
+{{else if not .Error}}<p class="calm-line">Nothing to review.{{if .Reviewed}} {{.Reviewed}} reviewed.{{end}}</p>{{end}}
+{{if .Loops}}<div class="import-request" data-import-request>{{range .Loops}}<span hidden data-import-loop="{{.Name}}" data-can-request="{{.CanRequest}}" data-refusal="{{.Refusal}}"></span>{{end}}</div>{{end}}
+</section>
+{{end}}
+
 {{if $m.Searched}}
 <section aria-labelledby="h-results">
 <div class="section-head"><h2 id="h-results">Results</h2><span class="hint-line">{{$m.ResultsLine}}</span></div>

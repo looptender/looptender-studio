@@ -390,6 +390,47 @@ test("memory searches, shows the record and changes nothing", async ({ page, req
   await expect(due).toHaveCount(1);
 });
 
+test("imported proposals are reviewed one by one through review and confirm", async ({ page, request }, testInfo) => {
+  await open(page, request, "memory");
+  const section = page.locator("[data-imports-root]");
+  await expect(section.locator("#h-imports .count-badge")).toHaveText("3");
+  const rejected = section.locator('[data-import-name="fact-sandbox.md"]');
+  await expect(rejected).toContainText("Rejected by import check: secret_api_key");
+  await expect(rejected.locator('button[data-import-action="accept"]')).toHaveCount(0);
+  await expect(section.locator('button[data-import-action="accept-remaining"]')).toHaveCount(0);
+  await expect(section.locator('button[data-import-action="request"]')).toHaveCount(0);
+  await expect(section).toContainText("an import is already pending for this project");
+  await noViolations(page);
+  await shoot(page, testInfo, "memory-imports");
+  const decision = section.locator('[data-import-name="decision-release-window.md"]');
+  await expect(decision).toContainText("Your words: “releases go out on thursdays”");
+  await decision.locator('button[data-import-action="accept"]').click();
+  await expect(page.locator("#review-title")).toContainText("Accept into memory");
+  await page.locator("#review-confirm").click();
+  await expect(section.locator('[data-import-name="decision-release-window.md"]')).toHaveCount(0);
+  await section.locator('[data-import-name="rule-changelog.md"] button[data-import-action="reject"]').click();
+  await expect(page.locator("#review-title")).toContainText("Reject this proposal");
+  await page.locator("#review-confirm").click();
+  await expect(section.locator('[data-import-name="rule-changelog.md"]')).toHaveCount(0);
+  await section.locator('button[data-import-action="accept-remaining"]').click();
+  await page.locator("#review-confirm").click();
+  await expect(section.locator('[data-import-name="obligation-export.md"]')).toHaveCount(0);
+  await section.locator('button[data-import-action="request"]').click();
+  await expect(page.locator("#review-lines")).toContainText("next full wake of example-api");
+  await page.locator("#review-confirm").click();
+  await expect(section).toContainText("requested · waiting for the loop's next full wake");
+});
+
+test("imported proposals offer no actions outside a person's session", async ({ page, request }) => {
+  await page.route("**/s/dev/api/v2/", (route) =>
+    route.fulfill({ json: { schemaVersion: 1, changes: "off", person: false, presence: false } }),
+  );
+  await open(page, request, "memory");
+  const section = page.locator("[data-imports-root]");
+  await expect(section).toContainText("Reviewing imports is a person's step");
+  await expect(section.locator("button[data-import-action]")).toHaveCount(0);
+});
+
 test("shared rules open beside the project memory, read-only", async ({ page, request }, testInfo) => {
   await open(page, request, "memory");
   await page.locator(".index-card", { hasText: "Shared owner rules — every project" }).click();

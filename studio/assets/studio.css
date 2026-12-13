@@ -1639,6 +1639,58 @@ td.limit,
   gap: 4px;
 }
 
+.import-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.import-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  padding: 12px 14px;
+  align-items: start;
+}
+
+.import-item + .import-item {
+  border-top: 1px solid var(--line-soft);
+}
+
+.import-title {
+  margin: 0;
+  font-weight: 500;
+}
+
+.import-item.rejected .import-title {
+  color: var(--muted);
+}
+
+.import-meta {
+  margin: 2px 0 0;
+  font: 400 12px/1.4 var(--mono);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.import-actions,
+.import-request {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.import-request {
+  margin-top: 8px;
+  justify-content: flex-start;
+}
+
 .result {
   padding: 12px 14px;
   border: 1px solid transparent;
@@ -2294,6 +2346,14 @@ dialog h2 {
 
   .due .chip {
     grid-column: 2;
+    justify-self: start;
+  }
+
+  .import-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .import-item .chip {
     justify-self: start;
   }
 

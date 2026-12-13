@@ -5448,6 +5448,102 @@ function schedulesAndSettingsInit() {
     routesInit();
   } else if (v === "overview") {
     loadApprovals();
+  } else if (v === "memory") {
+    memoryImportsInit();
+  }
+}
+
+function memoryImportReview(action, project, body, title, confirmTitle) {
+  openStudioActionReview({
+    key: body.name || body.loop || project,
+    action,
+    target: project,
+    title,
+    preparePath: "memory-imports/prepare",
+    confirmPath: "memory-imports/confirm",
+    prepareBody: { action, project, ...body },
+    confirmBody: { action, project, ...body },
+    onConfirmed: () => window.location.reload(),
+  });
+}
+
+async function memoryImportsInit() {
+  const root = document.querySelector("[data-imports-root]");
+  if (!root) return;
+  let info = null;
+  try {
+    const res = await fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    info = res.ok ? await res.json() : null;
+  } catch {
+    info = null;
+  }
+  const canEdit = Boolean(info && info.person === true && info.changes === "all");
+  if (!canEdit) {
+    root.append(el("p", "hint-line", "Reviewing imports is a person's step in a local Studio session with changes on."));
+    return;
+  }
+  const project = root.dataset.project || "";
+  for (const item of root.querySelectorAll("[data-import-item]")) {
+    const actions = item.querySelector("[data-import-actions]");
+    if (!actions) continue;
+    const run = item.dataset.importRun || "";
+    const name = item.dataset.importName || "";
+    const title = item.querySelector(".import-title");
+    const label = title ? title.textContent : name;
+    if (!("importRejected" in item.dataset)) {
+      const accept = el("button", "btn small primary", "Accept…");
+      accept.type = "button";
+      accept.dataset.importAction = "accept";
+      accept.addEventListener("click", () =>
+        memoryImportReview("accept", project, { run, name }, `Accept "${label}" into memory`),
+      );
+      actions.append(accept);
+    }
+    const reject = el("button", "btn small ghost", "Reject…");
+    reject.type = "button";
+    reject.dataset.importAction = "reject";
+    reject.addEventListener("click", () =>
+      memoryImportReview("reject", project, { run, name }, `Reject "${label}"`),
+    );
+    actions.append(reject);
+  }
+  const items = root.querySelectorAll("[data-import-item]:not([data-import-rejected])");
+  if (items.length > 0 && Number(root.dataset.importReviewed || "0") > 0) {
+    const first = items[0];
+    const all = el("button", "btn small", "Accept all remaining…");
+    all.type = "button";
+    all.dataset.importAction = "accept-remaining";
+    all.addEventListener("click", () =>
+      memoryImportReview(
+        "accept-remaining",
+        project,
+        { run: first.dataset.importRun || "" },
+        "Accept every remaining proposal that passed import check",
+      ),
+    );
+    const head = root.querySelector(".section-head");
+    if (head) head.append(all);
+  }
+  const request = root.querySelector("[data-import-request]");
+  if (!request) return;
+  for (const loop of request.querySelectorAll("[data-import-loop]")) {
+    const name = loop.dataset.importLoop || "";
+    if (loop.dataset.canRequest === "true") {
+      const btn = el("button", "btn small", `Import context from ${name}…`);
+      btn.type = "button";
+      btn.dataset.importAction = "request";
+      btn.addEventListener("click", () =>
+        memoryImportReview(
+          "request",
+          project,
+          { loop: name },
+          `Ask ${name}'s conversation to write proposed memory`,
+        ),
+      );
+      request.append(btn);
+    } else if (loop.dataset.refusal) {
+      request.append(el("p", "hint-line", `${name}: ${loop.dataset.refusal}`));
+    }
   }
 }
 

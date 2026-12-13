@@ -50,6 +50,8 @@ func (c *Core) API() http.Handler {
 			respond(w)(c.MemoryDecisions(r.Context()))
 		case "memory/shared":
 			respond(w)(c.MemoryShared(r.Context()))
+		case "memory/imports":
+			respond(w)(c.MemoryImports(r.Context(), r.URL.Query().Get("project")))
 		case "skills":
 			respond(w)(c.Skills(r.Context(), r.URL.Query().Get("identifiers") == "1"))
 		case "schedules":
@@ -141,7 +143,8 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isSettings := len(parts) == 2 && parts[0] == "settings" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isRoutes := len(parts) == 2 && parts[0] == "routes" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isApprovals := len(parts) == 2 && parts[0] == "approvals" && (parts[1] == "prepare" || parts[1] == "confirm")
-	if !isLoop && !isAccounts && !isAccountRefresh && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals {
+	isImports := len(parts) == 2 && parts[0] == "memory-imports" && (parts[1] == "prepare" || parts[1] == "confirm")
+	if !isLoop && !isAccounts && !isAccountRefresh && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
@@ -208,6 +211,14 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 			return
 		}
 		respond(w)(c.ConfirmAccount(r.Context(), session, body, form))
+		return
+	}
+	if isImports {
+		if parts[1] == "prepare" {
+			respond(w)(c.PrepareMemoryImport(r.Context(), session, body, form))
+			return
+		}
+		respond(w)(c.ConfirmMemoryImport(r.Context(), session, body, form))
 		return
 	}
 	if isSchedules {
