@@ -1182,6 +1182,10 @@
             "$ref": "#/$defs/line"
           }
         },
+        "record": {
+          "type": "string",
+          "description": "The exact text that confirming writes, shown preformatted."
+        },
         "confirm": {
           "type": "string"
         },
@@ -5218,6 +5222,8 @@
         "state": {
           "enum": [
             "requested",
+            "writing",
+            "not_sent",
             "not_written",
             "to_review",
             "reviewed"

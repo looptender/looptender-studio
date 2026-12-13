@@ -561,7 +561,16 @@ function showMessage(text) {
   }, 6000);
 }
 
+function showPreviewRecord(text) {
+  const pre = document.getElementById("review-record");
+  if (!pre) return;
+  const value = typeof text === "string" ? text : "";
+  pre.textContent = value;
+  pre.hidden = !value;
+}
+
 async function prepare() {
+  showPreviewRecord("");
   if (review.scope === "work_action") {
     await workActionPrepare();
     return;
@@ -628,9 +637,15 @@ async function prepare() {
         parts.presence.textContent = note;
         parts.presence.hidden = !note;
       }
+      showPreviewRecord(reply.preview.record);
       parts.confirm.textContent = reply.preview.confirm || "Confirm";
       parts.confirm.disabled = false;
-      parts.confirm.focus();
+      if (review.scope === "proposal" && review.focusCancel) {
+        const cancel = document.getElementById("review-cancel");
+        if (cancel) cancel.focus();
+      } else {
+        parts.confirm.focus();
+      }
       return;
     }
     showPreviewDetails("", [], []);
@@ -4792,8 +4807,13 @@ function openStudioActionReview(config) {
   review.confirmBody = config.confirmBody;
   review.presenceNote = config.presenceNote || "";
   review.onConfirmed = config.onConfirmed || null;
+  review.focusCancel = Boolean(config.focusCancel);
   review.titlePrefix = "";
   review.dialog.showModal();
+  if (review.focusCancel) {
+    const cancel = document.getElementById("review-cancel");
+    if (cancel) cancel.focus();
+  }
   prepare();
 }
 
@@ -5449,11 +5469,23 @@ function schedulesAndSettingsInit() {
   } else if (v === "overview") {
     loadApprovals();
   } else if (v === "memory") {
-    memoryImportsInit();
+    memoryImportsReady();
   }
 }
 
-function memoryImportReview(action, project, body, title, confirmTitle) {
+const importFocusKey = "looptender.memoryImportFocus";
+
+function importFocusCandidates(name) {
+  const root = document.querySelector("[data-imports-root]");
+  if (!root || !name) return [];
+  const names = [...root.querySelectorAll("[data-import-item]")].map((item) => item.dataset.importName || "");
+  const at = names.indexOf(name);
+  if (at < 0) return [];
+  return [...names.slice(at + 1), ...names.slice(0, at).reverse()];
+}
+
+function memoryImportReview(action, project, body, title) {
+  const candidates = action === "accept" || action === "reject" ? importFocusCandidates(body.name || "") : [];
   openStudioActionReview({
     key: body.name || body.loop || project,
     action,
@@ -5463,8 +5495,44 @@ function memoryImportReview(action, project, body, title, confirmTitle) {
     confirmPath: "memory-imports/confirm",
     prepareBody: { action, project, ...body },
     confirmBody: { action, project, ...body },
-    onConfirmed: () => window.location.reload(),
+    focusCancel: true,
+    onConfirmed: (result) => {
+      try {
+        sessionStorage.setItem(
+          importFocusKey,
+          JSON.stringify({ candidates, said: (result && result.text) || "" }),
+        );
+      } catch {}
+      window.location.reload();
+    },
   });
+}
+
+function restoreImportFocus(root) {
+  let saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(importFocusKey) || "null");
+    sessionStorage.removeItem(importFocusKey);
+  } catch {
+    saved = null;
+  }
+  if (!saved || typeof saved !== "object") return;
+  const said = root.querySelector("[data-import-said]");
+  if (said && typeof saved.said === "string") said.textContent = saved.said;
+  const candidates = Array.isArray(saved.candidates) ? saved.candidates : [];
+  for (const name of candidates) {
+    const item = [...root.querySelectorAll("[data-import-item]")].find((it) => it.dataset.importName === name);
+    const button = item && item.querySelector("button[data-import-action]");
+    if (button) {
+      button.focus();
+      return;
+    }
+  }
+  const heading = root.querySelector("#h-imports");
+  if (heading) {
+    heading.setAttribute("tabindex", "-1");
+    heading.focus();
+  }
 }
 
 async function memoryImportsInit() {
@@ -5545,6 +5613,12 @@ async function memoryImportsInit() {
       request.append(el("p", "hint-line", `${name}: ${loop.dataset.refusal}`));
     }
   }
+}
+
+async function memoryImportsReady() {
+  await memoryImportsInit();
+  const root = document.querySelector("[data-imports-root]");
+  if (root) restoreImportFocus(root);
 }
 
 const routesState = {

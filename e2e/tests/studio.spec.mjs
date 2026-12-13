@@ -421,6 +421,43 @@ test("imported proposals are reviewed one by one through review and confirm", as
   await expect(section).toContainText("requested · waiting for the loop's next full wake");
 });
 
+test("reviewing imported proposals by keyboard keeps focus on the next proposal", async ({ page, request }) => {
+  await open(page, request, "memory");
+  const section = page.locator("[data-imports-root]");
+  const accept = section.locator('[data-import-name="decision-release-window.md"] button[data-import-action="accept"]');
+  await accept.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#review-confirm")).toBeEnabled();
+  await expect(page.locator("#review-cancel")).toBeFocused();
+  await expect(page.locator("#review-record")).toBeVisible();
+  await expect(page.locator("#review-record")).toContainText('"claim": "Ship the example release on Thursdays only"');
+  await page.locator("#review-confirm").focus();
+  await page.keyboard.press("Enter");
+  await expect(section.locator('[data-import-name="decision-release-window.md"]')).toHaveCount(0);
+  await expect(section.locator('[data-import-name="rule-changelog.md"] button[data-import-action="accept"]')).toBeFocused();
+  await expect(section.locator("[data-import-said]")).toHaveText("Accepted decision-release-window.md.");
+  await expect(section.locator('[data-import-name="rule-changelog.md"] button[data-import-action="accept"]')).toBeInViewport();
+  await page.keyboard.press("Tab");
+  await expect(section.locator('[data-import-name="rule-changelog.md"] button[data-import-action="reject"]')).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#review-confirm")).toBeEnabled();
+  await expect(page.locator("#review-record")).toBeHidden();
+  await page.locator("#review-confirm").focus();
+  await page.keyboard.press("Enter");
+  await expect(section.locator('[data-import-name="rule-changelog.md"]')).toHaveCount(0);
+  await expect(section.locator('[data-import-name="obligation-export.md"] button[data-import-action="accept"]')).toBeFocused();
+  await expect(section.locator("[data-import-said]")).toHaveText("Rejected rule-changelog.md.");
+  await section.locator('button[data-import-action="accept-remaining"]').focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#review-confirm")).toBeEnabled();
+  await page.locator("#review-confirm").focus();
+  await page.keyboard.press("Enter");
+  await expect(section.locator('[data-import-name="obligation-export.md"]')).toHaveCount(0);
+  await expect(section.locator("#h-imports")).toBeFocused();
+  await expect(section.locator("[data-import-said]")).toHaveText("Accepted 1 proposals.");
+  await noViolations(page);
+});
+
 test("imported proposals offer no actions outside a person's session", async ({ page, request }) => {
   await page.route("**/s/dev/api/v2/", (route) =>
     route.fulfill({ json: { schemaVersion: 1, changes: "off", person: false, presence: false } }),
