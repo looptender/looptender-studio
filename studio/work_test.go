@@ -271,13 +271,16 @@ func TestWorkLaneDetailShowsTheSessionAndSaysWhenNoTranscriptIsRecorded(t *testi
 	body := get(t, h, "/work?loop=k-api&lane=flaky-test").Body.String()
 	for _, want := range []string{
 		"No transcript recorded for this lane",
-		`aria-label="Lane session"`, "00000000-0000-4000-8000-0000000000c1", "Saved in the folder the lane&#39;s route sets.",
+		`aria-label="Lane session"`, "00000000-0000-4000-8000-0000000000c1",
 		`data-copy-command="cd &#39;/example/state/native-lanes/flaky-test/worktree&#39; &amp;&amp; codex resume 00000000-0000-4000-8000-0000000000c1"`,
 		"Run this with CODEX_HOME set to that folder.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("lane without a transcript lacks %q", want)
 		}
+	}
+	if n := strings.Count(body, "the lane&#39;s route sets"); n != 1 {
+		t.Errorf("the session's folder is said %d times", n)
 	}
 	for _, absent := range []string{"data-work-transcript", "data-wt-form", "data-wt-interrupt", "Reply…", "Loading transcript…"} {
 		if strings.Contains(body, absent) {

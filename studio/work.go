@@ -166,6 +166,9 @@ func laneSession(ln WorkLane) *LaneSessionView {
 	v := &LaneSessionView{ID: ln.SessionID, Where: sessionHomeWords[ln.SessionHome]}
 	if r := ln.Resume; r != nil && r.Command != "" {
 		v.Command, v.Note = r.Command, r.Note
+		if r.Note != "" {
+			v.Where = ""
+		}
 	}
 	return v
 }

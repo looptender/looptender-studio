@@ -230,3 +230,22 @@ func TestSendAllowanceDescribesRenewals(t *testing.T) {
 		}
 	}
 }
+
+func TestALaneSessionMustBeAnID(t *testing.T) {
+	s, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lane := func(session string) []byte {
+		b, _ := json.Marshal(map[string]any{"id": "docs", "kind": "native", "name": "docs", "harness": "codex", "state": "settled", "phrase": "Settled", "sessionId": session, "sessionHome": "route"})
+		return b
+	}
+	if err := s.Validate("workLane", lane("00000000-0000-4000-8000-0000000000c1")); err != nil {
+		t.Fatalf("a session ID is refused: %v", err)
+	}
+	for _, bad := range []string{"--help", "/example/state/session", "00000000-0000-4000-8000-0000000000c1; rm", "example-session"} {
+		if s.Validate("workLane", lane(bad)) == nil {
+			t.Errorf("sessionId %q is accepted", bad)
+		}
+	}
+}
