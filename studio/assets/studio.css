@@ -6028,3 +6028,14 @@ table.accounts tbody tr:hover .ghost-refresh,
     transition: none;
   }
 }
+
+.ld-session .ld-id + .ld-id,
+.ld-session .muted.small + .ld-id {
+  margin-top: var(--space-2);
+  padding-top: 0;
+  border-top: 0;
+}
+
+.ld-session .muted.small {
+  margin: var(--space-1) 0 0;
+}

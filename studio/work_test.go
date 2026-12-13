@@ -265,3 +265,38 @@ func TestWorkRetiredFilterShowsRetiredCoordinators(t *testing.T) {
 		t.Error("a retired coordinator's detail is not reachable from the default list")
 	}
 }
+
+func TestWorkLaneDetailShowsTheSessionAndSaysWhenNoTranscriptIsRecorded(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	body := get(t, h, "/work?loop=k-api&lane=flaky-test").Body.String()
+	for _, want := range []string{
+		"No transcript recorded for this lane",
+		`aria-label="Lane session"`, "00000000-0000-4000-8000-0000000000c1",
+		`data-copy-command="cd &#39;/example/state/native-lanes/flaky-test/worktree&#39; &amp;&amp; codex resume 00000000-0000-4000-8000-0000000000c1"`,
+		"Run this with CODEX_HOME set to that folder.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("lane without a transcript lacks %q", want)
+		}
+	}
+	if n := strings.Count(body, "the lane&#39;s route sets"); n != 1 {
+		t.Errorf("the session's folder is said %d times", n)
+	}
+	for _, absent := range []string{"data-work-transcript", "data-wt-form", "data-wt-interrupt", "Reply…", "Loading transcript…"} {
+		if strings.Contains(body, absent) {
+			t.Errorf("lane without a transcript shows %q", absent)
+		}
+	}
+	body = get(t, h, "/work?loop=k-api&lane=docs-page").Body.String()
+	for _, want := range []string{"data-work-transcript", "data-wt-form"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("lane with a transcript lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "No transcript recorded") || strings.Contains(body, "Lane session") {
+		t.Error("a lane with a transcript and no session says otherwise")
+	}
+	if list := get(t, h, "/work").Body.String(); strings.Contains(list, "00000000-0000-4000-8000-0000000000c1") {
+		t.Error("the work list shows a session ID")
+	}
+}

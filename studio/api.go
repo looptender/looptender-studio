@@ -688,21 +688,29 @@ type WorkItem struct {
 }
 
 type WorkLane struct {
-	ID         string     `json:"id"`
-	Kind       string     `json:"kind"`
-	Name       string     `json:"name"`
-	Harness    string     `json:"harness"`
-	State      string     `json:"state"`
-	Phrase     string     `json:"phrase"`
-	Outcome    string     `json:"outcome,omitempty"`
-	ErrorClass string     `json:"errorClass,omitempty"`
-	StartedAt  *time.Time `json:"startedAt,omitempty"`
-	SettledAt  *time.Time `json:"settledAt,omitempty"`
-	LastAt     *time.Time `json:"lastAt,omitempty"`
-	LastBasis  string     `json:"lastBasis,omitempty"`
-	Stale      bool       `json:"stale,omitempty"`
-	Quiet      bool       `json:"quiet,omitempty"`
-	Reason     string     `json:"reason,omitempty"`
+	ID          string      `json:"id"`
+	Kind        string      `json:"kind"`
+	Name        string      `json:"name"`
+	Harness     string      `json:"harness"`
+	State       string      `json:"state"`
+	Phrase      string      `json:"phrase"`
+	Outcome     string      `json:"outcome,omitempty"`
+	ErrorClass  string      `json:"errorClass,omitempty"`
+	StartedAt   *time.Time  `json:"startedAt,omitempty"`
+	SettledAt   *time.Time  `json:"settledAt,omitempty"`
+	LastAt      *time.Time  `json:"lastAt,omitempty"`
+	LastBasis   string      `json:"lastBasis,omitempty"`
+	Stale       bool        `json:"stale,omitempty"`
+	Quiet       bool        `json:"quiet,omitempty"`
+	Reason      string      `json:"reason,omitempty"`
+	SessionID   string      `json:"sessionId,omitempty"`
+	SessionHome string      `json:"sessionHome,omitempty"`
+	Resume      *LaneResume `json:"resume,omitempty"`
+}
+
+type LaneResume struct {
+	Command string `json:"command"`
+	Note    string `json:"note,omitempty"`
 }
 
 type WorkBackend interface {
@@ -735,6 +743,7 @@ type LaneDoc struct {
 	Lane          WorkLane            `json:"lane"`
 	Brief         LaneFile            `json:"brief"`
 	Report        LaneFile            `json:"report"`
+	Transcript    LaneFile            `json:"transcript"`
 	Checkpoint    *LaneCheckpointMeta `json:"checkpoint,omitempty"`
 }
 
