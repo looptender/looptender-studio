@@ -3556,3 +3556,37 @@ test("a first run says how to start a loop", async ({ page, request }, testInfo)
   await shoot(page, testInfo, "first-run");
   await request.post("/fixture/reset");
 });
+
+for (const scheme of ["light", "dark"]) {
+  test(`selects keep room for the arrow and stay inside their field with long option text in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request, "routes");
+    await page.locator("#rp-host").evaluate((select) => {
+      const option = document.createElement("option");
+      option.textContent = "Headless on a fictional host with a very long name at example.com that keeps going";
+      select.prepend(option);
+      select.selectedIndex = 0;
+    });
+    const fields = await page.locator(".routes-field select").evaluateAll((selects) =>
+      selects.map((select) => {
+        const style = getComputedStyle(select);
+        const box = select.getBoundingClientRect();
+        const field = select.parentElement.getBoundingClientRect();
+        return {
+          id: select.id,
+          endSpace: parseFloat(style.paddingInlineEnd),
+          arrow: style.backgroundImage.startsWith("url("),
+          inside: box.right <= field.right + 0.5 && box.right <= document.documentElement.clientWidth,
+        };
+      }),
+    );
+    expect(fields).toEqual([
+      { id: "rp-scope", endSpace: 34, arrow: true, inside: true },
+      { id: "rp-host", endSpace: 34, arrow: true, inside: true },
+    ]);
+    await page.locator("#rp-host").focus();
+    await expect(page.locator("#rp-host")).toHaveCSS("outline-style", "solid");
+    await noViolations(page);
+    await shootPart(page.locator(".routes-preview-controls"), testInfo, `${scheme}-routes-selects`);
+  });
+}
