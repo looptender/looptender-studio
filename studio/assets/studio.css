@@ -901,6 +901,7 @@ select:dir(rtl) {
 
 @media (min-width: 761px) and (max-width: 1599px) {
   .work-table td[data-label="Usage"],
+  .work-table thead th:first-child,
   table.accounts .read-wrap > span:first-child {
     white-space: normal;
   }
@@ -967,6 +968,7 @@ select:dir(rtl) {
 }
 
 .loop-link {
+  padding-block: 4px;
   text-decoration: underline;
   text-decoration-color: var(--border-ui);
   text-decoration-thickness: 1px;
