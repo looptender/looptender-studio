@@ -993,7 +993,7 @@ select:dir(rtl) {
 .loops th.name {
   font-weight: 500;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .loops td.route {
@@ -1132,6 +1132,38 @@ td.route .part ~ .part {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+}
+
+@media (min-width: 1180px) and (max-width: 1279px) {
+  body[data-view="overview"] .loops tbody th,
+  body[data-view="overview"] .loops tbody td {
+    padding-inline: 8px;
+  }
+
+  body[data-view="overview"] .loops td.route {
+    font-size: 12px;
+  }
+
+  body[data-view="overview"] .loops td.state .state-line {
+    display: grid;
+    grid-template-columns: auto 1fr;
+  }
+
+  body[data-view="overview"] .loops td.state .state-line > span {
+    white-space: normal;
+  }
+
+  body[data-view="overview"] .loops td.state .cadence,
+  body[data-view="overview"] .loops td.state .state-line > .note {
+    grid-column: 2;
+    justify-self: start;
+    margin-left: 0;
+  }
+}
+
+.loops td.state .state-line {
+  flex-wrap: wrap;
+  row-gap: 2px;
 }
 
 .state .icon {

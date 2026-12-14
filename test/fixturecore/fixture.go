@@ -1643,6 +1643,22 @@ func (c *Core) SameTitles() {
 	c.broadcast()
 }
 
+func (c *Core) LongNames() {
+	c.mu.Lock()
+	now := c.now()
+	c.loops = append(c.loops, studio.Loop{
+		Key: "k-onboarding", Name: "Customer onboarding documentation refresh", InternalName: "example-onboarding-refresh", Project: "example-onboarding", NameSource: "display_name",
+		State: "supervising", Phrase: "Supervising", Reason: "Checked and working.",
+		Provider: "claude-code", ProviderName: "Claude Code", Model: "claude-sonnet-5-5", CheckedAt: at(now.Add(-5 * time.Minute)), Supervisor: "answering",
+		Can: []string{"pause", "stop"}, RouteMode: "standard", RouteCan: []string{"own"}, Sends: &studio.Sends{Used: 18, Max: 200}, Account: "claude-a",
+		Lanes: studio.LanesPart{Availability: "available", Usage: "not_reported", Items: []studio.Lane{
+			{Number: 1, State: "working", Phrase: "Working", Title: "rewrite the account settings walkthrough"},
+		}},
+	})
+	c.mu.Unlock()
+	c.broadcast()
+}
+
 func (c *Core) Empty() {
 	c.mu.Lock()
 	c.accounts = []studio.Account{}

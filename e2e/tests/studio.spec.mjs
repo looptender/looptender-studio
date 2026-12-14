@@ -3909,3 +3909,135 @@ test("with subscription switching on, a Claude Code loop's at-limit note names t
   await expect(detail.locator(".note-pop")).toContainText("the router moves it to the next Claude Code subscription with room first");
   await noViolations(page);
 });
+
+test("resizing across 1180 px with a loop sheet open turns the modal state on and off", async ({ page, request }, testInfo) => {
+  test.skip(isPhone(testInfo), "widths are set here");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, request, "?loop=k-api");
+  const sheet = page.locator(".loop-detail");
+  const nav = page.locator(".side-nav");
+  const inert = (loc) => loc.evaluate((el) => Boolean(el.closest("[inert]")));
+  await expect(sheet).not.toHaveAttribute("role", "dialog");
+  expect(await inert(nav)).toBe(false);
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(sheet).toHaveAttribute("role", "dialog");
+  await expect.poll(() => inert(nav)).toBe(true);
+  expect(await inert(page.locator("[data-live-state]"))).toBe(false);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(sheet).not.toHaveAttribute("role", "dialog");
+  await expect.poll(() => inert(nav)).toBe(false);
+});
+
+test("a button that stops being the primary action changes colour without a transition", async ({ page, request }) => {
+  await page.addInitScript(() => {
+    window.primaryDropAnimations = [];
+    new MutationObserver((records) => {
+      for (const r of records) {
+        const el = r.target;
+        if (r.attributeName === "class" && r.oldValue?.split(" ").includes("primary") && !el.classList.contains("primary")) {
+          requestAnimationFrame(() => window.primaryDropAnimations.push(el.getAnimations().length));
+        }
+      }
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["class"], attributeOldValue: true });
+  });
+  await open(page, request, "?loop=k-paused");
+  await expect(page.locator('.loop-detail button[data-action="open_hand_back"]')).toBeVisible();
+  await expect(page.locator('.loop-detail button[data-action="resume"]')).not.toHaveClass(/primary/);
+  await expect.poll(() => page.evaluate(() => window.primaryDropAnimations.length)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.primaryDropAnimations.every((n) => n === 0))).toBe(true);
+});
+
+test("the scroll fade is as wide as what is left to scroll", async ({ page, request }, testInfo) => {
+  test.skip(isPhone(testInfo), "widths are set here");
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await open(page, request, "accounts");
+  const box = page.locator("table.accounts").locator("xpath=..");
+  await expect(box).toHaveAttribute("data-cue-end", "");
+  const room = await box.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(room).toBeGreaterThan(40);
+  await expect.poll(() => box.evaluate((el) => el.style.getPropertyValue("--cue-end"))).toBe(`${Math.min(72, room)}px`);
+  await box.evaluate((el) => el.scrollTo({ left: el.scrollWidth - el.clientWidth - 30 }));
+  await expect.poll(() => box.evaluate((el) => el.style.getPropertyValue("--cue-end"))).toBe("30px");
+});
+
+test("the More row closes when focus leaves it and on a tap outside it", async ({ page, request }, testInfo) => {
+  test.skip(!isPhone(testInfo), "the tab bar is the phone layout");
+  await open(page, request, "accounts");
+  const more = page.locator(".nav-more");
+  await more.tap();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await expect(more).toBeFocused();
+  await page.locator(".phone-tools .read").dispatchEvent("click");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(more).toBeFocused();
+  await expect(page.locator('.side-nav a[href="skills"]')).toBeHidden();
+  await more.tap();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await page.locator("main a, main button").first().focus();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+});
+
+test("a due item keeps a neutral row and its amber chip", async ({ page, request }) => {
+  await open(page, request, "memory");
+  const due = page.locator("li.due.attn").first();
+  await expect(due).toBeVisible();
+  const backgrounds = await due.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el.parentElement).backgroundColor]);
+  expect(["rgba(0, 0, 0, 0)", backgrounds[1]]).toContain(backgrounds[0]);
+});
+
+test("every info button uses the one ringed icon and says what it explains", async ({ page, request }) => {
+  await open(page, request, "routes");
+  const timing = page.locator(".routes-timing-title .note");
+  await expect(timing).toHaveAttribute("aria-label", "About the device timing switch");
+  await expect(timing.locator(".note-i")).toHaveCount(1);
+  await expect(page.locator(".at-limit .note").first()).toHaveAttribute("aria-label", "About what happens at a limit");
+  const bare = await page.evaluate(() => [...document.querySelectorAll("button.note")].filter((b) => !b.querySelector(".note-i")).length);
+  expect(bare).toBe(0);
+});
+
+function loopNameReport(squeeze) {
+  const table = document.querySelector("table.loops");
+  if (squeeze) table.style.width = "1px";
+  const broken = [];
+  for (const cell of table.querySelectorAll("tbody th.name")) {
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (const m of node.data.matchAll(/[^\s\-‐]+/g)) {
+        const range = document.createRange();
+        range.setStart(node, m.index);
+        range.setEnd(node, m.index + m[0].length);
+        const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+        if (lines.size > 1) broken.push(m[0]);
+      }
+    }
+  }
+  const box = table.closest(".scroll");
+  return { wrap: getComputedStyle(table.querySelector("tbody th.name")).overflowWrap, room: box.scrollWidth - box.clientWidth, broken };
+}
+
+test("the overview loops table fits beside the side panel and never breaks a loop name inside a word", async ({ page, request }, testInfo) => {
+  test.skip(isPhone(testInfo), "widths are set here");
+  for (const width of [1180, 1200, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, request);
+    await request.post("/fixture/long-names");
+    await expect(page.locator('a.loop-link[href="?loop=k-onboarding"]')).toBeVisible();
+    const report = await page.evaluate(loopNameReport, false);
+    expect(report.broken, `words broken at ${width}px`).toEqual([]);
+    expect(report.room, `loops table at ${width}px`).toBeLessThanOrEqual(0);
+  }
+  const squeezed = await page.evaluate(loopNameReport, true);
+  expect(squeezed.wrap).toBe("break-word");
+  expect(squeezed.broken, "words broken in a table squeezed to its narrowest").toEqual([]);
+});
+
+test("the work table fits beside the side panel at 1180 px", async ({ page, request }, testInfo) => {
+  test.skip(isPhone(testInfo), "widths are set here");
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await open(page, request, "work");
+  const room = await page.locator(".work-table").evaluate((table) => {
+    const box = table.closest(".scroll");
+    return box.scrollWidth - box.clientWidth;
+  });
+  expect(room).toBeLessThanOrEqual(0);
+});
