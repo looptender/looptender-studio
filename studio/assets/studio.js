@@ -7455,7 +7455,7 @@ const awayRecommendedLevel = "routine";
 
 const awayDigestRule = {
   waits:
-    "Ordinary notices wait for the next digest. A hold after a refusal or restriction, a spent send limit, every loop held, or a loop finishing still pushes at once. When no digest is left before the end, notices push as they happen.",
+    "Ordinary notices wait for the next digest. A hold after a refusal or restriction, a hold over metered spend, a spent send limit, every loop held, or a loop finishing still pushes at once. When no digest is left before the end, notices push as they happen.",
   off: "Nothing waits. Every notice pushes as it happens.",
 };
 
@@ -7676,9 +7676,27 @@ function submitAwayStart(event) {
 function awayWindowText(s) {
   const start = awayClock(s.since);
   const end = s.ongoing ? "now" : awayClock(s.endedAt);
-  const parts = [(awayLevelText[s.level] || { name: s.level }).name, (s.scope || []).map(awayScopeLabel).join(", "), `${start} → ${end}`];
+  const parts = [awayLevelName(s.level, s.extras), (s.scope || []).map(awayScopeLabel).join(", "), `${start} → ${end}`];
   if (!s.ongoing && s.endedBy && s.endedBy !== "person") parts.push(`ended: ${awayEndedText[s.endedBy] || s.endedBy}`);
   return parts.filter(Boolean).join(" · ");
+}
+
+function awayLevelName(level, extras) {
+  const name = (awayLevelText[level] || { name: level }).name;
+  if (level !== "extended") return name;
+  const given = (extras || []).map((x) => x.replace(/-/g, " ")).join(", ") || "extras not reported";
+  return `${name} (${given})`;
+}
+
+function awayLevelHistory(changes) {
+  if (!(changes || []).length) return "";
+  const order = Object.keys(awayLevelText);
+  const parts = changes.map((c) => {
+    const step = order.indexOf(c.to) - order.indexOf(c.from);
+    const verb = step < 0 ? "lowered" : step > 0 ? "raised" : "changed";
+    return `${verb} to ${awayLevelName(c.to, c.toExtras)} at ${awayClock(c.at)} by ${c.by === "agent" ? "an agent" : "a person"}`;
+  });
+  return `Level: ${awayLevelName(changes[0].from, changes[0].fromExtras)}, ${parts.join(", ")}.`;
 }
 
 function awayLaneTime(l) {
@@ -7768,6 +7786,7 @@ function awaySummaryModel(s, state, digests) {
   const clear = s.allClear && !unread.length && !questions.length && !c.questions;
   m.title = s.ongoing ? "So far" : clear ? "All clear" : "While you were away";
   m.window = awayWindowText(s);
+  m.level = awayLevelHistory(s.levelChanges);
   if (s.ongoing) m.notice = awayNoticeText(state);
   const needs = (s.needsYou || [])
     .map((n, i) => ({ n, i }))
@@ -7841,6 +7860,7 @@ function awaySummaryModel(s, state, digests) {
 function awaySummaryText(m) {
   const lines = [m.title];
   if (m.window) lines.push(m.window);
+  if (m.level) lines.push(m.level);
   if (m.notice) lines.push(m.notice);
   if (m.missing) lines.push(m.missing);
   if (m.unread) lines.push(m.unread);
@@ -7923,6 +7943,7 @@ function awayQuestionParts(r) {
 function awayRenderModel(m) {
   const parts = [];
   if (m.window) parts.push(el("p", "away-window", m.window));
+  if (m.level) parts.push(el("p", "away-level-history", m.level));
   if (m.notice) parts.push(el("p", "away-notice", m.notice));
   if (m.missing) {
     const missing = el("div", "away-missing");

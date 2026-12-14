@@ -9,6 +9,7 @@ type AwayState struct {
 	Active     bool             `json:"active"`
 	ID         string           `json:"id,omitempty"`
 	Level      string           `json:"level,omitempty"`
+	Extras     []string         `json:"extras,omitempty"`
 	Scope      []string         `json:"scope,omitempty"`
 	Since      time.Time        `json:"since,omitzero"`
 	Until      time.Time        `json:"until,omitzero"`
@@ -31,6 +32,7 @@ type AwayView struct {
 	Active     bool
 	ID         string
 	Level      string
+	Extras     string
 	Scope      string
 	Since      string
 	SinceISO   string
@@ -83,6 +85,22 @@ func awayLevelName(level string) string {
 	return level
 }
 
+const awayExtrasUntold = "extras not reported"
+
+func awayExtrasText(level string, extras []string) string {
+	switch {
+	case level != "extended":
+		return ""
+	case len(extras) == 0:
+		return awayExtrasUntold
+	}
+	names := make([]string, 0, len(extras))
+	for _, x := range extras {
+		names = append(names, strings.ReplaceAll(x, "-", " "))
+	}
+	return strings.Join(names, ", ")
+}
+
 func awayScopeText(scope []string) string {
 	parts := make([]string, 0, len(scope))
 	for _, s := range scope {
@@ -117,7 +135,7 @@ func buildAwayView(a *AwayState, now time.Time) *AwayView {
 	if !a.Active {
 		return &AwayView{Latest: a.ID}
 	}
-	v := &AwayView{Active: true, ID: a.ID, Level: awayLevelName(a.Level), Scope: awayScopeText(a.Scope), Since: awayClock(a.Since, now), SinceISO: a.Since.UTC().Format(time.RFC3339), Unnoticed: a.Notice == "none_accepted" || a.Notice == "no_channel"}
+	v := &AwayView{Active: true, ID: a.ID, Level: awayLevelName(a.Level), Extras: awayExtrasText(a.Level, a.Extras), Scope: awayScopeText(a.Scope), Since: awayClock(a.Since, now), SinceISO: a.Since.UTC().Format(time.RFC3339), Unnoticed: a.Notice == "none_accepted" || a.Notice == "no_channel"}
 	if next := awayNextDigest(a, now); !next.IsZero() {
 		v.NextDigest = "next digest ~" + awayClock(next, now)
 	}

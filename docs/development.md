@@ -18,7 +18,7 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 
 | Request | Effect |
 | --- | --- |
-| `POST /fixture/reset` | back to the starting data |
+| `POST /fixture/reset` | back to the starting data and the real time; with `?at=<RFC 3339 time>`, the fixture core and the pages Studio renders run from that time instead, until the next reset |
 | `POST /fixture/advance` | move usage on by half an hour of burn |
 | `POST /fixture/empty` | no loops and no accounts, as on a first run (`reset` restores them) |
 | `POST /fixture/routes-empty` | no default route order written while account order is linked to it; loops that follow it stay counted and wait with no other route (`reset` restores it) |
@@ -36,7 +36,7 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 | `POST /fixture/turn-end?key=k-batch` | stand in for a headless loop's running turn ending, so continue ways are offered once the loop is paused |
 | `POST /fixture/reauth-complete?attempt=<id>` | finish a pending Re-auth sign-in successfully |
 | `POST /fixture/reauth-fail?attempt=<id>&reason=<reason>` | fail a pending Re-auth sign-in with that reason |
-| `POST /fixture/away?state=away` | set the person's away state: `none`, `away` (a hold after a refusal needs you; BB push took the start notice), `away-clear` (as `away`, but ending it reports all clear), `away-unnoticed` (as `away`, but no channel took the start notice), `back` (just ended, with a summary), `clear` (ended with nothing to report), `clear-unread` (as `clear`, but some records could not be read while `allClear` still says true, which the core does not send, to check that Studio does not trust it), `quiet-only` (as `none`, but Routine is not available), `away-routine` (as `away`, at Routine, with one queued question and one decision recorded under the absence), `back-routine` (ended an hour ago at Routine, with two queued questions, one of them unreadable, and a decision recorded after the return; ending `away-routine` gives the same summary), `away-no-summary` and `back-no-summary` (as `away` and `back`, but the document has no summary, as when the core takes too long to build it) or `unreadable`. `away` has two digests built every 2 hours, the first not accepted by any channel, and one due within the hour; `back` has one, numbered 2. The away document honours `?identifiers=1` as the core does: without it, scope, decision files and the text of queued questions are withheld, and projects are named only to a session that may start away mode |
+| `POST /fixture/away?state=away` | set the person's away state: `none`, `away` (a hold after a refusal needs you; BB push took the start notice), `away-clear` (as `away`, but ending it reports all clear), `away-unnoticed` (as `away`, but no channel took the start notice), `back` (just ended, with a summary), `clear` (ended with nothing to report), `clear-unread` (as `clear`, but some records could not be read while `allClear` still says true, which the core does not send, to check that Studio does not trust it), `quiet-only` (as `none`, but Routine is not available), `away-routine` (as `away`, at Routine, with one queued question and one decision recorded under the absence), `back-routine` (ended an hour ago at Routine, with two queued questions, one of them unreadable, and a decision recorded after the return; ending `away-routine` gives the same summary), `away-extended` (as `away`, at Extended with all three extras), `back-extended` (as `back`, after that), `back-lowered` (as `back`, after an agent lowered Routine to Quiet), `away-no-summary` and `back-no-summary` (as `away` and `back`, but the document has no summary, as when the core takes too long to build it) or `unreadable`. `away` has two digests built every 2 hours, the first not accepted by any channel, and one due within the hour; `back` has one, numbered 2. The away document honours `?identifiers=1` as the core does: without it, scope, decision files and the text of queued questions are withheld, and projects are named only to a session that may start away mode |
 
 Adding a route follows core's rules in the fixture: Studio adds headless routes for subscription Claude Code and Codex accounts only. `claude-d` (`acct-7`) stands for an account the catalog records as metered, so it is left out and counted in `addAccountsOmitted`, and a prepare that names it is refused in words. With identifiers, each account carries the limit label the default order's routes on it already use, and the form pre-fills it. Only Nightly report (`k-batch`), a headless loop without its own list, can take a route of its own; BB loops say why they cannot, and loops that follow the default order show only Pin own list.
 
@@ -65,6 +65,8 @@ npm ci
 npx playwright install chromium
 npx playwright test
 ```
+
+Playwright starts its own `studio-dev` and never uses a server that is already running, because the tests change the fixture and would change it for whoever else is using that server. It listens on port 8787; if that is taken, the run stops before any test. Set `STUDIO_PORT` to a port of your own when several checkouts run tests on one machine.
 
 Set `SCREENSHOT_DIR` to also save screenshots there. Node is used only for these tests.
 
