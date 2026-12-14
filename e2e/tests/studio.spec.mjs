@@ -3891,19 +3891,40 @@ test("a person adds a route to an empty default route order and to a loop's own 
   await request.post("/fixture/routes-empty");
   await page.goto(studio + "routes");
   await expect(page.locator("[data-live-state]").first()).toHaveText("live");
-  await expect(page.locator('[data-route-add-reason="follows_standard"]').first()).toHaveText("Add route · pin own list first");
-  await expect(page.locator('[data-route-loop="k-docs"] [data-route-add-reason="conversation_loop"]')).toBeVisible();
+  await expect(page.locator('[data-route-add-reason="follows_standard"]')).toHaveCount(0);
+  const bbWhy = page.locator('[data-route-loop="k-docs"] [data-route-add-reason="conversation_loop"]');
+  await expect(bbWhy).toHaveText("Add route · BB thread: use the router");
+  await expect(bbWhy).toHaveAttribute("title", /subscription switching/);
   await expect(page.locator('[data-route-add-open="k-docs"]')).toHaveCount(0);
 
-  await page.locator('[data-route-add-open="standard"]').click();
+  const toggle = page.locator('[data-route-add-open="standard"]');
+  await toggle.click();
+  await expect(toggle).toHaveText("Close add route");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   const form = page.locator('[data-route-add-form="standard"]');
   await expect(form).toBeVisible();
+  await expect(form.locator(".routes-add-title")).toHaveText("Add a route to the default route order");
+  await expect(form.locator('select[name="account"]')).toBeFocused();
+  await expect(form.locator('select[name="account"] option[value="acct-7"]')).toHaveCount(0);
+  await expect(form.locator(".routes-add-note")).toHaveText("1 metered or local account not listed: metered and local routes are added with looptender routes add --billing for now.");
   await form.locator('select[name="account"]').selectOption("acct-2");
-  await expect(form.locator('input[name="limit"]')).toHaveValue("claude-b-limit");
+  await expect(form.locator('input[name="limit"]')).toHaveValue("");
   await form.locator('[data-route-add-review="standard"]').click();
   await expect(form.locator(".routes-add-error")).toHaveText("Model: letters, digits, dots, dashes.");
+  await expect(form.locator('input[name="model"]')).toHaveAttribute("aria-invalid", "true");
+  await expect(form.locator('input[name="model"]')).toHaveAttribute("aria-describedby", await form.locator(".routes-add-error").getAttribute("id"));
+  await expect(form.locator('input[name="model"]')).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(form).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveText("+ Add route…");
+
+  await toggle.click();
+  await form.locator('select[name="account"]').selectOption("acct-2");
   await form.locator('input[name="model"]').fill("claude-sonnet-5-5");
+  await expect(form.locator('input[name="model"]')).not.toHaveAttribute("aria-invalid", "true");
   await form.locator('input[name="effort"]').fill("medium");
+  await form.locator('input[name="limit"]').fill("claude-pro-b");
   const selects = await form.locator("select").evaluateAll((list) =>
     list.map((select) => {
       const box = select.getBoundingClientRect();
@@ -3915,15 +3936,15 @@ test("a person adds a route to an empty default route order and to a loop's own 
       };
     }),
   );
-  expect(selects).toEqual([
-    { name: "account", endSpace: 34, inside: true },
-    { name: "behavior", endSpace: 34, inside: true },
-  ]);
-  await shoot(page, testInfo, "routes-add-form");
+  expect(selects).toEqual([{ name: "account", endSpace: 34, inside: true }]);
+  await form.scrollIntoViewIfNeeded();
+  await form.evaluate((node) => window.scrollTo(0, node.getBoundingClientRect().top + window.scrollY - 80));
+  await shootPart(form, testInfo, "routes-add-form");
   await form.locator('[data-route-add-review="standard"]').click();
   const dialog = page.locator("#review");
   await expect(dialog).toBeVisible();
   await expect(page.locator("#review-title")).toContainText("Add a route to the default route order");
+  await shootPart(dialog, testInfo, "routes-add-review");
   await page.locator("#review-confirm").click();
   await expect(dialog).toBeHidden();
   await expect(page.locator("[data-routes-standard-chip]")).not.toHaveText("Empty");
@@ -3932,9 +3953,11 @@ test("a person adds a route to an empty default route order and to a loop's own 
   await page.locator('[data-route-add-open="k-batch"]').click();
   const loopForm = page.locator('[data-route-add-form="k-batch"]');
   await expect(loopForm).toBeVisible();
+  await expect(loopForm.locator(".routes-add-title")).toHaveText("Add a route to Nightly report's own list");
   await expect(loopForm.locator('input[name="effort"]')).toBeHidden();
-  await expect(loopForm.locator('select[name="account"] option[value="acct-1"]')).toHaveCount(0);
+  await loopForm.locator('select[name="account"]').selectOption("acct-3");
   await loopForm.locator('input[name="model"]').fill("gpt-5.3-codex");
+  await loopForm.locator('input[name="limit"]').fill("codex-plus-a");
   await loopForm.locator('[data-route-add-review="k-batch"]').click();
   await expect(dialog).toBeVisible();
   await expect(page.locator("#review-title")).toContainText("Add a route to Nightly report");
@@ -3943,6 +3966,41 @@ test("a person adds a route to an empty default route order and to a loop's own 
   await expect(page.locator('[data-route-loop="k-batch"]')).toContainText("Own route list");
   await page.evaluate(() => window.scrollTo(0, 0));
   await noViolations(page);
+});
+
+test("adding a route pre-fills the limit label used on that account, and shows a refusal and a review again", async ({ page, request }, testInfo) => {
+  await request.post("/fixture/reset");
+  await page.goto(studio + "routes");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await page.locator('[data-route-add-open="standard"]').click();
+  const form = page.locator('[data-route-add-form="standard"]');
+  await form.locator('select[name="account"]').selectOption("acct-2");
+  await expect(form.locator('input[name="limit"]')).toHaveValue("claude-pro-b");
+  await form.locator('select[name="account"]').selectOption("acct-6");
+  await expect(form.locator('input[name="limit"]')).toHaveValue("");
+
+  await page.route("**/api/v2/routes/prepare", (route) => {
+    const body = JSON.parse(route.request().postData() || "{}");
+    body.account = "acct-7";
+    return route.continue({ postData: JSON.stringify(body) });
+  });
+  await form.locator('input[name="model"]').fill("claude-sonnet-5-5");
+  await form.locator('input[name="limit"]').fill("claude-metered");
+  await form.locator('[data-route-add-review="standard"]').click();
+  const dialog = page.locator("#review");
+  await expect(dialog.locator("#review-result")).toHaveText("This account is recorded as metered or local. Metered and local routes are added with `looptender routes add --billing` for now. Nothing was changed.");
+  await shootPart(dialog, testInfo, "routes-add-refused");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await page.unroute("**/api/v2/routes/prepare");
+
+  await form.locator('select[name="account"]').selectOption("acct-2");
+  await form.locator('[data-route-add-review="standard"]').click();
+  await expect(page.locator("#review-confirm")).toHaveText("Add route");
+  await request.post("/fixture/reset");
+  await page.locator("#review-confirm").click();
+  await expect(dialog.locator("#review-result")).toContainText("Review again");
+  await expect(page.locator("#review-confirm")).toHaveText("Review again");
 });
 
 test("a default route order written with no routes is Empty on the live Routes page", async ({ page, request }) => {

@@ -36,7 +36,7 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 | `POST /fixture/reauth-complete?attempt=<id>` | finish a pending Re-auth sign-in successfully |
 | `POST /fixture/reauth-fail?attempt=<id>&reason=<reason>` | fail a pending Re-auth sign-in with that reason |
 
-Adding a route follows core's rules in the fixture: `claude-a` (`acct-1`) is selected by its thread and takes only same-thread or new-thread routes in the default route order, the other Claude Code and Codex accounts take headless routes, and only Nightly report (`k-batch`), a headless loop without its own list, can take a route of its own. Loops that follow the default order are told to pin their own list first, and BB loops that a route cannot move are told why.
+Adding a route follows core's rules in the fixture: Studio adds headless routes for subscription Claude Code and Codex accounts only. `claude-d` (`acct-7`) stands for an account the catalog records as metered, so it is left out and counted in `addAccountsOmitted`, and a prepare that names it is refused in words. With identifiers, each account carries the limit label the default order's routes on it already use, and the form pre-fills it. Only Nightly report (`k-batch`), a headless loop without its own list, can take a route of its own; BB loops say why they cannot, and loops that follow the default order show only Pin own list.
 
 The fixture core also serves the read-only Work lane documents (without route, repository or branch names, which the core withholds) at `/s/dev/api/v2/work/<loop>/lanes/<lane>` and `…/report`, with fictional lanes under `example-api` and `example-site`.
 

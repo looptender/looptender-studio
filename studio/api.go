@@ -1430,6 +1430,7 @@ type RouteAddAccount struct {
 	ProviderName string   `json:"providerName"`
 	Selection    string   `json:"selection"`
 	Enter        []string `json:"enter"`
+	Limit        string   `json:"limit,omitempty"`
 }
 
 type RoutesDoc struct {
@@ -1439,6 +1440,7 @@ type RoutesDoc struct {
 	TimingSwitch  RouteTimingSwitch `json:"timingSwitch"`
 	Standard      StandardRoutes    `json:"standard"`
 	AddAccounts   []RouteAddAccount `json:"addAccounts,omitempty"`
+	AddOmitted    int               `json:"addAccountsOmitted,omitempty"`
 	Loops         []LoopRoutes      `json:"loops"`
 	Omitted       int               `json:"omitted"`
 }

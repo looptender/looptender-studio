@@ -414,7 +414,8 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 			Followers:         followers,
 			Can:               []string{"add", "ladder", "move", "off", "on", "remove"},
 		},
-		AddAccounts: c.routeAddAccountsLocked(),
+		AddAccounts: c.routeAddAccountsLocked(identifiers),
+		AddOmitted:  c.routeAddOmittedLocked(),
 		Loops:       loopsOut,
 		Omitted:     0,
 	}
@@ -1016,32 +1017,52 @@ func fixtureAddReason(cfg *fixtureLoopRouteConfig) string {
 	return ""
 }
 
-func fixtureAccountSelection(id string) string {
-	if id == "acct-1" {
-		return "externally_managed"
+const (
+	fixtureAddRefusalBilling      = "This account is recorded as metered or local. Metered and local routes are added with `looptender routes add --billing` for now. Nothing was changed."
+	fixtureAddRefusalConversation = "Studio adds headless routes for a catalog account. A route that continues or starts a BB conversation is added with `looptender routes add` for now. Nothing was changed."
+)
+
+func fixtureAccountMetered(id string) bool { return id == "acct-7" }
+
+func (c *Core) routeAddOmittedLocked() int {
+	n := 0
+	for _, a := range c.accounts {
+		if (a.Provider == "claude-code" || a.Provider == "codex") && fixtureAccountMetered(a.ID) {
+			n++
+		}
 	}
-	return "explicit_directory"
+	return n
 }
 
-func (c *Core) routeAddAccountsLocked() []studio.RouteAddAccount {
+func (c *Core) routeAddAccountsLocked(identifiers bool) []studio.RouteAddAccount {
 	out := []studio.RouteAddAccount{}
 	for _, a := range c.accounts {
 		if a.Provider != "claude-code" && a.Provider != "codex" {
 			continue
 		}
-		sel := fixtureAccountSelection(a.ID)
-		enter := []string{"headless"}
-		if sel == "externally_managed" {
-			enter = []string{"same_conversation", "new_conversation"}
+		if fixtureAccountMetered(a.ID) {
+			continue
 		}
-		out = append(out, studio.RouteAddAccount{Account: a.ID, Label: a.Label, Provider: a.Provider, ProviderName: a.ProviderName, Selection: sel, Enter: enter})
+		limit := ""
+		for _, r := range c.standardRoutes {
+			if identifiers && !c.standardMissing && !c.standardEmpty && r.account == a.ID && limit == "" {
+				limit = r.group
+			}
+		}
+		out = append(out, studio.RouteAddAccount{Account: a.ID, Label: a.Label, Provider: a.Provider, ProviderName: a.ProviderName, Selection: "explicit_directory", Enter: []string{"headless"}, Limit: limit})
 	}
 	return out
 }
 
 func (c *Core) planRouteAddLocked(req studio.RouteActionRequest, loopCfg *fixtureLoopRouteConfig) (fixtureStandardRoute, int, string) {
+	if fixtureAccountMetered(req.Account) {
+		return fixtureStandardRoute{}, 0, fixtureAddRefusalBilling
+	}
+	if req.Behavior != "headless" {
+		return fixtureStandardRoute{}, 0, fixtureAddRefusalConversation
+	}
 	var acct *studio.RouteAddAccount
-	for _, a := range c.routeAddAccountsLocked() {
+	for _, a := range c.routeAddAccountsLocked(false) {
 		if a.Account == req.Account {
 			copy := a
 			acct = &copy

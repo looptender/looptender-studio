@@ -6349,34 +6349,36 @@ async function runRoutesPreview() {
   }
 }
 
-const routeAddEnterLabels = {
-  headless: "Headless CLI",
-  same_conversation: "Same thread",
-  new_conversation: "New thread",
+const routeAddReasonText = {
+  conversation_loop: ["Add route · BB thread: use the router", "A BB thread's account is BB's, per project, so only subscription switching moves it between accounts."],
+  tool_unsupported: ["Add route · not for this tool", "Studio adds routes for Claude Code and Codex loops."],
+  configuration_unavailable: ["Add route · settings unreadable", "This loop's settings could not be read, so no route can be added here."],
+  ownership_or_transfer: ["Add route · owned elsewhere", "Another device owns this loop or it is being transferred."],
+  no_account: ["Add route · no subscription account", "No Claude Code or Codex subscription account can take a headless route. Metered and local routes are added with looptender routes add --billing for now."],
 };
 
-const routeAddReasonText = {
-  follows_standard: "Add route · pin own list first",
-  conversation_loop: "Add route · n/a for a BB thread · subscriptions switch via the router",
-  tool_unsupported: "Add route · n/a for this tool",
-  configuration_unavailable: "Add route · config unreadable",
-};
+function routeAddReason(code) {
+  const entry = routeAddReasonText[code];
+  if (!entry) return null;
+  const why = el("span", "routes-add-reason", entry[0]);
+  why.title = entry[1];
+  why.dataset.routeAddReason = code;
+  return why;
+}
 
 let routeAddSeq = 0;
-
-function routeAddLimitDefault(label) {
-  const slug = String(label || "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-  return slug ? `${slug}-limit` : "";
-}
 
 function buildRouteAddForm(accounts, opts) {
   const id = `route-add-${++routeAddSeq}`;
   const loopKey = opts.loopKey || "";
-  const usable = accounts.filter((a) => (loopKey ? a.enter.includes("headless") : a.enter.length > 0));
+  const usable = accounts.filter((a) => Array.isArray(a.enter) && a.enter.includes("headless"));
   const form = el("form", "routes-add-form");
   form.dataset.routeAddForm = loopKey || "standard";
   form.hidden = true;
   form.noValidate = true;
+  const title = el("p", "routes-add-title", loopKey ? `Add a route to ${opts.loopName}'s own list` : "Add a route to the default route order");
+  title.id = `${id}-title`;
+  form.setAttribute("aria-labelledby", title.id);
 
   const field = (label, control, name) => {
     const wrap = el("div", "routes-field");
@@ -6387,6 +6389,14 @@ function buildRouteAddForm(accounts, opts) {
     wrap.append(lab, control);
     return wrap;
   };
+  const text = (placeholder) => {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.placeholder = placeholder;
+    return input;
+  };
 
   const acct = document.createElement("select");
   for (const a of usable) {
@@ -6395,34 +6405,17 @@ function buildRouteAddForm(accounts, opts) {
     o.textContent = `${a.label} · ${a.providerName}`;
     acct.append(o);
   }
-  const model = document.createElement("input");
-  model.type = "text";
+  const model = text("model");
   model.required = true;
-  model.autocomplete = "off";
-  model.spellcheck = false;
-  model.placeholder = "model";
-  const effort = document.createElement("input");
-  effort.type = "text";
-  effort.autocomplete = "off";
-  effort.spellcheck = false;
-  effort.placeholder = "default";
-  const limit = document.createElement("input");
-  limit.type = "text";
+  const effort = text("default");
+  const limit = text("label of its limit");
   limit.required = true;
-  limit.autocomplete = "off";
-  limit.spellcheck = false;
-  const runs = document.createElement("select");
   const at = document.createElement("input");
   at.type = "number";
   at.min = "1";
   at.step = "1";
   at.placeholder = "last";
   at.className = "routes-num-input";
-  const consentWrap = el("label", "routes-add-consent");
-  const consent = document.createElement("input");
-  consent.type = "checkbox";
-  consent.name = "newConversation";
-  consentWrap.append(consent, document.createTextNode(" Allow a new thread at a limit"));
 
   const effortField = field("Effort", effort, "effort");
   const selected = () => usable.find((a) => a.account === acct.value) || usable[0];
@@ -6433,24 +6426,12 @@ function buildRouteAddForm(accounts, opts) {
   const sync = () => {
     const a = selected();
     if (!a) return;
-    const kinds = loopKey ? ["headless"] : a.enter;
-    const prev = runs.value;
-    runs.replaceChildren(...kinds.map((k) => {
-      const o = document.createElement("option");
-      o.value = k;
-      o.textContent = routeAddEnterLabels[k] || k;
-      return o;
-    }));
-    if (kinds.includes(prev)) runs.value = prev;
-    const noEffort = Boolean(loopKey) || (runs.value === "headless" && a.provider === "codex");
+    const noEffort = Boolean(loopKey) || a.provider === "codex";
     effortField.hidden = noEffort;
     if (noEffort) effort.value = "";
-    consentWrap.hidden = runs.value !== "new_conversation";
-    if (consentWrap.hidden) consent.checked = false;
-    if (!limitTouched) limit.value = routeAddLimitDefault(a.label);
+    if (!limitTouched) limit.value = a.limit || "";
   };
   acct.addEventListener("change", sync);
-  runs.addEventListener("change", sync);
 
   const fields = el("div", "routes-add-fields");
   fields.append(
@@ -6458,10 +6439,15 @@ function buildRouteAddForm(accounts, opts) {
     field("Model", model, "model"),
     effortField,
     field("Limit label", limit, "limit"),
-    field("Runs as", runs, "behavior"),
     field("At #", at, "at"),
   );
+  const parts = [title, fields];
+  if (opts.omitted > 0) {
+    const n = opts.omitted;
+    parts.push(el("p", "routes-add-note", `${n} metered or local account${n === 1 ? "" : "s"} not listed: metered and local routes are added with looptender routes add --billing for now.`));
+  }
   const note = el("p", "routes-add-error", "");
+  note.id = `${id}-error`;
   note.hidden = true;
   note.setAttribute("role", "alert");
   const actions = el("div", "routes-add-actions");
@@ -6470,8 +6456,9 @@ function buildRouteAddForm(accounts, opts) {
   submit.dataset.routeAddReview = loopKey || "standard";
   const cancel = el("button", "btn quiet small", "Cancel");
   cancel.type = "button";
-  actions.append(consentWrap, submit, cancel);
-  form.append(fields, note, actions);
+  actions.append(submit, cancel);
+  parts.push(note, actions);
+  form.append(...parts);
 
   const toggle = el("button", "btn small", "+ Add route…");
   toggle.type = "button";
@@ -6479,12 +6466,23 @@ function buildRouteAddForm(accounts, opts) {
   toggle.setAttribute("aria-expanded", "false");
   toggle.setAttribute("aria-controls", id);
   form.id = id;
+  const controls = [acct, model, effort, limit, at];
+  const clearInvalid = () => {
+    for (const c of controls) {
+      c.removeAttribute("aria-invalid");
+      c.removeAttribute("aria-describedby");
+    }
+  };
   const show = (open) => {
     form.hidden = !open;
     toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    toggle.textContent = open ? "Close add route" : "+ Add route…";
     if (open) {
       sync();
-      model.focus();
+      acct.focus();
+    } else {
+      clearInvalid();
+      note.hidden = true;
     }
   };
   toggle.addEventListener("click", () => show(form.hidden));
@@ -6492,23 +6490,35 @@ function buildRouteAddForm(accounts, opts) {
     show(false);
     toggle.focus();
   });
+  form.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      show(false);
+      toggle.focus();
+    }
+  });
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
+    clearInvalid();
     const a = selected();
     const plain = /^[A-Za-z0-9._:-]+$/;
     let problem = "";
-    if (!a) problem = "No account can take a route here.";
-    else if (!plain.test(model.value.trim())) problem = "Model: letters, digits, dots, dashes.";
-    else if (effort.value.trim() && !plain.test(effort.value.trim())) problem = "Effort: letters, digits, dots, dashes.";
-    else if (!/^[A-Za-z0-9._-]+$/.test(limit.value.trim())) problem = "Limit label: letters, digits, dots, dashes.";
-    else if (runs.value === "new_conversation" && !consent.checked) problem = "Tick “Allow a new thread at a limit” to add a new-thread route.";
-    else if (at.value && !(Number.isInteger(Number(at.value)) && Number(at.value) >= 1)) problem = "At #: a whole number from 1.";
+    let bad = null;
+    if (!a) [problem, bad] = ["No account can take a route here.", acct];
+    else if (!plain.test(model.value.trim())) [problem, bad] = ["Model: letters, digits, dots, dashes.", model];
+    else if (effort.value.trim() && !plain.test(effort.value.trim())) [problem, bad] = ["Effort: letters, digits, dots, dashes.", effort];
+    else if (!/^[A-Za-z0-9._-]+$/.test(limit.value.trim())) [problem, bad] = ["Limit label: letters, digits, dots, dashes.", limit];
+    else if (at.value && !(Number.isInteger(Number(at.value)) && Number(at.value) >= 1)) [problem, bad] = ["At #: a whole number from 1.", at];
     note.textContent = problem;
     note.hidden = !problem;
-    if (problem) return;
-    const body = { action: "add", account: a.account, model: model.value.trim(), limit: limit.value.trim(), behavior: runs.value };
+    if (problem) {
+      bad.setAttribute("aria-invalid", "true");
+      bad.setAttribute("aria-describedby", note.id);
+      bad.focus();
+      return;
+    }
+    const body = { action: "add", account: a.account, model: model.value.trim(), limit: limit.value.trim(), behavior: "headless" };
     if (effort.value.trim()) body.effort = effort.value.trim();
-    if (runs.value === "new_conversation") body.newConversation = true;
     if (at.value) body.at = Number(at.value);
     const conf = { action: "add" };
     if (loopKey) {
@@ -6643,10 +6653,16 @@ function renderRoutes(doc, canEdit, isRemote) {
   const stdCan = Array.isArray(std.can) ? std.can : [];
   const stdAddSlot = root.querySelector("[data-routes-standard-add]");
   let stdAdd = null;
-  if (canEdit && stdCan.includes("add") && addAccounts.length > 0) {
-    stdAdd = buildRouteAddForm(addAccounts, { onDone: () => loadRoutes() });
+  let stdAddWhy = null;
+  const omitted = Number(doc.addAccountsOmitted) || 0;
+  if (canEdit && stdCan.includes("add")) {
+    stdAdd = buildRouteAddForm(addAccounts, { omitted, onDone: () => loadRoutes() });
+    if (!stdAdd.usable) {
+      stdAdd = null;
+      stdAddWhy = routeAddReason("no_account");
+    }
   }
-  if (stdAddSlot) stdAddSlot.replaceChildren(...(stdAdd ? [stdAdd.toggle] : []));
+  if (stdAddSlot) stdAddSlot.replaceChildren(...(stdAdd ? [stdAdd.toggle] : stdAddWhy ? [stdAddWhy] : []));
   if (stdBody) {
     const routes = Array.isArray(std.routes) ? std.routes : [];
     if (routes.length === 0) {
@@ -6857,10 +6873,16 @@ function renderRoutes(doc, canEdit, isRemote) {
           headActions.append(btn);
         }
         let loopAdd = null;
-        if (canEdit && can.includes("add") && addAccounts.length > 0) {
-          loopAdd = buildRouteAddForm(addAccounts, { loopKey: lp.key, loopName: lp.name, onDone: () => loadRoutes() });
+        if (canEdit && can.includes("add")) {
+          loopAdd = buildRouteAddForm(addAccounts, { loopKey: lp.key, loopName: lp.name, omitted, onDone: () => loadRoutes() });
           if (loopAdd.usable) headActions.append(loopAdd.toggle);
-          else loopAdd = null;
+          else {
+            loopAdd = null;
+            headActions.append(routeAddReason("no_account"));
+          }
+        } else if (canEdit && lp.addReason) {
+          const why = routeAddReason(lp.addReason);
+          if (why) headActions.append(why);
         }
         head.append(headActions);
         li.append(head);
@@ -6890,11 +6912,6 @@ function renderRoutes(doc, canEdit, isRemote) {
         li.append(facts);
         const atLimit = atLimitLine(entry.atLimit, `route-at-limit-${lp.key}`);
         if (atLimit) li.append(atLimit);
-        if (canEdit && lp.addReason && routeAddReasonText[lp.addReason]) {
-          const why = el("p", "routes-add-reason", routeAddReasonText[lp.addReason]);
-          why.dataset.routeAddReason = lp.addReason;
-          li.append(why);
-        }
 
         if (canEdit && (can.includes("set_send_allowance") || can.includes("set_timing_reserve"))) {
           const edits = el("div", "routes-loop-edits");

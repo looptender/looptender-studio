@@ -5799,22 +5799,23 @@ table.accounts tbody tr:hover .ghost-refresh,
   display: none;
 }
 
+.routes-add-title {
+  margin: 0;
+  font-weight: 600;
+  color: var(--fg);
+}
+
 .routes-add-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
   gap: 8px 12px;
 }
 
-.routes-add-consent {
-  margin-inline-end: auto;
+.routes-add-note {
+  margin: 0;
   font-size: 13px;
-  color: var(--fg);
-}
-
-.routes-add-consent[hidden] {
-  display: none;
+  color: var(--muted);
 }
 
 .routes-add-error {
@@ -5824,9 +5825,19 @@ table.accounts tbody tr:hover .ghost-refresh,
 }
 
 .routes-add-reason {
-  margin: 10px 0 0;
-  font: 400 12px/1.4 var(--mono);
+  font-size: 13px;
   color: var(--muted);
+}
+
+@media (max-width: 640px) {
+  .routes-section > .section-head {
+    flex-wrap: wrap;
+  }
+
+  .routes-section > .section-head .routes-head-end {
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
 }
 
 .routes-limited-group {
