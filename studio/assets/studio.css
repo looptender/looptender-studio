@@ -5825,8 +5825,17 @@ table.accounts tbody tr:hover .ghost-refresh,
 }
 
 .routes-add-reason {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 13px;
   color: var(--muted);
+}
+
+.routes-add-note code {
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 @media (max-width: 640px) {

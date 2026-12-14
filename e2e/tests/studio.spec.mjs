@@ -3893,8 +3893,20 @@ test("a person adds a route to an empty default route order and to a loop's own 
   await expect(page.locator("[data-live-state]").first()).toHaveText("live");
   await expect(page.locator('[data-route-add-reason="follows_standard"]')).toHaveCount(0);
   const bbWhy = page.locator('[data-route-loop="k-docs"] [data-route-add-reason="conversation_loop"]');
-  await expect(bbWhy).toHaveText("Add route · BB thread: use the router");
-  await expect(bbWhy).toHaveAttribute("title", /subscription switching/);
+  await expect(bbWhy.locator(".routes-add-reason-text")).toHaveText("Add route · BB thread: use the router");
+  const whyButton = bbWhy.getByRole("button", { name: "Why: Add route · BB thread: use the router" });
+  const whyPop = bbWhy.locator(".note-pop");
+  await expect(whyPop).toBeHidden();
+  await whyButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(whyPop).toBeVisible();
+  await expect(whyPop).toHaveText(/subscription switching/);
+  await page.keyboard.press("Escape");
+  await expect(whyPop).toBeHidden();
+  await whyButton.click();
+  await expect(whyPop).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(whyPop).toBeHidden();
   await expect(page.locator('[data-route-add-open="k-docs"]')).toHaveCount(0);
 
   const toggle = page.locator('[data-route-add-open="standard"]');
@@ -3995,8 +4007,11 @@ test("adding a route pre-fills the limit label used on that account, and shows a
   await page.unroute("**/api/v2/routes/prepare");
 
   await form.locator('select[name="account"]').selectOption("acct-2");
+  await form.locator('input[name="limit"]').fill("claude-pro-other");
   await form.locator('[data-route-add-review="standard"]').click();
   await expect(page.locator("#review-confirm")).toHaveText("Add route");
+  await expect(page.locator("#review-lines")).toContainText(/Order before: 1\. [^,]+ on [^,]+,/);
+  await expect(page.locator("#review-lines")).toContainText("use claude-pro-b, not claude-pro-other. Different labels record separate limits");
   await request.post("/fixture/reset");
   await page.locator("#review-confirm").click();
   await expect(dialog.locator("#review-result")).toContainText("Review again");

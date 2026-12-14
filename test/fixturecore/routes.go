@@ -1120,6 +1120,9 @@ func (c *Core) routeAddPreviewLocked(req studio.RouteActionRequest, loopCfg *fix
 		if r.effort != "" {
 			out += " (" + r.effort + ")"
 		}
+		if r.accountLabel != "" {
+			out += " on " + r.accountLabel
+		}
 		return out
 	}
 	before := c.standardRoutes
@@ -1149,13 +1152,24 @@ func (c *Core) routeAddPreviewLocked(req studio.RouteActionRequest, loopCfg *fix
 		effort = "the provider's default"
 	}
 	lines := [][]studio.TextPart{
-		{{T: fmt.Sprintf("Adds %s on %s at #%d of %d.", label(rt), rt.accountLabel, pos+1, len(after))}},
+		{{T: fmt.Sprintf("Adds %s at #%d of %d.", label(rt), pos+1, len(after))}},
 		{{T: "Order before: " + order(before) + "."}},
 		{{T: "Order after: " + order(after) + "."}},
+	}
+	var used []string
+	for _, r := range before {
+		if r.account == rt.account && r.group != "" && r.group != rt.group && !slices.Contains(used, r.group) {
+			used = append(used, r.group)
+		}
+	}
+	if len(used) > 0 {
+		lines = append(lines, []studio.TextPart{{T: "Limit label differs: routes already on " + rt.accountLabel + " use " + strings.Join(used, ", ") + ", not " + rt.group + ". Different labels record separate limits; use the same label if these routes share one."}})
+	}
+	lines = append(lines, [][]studio.TextPart{
 		{{T: "Model: " + rt.model + ". Effort: " + effort + "."}},
 		{{T: "Billing: saved as subscription, as the account catalog records this account."}},
 		{{T: "Recorded limit label: " + rt.group + ". Sharing or independence is your configuration statement, not verified quota."}},
-	}
+	}...)
 	title := "Add a route to the default route order?"
 	if loopCfg != nil {
 		title = "Add a route to " + loopName + "?"
