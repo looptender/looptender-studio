@@ -4062,6 +4062,15 @@ for (const size of shortScreens) {
   });
 }
 
+test("a long word in a review breaks instead of widening it", async ({ page, request }) => {
+  await openTallReview(page, request, shortScreens[2]);
+  const dialog = page.locator("#review");
+  await dialog.evaluate((d) => {
+    for (const e of d.querySelectorAll("h2, li, button")) e.style.letterSpacing = "6px";
+  });
+  expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test("a review whose core marks no caveat says only that there is more, and one that fits says nothing", async ({ page, request }) => {
   await page.route("**/api/v2/accounts/prepare", async (route) => {
     const response = await route.fetch();

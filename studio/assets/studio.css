@@ -6889,6 +6889,8 @@ table.accounts tbody tr:hover .ghost-refresh,
 }
 
 #review {
+  overflow-wrap: break-word;
+  hyphens: auto;
   max-height: calc(100dvh - 2rem);
   overflow-y: auto;
   scroll-padding-bottom: calc(var(--review-actions, 4.5rem) + 8px);
