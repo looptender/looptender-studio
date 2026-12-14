@@ -7051,12 +7051,6 @@ body[data-mode="remote"] #away-start {
   }
 }
 
-@media (max-width: 760px) {
-  .phone-tools .read {
-    white-space: nowrap;
-  }
-}
-
 @media (max-width: 480px) {
   .phone-tools:has(.away-indicator) .read {
     display: none;

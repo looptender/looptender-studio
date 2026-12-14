@@ -207,3 +207,12 @@ test("away: Copy as text copies exactly what the summary shows", async ({ page, 
     expect(copied).toContain(section);
   }
 });
+
+test("away: the page does not scroll sideways at 360 px while away or after", async ({ page, request }) => {
+  for (const state of ["none", "away", "back"]) {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await open(page, request, "light", state);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `${state} at 360px`).toBeLessThanOrEqual(0);
+  }
+});
