@@ -6452,7 +6452,7 @@ function buildRouteAddForm(accounts, opts) {
   acct.addEventListener("change", sync);
   runs.addEventListener("change", sync);
 
-  const fields = el("div", "routes-preview-controls");
+  const fields = el("div", "routes-add-fields");
   fields.append(
     field("Account", acct, "account"),
     field("Model", model, "model"),

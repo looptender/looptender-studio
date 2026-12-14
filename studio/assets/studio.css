@@ -5718,7 +5718,8 @@ table.accounts tbody tr:hover .ghost-refresh,
   border-radius: var(--radius-panel);
 }
 
-.routes-preview-controls {
+.routes-preview-controls,
+.routes-add-fields {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
