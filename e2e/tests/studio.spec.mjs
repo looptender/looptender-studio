@@ -3908,11 +3908,26 @@ test("moving an account changes places only with its own provider's accounts", a
   await expect(page.locator('tr[data-account="codex-a"] .order-btn')).toHaveCount(0);
 });
 
-for (const path of ["", "work", "accounts", "routes", "memory", "skills", "schedules", "settings"]) {
-  test(`on a phone the fixed bars never cover the focused control on ${path || "overview"}`, async ({ page, request }, testInfo) => {
+async function enlargeBars(page) {
+  await page.evaluate(() => {
+    const bars = document.querySelectorAll(".phone-top, .side");
+    const texts = [...bars].flatMap((bar) => [bar, ...bar.querySelectorAll("*")]);
+    const sizes = texts.map((e) => parseFloat(getComputedStyle(e).fontSize));
+    texts.forEach((e, i) => (e.style.fontSize = `${sizes[i] * 2}px`));
+  });
+}
+
+const phonePages = ["", "work", "accounts", "routes", "memory", "skills", "schedules", "settings"];
+for (const [path, enlarged] of phonePages.flatMap((p) => [[p, false], [p, true]])) {
+  test(`on a phone the fixed bars never cover the focused control on ${path || "overview"}${enlarged ? " with text at 200%" : ""}`, async ({ page, request }, testInfo) => {
     test.skip(testInfo.project.name !== "phone", "only the phone layout has fixed bars");
     test.slow();
     await open(page, request, path);
+    if (enlarged) {
+      const before = await page.locator(".phone-top").evaluate((bar) => bar.offsetHeight);
+      await enlargeBars(page);
+      expect(await page.locator(".phone-top").evaluate((bar) => bar.offsetHeight)).toBeGreaterThan(before + 8);
+    }
     const covered = async () =>
       page.evaluate(() => {
         const control = document.activeElement;
@@ -3955,6 +3970,40 @@ test("a control half under the phone's top bar moves clear of it when it takes f
   await expect(followers).toBeFocused();
   const top = await bar.boundingBox();
   expect((await followers.boundingBox()).y).toBeGreaterThanOrEqual(top.y + top.height);
+});
+
+test("the space kept for the phone's tab bar includes the screen's safe area", async ({ page, request }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "only the phone layout has fixed bars");
+  await open(page, request, "accounts");
+  const kept = () =>
+    page.evaluate(() => ({
+      bar: document.querySelector("nav.side").offsetHeight,
+      padding: parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom),
+    }));
+  const before = await kept();
+  expect(before.padding).toBe(before.bar + 8);
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34, bottomMax: 34 } });
+  await expect.poll(async () => (await kept()).bar).toBe(before.bar + 34);
+  await expect.poll(async () => (await kept()).padding).toBe(before.bar + 42);
+});
+
+test("a review taller than the screen opens at its title with its buttons in view", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 360 });
+  await open(page, request, "accounts");
+  await page.locator('button[role="switch"][data-account-action="set_subscription_switching"]').click();
+  const dialog = page.locator("#review");
+  await expect(dialog.locator("#review-confirm")).toBeEnabled();
+  await expect(dialog.locator("#review-confirm")).toBeFocused();
+  const heights = await dialog.evaluate((d) => ({ content: d.scrollHeight, shown: d.clientHeight }));
+  expect(heights.content).toBeGreaterThan(heights.shown + 40);
+  expect(await dialog.evaluate((d) => d.scrollTop)).toBe(0);
+  await expect(dialog.locator("#review-title")).toBeInViewport({ ratio: 1 });
+  await expect(dialog.locator("#review-confirm")).toBeInViewport({ ratio: 1 });
+  await dialog.evaluate((d) => d.scrollTo(0, d.scrollHeight));
+  const actions = await dialog.locator(".dialog-actions").boundingBox();
+  const last = await dialog.locator("#review-lines").boundingBox();
+  expect(last.y + last.height).toBeLessThanOrEqual(actions.y);
 });
 
 test("an empty default route order is one state, and loops say they wait", async ({ page, request }, testInfo) => {

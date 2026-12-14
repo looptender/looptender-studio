@@ -8081,3 +8081,22 @@ function awayInit() {
 }
 
 document.addEventListener("DOMContentLoaded", awayInit);
+
+function measurePhoneBars() {
+  if (!("ResizeObserver" in window)) return;
+  const bars = [
+    [document.querySelector(".phone-top"), "--phone-top-bar"],
+    [document.querySelector("nav.side"), "--phone-tab-bar"],
+  ];
+  const measure = () => {
+    for (const [bar, name] of bars) {
+      if (bar) document.documentElement.style.setProperty(name, `${bar.offsetHeight}px`);
+    }
+  };
+  const observer = new ResizeObserver(measure);
+  for (const [bar] of bars) {
+    if (bar) observer.observe(bar, { box: "border-box" });
+  }
+}
+
+document.addEventListener("DOMContentLoaded", measurePhoneBars);

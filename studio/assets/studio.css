@@ -2607,11 +2607,11 @@ dialog h2 {
 @media (max-width: 760px) {
   body {
     display: block;
-    padding-bottom: 72px;
+    padding-bottom: calc(var(--phone-tab-bar, calc(64px + env(safe-area-inset-bottom))) + 8px);
   }
 
   html {
-    scroll-padding-block: 72px calc(76px + env(safe-area-inset-bottom));
+    scroll-padding-block: calc(var(--phone-top-bar, 64px) + 8px) calc(var(--phone-tab-bar, calc(68px + env(safe-area-inset-bottom))) + 8px);
   }
 
   .phone-top {
@@ -6881,7 +6881,17 @@ table.accounts tbody tr:hover .ghost-refresh,
   width: min(46rem, calc(100vw - 2rem));
 }
 
-.away-dialog .dialog-actions {
+#review {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  scroll-padding-bottom: 5rem;
+}
+
+#review .dialog-actions button {
+  scroll-margin-bottom: -5rem;
+}
+
+:is(#review, .away-dialog) .dialog-actions {
   position: sticky;
   bottom: calc(-1 * var(--space-6));
   margin-inline: calc(-1 * var(--space-6));
