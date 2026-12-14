@@ -61,6 +61,7 @@ func TestAwayRequestsTheContractRefuses(t *testing.T) {
 		{"an end with a scope", "awayEndRequest", `{"action":"end","scope":["project:example-api"]}`, `unexpected property "scope"`},
 		{"fifty-one questions", "awaySummary", awaySummaryWith("", "", `,"questions":[`+strings.TrimSuffix(strings.Repeat(awayQuestionWith("")+",", 51), ",")+`]`), "more than 50"},
 		{"a question withheld for an unlisted reason", "awaySummary", awaySummaryWith("", "", `,"questions":[`+awayQuestionWith(`,"withheld":"because"`)+`]`), "is not one of"},
+		{"a question with both text and a reason it is withheld", "awaySummary", awaySummaryWith("", "", `,"questions":[`+awayQuestionWith(`,"text":"Which one?","withheld":"person_only"`)+`]`), "more than 5"},
 		{"a question with a hold note", "awaySummary", awaySummaryWith("", "", `,"questions":[`+awayQuestionWith(`,"note":"private"`)+`]`), `unexpected property "note"`},
 		{"a question over 8 KiB", "awaySummary", awaySummaryWith("", "", `,"questions":[{"question":"q-1b2c3d4e5f60","loop":"example-api","at":"2026-01-02T11:00:00Z","bytes":8193}]`), "above the maximum 8192"},
 		{"a question id of another shape", "awaySummary", awaySummaryWith("", "", `,"questions":[{"question":"example","loop":"example-api","at":"2026-01-02T11:00:00Z","bytes":12}]`), "does not match"},

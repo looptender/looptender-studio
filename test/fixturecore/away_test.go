@@ -362,6 +362,11 @@ func TestAwayQuestionTextIsForThePersonWithIdentifiersOnly(t *testing.T) {
 		if len(d.Summary.Questions) != 2 || d.Summary.Counts.Questions != 2 || d.Summary.Counts.NeedsYou != 4 {
 			t.Fatalf("%+v: questions %+v, counts %+v", tc, d.Summary.Questions, d.Summary.Counts)
 		}
+		for _, q := range d.Summary.Questions {
+			if (q.Text == "") == (q.Withheld == "") {
+				t.Fatalf("%+v: a question needs text or a reason, never both: %+v", tc, q)
+			}
+		}
 		if q := d.Summary.Questions[0]; (q.Text != "") != tc.text || q.Withheld != tc.withheld {
 			t.Fatalf("%+v: %+v", tc, q)
 		}

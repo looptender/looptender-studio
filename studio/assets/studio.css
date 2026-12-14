@@ -7024,8 +7024,32 @@ table.accounts tbody tr:hover .ghost-refresh,
 }
 
 .away-question {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--bg-quiet);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.away-question.is-collapsed {
+  max-height: 9.75em;
+  overflow: hidden;
+}
+
+.away-question-more {
+  align-self: flex-start;
+}
+
+.away-question-label,
+.away-command-label {
+  margin: 0;
+  font: 500 12px/1.4 var(--sans);
+  color: var(--muted);
+}
+
+.away-command-label {
+  margin-top: var(--space-1);
 }
 
 .away-question-withheld {

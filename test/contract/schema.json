@@ -6177,6 +6177,7 @@
           "maxItems": 50,
           "items": {
             "type": "object",
+            "maxProperties": 5,
             "required": [
               "question",
               "loop",
@@ -6214,7 +6215,7 @@
             },
             "additionalProperties": false
           },
-          "description": "Questions agents queued for the person's return, oldest first. They stay in the absence's summary after an answer."
+          "description": "Questions agents queued for the person's return, oldest first. Each has text or withheld, never both. They stay in the absence's summary after an answer."
         }
       },
       "additionalProperties": false,

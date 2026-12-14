@@ -7618,20 +7618,34 @@ function awayDecisionSection(decisions) {
   };
 }
 
-const awayAnswerHow = "To answer, run the command in your own terminal, type the reply, then press Ctrl-D. It goes with the loop's next wake and clears no hold.";
+const awayAnswerHow = "To answer, run the command in your own terminal, type the reply, then press Ctrl-D. It goes with the loop's next wake and clears no hold. Looptender does not match answers to questions, so one you already answered stays listed.";
+
+const awayLineBreak = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+
+const awayLongQuestion = { lines: 8, characters: 600 };
+
+const awayCommandLabel = "Reply command from Studio:";
 
 function awayShellQuote(text) {
   return `'${text.replaceAll("'", "'\\''")}'`;
 }
 
 function awayQuestionRow(q) {
+  const shown = Boolean(q.text) && !q.withheld;
   return {
     main: `${q.loop} asks`,
     meta: `${awayClock(q.at)} · ${q.question}`,
-    question: q.text || "",
-    withheld: q.text ? "" : awayQuestionWithheldText[q.withheld] || awayQuestionWithheldText.unreadable,
+    label: `Question from ${q.loop}, in the agent's words:`,
+    question: shown ? q.text.split(awayLineBreak) : null,
+    withheld: shown ? "" : awayQuestionWithheldText[q.withheld] || awayQuestionWithheldText.unreadable,
     command: `looptender reply --loop ${awayShellQuote(q.loop)}`,
   };
+}
+
+function awayUnlistedQuestions(count, listed) {
+  const n = (count || 0) - listed;
+  if (n <= 0) return [];
+  return [{ main: `${n} question${n === 1 ? "" : "s"} could not be listed`, meta: "Counted in Need you, but not sent to Studio" }];
 }
 
 function awayDecisionNote(c) {
@@ -7672,12 +7686,12 @@ function awaySummaryModel(s, state, digests) {
       return ra - rb || a.i - b.i;
     })
     .map(({ n }) => ({ main: n.loop, meta: awayHoldText[n.kind] || awayWords(n.kind), code: n.kind, href: `./?loop=${encodeURIComponent(n.key)}`, action: "Open loop" }));
-  needs.push(...questions.map(awayQuestionRow));
+  needs.push(...questions.map(awayQuestionRow), ...awayUnlistedQuestions(c.questions, questions.length));
   if (s.approvals) {
     needs.push({ main: `${s.approvals} approval${s.approvals === 1 ? "" : "s"} waiting`, meta: "On Overview, under To review", href: "./#h-review", action: "Open To review" });
   }
   if (needs.length) {
-    const hidden = questions.some((q) => !q.text && q.withheld === "identifiers_off") && document.body.dataset.mode !== "remote";
+    const hidden = questions.some((q) => q.withheld === "identifiers_off") && document.body.dataset.mode !== "remote";
     m.sections.push({
       id: "away-needs",
       title: "Needs you",
@@ -7746,8 +7760,9 @@ function awaySummaryText(m) {
     if (sec.hint) lines.push(sec.hint.text);
     for (const r of sec.rows) {
       lines.push(r.meta ? `${r.main} — ${r.meta}` : r.main);
-      if (r.question || r.withheld) lines.push(r.question || r.withheld);
-      if (r.command) lines.push(r.command);
+      if (r.question) lines.push(r.label, ...r.question.map((l) => `| ${l}`));
+      else if (r.withheld) lines.push(r.withheld);
+      if (r.command) lines.push("", awayCommandLabel, r.command, "");
     }
     if (sec.how) lines.push(sec.how);
   }
@@ -7782,12 +7797,24 @@ function awayNote(label, text) {
   return [btn, pop];
 }
 
+let awayQuestionSeq = 0;
+
 function awayQuestionParts(r) {
   const parts = [];
   if (r.question) {
-    const text = el("p", "away-question", r.question);
+    const text = el("blockquote", "away-question", r.question.join("\n"));
     text.dir = "auto";
-    parts.push(text);
+    text.id = `away-question-${++awayQuestionSeq}`;
+    parts.push(el("p", "away-question-label", r.label), text);
+    if (r.question.length > awayLongQuestion.lines || text.textContent.length > awayLongQuestion.characters) {
+      text.classList.add("is-collapsed");
+      const more = el("button", "btn small away-question-more", "Show full question");
+      more.type = "button";
+      more.dataset.awayExpand = text.id;
+      more.setAttribute("aria-expanded", "false");
+      more.setAttribute("aria-controls", text.id);
+      parts.push(more);
+    }
   } else {
     parts.push(el("p", "away-question-withheld", r.withheld));
   }
@@ -7798,7 +7825,7 @@ function awayQuestionParts(r) {
   const said = el("span", "visually-hidden");
   said.setAttribute("role", "status");
   line.append(el("code", "away-command", r.command), copy, said);
-  parts.push(line);
+  parts.push(el("p", "away-command-label", awayCommandLabel), line);
   return parts;
 }
 
@@ -7970,6 +7997,14 @@ async function awayCopy(button) {
   }, 1500);
 }
 
+function awayExpandQuestion(button) {
+  const open = button.getAttribute("aria-expanded") !== "true";
+  button.setAttribute("aria-expanded", String(open));
+  button.textContent = open ? "Show less" : "Show full question";
+  document.getElementById(button.dataset.awayExpand).classList.toggle("is-collapsed", !open);
+  if (!open) button.scrollIntoView({ block: "nearest" });
+}
+
 async function awayCopyCommand(button) {
   const copied = await copyText(button.dataset.awayCommand);
   button.textContent = copied ? "Copied" : "Copy failed";
@@ -7999,6 +8034,11 @@ function awayInit() {
     if (open) {
       if (open.dataset.awayOpen === "start") openAwayStart();
       else openAwaySummary();
+      return;
+    }
+    const expand = event.target.closest("[data-away-expand]");
+    if (expand) {
+      awayExpandQuestion(expand);
       return;
     }
     const command = event.target.closest("[data-away-command]");
