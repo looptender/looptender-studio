@@ -7148,6 +7148,15 @@ body[data-mode="remote"] #away-start {
   .phone-tools:has(.away-indicator) .read {
     display: none;
   }
+
+  .phone-tools:has(.away-indicator),
+  .phone-tools .away-indicator {
+    min-width: 0;
+  }
+
+  .phone-tools .away-indicator {
+    white-space: normal;
+  }
 }
 
 @media (max-width: 400px) {

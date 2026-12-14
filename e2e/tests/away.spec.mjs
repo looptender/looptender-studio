@@ -265,12 +265,12 @@ test("away: records that could not be read are listed, and never read as all cle
   await noViolations(page, "#away-summary");
 });
 
-test("away: the page does not scroll sideways at 360 px while away or after", async ({ page, request }) => {
-  for (const state of ["none", "away", "away-routine", "back"]) {
-    await page.setViewportSize({ width: 360, height: 800 });
+test("away: the page does not scroll sideways at 360 px while away or after, nor at 320 px at Routine", async ({ page, request }) => {
+  for (const [state, width] of [["none", 360], ["away", 360], ["away-routine", 360], ["back", 360], ["away-routine", 320]]) {
+    await page.setViewportSize({ width, height: 800 });
     await open(page, request, "light", state);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(overflow, `${state} at 360px`).toBeLessThanOrEqual(0);
+    expect(overflow, `${state} at ${width}px`).toBeLessThanOrEqual(0);
   }
 });
 
@@ -462,8 +462,9 @@ for (const scheme of ["light", "dark"]) {
     expect((await sent).postDataJSON()).toMatchObject({ action: "start", level: "routine", scope: ["project:example-api"], forMinutes: 240 });
     await expect(page.locator("#review-title")).toContainText("Routine");
     await expect(page.locator("#review-lines")).toContainText("the decisions the project's own rules already let the coordinator take");
+    const reloaded = page.waitForEvent("load");
     await page.locator("#review-confirm").click();
-    await page.waitForLoadState("load");
+    await reloaded;
     await expect(page.locator("[data-away-line]")).toContainText("Routine");
     await request.post("/fixture/away?state=away-routine");
     await page.goto(studio);
