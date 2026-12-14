@@ -539,6 +539,79 @@ function reviewParts() {
   };
 }
 
+function reviewBody() {
+  return document.getElementById("review-body");
+}
+
+function updateReviewCue() {
+  if (!review.dialog || !review.dialog.open) return;
+  const body = reviewBody();
+  const more = document.getElementById("review-more");
+  const below = body.scrollHeight - body.clientHeight - body.scrollTop > 2;
+  let text = "";
+  if (below) {
+    const fold = body.getBoundingClientRect().bottom;
+    const caveats = [...body.querySelectorAll("#review-lines > [data-caveat]")].filter(
+      (line) => line.getBoundingClientRect().bottom > fold + 1,
+    ).length;
+    text = caveats ? `${caveats} ${caveats === 1 ? "caveat" : "caveats"} below` : "More below";
+  }
+  body.tabIndex = body.scrollHeight > body.clientHeight + 2 ? 0 : -1;
+  if (more.textContent !== text) {
+    more.textContent = text;
+    document.getElementById("review-read-status").textContent = text || "End of the review.";
+  }
+  if (more.hidden === !below) return;
+  const focused = document.activeElement === more;
+  more.hidden = !below;
+  for (const id of ["review-cancel", "review-confirm"]) {
+    const button = document.getElementById(id);
+    if (below) button.setAttribute("aria-describedby", "review-more");
+    else button.removeAttribute("aria-describedby");
+  }
+  if (focused && !below) body.focus({ preventScroll: true });
+}
+
+function scrollReviewByKey(event) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const page = Math.max(40, reviewBody().clientHeight - 40);
+  const step = { ArrowDown: 40, ArrowUp: -40, PageDown: page, PageUp: -page }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  reviewBody().scrollBy({ top: step });
+}
+
+function setupReviewCue() {
+  const dialog = review.dialog;
+  document.getElementById("review-more").addEventListener("click", showMoreOfReview);
+  dialog.querySelector(".dialog-actions").addEventListener("keydown", scrollReviewByKey);
+  reviewBody().addEventListener("scroll", updateReviewCue, { passive: true });
+  dialog.addEventListener("close", () => {
+    document.getElementById("review-more").hidden = true;
+    document.getElementById("review-more").textContent = "";
+    document.getElementById("review-read-status").textContent = "";
+  });
+  window.addEventListener("resize", updateReviewCue);
+  new MutationObserver(updateReviewCue).observe(dialog, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ["hidden", "open"],
+  });
+}
+
+function showMoreOfReview() {
+  const body = reviewBody();
+  body.scrollBy({ top: Math.max(40, body.clientHeight - 40) });
+}
+
+function revealInReview(element) {
+  requestAnimationFrame(() => {
+    if (element.textContent && review.dialog.open) element.scrollIntoView({ block: "nearest" });
+  });
+}
+
 function safeHTTPSURL(raw) {
   if (typeof raw !== "string" || !raw.trim()) return "";
   try {
@@ -605,7 +678,7 @@ function showLines(lines) {
   renderLinesInto(parts.lines, lines);
 }
 
-function showPreviewDetails(summary, lines, details) {
+function showPreviewDetails(summary, lines, details, caveats) {
   const parts = reviewParts();
   if (parts.summary) {
     const text = String(summary || "").trim();
@@ -613,6 +686,10 @@ function showPreviewDetails(summary, lines, details) {
     parts.summary.hidden = !text;
   }
   renderLinesInto(parts.lines, lines);
+  for (const at of Array.isArray(caveats) ? caveats : []) {
+    const line = parts.lines.children[at];
+    if (line) line.dataset.caveat = "true";
+  }
   if (parts.details && parts.detailsLines) {
     const items = Array.isArray(details) ? details : [];
     renderLinesInto(parts.detailsLines, items);
@@ -674,6 +751,7 @@ function showResult(result) {
   const normalized = result && typeof result === "object" ? result : { outcome: "error" };
   parts.result.dataset.outcome = normalized.outcome || "error";
   parts.result.textContent = formatResultText(normalized);
+  revealInReview(parts.result);
   if (normalized.retry || normalized.outcome === "review_again") {
     review.mode = "prepare";
     parts.confirm.textContent = "Review again";
@@ -713,6 +791,7 @@ async function prepare() {
     parts.presence.hidden = true;
   }
   showPreviewDetails("", [[{ t: "Reviewing…" }]], []);
+  reviewBody().scrollTop = 0;
   parts.confirm.hidden = false;
   parts.confirm.disabled = true;
   parts.confirm.textContent = "Confirm";
@@ -753,6 +832,7 @@ async function prepare() {
         reply.preview.summary || "",
         reply.preview.lines || [],
         reply.preview.details || [],
+        reply.preview.caveats,
       );
       if (parts.presence) {
         const note = String(review.presenceNote || "").trim();
@@ -1709,6 +1789,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document
     .getElementById("review-confirm")
     .addEventListener("click", confirmChange);
+  setupReviewCue();
   const board = document.getElementById("board");
   board.addEventListener(
     "toggle",
@@ -3659,6 +3740,7 @@ async function workActionPrepare() {
   parts.result.textContent = "";
   delete parts.result.dataset.outcome;
   showLines([[{ t: "Reviewing…" }]]);
+  reviewBody().scrollTop = 0;
   parts.confirm.hidden = false;
   parts.confirm.disabled = true;
   parts.confirm.textContent = "Confirm";
@@ -3750,6 +3832,7 @@ async function workActionConfirm() {
   parts.confirm.disabled = true;
   if (prepReply.passkey) {
     parts.result.textContent = "Waiting for your passkey…";
+    revealInReview(parts.result);
     delete parts.result.dataset.outcome;
     try {
       const credential = await webauthnAssert(prepReply.options);
@@ -4042,6 +4125,7 @@ function startReauthStatus(account, connect, result) {
   if (result && result.text) {
     parts.result.dataset.outcome = result.outcome || "done";
     parts.result.textContent = formatResultText(result);
+    revealInReview(parts.result);
   }
   renderReauthConnect(connect, account);
   const state = String((connect && connect.state) || "pending");
@@ -8102,3 +8186,22 @@ function awayInit() {
 }
 
 document.addEventListener("DOMContentLoaded", awayInit);
+
+function measureFixedBars() {
+  if (!("ResizeObserver" in window)) return;
+  const bars = [
+    [document.querySelector(".phone-top"), "--phone-top-bar"],
+    [document.querySelector("nav.side"), "--phone-tab-bar"],
+  ];
+  const measure = () => {
+    for (const [bar, name] of bars) {
+      if (bar) document.documentElement.style.setProperty(name, `${bar.offsetHeight}px`);
+    }
+  };
+  const observer = new ResizeObserver(measure);
+  for (const [bar] of bars) {
+    if (bar) observer.observe(bar, { box: "border-box" });
+  }
+}
+
+document.addEventListener("DOMContentLoaded", measureFixedBars);
