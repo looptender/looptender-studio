@@ -3594,7 +3594,7 @@ for (const scheme of ["light", "dark"]) {
       select.prepend(option);
       select.selectedIndex = 0;
     });
-    const fields = await page.locator(".routes-field select").evaluateAll((selects) =>
+    const fields = await page.locator('.routes-field select[id^="rp-"]').evaluateAll((selects) =>
       selects.map((select) => {
         const style = getComputedStyle(select);
         const box = select.getBoundingClientRect();
@@ -3904,6 +3904,21 @@ test("a person adds a route to an empty default route order and to a loop's own 
   await expect(form.locator(".routes-add-error")).toHaveText("Model: letters, digits, dots, dashes.");
   await form.locator('input[name="model"]').fill("claude-sonnet-5-5");
   await form.locator('input[name="effort"]').fill("medium");
+  const selects = await form.locator("select").evaluateAll((list) =>
+    list.map((select) => {
+      const box = select.getBoundingClientRect();
+      const field = select.parentElement.getBoundingClientRect();
+      return {
+        name: select.name,
+        endSpace: parseFloat(getComputedStyle(select).paddingInlineEnd),
+        inside: box.width > 0 && box.right <= field.right + 0.5 && box.right <= document.documentElement.clientWidth,
+      };
+    }),
+  );
+  expect(selects).toEqual([
+    { name: "account", endSpace: 34, inside: true },
+    { name: "behavior", endSpace: 34, inside: true },
+  ]);
   await shoot(page, testInfo, "routes-add-form");
   await form.locator('[data-route-add-review="standard"]').click();
   const dialog = page.locator("#review");
