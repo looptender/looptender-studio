@@ -6357,12 +6357,25 @@ const routeAddReasonText = {
   no_account: ["Add route · no subscription account", "No Claude Code or Codex subscription account can take a headless route. Metered and local routes are added with looptender routes add --billing for now."],
 };
 
+let routeAddWhySeq = 0;
+
 function routeAddReason(code) {
   const entry = routeAddReasonText[code];
   if (!entry) return null;
-  const why = el("span", "routes-add-reason", entry[0]);
-  why.title = entry[1];
+  const why = el("span", "routes-add-reason");
   why.dataset.routeAddReason = code;
+  const btn = el("button", "note");
+  btn.append(el("span", "note-i", "i"));
+  btn.lastChild.setAttribute("aria-hidden", "true");
+  btn.type = "button";
+  const id = `route-add-why-${++routeAddWhySeq}`;
+  btn.setAttribute("popovertarget", id);
+  btn.setAttribute("aria-label", `Why: ${entry[0]}`);
+  btn.title = entry[1];
+  const pop = el("span", "note-pop", entry[1]);
+  pop.id = id;
+  pop.setAttribute("popover", "");
+  why.append(el("span", "routes-add-reason-text", entry[0]), btn, pop);
   return why;
 }
 
@@ -6444,7 +6457,9 @@ function buildRouteAddForm(accounts, opts) {
   const parts = [title, fields];
   if (opts.omitted > 0) {
     const n = opts.omitted;
-    parts.push(el("p", "routes-add-note", `${n} metered or local account${n === 1 ? "" : "s"} not listed: metered and local routes are added with looptender routes add --billing for now.`));
+    const omittedNote = el("p", "routes-add-note", `${n} metered or local account${n === 1 ? "" : "s"} not listed: metered and local routes are added with `);
+    omittedNote.append(el("code", "", "looptender routes add --billing"), " for now.");
+    parts.push(omittedNote);
   }
   const note = el("p", "routes-add-error", "");
   note.id = `${id}-error`;
