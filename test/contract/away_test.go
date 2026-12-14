@@ -19,8 +19,12 @@ func TestAwayRequestsTheContractAccepts(t *testing.T) {
 		{"awaySummary", awaySummaryWith("", "", "")},
 		{"awaySummary", awaySummaryWith(`,"questions":1,"delegated":1,"afterReturn":1`, `,"away":"aw-7f3c","afterReturn":true`, `,"questions":[`+awayQuestionWith(`,"text":"Which one?"`)+`,`+awayQuestionWith(`,"withheld":"identifiers_off"`)+`]`)},
 		{"awaySummary", awaySummaryWith("", "", `,"questions":[`+strings.TrimSuffix(strings.Repeat(awayQuestionWith("")+",", 50), ",")+`]`)},
+		{"awaySummary", awaySummaryWith("", "", `,"levelChanges":[{"at":"2026-01-02T12:00:00Z","from":"routine","to":"quiet","by":"agent"}]`)},
+		{"awaySummary", awaySummaryWith("", "", `,"levelChanges":[{"at":"2026-01-02T12:00:00Z","from":"extended","to":"extended","by":"person","fromExtras":["deploy-on-merge","publish-seen-drafts"],"toExtras":["deploy-on-merge"]}]`)},
 		{"awayState", `{"active":true,"id":"aw-7f3c","level":"quiet","since":"2026-01-02T09:00:00Z","digest":{"every":"2h","sent":2,"lastAt":"2026-01-02T13:00:00Z","held":3}}`},
 		{"awayState", `{"active":true,"id":"aw-7f3c","level":"quiet","digest":{"every":"off","sent":0,"held":0}}`},
+		{"awayState", `{"active":true,"id":"aw-7f3c","level":"extended","extras":["answer-coordinators","deploy-on-merge","publish-seen-drafts"]}`},
+		{"awaySummary", awaySummaryWith("", "", `,"extras":["deploy-on-merge"]`)},
 		{"awayState", `{"active":false,"id":"aw-7f3c","digest":{"every":"8h","sent":12,"held":0}}`},
 		{"awayDoc", awayDocWith(`"digests":[{"at":"2026-01-02T11:00:00Z","n":1,"needsYou":1,"decided":0,"failed":0,"held":2,"accepted":true},{"at":"2026-01-02T13:00:00Z","n":2,"needsYou":2,"decided":5,"failed":1,"held":0,"accepted":true}]`)},
 		{"awayDoc", awayDocWith(`"digests":[]`)},
@@ -36,6 +40,12 @@ func TestAwayRequestsTheContractAccepts(t *testing.T) {
 func TestAwayRequestsTheContractRefuses(t *testing.T) {
 	s := mustLoad(t)
 	for _, tc := range []struct{ name, def, doc, want string }{
+		{"an extra the contract does not name", "awayState", `{"active":true,"level":"extended","extras":["everything"]}`, "is not one of"},
+		{"an empty list of extras", "awaySummary", awaySummaryWith("", "", `,"extras":[]`), "fewer than 1"},
+		{"a level change by someone else", "awaySummary", awaySummaryWith("", "", `,"levelChanges":[{"at":"2026-01-02T12:00:00Z","from":"routine","to":"quiet","by":"example"}]`), "is not one of"},
+		{"a level change without its time", "awaySummary", awaySummaryWith("", "", `,"levelChanges":[{"from":"routine","to":"quiet","by":"agent"}]`), `missing required "at"`},
+		{"a level change with text", "awaySummary", awaySummaryWith("", "", `,"levelChanges":[{"at":"2026-01-02T12:00:00Z","from":"routine","to":"quiet","by":"agent","note":"x"}]`), `unexpected property "note"`},
+		{"seventeen level changes", "awaySummary", awaySummaryWith("", "", `,"levelChanges":[`+strings.TrimSuffix(strings.Repeat(`{"at":"2026-01-02T12:00:00Z","from":"routine","to":"quiet","by":"agent"},`, 17), ",")+`]`), "more than 16"},
 		{"a level beyond routine", "awayStartRequest", `{"action":"start","level":"extended","scope":["project:example-api"]}`, "is not one of"},
 		{"a loop scope", "awayStartRequest", `{"action":"start","level":"quiet","scope":["loop:example-loop"]}`, "does not match"},
 		{"both a length and a time, with a cadence", "awayStartRequest", `{"action":"start","level":"quiet","scope":["project:example-api"],"forMinutes":60,"until":"2026-01-02T18:00:00Z","digestEvery":"2h"}`, "more than 5"},

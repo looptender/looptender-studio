@@ -29,6 +29,15 @@ type AwayCounts struct {
 	AfterReturn int `json:"afterReturn,omitempty"`
 }
 
+type AwayLevelChange struct {
+	At         time.Time `json:"at"`
+	From       string    `json:"from"`
+	To         string    `json:"to"`
+	By         string    `json:"by"`
+	FromExtras []string  `json:"fromExtras,omitempty"`
+	ToExtras   []string  `json:"toExtras,omitempty"`
+}
+
 type AwayQuestion struct {
 	Question string    `json:"question"`
 	Loop     string    `json:"loop"`
@@ -87,6 +96,7 @@ type AwaySends struct {
 type AwaySummary struct {
 	ID        string         `json:"id"`
 	Level     string         `json:"level"`
+	Extras    []string       `json:"extras,omitempty"`
 	Scope     []string       `json:"scope"`
 	Since     time.Time      `json:"since"`
 	Until     time.Time      `json:"until,omitzero"`
@@ -108,6 +118,8 @@ type AwaySummary struct {
 	Truncated bool           `json:"truncated,omitempty"`
 
 	Questions []AwayQuestion `json:"questions,omitempty"`
+
+	LevelChanges []AwayLevelChange `json:"levelChanges,omitempty"`
 }
 
 type AwayLevel struct {
@@ -156,7 +168,7 @@ const awayFixtureID = "aw-7f3c"
 
 const awayWithheld = "withheld"
 
-var errAwayState = errors.New("state must be none, away, away-clear, away-unnoticed, away-no-summary, back, back-no-summary, away-routine, back-routine, clear, clear-unread, quiet-only or unreadable")
+var errAwayState = errors.New("state must be none, away, away-clear, away-unnoticed, away-no-summary, back, back-no-summary, away-routine, away-extended, back-routine, back-lowered, back-extended, clear, clear-unread, quiet-only or unreadable")
 
 var awayLevelNames = map[string]string{"quiet": "Quiet", "routine": "Routine"}
 
@@ -431,6 +443,16 @@ func (c *Core) ConfirmAway(_ context.Context, _ string, body json.RawMessage, fo
 	return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: text}})
 }
 
+var awayFixtureExtras = []string{"answer-coordinators", "deploy-on-merge", "publish-seen-drafts"}
+
+func awayFixtureKind(state string) string {
+	switch state {
+	case "back-lowered", "back-extended":
+		return "back"
+	}
+	return strings.TrimSuffix(state, "-unread")
+}
+
 func (c *Core) SetAway(state string) error {
 	c.mu.Lock()
 	now := c.now().UTC().Truncate(time.Second)
@@ -442,7 +464,7 @@ func (c *Core) SetAway(state string) error {
 	switch state {
 	case "", "none", "quiet-only":
 		c.away, c.awaySummary, c.awayDigests = nil, nil, nil
-	case "away", "away-clear", "away-unnoticed", "away-routine":
+	case "away", "away-clear", "away-unnoticed", "away-routine", "away-extended":
 		c.awayEndClear = state == "away-clear"
 		notice := "accepted"
 		if state == "away-unnoticed" {
@@ -455,16 +477,25 @@ func (c *Core) SetAway(state string) error {
 		if state == "away-routine" {
 			c.away.Level, kind = "routine", state
 		}
+		if state == "away-extended" {
+			c.away.Level, c.away.Extras = "extended", slices.Clone(awayFixtureExtras)
+		}
 		c.awaySummary = fixtureAwaySummary(kind, c.away, now)
 		c.awayDigests = []AwayDigest{{At: since.Add(2 * time.Hour), N: 1, NeedsYou: 1, Decided: 1, Held: 1}, {At: since.Add(4 * time.Hour), N: 2, NeedsYou: 1, Decided: 1, Held: 2, Accepted: true}}
-	case "back", "back-routine", "clear", "clear-unread":
+	case "back", "back-routine", "back-lowered", "back-extended", "clear", "clear-unread":
 		since := now.Add(-8 * time.Hour)
 		c.away = &studio.AwayState{Active: false, ID: awayFixtureID, Level: "quiet", Scope: []string{"project:example-api"}, Since: since, Ceiling: now.Add(16 * time.Hour), EndedAt: now, EndedBy: "person",
 			Digest: &studio.AwayDigestState{Every: "2h", Sent: 2, LastAt: since.Add(4 * time.Hour)}}
 		if state == "back-routine" {
 			c.away.Level, c.away.EndedAt = "routine", now.Add(-time.Hour)
 		}
-		c.awaySummary = fixtureAwaySummary(strings.TrimSuffix(state, "-unread"), c.away, now)
+		if state == "back-extended" {
+			c.away.Level, c.away.Extras = "extended", slices.Clone(awayFixtureExtras)
+		}
+		c.awaySummary = fixtureAwaySummary(awayFixtureKind(state), c.away, now)
+		if state == "back-lowered" {
+			c.awaySummary.LevelChanges = []AwayLevelChange{{At: since.Add(3 * time.Hour), From: "routine", To: "quiet", By: "agent"}}
+		}
 		if state == "clear-unread" {
 			c.awaySummary.Unread = []string{"example-api: run log", "the loop registry"}
 		}
@@ -488,7 +519,7 @@ func fixtureQuestion(loop, id string, at time.Time, text string) AwayQuestion {
 }
 
 func fixtureAwaySummary(kind string, a *studio.AwayState, now time.Time) *AwaySummary {
-	s := &AwaySummary{ID: a.ID, Level: a.Level, Scope: slices.Clone(a.Scope), Since: a.Since, Until: a.Until, EndedAt: a.EndedAt, EndedBy: a.EndedBy, Ongoing: a.Active, BuiltAt: now, Loops: 3,
+	s := &AwaySummary{ID: a.ID, Level: a.Level, Extras: slices.Clone(a.Extras), Scope: slices.Clone(a.Scope), Since: a.Since, Until: a.Until, EndedAt: a.EndedAt, EndedBy: a.EndedBy, Ongoing: a.Active, BuiltAt: now, Loops: 3,
 		NeedsYou: []AwayNeed{}, Controls: []AwayControl{}, Failures: []AwayFailure{}, Lanes: []AwayLane{}, Decisions: []AwayDecision{}, Sends: []AwaySends{}, Unread: []string{}}
 	end := now
 	if !a.EndedAt.IsZero() {
