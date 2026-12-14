@@ -1134,6 +1134,11 @@ td.route .part ~ .part {
   gap: 7px;
 }
 
+.loops td.state .state-line {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
 .state .icon {
   width: 15px;
   height: 15px;

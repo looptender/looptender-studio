@@ -342,12 +342,22 @@ function syncSheetModal() {
   sheet.setAttribute("aria-modal", "true");
   for (let node = layer; node && node !== document.body; node = node.parentElement) {
     for (const sibling of node.parentElement.children) {
-      if (sibling === node || sibling.inert) continue;
-      if (sibling.matches("dialog, script, template, #toast")) continue;
-      sibling.inert = true;
-      sheetState.inert.push(sibling);
+      if (sibling !== node) inertOutsideSheet(sibling);
     }
   }
+}
+
+const sheetKeepsLive = "[data-live-state]";
+
+function inertOutsideSheet(node) {
+  if (node.inert || node.matches("dialog, script, template, #toast")) return;
+  if (node.matches(sheetKeepsLive)) return;
+  if (node.querySelector(sheetKeepsLive)) {
+    for (const child of node.children) inertOutsideSheet(child);
+    return;
+  }
+  node.inert = true;
+  sheetState.inert.push(node);
 }
 
 function setupSheetModal() {
@@ -5977,10 +5987,12 @@ function atLimitLine(a, id) {
   p.dataset.atLimit = a.kind || "";
   p.append(el("span", "at-limit-label", "At a limit"), el("span", `chip ${atLimitClasses[a.kind] || "muted"}`, a.text));
   if (a.detail) {
-    const btn = el("button", "note", "i");
+    const btn = el("button", "note");
+    btn.append(el("span", "note-i", "i"));
+    btn.lastChild.setAttribute("aria-hidden", "true");
     btn.type = "button";
     btn.setAttribute("popovertarget", id);
-    btn.setAttribute("aria-label", "More about this");
+    btn.setAttribute("aria-label", "About what happens at a limit");
     btn.title = a.detail;
     const pop = el("span", "note-pop", a.detail);
     pop.id = id;
