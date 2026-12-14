@@ -103,6 +103,7 @@ type Core struct {
 	awayForms           map[string]pendingAway
 	awayEndClear        bool
 	awayNoSummary       bool
+	awayQuietOnly       bool
 	approvalForms       map[string]pendingApproval
 	revisions           map[string]int
 	pending             map[string]pending
@@ -137,7 +138,7 @@ func (c *Core) Reset() {
 	now := c.now().UTC().Truncate(time.Second)
 	c.person = true
 	c.changes = "all"
-	c.away, c.awaySummary, c.awayDigests, c.awayEndClear, c.awayNoSummary = nil, nil, nil, false, false
+	c.away, c.awaySummary, c.awayDigests, c.awayEndClear, c.awayNoSummary, c.awayQuietOnly = nil, nil, nil, false, false, false
 	c.awayForms = map[string]pendingAway{}
 	c.defaultRouteOrder = false
 	c.standardMissing = false

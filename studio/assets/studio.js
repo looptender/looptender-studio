@@ -7300,11 +7300,11 @@ document.addEventListener("DOMContentLoaded", schedulesAndSettingsInit);
 const awayLevelText = {
   quiet: {
     name: "Quiet",
-    body: "Records that you are away and keeps a summary. No agent is told, and nothing an agent may do changes.",
+    body: "Agents are told you are away and keep their questions for your return. You hand over no decisions.",
   },
   routine: {
     name: "Routine",
-    body: "Agents keep going on what you already asked and queue their questions for you.",
+    body: "Agents also take the decisions your project's rules already allow, record each one, and keep other questions for you.",
   },
   extended: {
     name: "Extended",
@@ -7375,6 +7375,10 @@ const awayRememberKey = "looptender.away.choice";
 
 const awayDigestDefault = "2h";
 
+const awayDefaultLevels = ["routine", "quiet"];
+
+const awayRecommendedLevel = "routine";
+
 const awayDigestRule = {
   waits:
     "Ordinary notices wait for the next digest. A hold after a refusal or restriction, a spent send limit, every loop held, or a loop finishing still pushes at once. When no digest is left before the end, notices push as they happen.",
@@ -7382,6 +7386,12 @@ const awayDigestRule = {
 };
 
 const awayFileWithheld = "withheld";
+
+const awayQuestionWithheldText = {
+  unreadable: "The question's text could not be read.",
+  person_only: "The question's text is shown only to a person's own session on this device.",
+  identifiers_off: "The question's text is hidden while identifiers are off.",
+};
 
 const awayUI = { start: null, summary: null, text: "", reloadOnClose: false };
 
@@ -7447,7 +7457,9 @@ function awayLevelCard(level, checked) {
   head.append(input, el("span", "away-level-name", meta.name));
   label.append(head, el("span", "away-level-body", meta.body));
   const hours = level.maxHours ? Math.min(level.maxHours, awayStudioReachHours) : 0;
-  const foot = level.available ? (hours ? `At most ${hours} h` : "") : "Later";
+  const foot = level.available
+    ? [level.level === awayRecommendedLevel ? "Recommended" : "", hours ? `At most ${hours} h` : ""].filter(Boolean).join(" · ")
+    : "Later";
   if (foot) label.append(el("span", "away-level-meta", foot));
   return label;
 }
@@ -7456,6 +7468,16 @@ function awayShowStartError(text) {
   const p = document.getElementById("away-start-error");
   p.textContent = text || "";
   p.hidden = !text;
+}
+
+function awayDefaultLevel(levels, stored) {
+  const open = levels.filter((l) => l.available);
+  const wanted = stored && awayDefaultLevels.includes(stored.level) ? [stored.level, ...awayDefaultLevels] : awayDefaultLevels;
+  for (const name of wanted) {
+    const level = open.find((l) => l.level === name);
+    if (level) return level;
+  }
+  return null;
 }
 
 async function openAwayStart() {
@@ -7478,7 +7500,8 @@ async function openAwayStart() {
     return;
   }
   const levels = Array.isArray(doc.levels) ? doc.levels : [];
-  const first = levels.find((l) => l.available);
+  const stored = awayStoredChoice();
+  const first = awayDefaultLevel(levels, stored);
   grid.replaceChildren(...levels.map((l) => awayLevelCard(l, first && l.level === first.level)));
   scope.replaceChildren();
   const projects = Array.isArray(doc.projects) ? doc.projects : [];
@@ -7487,7 +7510,6 @@ async function openAwayStart() {
     opt.value = `project:${p}`;
     scope.append(opt);
   }
-  const stored = awayStoredChoice();
   const wanted = (stored && stored.scope) || doc.defaultScope || "";
   if (wanted && [...scope.options].some((o) => o.value === wanted)) scope.value = wanted;
   const digest = document.getElementById("away-digest");
@@ -7558,7 +7580,7 @@ function submitAwayStart(event) {
     return;
   }
   if (document.getElementById("away-remember").checked) {
-    localStorage.setItem(awayRememberKey, JSON.stringify({ end: end === "at" ? "" : end, scope, digest }));
+    localStorage.setItem(awayRememberKey, JSON.stringify({ end: end === "at" ? "" : end, scope, digest, level: body.level }));
   } else {
     localStorage.removeItem(awayRememberKey);
   }
@@ -7606,8 +7628,48 @@ function awayDecisionSection(decisions) {
     id: "away-decided",
     title: "Decisions recorded",
     hint: withheld && document.body.dataset.mode !== "remote" ? { text: "Show file names in Settings", href: "settings#h-identifiers" } : null,
-    rows: decisions.map((d) => ({ main: d.loop, meta: [d.file === awayFileWithheld ? "file withheld" : d.file, awayClock(d.at), d.by ? `by ${d.by}` : ""].filter(Boolean).join(" · ") })),
+    rows: decisions.map((d) => ({
+      main: d.loop,
+      meta: [d.file === awayFileWithheld ? "file withheld" : d.file, awayClock(d.at), d.by ? `by ${d.by}` : "", d.away ? `under ${d.away}` : "", d.afterReturn ? "after return" : ""].filter(Boolean).join(" · "),
+    })),
   };
+}
+
+const awayAnswerHow = "To answer, run the command in your own terminal, type the reply, then press Ctrl-D. It goes with the loop's next wake and clears no hold. Looptender does not match answers to questions, so one you already answered stays listed.";
+
+const awayLineBreak = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+
+const awayLongQuestion = { lines: 8, characters: 600 };
+
+const awayCommandLabel = "Reply command from Studio:";
+
+function awayShellQuote(text) {
+  return `'${text.replaceAll("'", "'\\''")}'`;
+}
+
+function awayQuestionRow(q) {
+  const shown = Boolean(q.text) && !q.withheld;
+  return {
+    main: `${q.loop} asks`,
+    meta: `${awayClock(q.at)} · ${q.question}`,
+    label: `Question from ${q.loop}, in the agent's words:`,
+    question: shown ? q.text.split(awayLineBreak) : null,
+    withheld: shown ? "" : awayQuestionWithheldText[q.withheld] || awayQuestionWithheldText.unreadable,
+    command: `looptender reply --loop ${awayShellQuote(q.loop)}`,
+  };
+}
+
+function awayUnlistedQuestions(count, listed) {
+  const n = (count || 0) - listed;
+  if (n <= 0) return [];
+  return [{ main: `${n} question${n === 1 ? "" : "s"} could not be listed`, meta: "Counted in Need you, but not sent to Studio" }];
+}
+
+function awayDecisionNote(c) {
+  const parts = [];
+  if (c.delegated) parts.push(`${c.delegated} recorded under this absence`);
+  if (c.afterReturn) parts.push(`${c.afterReturn} more recorded after your return, not in this count`);
+  return parts.join("; ");
 }
 
 function awayMissingModel(state, digests) {
@@ -7628,7 +7690,8 @@ function awaySummaryModel(s, state, digests) {
   const c = s.counts || {};
   const m = { sections: [] };
   const unread = s.unread || [];
-  const clear = s.allClear && !unread.length;
+  const questions = s.questions || [];
+  const clear = s.allClear && !unread.length && !questions.length && !c.questions;
   m.title = s.ongoing ? "So far" : clear ? "All clear" : "While you were away";
   m.window = awayWindowText(s);
   if (s.ongoing) m.notice = awayNoticeText(state);
@@ -7640,10 +7703,20 @@ function awaySummaryModel(s, state, digests) {
       return ra - rb || a.i - b.i;
     })
     .map(({ n }) => ({ main: n.loop, meta: awayHoldText[n.kind] || awayWords(n.kind), code: n.kind, href: `./?loop=${encodeURIComponent(n.key)}`, action: "Open loop" }));
+  needs.push(...questions.map(awayQuestionRow), ...awayUnlistedQuestions(c.questions, questions.length));
   if (s.approvals) {
     needs.push({ main: `${s.approvals} approval${s.approvals === 1 ? "" : "s"} waiting`, meta: "On Overview, under To review", href: "./#h-review", action: "Open To review" });
   }
-  if (needs.length) m.sections.push({ id: "away-needs", title: "Needs you", rows: needs });
+  if (needs.length) {
+    const hidden = questions.some((q) => q.withheld === "identifiers_off") && document.body.dataset.mode !== "remote";
+    m.sections.push({
+      id: "away-needs",
+      title: "Needs you",
+      rows: needs,
+      hint: hidden ? { text: "Show question text in Settings", href: "settings#h-identifiers" } : null,
+      how: questions.length ? awayAnswerHow : "",
+    });
+  }
   if ((s.decisions || []).length) {
     m.sections.push(awayDecisionSection(s.decisions));
   }
@@ -7679,7 +7752,7 @@ function awaySummaryModel(s, state, digests) {
   const tile = (label, value, target, cls, note) => ({ label, value: String(value), target: value > 0 && has.has(target) ? target : "", cls, note });
   m.counts = [
     tile("Need you", c.needsYou || 0, "away-needs", (c.needsYou || 0) > 0 ? "attn" : "", "Only loops in this away scope; Overview counts every loop"),
-    tile("Decisions", c.decided || 0, "away-decided", ""),
+    tile("Decisions", c.decided || 0, "away-decided", "", awayDecisionNote(c)),
     tile("Lanes", c.lanes || 0, "away-lanes", ""),
     tile("Failed", c.failed || 0, "away-failed", (c.failed || 0) > 0 ? "bad" : ""),
     tile("Checks", c.checks || 0, "", ""),
@@ -7702,7 +7775,13 @@ function awaySummaryText(m) {
   for (const sec of m.sections) {
     lines.push("", sec.title);
     if (sec.hint) lines.push(sec.hint.text);
-    for (const r of sec.rows) lines.push(r.meta ? `${r.main} — ${r.meta}` : r.main);
+    for (const r of sec.rows) {
+      lines.push(r.meta ? `${r.main} — ${r.meta}` : r.main);
+      if (r.question) lines.push(r.label, ...r.question.map((l) => `| ${l}`));
+      else if (r.withheld) lines.push(r.withheld);
+      if (r.command) lines.push("", awayCommandLabel, r.command, "");
+    }
+    if (sec.how) lines.push(sec.how);
   }
   if (m.foot) lines.push("", m.foot);
   return lines.join("\n");
@@ -7733,6 +7812,38 @@ function awayNote(label, text) {
   pop.id = id;
   pop.setAttribute("popover", "");
   return [btn, pop];
+}
+
+let awayQuestionSeq = 0;
+
+function awayQuestionParts(r) {
+  const parts = [];
+  if (r.question) {
+    const text = el("blockquote", "away-question", r.question.join("\n"));
+    text.dir = "auto";
+    text.id = `away-question-${++awayQuestionSeq}`;
+    parts.push(el("p", "away-question-label", r.label), text);
+    if (r.question.length > awayLongQuestion.lines || text.textContent.length > awayLongQuestion.characters) {
+      text.classList.add("is-collapsed");
+      const more = el("button", "btn small away-question-more", "Show full question");
+      more.type = "button";
+      more.dataset.awayExpand = text.id;
+      more.setAttribute("aria-expanded", "false");
+      more.setAttribute("aria-controls", text.id);
+      parts.push(more);
+    }
+  } else {
+    parts.push(el("p", "away-question-withheld", r.withheld));
+  }
+  const line = el("div", "away-answer");
+  const copy = el("button", "btn small", "Copy reply command");
+  copy.type = "button";
+  copy.dataset.awayCommand = r.command;
+  const said = el("span", "visually-hidden");
+  said.setAttribute("role", "status");
+  line.append(el("code", "away-command", r.command), copy, said);
+  parts.push(el("p", "away-command-label", awayCommandLabel), line);
+  return parts;
 }
 
 function awayRenderModel(m) {
@@ -7786,6 +7897,10 @@ function awayRenderModel(m) {
         }
       }
       li.append(text);
+      if (r.command) {
+        li.classList.add("is-question");
+        li.append(...awayQuestionParts(r));
+      }
       if (r.href) {
         const a = el("a", "btn small", r.action);
         a.href = r.href;
@@ -7800,6 +7915,7 @@ function awayRenderModel(m) {
       section.append(hint);
     }
     section.append(list);
+    if (sec.how) section.append(el("p", "away-answer-how", sec.how));
     parts.push(section);
   }
   if (m.foot) parts.push(el("p", "away-foot", m.foot));
@@ -7898,6 +8014,25 @@ async function awayCopy(button) {
   }, 1500);
 }
 
+function awayExpandQuestion(button) {
+  const open = button.getAttribute("aria-expanded") !== "true";
+  button.setAttribute("aria-expanded", String(open));
+  button.textContent = open ? "Show less" : "Show full question";
+  document.getElementById(button.dataset.awayExpand).classList.toggle("is-collapsed", !open);
+  if (!open) button.scrollIntoView({ block: "nearest" });
+}
+
+async function awayCopyCommand(button) {
+  const copied = await copyText(button.dataset.awayCommand);
+  button.textContent = copied ? "Copied" : "Copy failed";
+  const said = button.parentElement.querySelector('[role="status"]');
+  said.textContent = copied ? "Reply command copied" : "The reply command could not be copied";
+  setTimeout(() => {
+    button.textContent = "Copy reply command";
+    said.textContent = "";
+  }, 2000);
+}
+
 function awayInit() {
   awayUI.start = document.getElementById("away-start");
   awayUI.summary = document.getElementById("away-summary");
@@ -7916,6 +8051,16 @@ function awayInit() {
     if (open) {
       if (open.dataset.awayOpen === "start") openAwayStart();
       else openAwaySummary();
+      return;
+    }
+    const expand = event.target.closest("[data-away-expand]");
+    if (expand) {
+      awayExpandQuestion(expand);
+      return;
+    }
+    const command = event.target.closest("[data-away-command]");
+    if (command) {
+      awayCopyCommand(command);
       return;
     }
     const back = event.target.closest("[data-away-back]");
