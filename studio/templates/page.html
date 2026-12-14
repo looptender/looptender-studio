@@ -49,7 +49,7 @@
 <h2 id="review-title">Review</h2>
 <p id="review-subtitle" class="review-subtitle" hidden></p>
 <p id="review-summary" class="review-summary" hidden></p>
-<ul id="review-lines" class="review-lines"></ul>
+<ul id="review-lines" class="review-lines" tabindex="-1"></ul>
 <details id="review-details" class="review-details" hidden><summary>Details</summary><ul id="review-details-lines" class="review-lines"></ul></details>
 <p id="review-presence" class="review-presence" role="note" hidden></p>
 <div id="review-reauth" class="reauth-box" hidden></div>
@@ -68,7 +68,9 @@
 <p id="review-remedy-next" class="review-remedy-next">Next · Step 2 of 2: turn switching on</p>
 </form>
 <p id="review-result" class="review-result" role="status"></p>
+<p id="review-read-status" class="visually-hidden" role="status"></p>
 <div class="dialog-actions">
+<button type="button" class="review-more" id="review-more" hidden></button>
 <button type="button" class="btn" id="review-cancel">Cancel</button>
 <button type="button" class="btn primary" id="review-confirm">Confirm</button>
 </div>

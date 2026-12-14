@@ -6884,11 +6884,37 @@ table.accounts tbody tr:hover .ghost-refresh,
 #review {
   max-height: calc(100dvh - 2rem);
   overflow-y: auto;
-  scroll-padding-bottom: 5rem;
+  scroll-padding-bottom: calc(var(--review-actions, 4.5rem) + 8px);
+}
+
+#review .dialog-actions {
+  flex-wrap: wrap;
+}
+
+#review-lines:focus {
+  outline: none;
 }
 
 #review .dialog-actions button {
-  scroll-margin-bottom: -5rem;
+  scroll-margin-bottom: calc(-1 * var(--review-actions, 4.5rem) - 8px);
+}
+
+.review-more {
+  flex: 1 1 8rem;
+  min-height: 2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.review-more[hidden] {
+  display: none;
 }
 
 :is(#review, .away-dialog) .dialog-actions {
@@ -6899,6 +6925,7 @@ table.accounts tbody tr:hover .ghost-refresh,
   padding: var(--space-3) var(--space-6);
   border-top: 1px solid var(--rule);
   background: var(--surface);
+  box-shadow: 0 2px 0 var(--surface);
 }
 
 .away-actions [data-away-pause-all] {

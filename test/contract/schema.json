@@ -1496,6 +1496,14 @@
             "$ref": "#/$defs/line"
           }
         },
+        "caveats": {
+          "type": "array",
+          "description": "Positions in lines, from 0, of the lines that are a caveat or warning. Studio counts the ones a person has not scrolled to. Omitted when none is marked.",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
         "confirm": {
           "type": "string"
         },

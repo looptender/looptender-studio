@@ -539,6 +539,71 @@ function reviewParts() {
   };
 }
 
+function reviewFold() {
+  const dialog = review.dialog;
+  return dialog.getBoundingClientRect().bottom - dialog.querySelector(".dialog-actions").offsetHeight;
+}
+
+function updateReviewCue() {
+  const dialog = review.dialog;
+  if (!dialog || !dialog.open) return;
+  const more = document.getElementById("review-more");
+  const status = document.getElementById("review-read-status");
+  const below = dialog.scrollHeight - dialog.clientHeight - dialog.scrollTop > 2;
+  let text = "";
+  if (below) {
+    const fold = reviewFold();
+    const caveats = [...dialog.querySelectorAll("#review-lines > [data-caveat]")].filter(
+      (line) => line.getBoundingClientRect().bottom > fold + 1,
+    ).length;
+    text = caveats ? `${caveats} ${caveats === 1 ? "caveat" : "caveats"} below` : "More below";
+  }
+  if (more.textContent !== text) {
+    more.textContent = text;
+    status.textContent = text || "End of the review.";
+  }
+  if (more.hidden === !below) return;
+  const focused = document.activeElement === more;
+  more.hidden = !below;
+  for (const id of ["review-cancel", "review-confirm"]) {
+    const button = document.getElementById(id);
+    if (below) button.setAttribute("aria-describedby", "review-more");
+    else button.removeAttribute("aria-describedby");
+  }
+  if (focused && !below) document.getElementById("review-lines").focus({ preventScroll: true });
+}
+
+function setupReviewCue() {
+  const dialog = review.dialog;
+  document.getElementById("review-more").addEventListener("click", showMoreOfReview);
+  dialog.addEventListener("scroll", updateReviewCue, { passive: true });
+  dialog.addEventListener("close", () => {
+    document.getElementById("review-more").hidden = true;
+    document.getElementById("review-more").textContent = "";
+    document.getElementById("review-read-status").textContent = "";
+  });
+  window.addEventListener("resize", updateReviewCue);
+  new MutationObserver(updateReviewCue).observe(dialog, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ["hidden", "open"],
+  });
+}
+
+function showMoreOfReview() {
+  const dialog = review.dialog;
+  const actions = dialog.querySelector(".dialog-actions").offsetHeight;
+  dialog.scrollBy({ top: Math.max(40, dialog.clientHeight - actions - 40) });
+}
+
+function revealInReview(element) {
+  requestAnimationFrame(() => {
+    if (element.textContent && review.dialog.open) element.scrollIntoView({ block: "nearest" });
+  });
+}
+
 function safeHTTPSURL(raw) {
   if (typeof raw !== "string" || !raw.trim()) return "";
   try {
@@ -605,7 +670,7 @@ function showLines(lines) {
   renderLinesInto(parts.lines, lines);
 }
 
-function showPreviewDetails(summary, lines, details) {
+function showPreviewDetails(summary, lines, details, caveats) {
   const parts = reviewParts();
   if (parts.summary) {
     const text = String(summary || "").trim();
@@ -613,6 +678,10 @@ function showPreviewDetails(summary, lines, details) {
     parts.summary.hidden = !text;
   }
   renderLinesInto(parts.lines, lines);
+  for (const at of Array.isArray(caveats) ? caveats : []) {
+    const line = parts.lines.children[at];
+    if (line) line.dataset.caveat = "true";
+  }
   if (parts.details && parts.detailsLines) {
     const items = Array.isArray(details) ? details : [];
     renderLinesInto(parts.detailsLines, items);
@@ -674,6 +743,7 @@ function showResult(result) {
   const normalized = result && typeof result === "object" ? result : { outcome: "error" };
   parts.result.dataset.outcome = normalized.outcome || "error";
   parts.result.textContent = formatResultText(normalized);
+  revealInReview(parts.result);
   if (normalized.retry || normalized.outcome === "review_again") {
     review.mode = "prepare";
     parts.confirm.textContent = "Review again";
@@ -753,6 +823,7 @@ async function prepare() {
         reply.preview.summary || "",
         reply.preview.lines || [],
         reply.preview.details || [],
+        reply.preview.caveats,
       );
       if (parts.presence) {
         const note = String(review.presenceNote || "").trim();
@@ -1709,6 +1780,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document
     .getElementById("review-confirm")
     .addEventListener("click", confirmChange);
+  setupReviewCue();
   const board = document.getElementById("board");
   board.addEventListener(
     "toggle",
@@ -3750,6 +3822,7 @@ async function workActionConfirm() {
   parts.confirm.disabled = true;
   if (prepReply.passkey) {
     parts.result.textContent = "Waiting for your passkey…";
+    revealInReview(parts.result);
     delete parts.result.dataset.outcome;
     try {
       const credential = await webauthnAssert(prepReply.options);
@@ -4042,6 +4115,7 @@ function startReauthStatus(account, connect, result) {
   if (result && result.text) {
     parts.result.dataset.outcome = result.outcome || "done";
     parts.result.textContent = formatResultText(result);
+    revealInReview(parts.result);
   }
   renderReauthConnect(connect, account);
   const state = String((connect && connect.state) || "pending");
@@ -8082,11 +8156,12 @@ function awayInit() {
 
 document.addEventListener("DOMContentLoaded", awayInit);
 
-function measurePhoneBars() {
+function measureFixedBars() {
   if (!("ResizeObserver" in window)) return;
   const bars = [
     [document.querySelector(".phone-top"), "--phone-top-bar"],
     [document.querySelector("nav.side"), "--phone-tab-bar"],
+    [document.querySelector("#review .dialog-actions"), "--review-actions"],
   ];
   const measure = () => {
     for (const [bar, name] of bars) {
@@ -8099,4 +8174,4 @@ function measurePhoneBars() {
   }
 }
 
-document.addEventListener("DOMContentLoaded", measurePhoneBars);
+document.addEventListener("DOMContentLoaded", measureFixedBars);

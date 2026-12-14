@@ -3908,13 +3908,13 @@ test("moving an account changes places only with its own provider's accounts", a
   await expect(page.locator('tr[data-account="codex-a"] .order-btn')).toHaveCount(0);
 });
 
-async function enlargeBars(page) {
-  await page.evaluate(() => {
-    const bars = document.querySelectorAll(".phone-top, .side");
+async function enlargeText(page, selector) {
+  await page.evaluate((within) => {
+    const bars = document.querySelectorAll(within);
     const texts = [...bars].flatMap((bar) => [bar, ...bar.querySelectorAll("*")]);
     const sizes = texts.map((e) => parseFloat(getComputedStyle(e).fontSize));
     texts.forEach((e, i) => (e.style.fontSize = `${sizes[i] * 2}px`));
-  });
+  }, selector);
 }
 
 const phonePages = ["", "work", "accounts", "routes", "memory", "skills", "schedules", "settings"];
@@ -3925,7 +3925,7 @@ for (const [path, enlarged] of phonePages.flatMap((p) => [[p, false], [p, true]]
     await open(page, request, path);
     if (enlarged) {
       const before = await page.locator(".phone-top").evaluate((bar) => bar.offsetHeight);
-      await enlargeBars(page);
+      await enlargeText(page, ".phone-top, .side");
       expect(await page.locator(".phone-top").evaluate((bar) => bar.offsetHeight)).toBeGreaterThan(before + 8);
     }
     const covered = async () =>
@@ -3988,22 +3988,137 @@ test("the space kept for the phone's tab bar includes the screen's safe area", a
   await expect.poll(async () => (await kept()).padding).toBe(before.bar + 42);
 });
 
-test("a review taller than the screen opens at its title with its buttons in view", async ({ page, request }) => {
+const shortScreens = [
+  { name: "at 390x330", width: 390, height: 330 },
+  { name: "at 390x360", width: 390, height: 360 },
+  { name: "at 320 px with text at 200%", width: 320, height: 568, enlarged: true },
+];
+
+async function openTallReview(page, request, size) {
+  await page.setViewportSize({ width: size.width, height: size.height });
+  await open(page, request, "accounts");
+  if (size.enlarged) await enlargeText(page, "#review");
+  await page.locator('button[role="switch"][data-account-action="set_subscription_switching"]').click();
+  await expect(page.locator("#review-confirm")).toBeFocused();
+}
+
+async function clearOfReviewActions(page, selector) {
+  const box = await page.locator(selector).boundingBox();
+  const dialog = await page.locator("#review").boundingBox();
+  const actions = await page.locator("#review .dialog-actions").boundingBox();
+  return box.height > 0 && box.y >= dialog.y && box.y + box.height <= actions.y + 0.5;
+}
+
+for (const size of shortScreens) {
+  test(`a tall review opens at its title and says what is still below ${size.name}`, async ({ page, request }, testInfo) => {
+    await openTallReview(page, request, size);
+    const dialog = page.locator("#review");
+    const confirm = dialog.locator("#review-confirm");
+    const more = dialog.locator("#review-more");
+    expect(await dialog.evaluate((d) => d.scrollTop)).toBe(0);
+    for (const shown of [dialog.locator("#review-title"), confirm, more]) await expect(shown).toBeInViewport({ ratio: 1 });
+    await expect(more).toHaveText("1 caveat below");
+    await expect(confirm).toBeEnabled();
+    await expect(confirm).toHaveAccessibleDescription("1 caveat below");
+    await expect(dialog.locator("#review-read-status")).toHaveText("1 caveat below");
+    expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
+    const actions = await dialog.locator(".dialog-actions").boundingBox();
+    expect(actions.height).toBeLessThan((await dialog.boundingBox()).height / 2);
+    await noViolations(page);
+    await shoot(page, testInfo, `review-more-${size.width}x${size.height}`);
+
+    const confirms = confirmsOf(page, "set_subscription_switching");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(more).toBeFocused();
+    for (let i = 0; i < 20 && (await more.isVisible()); i++) {
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(60);
+    }
+    await expect(more).toBeHidden();
+    await expect(dialog.locator("#review-lines")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    expect(confirms).toHaveLength(0);
+    await expect(confirm).toHaveAccessibleDescription("");
+    await expect(dialog.locator("#review-read-status")).toHaveText("End of the review.");
+    const end = await dialog.locator("#review-lines li").last().boundingBox();
+    expect(end.y + end.height).toBeLessThanOrEqual((await dialog.locator(".dialog-actions").boundingBox()).y + 0.5);
+    await noViolations(page);
+    await dialog.evaluate((d) => d.scrollTo(0, 0));
+    await expect(more).toHaveText("1 caveat below");
+  });
+
+  test(`a refused confirm shows its reason above the review's buttons ${size.name}`, async ({ page, request }) => {
+    await openTallReview(page, request, size);
+    const text = "The router service could not be installed. Nothing was changed.";
+    await page.route("**/api/v2/accounts/confirm", (route) =>
+      route.fulfill({ json: { schemaVersion: 1, result: { outcome: "refused", text } } }),
+    );
+    await page.locator("#review-confirm").click();
+    await expect(page.locator("#review-result")).toHaveText(text);
+    await expect.poll(() => clearOfReviewActions(page, "#review-result")).toBe(true);
+  });
+}
+
+test("a review whose core marks no caveat says only that there is more, and one that fits says nothing", async ({ page, request }) => {
+  await page.route("**/api/v2/accounts/prepare", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    if (body.preview) delete body.preview.caveats;
+    await route.fulfill({ response, json: body });
+  });
+  await openTallReview(page, request, shortScreens[0]);
+  await expect(page.locator("#review-more")).toHaveText("More below");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("#review-more")).toBeHidden();
+  await expect(page.locator("#review-confirm")).toHaveAccessibleDescription("");
+});
+
+test("on a short screen the default login step shows its refusal and keeps its focused button clear", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  await open(page, request, "accounts");
+  await request.post("/fixture/default-login?value=missing");
+  await page.locator('button[role="switch"][data-account-action="set_subscription_switching"]').click();
+  await expect(page.locator("#review-remedy")).toBeVisible();
+  const asNew = page.locator('#review-remedy-options input[value="new"]');
+  if (await asNew.count()) await asNew.check();
+  await page.locator("#review-remedy-name").fill("");
+  await page.locator("#review-remedy-go").click();
+  await expect(page.locator("#review-result")).toHaveText("Enter a name.");
+  await expect.poll(() => clearOfReviewActions(page, "#review-result")).toBe(true);
+  await page.setViewportSize({ width: 390, height: 360 });
+  await page.locator("#review").evaluate((d) => d.scrollTo(0, 0));
+  await page.locator("#review-remedy-name").focus();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#review-remedy-go")).toBeFocused();
+  expect(await clearOfReviewActions(page, "#review-remedy-go")).toBe(true);
+});
+
+test("on a short screen a re-auth result is shown above the review's buttons", async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 360 });
   await open(page, request, "accounts");
-  await page.locator('button[role="switch"][data-account-action="set_subscription_switching"]').click();
+  await page.locator('tr[data-account="codex-a"] [data-account-action="reauth"]').click();
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#review-reauth")).toBeVisible();
+  await expect(page.locator("#review-result")).not.toBeEmpty();
+  await expect.poll(() => clearOfReviewActions(page, "#review-result")).toBe(true);
+});
+
+test("no scrolled text shows below the review's buttons", async ({ page, request }) => {
+  await openTallReview(page, request, shortScreens[0]);
   const dialog = page.locator("#review");
-  await expect(dialog.locator("#review-confirm")).toBeEnabled();
-  await expect(dialog.locator("#review-confirm")).toBeFocused();
-  const heights = await dialog.evaluate((d) => ({ content: d.scrollHeight, shown: d.clientHeight }));
-  expect(heights.content).toBeGreaterThan(heights.shown + 40);
-  expect(await dialog.evaluate((d) => d.scrollTop)).toBe(0);
-  await expect(dialog.locator("#review-title")).toBeInViewport({ ratio: 1 });
-  await expect(dialog.locator("#review-confirm")).toBeInViewport({ ratio: 1 });
-  await dialog.evaluate((d) => d.scrollTo(0, d.scrollHeight));
-  const actions = await dialog.locator(".dialog-actions").boundingBox();
-  const last = await dialog.locator("#review-lines").boundingBox();
-  expect(last.y + last.height).toBeLessThanOrEqual(actions.y);
+  for (let height = 329; height <= 334; height++) {
+    await page.setViewportSize({ width: 390, height });
+    const box = await dialog.boundingBox();
+    const strip = { x: box.x + 12, y: box.y + box.height - 4, width: box.width - 24, height: 4 };
+    const seen = new Set();
+    for (let top = 0; top <= 48; top += 4) {
+      await dialog.evaluate((d, y) => d.scrollTo(0, y), top);
+      seen.add((await page.screenshot({ clip: strip })).toString("base64"));
+    }
+    expect(seen.size, `at ${height} px`).toBe(1);
+  }
 });
 
 test("an empty default route order is one state, and loops say they wait", async ({ page, request }, testInfo) => {
