@@ -30,7 +30,7 @@ body {
   position: absolute;
   top: var(--space-2);
   left: var(--space-2);
-  z-index: 10;
+  z-index: 11;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-ui);
   border-radius: var(--radius-control);
@@ -2610,6 +2610,10 @@ dialog h2 {
     padding-bottom: 72px;
   }
 
+  html {
+    scroll-padding-block: 72px calc(76px + env(safe-area-inset-bottom));
+  }
+
   .phone-top {
     position: sticky;
     top: 0;
@@ -2980,7 +2984,10 @@ body[data-mode="remote"] .work-new-open,
 body[data-mode="remote"] .work-new-dialog,
 body[data-person="false"] .work-new-open,
 body[data-person="false"] .wc-open-btn,
-body[data-mode="remote"] .accounts-routing,
+body[data-mode="remote"] .route-order-link,
+body[data-mode="remote"] .route-order-differ .btn,
+body[data-mode="remote"] .route-order-foot > .btn,
+body[data-mode="remote"] .account-group-switch,
 body[data-mode="remote"] .account-actions,
 body[data-person="false"] .account-actions,
 body[data-changes="controls"] .account-actions,
@@ -3992,37 +3999,198 @@ h3.with-note {
   }
 }
 
-.accounts-routing {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 16px;
+.route-order {
+  display: grid;
+  gap: 10px;
   padding: 12px 14px;
-  margin-bottom: 14px;
   background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: var(--radius-panel);
+  scroll-margin-block: var(--space-6);
 }
 
-.accounts-routing[data-default-route-order="true"],
-.accounts-routing[data-subscription-switching="true"] {
-  border-color: var(--accent-line);
-  background: var(--good-soft);
+.route-order:target {
+  border-color: var(--good);
 }
 
-.accounts-routing-copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
+.route-order h2,
+.account-group h2 {
+  display: block;
+  margin: 0;
+  font: 600 15px/1.3 var(--sans);
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--fg);
 }
 
-.accounts-routing-title {
+.account-group-count {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.route-order-head,
+.route-order-link,
+.route-order-foot,
+.route-order-differ,
+.account-group-switch {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.route-order-head {
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.route-order-link,
+.account-group-switch {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.route-order-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route-order-list li {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.route-order-list li + li::before {
+  content: "›" / "";
+  margin-right: 4px;
+  color: var(--muted);
+}
+
+.route-order-list li.off .route-order-name {
+  color: var(--muted);
+}
+
+.route-order-rank {
+  font: 500 11.5px/1 var(--mono);
+  color: var(--muted);
+}
+
+.route-order-name {
+  overflow-wrap: anywhere;
   font-weight: 600;
+}
+
+.route-order-differ,
+.route-order-empty {
+  margin: 0;
+}
+
+.route-order-empty,
+.account-group-line,
+.account-group-none {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.route-order-foot {
+  align-items: flex-start;
+  gap: 8px 14px;
+}
+
+.route-order-loops {
+  flex: 1 1 260px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.route-order-loops summary {
+  width: fit-content;
+  padding-block: 5px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.route-order-loops ul {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route-order-loops li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.route-follower-mode {
+  color: var(--fg);
+}
+
+.route-follower-limit,
+.route-order-loops .sub {
+  color: var(--muted);
+}
+
+.route-order,
+.account-group {
+  margin-block: 0 var(--space-5);
+}
+
+.account-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.account-group-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 16px;
+  margin-bottom: 10px;
+}
+
+.account-group-line {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.account-group-fixed {
+  font: 500 12px/1 var(--mono);
+  color: var(--fg);
+}
+
+.account-group-none {
+  margin: 0 0 var(--space-3);
+}
+
+.route-tag {
+  position: relative;
+  font: 400 11.5px/1.4 var(--mono);
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--border-ui);
+  text-underline-offset: 3px;
+}
+
+.route-tag::after {
+  content: "";
+  position: absolute;
+  inset: -4px -6px;
+}
+
+.route-tag:hover {
   color: var(--fg);
 }
 
@@ -4050,11 +4218,6 @@ h3.with-note {
 
 .at-limit .note {
   flex: none;
-}
-
-.accounts-routing-desc {
-  font-size: 13px;
-  color: var(--muted);
 }
 
 .switch {
@@ -4115,6 +4278,51 @@ h3.with-note {
 }
 
 @media (min-width: 761px) {
+  table.accounts {
+    table-layout: fixed;
+    min-width: 1000px;
+  }
+
+  table.accounts th:nth-child(1) {
+    width: 25%;
+  }
+
+  table.accounts th:nth-child(2) {
+    width: 11%;
+  }
+
+  table.accounts th:nth-child(3) {
+    width: 11%;
+  }
+
+  table.accounts th:nth-child(4) {
+    width: 5.5%;
+  }
+
+  table.accounts th:nth-child(5) {
+    width: 8%;
+  }
+
+  table.accounts th:nth-child(6) {
+    width: 9.5%;
+  }
+
+  table.accounts th:nth-child(7) {
+    width: 5.5%;
+  }
+
+  table.accounts th:nth-child(8) {
+    width: 8.5%;
+  }
+
+  table.accounts th:nth-child(9) {
+    width: 9.5%;
+  }
+
+  table.accounts th:nth-child(10) {
+    width: 6.5%;
+  }
+
   table.accounts th,
   table.accounts td {
     padding: 9px 7px;
@@ -4240,15 +4448,9 @@ table.accounts tbody tr.drag-over > * {
 
 .order-controls {
   display: inline-grid;
-  grid-template-columns: auto auto auto;
+  grid-template-columns: auto auto;
   align-items: center;
   column-gap: 2px;
-}
-
-.order-rank {
-  font: 500 11.5px/1 var(--mono);
-  color: var(--muted);
-  min-width: 18px;
 }
 
 .order-btn {
@@ -4291,8 +4493,9 @@ table.accounts tbody tr.drag-over > * {
 }
 
 @media (max-width: 720px) {
-  .accounts-routing {
-    align-items: flex-start;
+  .account-group-head {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
   }
 
   .reserve-control,
