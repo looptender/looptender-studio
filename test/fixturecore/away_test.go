@@ -2,6 +2,7 @@ package fixturecore
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,7 +11,7 @@ import (
 
 func awayDoc(t *testing.T, c *Core) AwayDoc {
 	t.Helper()
-	raw := valid(t, "awayDoc")(c.Away(ctx))
+	raw := valid(t, "awayDoc")(c.Away(ctx, true))
 	var d AwayDoc
 	if err := json.Unmarshal(raw, &d); err != nil {
 		t.Fatal(err)
@@ -92,7 +93,7 @@ func TestAwayStartRefusals(t *testing.T) {
 		`{"action":"start","level":"routine","scope":["project:example-api"]}`,
 		`{"action":"start","level":"unleashed","scope":["project:example-api"]}`,
 		`{"action":"start","level":"quiet","scope":["project:example-nowhere"]}`,
-		`{"action":"start","level":"quiet","scope":["project:example-api","project:example-api"]}`,
+		`{"action":"start","level":"quiet","scope":["project:example-api","project:example-site"]}`,
 		`{"action":"start","level":"quiet","scope":["project:example-api"],"forMinutes":4400}`,
 		`{"action":"start","level":"quiet","scope":["project:example-api"],"until":"2030-03-01T00:00:00Z"}`,
 	} {
@@ -132,7 +133,7 @@ func TestAwayEndRefusesExtras(t *testing.T) {
 	if err := c.SetAway("away"); err != nil {
 		t.Fatal(err)
 	}
-	for _, body := range []string{`{"action":"end","level":"quiet"}`, `{"action":"end","scope":["project:example-api"]}`, `{"action":"end","forMinutes":60}`, `{"action":"end","until":"2030-03-04T12:00:00Z"}`} {
+	for _, body := range []string{`{"action":"end","level":"quiet"}`, `{"action":"end","scope":["project:example-api"]}`, `{"action":"end","forMinutes":60}`, `{"action":"end","until":"2030-03-04T12:00:00Z"}`, `{"action":"end","digestEvery":"2h"}`} {
 		if _, err := c.PrepareAway(ctx, session, json.RawMessage(body), c.form); err == nil {
 			t.Fatalf("%s was accepted", body)
 		}
@@ -165,6 +166,7 @@ func TestAwayConfirmMustMatchTheReviewedRequest(t *testing.T) {
 		`{"action":"start","level":"quiet","scope":["project:example-site"],"forMinutes":120}`,
 		`{"action":"start","level":"quiet","scope":["project:example-api"],"until":"2030-03-04T12:00:00Z"}`,
 		`{"action":"start","level":"quiet","scope":["project:example-api"]}`,
+		`{"action":"start","level":"quiet","scope":["project:example-api"],"forMinutes":120,"digestEvery":"off"}`,
 	} {
 		c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
 		raw := valid(t, "changeReply")(c.PrepareAway(ctx, session, json.RawMessage(reviewed), c.form))
@@ -180,5 +182,87 @@ func TestAwayConfirmMustMatchTheReviewedRequest(t *testing.T) {
 		if awayDoc(t, c).State.Active {
 			t.Fatalf("%s started away mode", sent)
 		}
+	}
+}
+
+func TestAwayDocWithholdsIdentifiersWithoutTheFlag(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
+	if err := c.SetAway("back"); err != nil {
+		t.Fatal(err)
+	}
+	read := func(identifiers bool) AwayDoc {
+		t.Helper()
+		raw := valid(t, "awayDoc")(c.Away(ctx, identifiers))
+		var d AwayDoc
+		if err := json.Unmarshal(raw, &d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	masked := read(false)
+	if len(masked.State.Scope) != 0 || masked.Summary == nil || len(masked.Summary.Scope) != 0 {
+		t.Fatalf("scope shown without identifiers: state %v, summary %+v", masked.State.Scope, masked.Summary)
+	}
+	if len(masked.Summary.Decisions) == 0 {
+		t.Fatal("the fixture has no decisions to withhold")
+	}
+	for _, d := range masked.Summary.Decisions {
+		if d.File != "withheld" {
+			t.Fatalf("decision file shown without identifiers: %q", d.File)
+		}
+	}
+	if !masked.CanStart || len(masked.Projects) == 0 || masked.DefaultScope == "" {
+		t.Fatalf("a person's session needs the chooser's projects without identifiers: canStart %v, projects %v, default %q", masked.CanStart, masked.Projects, masked.DefaultScope)
+	}
+	shown := read(true)
+	if len(shown.State.Scope) != 1 || len(shown.Summary.Scope) != 1 || shown.Summary.Decisions[0].File == "withheld" {
+		t.Fatalf("identifiers asked for but withheld: %+v", shown)
+	}
+	c.SetPerson(false)
+	if d := read(false); d.CanStart || len(d.Projects) != 0 || d.DefaultScope != "" {
+		t.Fatalf("projects named to a session that may not start, without identifiers: %+v", d)
+	}
+	if d := read(true); len(d.Projects) == 0 {
+		t.Fatal("projects withheld when identifiers were asked for")
+	}
+}
+
+func TestAwayDigestCadence(t *testing.T) {
+	for _, tc := range []struct{ sent, want, line string }{
+		{"", "2h", "every 2 hours"},
+		{`,"digestEvery":"4h"`, "4h", "every 4 hours"},
+		{`,"digestEvery":"1h"`, "1h", "every hour"},
+		{`,"digestEvery":"off"`, "off", "No digests"},
+	} {
+		c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
+		body := json.RawMessage(`{"action":"start","level":"quiet","scope":["project:example-api"]` + tc.sent + `}`)
+		raw := valid(t, "changeReply")(c.PrepareAway(ctx, session, body, c.form))
+		if !strings.Contains(string(raw), tc.line) {
+			t.Fatalf("%s: the review does not say %q: %s", tc.sent, tc.line, raw)
+		}
+		if done := awayStep(t, c, string(body), c.form); done.Result == nil || done.Result.Outcome != "done" {
+			t.Fatalf("%s: %+v", tc.sent, done)
+		}
+		d := awayDoc(t, c)
+		if d.State.Digest == nil || d.State.Digest.Every != tc.want || d.State.Digest.Sent != 0 || len(d.Digests) != 0 {
+			t.Fatalf("%s: digest %+v, digests %+v", tc.sent, d.State.Digest, d.Digests)
+		}
+	}
+	c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
+	if r := awayStep(t, c, `{"action":"start","level":"quiet","scope":["project:example-api"],"digestEvery":"3h"}`, c.form); r.Result == nil || r.Result.Outcome != "refused" {
+		t.Fatalf("a cadence not offered: %+v", r)
+	}
+	if err := c.SetAway("away"); err != nil {
+		t.Fatal(err)
+	}
+	d := awayDoc(t, c)
+	if len(d.Digests) != 2 || d.State.Digest == nil || d.State.Digest.Sent != 2 || !d.State.Digest.LastAt.Equal(d.Digests[1].At) {
+		t.Fatalf("away: digest %+v, digests %+v", d.State.Digest, d.Digests)
+	}
+	if r := awayStep(t, c, `{"action":"start","level":"quiet","scope":["project:example-api"],"digestEvery":"8h"}`, c.form); r.Result == nil || r.Result.Outcome != "done" {
+		t.Fatalf("stay away: %+v", r)
+	}
+	if d := awayDoc(t, c); d.State.Digest.Every != "8h" || d.State.Digest.Sent != 2 || len(d.Digests) != 2 {
+		t.Fatalf("staying away must keep the digests sent: %+v %+v", d.State.Digest, d.Digests)
 	}
 }

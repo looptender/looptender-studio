@@ -7356,6 +7356,8 @@ const awayStudioReachHours = 24;
 
 const awayRememberKey = "looptender.away.choice";
 
+const awayDigestDefault = "2h";
+
 const awayUI = { start: null, summary: null, text: "", reloadOnClose: false };
 
 function awayClock(iso) {
@@ -7463,6 +7465,9 @@ async function openAwayStart() {
   const stored = awayStoredChoice();
   const wanted = (stored && stored.scope) || doc.defaultScope || "";
   if (wanted && [...scope.options].some((o) => o.value === wanted)) scope.value = wanted;
+  const digest = document.getElementById("away-digest");
+  digest.value = awayDigestDefault;
+  if (stored && typeof stored.digest === "string" && [...digest.options].some((o) => o.value === stored.digest)) digest.value = stored.digest;
   if (stored && typeof stored.end === "string") {
     const end = document.getElementById("away-end");
     if ([...end.options].some((o) => o.value === stored.end)) end.value = stored.end;
@@ -7497,7 +7502,8 @@ function awayStartBody() {
   const scope = document.getElementById("away-scope").value;
   if (!level) return { error: "Choose a level." };
   if (!scope) return { error: "Choose what you are away from." };
-  const body = { action: "start", level: level.value, scope: [scope] };
+  const digest = document.getElementById("away-digest").value;
+  const body = { action: "start", level: level.value, scope: [scope], digestEvery: digest };
   if (end === "at") {
     const at = document.getElementById("away-at").value;
     const m = /^(\d{2}):(\d{2})$/.exec(at);
@@ -7509,18 +7515,18 @@ function awayStartBody() {
   } else if (end) {
     body.forMinutes = Number(end);
   }
-  return { body, end, scope };
+  return { body, end, scope, digest };
 }
 
 function submitAwayStart(event) {
   event.preventDefault();
-  const { body, end, scope, error } = awayStartBody();
+  const { body, end, scope, digest, error } = awayStartBody();
   if (error) {
     awayShowStartError(error);
     return;
   }
   if (document.getElementById("away-remember").checked) {
-    localStorage.setItem(awayRememberKey, JSON.stringify({ end: end === "at" ? "" : end, scope }));
+    localStorage.setItem(awayRememberKey, JSON.stringify({ end: end === "at" ? "" : end, scope, digest }));
   } else {
     localStorage.removeItem(awayRememberKey);
   }
@@ -7552,7 +7558,12 @@ function awayLaneTime(l) {
   return l.spawnedAt ? `started ${awayClock(l.spawnedAt)}` : "";
 }
 
-function awaySummaryModel(s, state) {
+function awayDigestRow(d) {
+  const counts = [`${d.needsYou} need you`, `${d.decided} decided`, `${d.failed} failed`, `${d.held} held`];
+  return { main: `Digest ${d.n} · ${awayClock(d.at)}`, meta: counts.join(" · ") };
+}
+
+function awaySummaryModel(s, state, digests) {
   const c = s.counts || {};
   const m = { sections: [] };
   m.title = s.ongoing ? "So far" : s.allClear ? "All clear" : "While you were away";
@@ -7602,6 +7613,9 @@ function awaySummaryModel(s, state) {
       rows: s.sends.map((r) => ({ main: r.loop, meta: r.cap ? `${r.sent} sent while away · ${r.used} of ${r.cap} used` : `${r.sent} sent while away · ${r.used} used` })),
     });
   }
+  if (Array.isArray(digests) && digests.length) {
+    m.sections.push({ id: "away-digests", title: "Digests", rows: [...digests].reverse().map(awayDigestRow) });
+  }
   const has = new Set(m.sections.map((x) => x.id));
   const tile = (label, value, target, cls, note) => ({ label, value: String(value), target: value > 0 && has.has(target) ? target : "", cls, note });
   m.counts = [
@@ -7633,6 +7647,16 @@ function awaySummaryText(m) {
 }
 
 let awayNoteSeq = 0;
+
+function awayAnchorNotes(root) {
+  for (const btn of root.querySelectorAll("button.note[popovertarget]")) {
+    const pop = document.getElementById(btn.getAttribute("popovertarget"));
+    if (!pop) continue;
+    const name = `--${pop.id}`;
+    btn.style.setProperty("anchor-name", name);
+    pop.style.setProperty("position-anchor", name);
+  }
+}
 
 function awayNote(label, text) {
   const btn = el("button", "note");
@@ -7705,7 +7729,7 @@ function awayRenderModel(m) {
   return parts;
 }
 
-function renderAwaySummary(s, state) {
+function renderAwaySummary(s, state, digests) {
   const body = document.getElementById("away-summary-body");
   const title = document.getElementById("away-summary-title");
   if (!s) {
@@ -7716,9 +7740,10 @@ function renderAwaySummary(s, state) {
     return;
   }
   document.getElementById("away-summary-back").hidden = !s.ongoing;
-  const m = awaySummaryModel(s, state);
+  const m = awaySummaryModel(s, state, digests);
   title.textContent = m.title;
   body.replaceChildren(...awayRenderModel(m));
+  awayAnchorNotes(body);
   awayUI.text = awaySummaryText(m);
 }
 
@@ -7728,7 +7753,7 @@ async function openAwaySummary() {
   if (!dialog.open) dialog.showModal();
   try {
     const doc = await awayFetchDoc();
-    renderAwaySummary(doc.summary || null, doc.state || null);
+    renderAwaySummary(doc.summary || null, doc.state || null, doc.digests);
   } catch (err) {
     document.getElementById("away-summary-body").replaceChildren(el("p", "error-line", err.message));
   }
@@ -7800,6 +7825,7 @@ function awayInit() {
   awayUI.summary = document.getElementById("away-summary");
   if (!awayUI.start || !awayUI.summary) return;
   document.getElementById("away-start-form").addEventListener("submit", submitAwayStart);
+  awayAnchorNotes(awayUI.start);
   document.getElementById("away-end").addEventListener("change", awaySyncEnd);
   document.getElementById("away-copy").addEventListener("click", (event) => awayCopy(event.currentTarget));
   awayUI.summary.addEventListener("close", () => {

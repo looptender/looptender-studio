@@ -7085,3 +7085,18 @@ body[data-mode="remote"] #away-start {
   gap: var(--space-1);
   min-width: 0;
 }
+
+.away-dialog .note-pop {
+  inset: auto var(--space-3) var(--space-3) auto;
+  margin: 0;
+  max-width: min(32ch, calc(100vw - 2 * var(--space-3)));
+}
+
+@supports (position-area: block-end) and (anchor-name: --away-note) {
+  .away-dialog .note-pop {
+    inset: auto;
+    margin: 0 var(--space-1);
+    position-area: span-all inline-end;
+    position-try-fallbacks: flip-inline, block-end span-all, block-start span-all;
+  }
+}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender-studio/studio"
 	"github.com/looptender/looptender-studio/test/fixturecore"
@@ -81,5 +82,46 @@ func TestAwayPauseAllOnlyWhenALoopCanPause(t *testing.T) {
 	}
 	if !strings.Contains(body, "No channel took the start notice") {
 		t.Fatal("a start no channel took is not shown")
+	}
+}
+
+func TestAwayNextDigestComesFromTheStateAlone(t *testing.T) {
+	now := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
+	since := now.Add(-3 * time.Hour)
+	for _, tc := range []struct {
+		name string
+		a    studio.AwayState
+		want time.Time
+	}{
+		{"none sent yet", studio.AwayState{Since: now.Add(-time.Hour), Digest: &studio.AwayDigestState{Every: "2h"}}, now.Add(time.Hour)},
+		{"after the last one", studio.AwayState{Since: since, Digest: &studio.AwayDigestState{Every: "2h", Sent: 1, LastAt: since.Add(2 * time.Hour)}}, now.Add(time.Hour)},
+		{"no cadence", studio.AwayState{Since: since}, time.Time{}},
+		{"off", studio.AwayState{Since: since, Digest: &studio.AwayDigestState{Every: "off"}}, time.Time{}},
+		{"an unknown cadence", studio.AwayState{Since: since, Digest: &studio.AwayDigestState{Every: "3h"}}, time.Time{}},
+		{"twelve sent", studio.AwayState{Since: since, Digest: &studio.AwayDigestState{Every: "1h", Sent: 12, LastAt: now.Add(-10 * time.Minute)}}, time.Time{}},
+		{"after the end", studio.AwayState{Since: since, Until: now.Add(30 * time.Minute), Digest: &studio.AwayDigestState{Every: "4h"}}, time.Time{}},
+		{"after the ceiling", studio.AwayState{Since: since, Ceiling: now.Add(30 * time.Minute), Digest: &studio.AwayDigestState{Every: "4h"}}, time.Time{}},
+		{"overdue", studio.AwayState{Since: since, Digest: &studio.AwayDigestState{Every: "1h"}}, time.Time{}},
+	} {
+		if got := studio.AwayNextDigestForTest(&tc.a, now); !got.Equal(tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestAwayIndicatorNamesTheNextDigest(t *testing.T) {
+	core := fixturecore.New(nil)
+	if err := core.SetAway("away"); err != nil {
+		t.Fatal(err)
+	}
+	body := outsideTemplates(get(t, studio.New(core), "/").Body.String())
+	if n := strings.Count(body, "next digest ~"); n < 2 {
+		t.Fatalf("next digest shown %d times, want the indicator and the Overview line", n)
+	}
+	if err := core.SetAway("back"); err != nil {
+		t.Fatal(err)
+	}
+	if body := outsideTemplates(get(t, studio.New(core), "/").Body.String()); strings.Contains(body, "next digest") {
+		t.Fatal("a next digest shown when not away")
 	}
 }

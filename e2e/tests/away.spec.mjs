@@ -62,16 +62,23 @@ for (const scheme of ["light", "dark"]) {
     );
     expect(spill, "nothing runs past a level card's edge").toEqual([]);
     await expect(dialog.locator("#away-scope")).toHaveValue("project:example-api");
+    await expect(dialog.locator("#away-digest")).toHaveValue("2h");
+    await expect(dialog.locator("#away-digest option")).toHaveText(["Off", "Every hour", "Every 2 hours", "Every 4 hours", "Every 8 hours"]);
+    await expect(dialog.locator("#away-digest-note")).toHaveText("Counts only · at most 12");
     await expect(page.locator("#away-start-go")).toBeEnabled();
     await noViolations(page, "#away-start");
     await shoot(page, testInfo, `away-start-${scheme}`);
     await dialog.locator("#away-end").selectOption("120");
     await expect(dialog.locator("#away-end-note")).toBeHidden();
+    await dialog.locator("#away-digest").selectOption("4h");
+    const sent = page.waitForRequest((r) => r.url().endsWith("/away/prepare") && r.method() === "POST");
     await page.locator("#away-start-go").click();
+    expect((await sent).postDataJSON()).toMatchObject({ action: "start", level: "quiet", scope: ["project:example-api"], forMinutes: 120, digestEvery: "4h" });
     const review = page.locator("#review");
     await expect(review).toBeVisible();
     await expect(page.locator("#review-title")).toContainText("Quiet");
     await expect(page.locator("#review-lines")).toContainText("no agent is told");
+    await expect(page.locator("#review-lines")).toContainText("A digest every 4 hours, at most 12, counts only.");
     await page.locator("#review-confirm").click();
     await page.waitForLoadState("load");
     await expect(slot(page, testInfo).locator(".away-indicator")).toBeVisible();
@@ -79,6 +86,7 @@ for (const scheme of ["light", "dark"]) {
     await expect(page.locator("[data-away-line]")).toContainText("Example api");
     await expect(page.locator("[data-away-line]")).not.toHaveAttribute("role", /.+/);
     await expect(page.locator(".away-unnoticed")).toHaveCount(0);
+    await expect(page.locator("[data-away-line]"), "a 4-hour digest falls after a 2-hour absence ends").not.toContainText("next digest");
     await noViolations(page);
     await shoot(page, testInfo, `away-on-${scheme}`);
   });
@@ -238,3 +246,92 @@ test("away: the page does not scroll sideways at 360 px while away or after", as
     expect(overflow, `${state} at 360px`).toBeLessThanOrEqual(0);
   }
 });
+
+for (const scheme of ["light", "dark"]) {
+  test(`away: So far lists the digests sent, newest first, with counts only (${scheme})`, async ({ page, request }, testInfo) => {
+    await open(page, request, scheme, "away");
+    await expect(page.locator("[data-away-line]")).toContainText(/next digest ~\d{2}:\d{2}/);
+    await slot(page, testInfo).locator(".away-indicator").click();
+    const summary = page.locator("#away-summary");
+    await expect(page.locator("#away-summary-title")).toHaveText("So far");
+    await expect(summary.locator("#away-digests-h")).toHaveText("Digests");
+    await expect(summary.locator("#away-digests .away-row-main")).toHaveText([/^Digest 2 · \d{2}:\d{2}$/, /^Digest 1 · \d{2}:\d{2}$/]);
+    await expect(summary.locator("#away-digests .away-row-meta")).toHaveText(["1 need you · 1 decided · 0 failed · 2 held", "1 need you · 1 decided · 0 failed · 1 held"]);
+    await summary.locator("#away-digests").scrollIntoViewIfNeeded();
+    await noViolations(page, "#away-summary");
+    await shoot(page, testInfo, `away-digests-${scheme}`);
+  });
+}
+
+test("away: digests off is sent as off and the review says so", async ({ page, request }, testInfo) => {
+  await open(page, request, "light");
+  await slot(page, testInfo).locator('[data-away-open="start"]').click();
+  await expect(page.locator("#away-start-go")).toBeEnabled();
+  await page.locator("#away-digest").selectOption("off");
+  await page.locator("#away-remember").check();
+  await page.locator("#away-start-go").click();
+  await expect(page.locator("#review-lines")).toContainText("No digests while away.");
+  await page.keyboard.press("Escape");
+  await slot(page, testInfo).locator('[data-away-open="start"]').click();
+  await expect(page.locator("#away-digest")).toHaveValue("off");
+});
+
+async function notePlacement(page, note) {
+  const pop = page.locator(`#${await note.getAttribute("popovertarget")}`);
+  await expect(pop).toBeVisible();
+  return note.evaluate((btn) => {
+    const p = document.getElementById(btn.getAttribute("popovertarget"));
+    const r = p.getBoundingClientRect();
+    const b = btn.getBoundingClientRect();
+    const box = (x) => ({ top: x.top, bottom: x.bottom, left: x.left, right: x.right });
+    const heads = [...btn.closest("dialog").querySelectorAll("h2, h3")].map((h) => ({ text: h.textContent.trim(), ...box(h.getBoundingClientRect()) }));
+    return { pop: box(r), btn: box(b), heads, vw: document.documentElement.clientWidth, vh: window.innerHeight };
+  });
+}
+
+function overlaps(a, b) {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
+for (const width of [390, 360]) {
+  for (const anchored of [true, false]) {
+    test(`away: an open note sits by its button, inside the screen, over no heading, at ${width} px${anchored ? "" : " without anchor positioning"}`, async ({ page, request }, testInfo) => {
+      test.skip(testInfo.project.name !== "phone", "phone widths");
+      if (!anchored) {
+        await page.route("**/assets/studio.css*", async (route) => {
+          const res = await route.fetch();
+          const css = (await res.text()).replace("@supports (position-area: block-end) and (anchor-name: --away-note)", "@supports (not-a-property: none)");
+          await route.fulfill({ response: res, body: css });
+        });
+      }
+      await page.setViewportSize({ width, height: 844 });
+      await open(page, request, "light", "away");
+      await slot(page, testInfo).locator(".away-indicator").click();
+      await expect(page.locator("#away-summary-title")).toHaveText("So far");
+      const supported = await page.evaluate(() => CSS.supports("position-area: block-end") && CSS.supports("anchor-name: --away-note"));
+      expect(supported, "the browser under test supports anchor positioning").toBe(true);
+      const notes = page.locator("#away-summary button.note");
+      expect(await notes.count()).toBeGreaterThan(1);
+      for (let i = 0; i < (await notes.count()); i++) {
+        const note = notes.nth(i);
+        await note.scrollIntoViewIfNeeded();
+        await note.click();
+        const at = await notePlacement(page, note);
+        expect(at.pop.left, "inside the left edge").toBeGreaterThanOrEqual(0);
+        expect(at.pop.right, "inside the right edge").toBeLessThanOrEqual(at.vw);
+        expect(at.pop.top, "inside the top edge").toBeGreaterThanOrEqual(0);
+        expect(at.pop.bottom, "inside the bottom edge").toBeLessThanOrEqual(at.vh);
+        if (anchored) {
+          const dx = Math.max(at.btn.left - at.pop.right, at.pop.left - at.btn.right, 0);
+          const dy = Math.max(at.btn.top - at.pop.bottom, at.pop.top - at.btn.bottom, 0);
+          expect(Math.max(dx, dy), "next to its button").toBeLessThanOrEqual(12);
+          expect(overlaps(at.pop, at.btn), "not over its button").toBe(false);
+          expect(at.heads.filter((h) => overlaps(at.pop, h)).map((h) => h.text), "covers no heading").toEqual([]);
+        }
+        if (i === 0 && anchored && width === 390) await shoot(page, testInfo, "away-note-anchored");
+        await note.click();
+        await expect(page.locator(`#${await note.getAttribute("popovertarget")}`)).toBeHidden();
+      }
+    });
+  }
+}
