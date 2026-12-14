@@ -35,7 +35,7 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 | `POST /fixture/turn-end?key=k-batch` | stand in for a headless loop's running turn ending, so continue ways are offered once the loop is paused |
 | `POST /fixture/reauth-complete?attempt=<id>` | finish a pending Re-auth sign-in successfully |
 | `POST /fixture/reauth-fail?attempt=<id>&reason=<reason>` | fail a pending Re-auth sign-in with that reason |
-| `POST /fixture/away?state=away` | set the person's away state: `none`, `away` (with items that need you), `away-clear`, `back` (just ended, with a summary), `clear` (ended with nothing to report) or `unreadable` |
+| `POST /fixture/away?state=away` | set the person's away state: `none`, `away` (a hold after a refusal needs you; BB push took the start notice), `away-clear` (as `away`, but ending it reports all clear), `away-unnoticed` (as `away`, but no channel took the start notice), `back` (just ended, with a summary), `clear` (ended with nothing to report) or `unreadable` |
 
 Adding a route follows core's rules in the fixture: Studio adds headless routes for subscription Claude Code and Codex accounts only. `claude-d` (`acct-7`) stands for an account the catalog records as metered, so it is left out and counted in `addAccountsOmitted`, and a prepare that names it is refused in words. With identifiers, each account carries the limit label the default order's routes on it already use, and the form pre-fills it. Only Nightly report (`k-batch`), a headless loop without its own list, can take a route of its own; BB loops say why they cannot, and loops that follow the default order show only Pin own list.
 

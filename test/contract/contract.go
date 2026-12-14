@@ -141,6 +141,18 @@ func (s *Schema) check(node map[string]any, value any, path string, problems *[]
 			for i, v := range arr {
 				s.check(arg.(map[string]any), v, fmt.Sprintf("%s[%d]", path, i), problems)
 			}
+		case "maxProperties":
+			if obj, ok := value.(map[string]any); ok && float64(len(obj)) > arg.(float64) {
+				fail("%d properties, more than %v", len(obj), arg)
+			}
+		case "minItems":
+			if arr, ok := value.([]any); ok && float64(len(arr)) < arg.(float64) {
+				fail("%d items, fewer than %v", len(arr), arg)
+			}
+		case "maxItems":
+			if arr, ok := value.([]any); ok && float64(len(arr)) > arg.(float64) {
+				fail("%d items, more than %v", len(arr), arg)
+			}
 		case "enum":
 			if !inEnum(value, arg.([]any)) {
 				fail("%s is not one of %v", describe(value), arg)

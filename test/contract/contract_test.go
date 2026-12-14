@@ -155,6 +155,7 @@ func TestEveryKeywordInTheSchemaIsSupported(t *testing.T) {
 		"$ref": true, "type": true, "required": true, "properties": true,
 		"additionalProperties": true, "items": true, "enum": true, "const": true,
 		"format": true, "minimum": true, "maximum": true, "multipleOf": true, "pattern": true,
+		"maxProperties": true, "minItems": true, "maxItems": true,
 	}
 	var walk func(path string, node map[string]any)
 	walk = func(path string, node map[string]any) {

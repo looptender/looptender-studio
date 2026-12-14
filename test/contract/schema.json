@@ -5758,8 +5758,17 @@
             "ceiling",
             "stop",
             "agent_lowered",
-            "unreadable"
+            "unreadable",
+            "unseen"
           ]
+        },
+        "notice": {
+          "enum": [
+            "accepted",
+            "none_accepted",
+            "no_channel"
+          ],
+          "description": "Whether a push channel accepted the start notice. Acceptance shows the channel took it, not that it reached the person."
         },
         "unreadable": {
           "type": "boolean",
@@ -5851,7 +5860,8 @@
             "ceiling",
             "stop",
             "agent_lowered",
-            "unreadable"
+            "unreadable",
+            "unseen"
           ]
         },
         "ongoing": {
@@ -5928,6 +5938,8 @@
               },
               "kind": {
                 "enum": [
+                  "refused",
+                  "restricted",
                   "stop",
                   "paused",
                   "question",
@@ -6148,24 +6160,20 @@
       },
       "additionalProperties": false
     },
-    "awayActionRequest": {
+    "awayStartRequest": {
       "type": "object",
       "required": [
-        "action"
+        "action",
+        "level",
+        "scope"
       ],
       "properties": {
         "action": {
-          "enum": [
-            "start",
-            "end"
-          ]
+          "const": "start"
         },
         "level": {
           "enum": [
-            "quiet",
-            "routine",
-            "extended",
-            "unleashed"
+            "quiet"
           ]
         },
         "forMinutes": {
@@ -6178,10 +6186,25 @@
         },
         "scope": {
           "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
           "items": {
             "type": "string",
-            "pattern": "^(project|loop):[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$"
+            "pattern": "^project:[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$"
           }
+        }
+      },
+      "additionalProperties": false,
+      "maxProperties": 4
+    },
+    "awayEndRequest": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "const": "end"
         }
       },
       "additionalProperties": false

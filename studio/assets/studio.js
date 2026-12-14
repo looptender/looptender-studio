@@ -7300,6 +7300,8 @@ const awayLevelText = {
 };
 
 const awayHoldText = {
+  refused: "Held after a refusal",
+  restricted: "Held after an account restriction",
   stop: "Stopped",
   paused: "Paused",
   question: "A question waits for you",
@@ -7307,6 +7309,8 @@ const awayHoldText = {
   episode: "Held after repeated turns",
   brief: "A brief waits for review",
 };
+
+const awayHoldFirst = ["refused", "restricted"];
 
 const awayLaneStateText = {
   running: "Running",
@@ -7345,7 +7349,10 @@ const awayEndedText = {
   stop: "a stop",
   agent_lowered: "ended from an agent session",
   unreadable: "its record could not be trusted",
+  unseen: "nobody was told it started",
 };
+
+const awayStudioReachHours = 24;
 
 const awayRememberKey = "looptender.away.choice";
 
@@ -7353,10 +7360,10 @@ const awayUI = { start: null, summary: null, text: "", reloadOnClose: false };
 
 function awayClock(iso) {
   const t = new Date(iso);
-  if (Number.isNaN(t.getTime())) return "";
+  if (!iso || Number.isNaN(t.getTime())) return "";
   const now = new Date();
   const sameDay = t.toDateString() === now.toDateString();
-  const time = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   return sameDay ? time : `${t.toLocaleDateString([], { weekday: "short" })} ${time}`;
 }
 
@@ -7372,7 +7379,8 @@ function awayScopeLabel(scope) {
 }
 
 async function awayFetchDoc() {
-  const res = await fetch(new URL("away", api), {
+  const qs = identifiersWanted() ? "?identifiers=1" : "";
+  const res = await fetch(new URL(`away${qs}`, api), {
     credentials: "same-origin",
     headers: { Accept: "application/json" },
   });
@@ -7408,14 +7416,11 @@ function awayLevelCard(level, checked) {
   input.id = id;
   input.checked = checked;
   input.disabled = !level.available;
-  input.setAttribute("aria-describedby", `${id}-body`);
   const head = el("span", "away-level-head");
   head.append(input, el("span", "away-level-name", meta.name));
-
-  const body = el("span", "away-level-body", meta.body);
-  body.id = `${id}-body`;
-  label.append(head, body);
-  const foot = [level.available ? "" : "Later", level.maxHours ? `At most ${level.maxHours} h` : ""].filter(Boolean).join(" · ");
+  label.append(head, el("span", "away-level-body", meta.body));
+  const hours = level.maxHours ? Math.min(level.maxHours, awayStudioReachHours) : 0;
+  const foot = level.available ? (hours ? `At most ${hours} h` : "") : "Later";
   if (foot) label.append(el("span", "away-level-meta", foot));
   return label;
 }
@@ -7482,6 +7487,7 @@ function awaySyncEnd() {
   const end = document.getElementById("away-end");
   const wrap = document.getElementById("away-at-wrap");
   wrap.hidden = end.value !== "at";
+  document.getElementById("away-end-note").hidden = end.value !== "";
 }
 
 function awayStartBody() {
@@ -7533,32 +7539,6 @@ function submitAwayStart(event) {
   });
 }
 
-function awaySection(id, title, rows) {
-  const section = el("section", "away-section");
-  section.id = id;
-  section.setAttribute("aria-labelledby", `${id}-h`);
-  const h = el("h3", "", title);
-  h.id = `${id}-h`;
-  const list = el("ul", "away-rows");
-  for (const r of rows) list.append(r);
-  section.append(h, list);
-  return section;
-}
-
-function awayRow(main, meta, action, code) {
-  const li = el("li", "away-row-item");
-  const text = el("div", "away-row-text");
-  text.append(el("span", "away-row-main", main));
-  if (meta) {
-    const m = el("span", "away-row-meta", meta);
-    if (code) m.title = `Recorded as ${code}`;
-    text.append(m);
-  }
-  li.append(text);
-  if (action) li.append(action);
-  return li;
-}
-
 function awayWindowText(s) {
   const start = awayClock(s.since);
   const end = s.ongoing ? "now" : awayClock(s.endedAt);
@@ -7567,10 +7547,145 @@ function awayWindowText(s) {
   return parts.filter(Boolean).join(" · ");
 }
 
-function renderAwaySummary(s) {
+function awayLaneTime(l) {
+  if (l.settledAt) return `${l.state === "settled" ? "finished" : "ended"} ${awayClock(l.settledAt)}`;
+  return l.spawnedAt ? `started ${awayClock(l.spawnedAt)}` : "";
+}
+
+function awaySummaryModel(s, state) {
+  const c = s.counts || {};
+  const m = { sections: [] };
+  m.title = s.ongoing ? "So far" : s.allClear ? "All clear" : "While you were away";
+  m.window = awayWindowText(s);
+  if (s.ongoing && state && (state.notice === "none_accepted" || state.notice === "no_channel")) {
+    m.notice = "No channel took the start notice";
+  }
+  const needs = (s.needsYou || [])
+    .map((n, i) => ({ n, i }))
+    .sort((a, b) => {
+      const ra = awayHoldFirst.includes(a.n.kind) ? 0 : 1;
+      const rb = awayHoldFirst.includes(b.n.kind) ? 0 : 1;
+      return ra - rb || a.i - b.i;
+    })
+    .map(({ n }) => ({ main: n.loop, meta: awayHoldText[n.kind] || awayWords(n.kind), code: n.kind, href: `./?loop=${encodeURIComponent(n.key)}`, action: "Open loop" }));
+  if (s.approvals) {
+    needs.push({ main: `${s.approvals} approval${s.approvals === 1 ? "" : "s"} waiting`, meta: "On Overview, under To review", href: "./#h-review", action: "Open To review" });
+  }
+  if (needs.length) m.sections.push({ id: "away-needs", title: "Needs you", rows: needs });
+  if ((s.decisions || []).length) {
+    m.sections.push({ id: "away-decided", title: "Decisions recorded", rows: s.decisions.map((d) => ({ main: d.file, meta: [d.loop, awayClock(d.at), d.by ? `by ${d.by}` : ""].filter(Boolean).join(" · ") })) });
+  }
+  if ((s.failures || []).length) {
+    m.sections.push({
+      id: "away-failed",
+      title: "Failed",
+      rows: s.failures.map((f) => ({ main: `${f.loop} · ${f.kind === "lane" ? "Lane failed" : "Check failed"}`, meta: [awayWords(f.detail), awayClock(f.at)].filter(Boolean).join(" · "), code: f.detail })),
+    });
+  }
+  if ((s.lanes || []).length) {
+    m.sections.push({
+      id: "away-lanes",
+      title: "Lanes",
+      rows: s.lanes.map((l) => {
+        const outcome = l.outcome ? awayOutcomeText[l.outcome] || awayWords(l.outcome).toLowerCase() : "";
+        return { main: `${l.loop} · ${l.id}`, meta: [awayWords(l.state), outcome, awayLaneTime(l)].filter(Boolean).join(" · "), code: [l.state, l.outcome].filter(Boolean).join(", ") };
+      }),
+    });
+  }
+  if ((s.controls || []).length) {
+    m.sections.push({ id: "away-holds", title: "Holds and controls", rows: s.controls.map((h) => ({ main: `${h.loop} · ${awayControlText[h.action] || awayWords(h.action)}`, meta: awayClock(h.at), code: h.action })) });
+  }
+  if ((s.sends || []).length) {
+    m.sections.push({
+      id: "away-sends",
+      title: "Sends",
+      rows: s.sends.map((r) => ({ main: r.loop, meta: r.cap ? `${r.sent} sent while away · ${r.used} of ${r.cap} used` : `${r.sent} sent while away · ${r.used} used` })),
+    });
+  }
+  const has = new Set(m.sections.map((x) => x.id));
+  const tile = (label, value, target, cls, note) => ({ label, value: String(value), target: value > 0 && has.has(target) ? target : "", cls, note });
+  m.counts = [
+    tile("Need you", c.needsYou || 0, "away-needs", (c.needsYou || 0) > 0 ? "attn" : "", "Only loops in this away scope; Overview counts every loop"),
+    tile("Decisions", c.decided || 0, "away-decided", ""),
+    tile("Lanes", c.lanes || 0, "away-lanes", ""),
+    tile("Failed", c.failed || 0, "away-failed", (c.failed || 0) > 0 ? "bad" : ""),
+    tile("Checks", c.checks || 0, "", ""),
+    tile("Sent while away", c.sends || 0, "away-sends", "", "Sends made while away; each loop's use of its cap is under Sends"),
+  ];
+  if (s.allClear && !s.ongoing) m.clear = "✓ Nothing needs you and nothing failed.";
+  if ((s.unread || []).length) m.unread = `Could not read: ${s.unread.join("; ")}`;
+  m.foot = `Built from records only · ${s.id}${s.truncated ? " · longer lists show their newest 50 rows" : ""}`;
+  return m;
+}
+
+function awaySummaryText(m) {
+  const lines = [m.title, m.window];
+  if (m.notice) lines.push(m.notice);
+  for (const t of m.counts) lines.push(`${t.label}: ${t.value}`);
+  if (m.clear) lines.push(m.clear);
+  for (const sec of m.sections) {
+    lines.push("", sec.title);
+    for (const r of sec.rows) lines.push(r.meta ? `${r.main} — ${r.meta}` : r.main);
+  }
+  if (m.unread) lines.push("", m.unread);
+  lines.push("", m.foot);
+  return lines.join("\n");
+}
+
+function awayRenderModel(m) {
+  const parts = [el("p", "away-window", m.window)];
+  if (m.notice) parts.push(el("p", "away-notice", m.notice));
+  const counts = el("ul", "away-counts");
+  for (const t of m.counts) {
+    const li = el("li", `away-count ${t.cls}`.trim());
+    const box = t.target ? el("a") : el("span", "away-count-static");
+    if (t.target) box.href = `#${t.target}`;
+    if (t.note) box.title = t.note;
+    box.append(el("span", "away-count-value", t.value), el("span", "away-count-label", t.label));
+    li.append(box);
+    counts.append(li);
+  }
+  parts.push(counts);
+  if (m.clear) {
+    const clear = el("p", "away-clear");
+    clear.append(el("span", "away-check", m.clear.slice(0, 1)), document.createTextNode(m.clear.slice(1)));
+    parts.push(clear);
+  }
+  for (const sec of m.sections) {
+    const section = el("section", "away-section");
+    section.id = sec.id;
+    section.setAttribute("aria-labelledby", `${sec.id}-h`);
+    const h = el("h3", "", sec.title);
+    h.id = `${sec.id}-h`;
+    const list = el("ul", "away-rows");
+    for (const r of sec.rows) {
+      const li = el("li", "away-row-item");
+      const text = el("div", "away-row-text");
+      text.append(el("span", "away-row-main", r.main));
+      if (r.meta) {
+        const meta = el("span", "away-row-meta", r.meta);
+        if (r.code) meta.title = `Recorded as ${r.code}`;
+        text.append(meta);
+      }
+      li.append(text);
+      if (r.href) {
+        const a = el("a", "btn small", r.action);
+        a.href = r.href;
+        li.append(a);
+      }
+      list.append(li);
+    }
+    section.append(h, list);
+    parts.push(section);
+  }
+  if (m.unread) parts.push(el("p", "away-unread", m.unread));
+  parts.push(el("p", "away-foot", m.foot));
+  return parts;
+}
+
+function renderAwaySummary(s, state) {
   const body = document.getElementById("away-summary-body");
   const title = document.getElementById("away-summary-title");
-  const lines = [];
   if (!s) {
     title.textContent = "Away mode";
     document.getElementById("away-summary-back").hidden = true;
@@ -7578,115 +7693,11 @@ function renderAwaySummary(s) {
     awayUI.text = "";
     return;
   }
-  const c = s.counts || {};
   document.getElementById("away-summary-back").hidden = !s.ongoing;
-  title.textContent = s.ongoing ? "So far" : s.allClear ? "All clear" : "While you were away";
-  lines.push(`${title.textContent} · ${s.id}`, awayWindowText(s));
-  const sub = el("p", "away-window", awayWindowText(s));
-  const counts = el("ul", "away-counts");
-  const sendText = c.sendsCap ? `${c.sends} of ${c.sendsCap}` : String(c.sends || 0);
-  const tiles = [
-    ["Need you", c.needsYou || 0, "away-needs", (c.needsYou || 0) > 0 ? "attn" : ""],
-    ["Decided", c.decided || 0, "away-decided", ""],
-    ["Lanes", c.lanes || 0, "away-lanes", ""],
-    ["Failed", c.failed || 0, "away-failed", (c.failed || 0) > 0 ? "bad" : ""],
-    ["Checks", c.checks || 0, "away-holds", ""],
-    ["Sends", sendText, "away-sends", ""],
-  ];
-  for (const [label, value, target, cls] of tiles) {
-    const li = el("li", `away-count ${cls}`.trim());
-    const a = el("a");
-    a.href = `#${target}`;
-    a.append(el("span", "away-count-value", value), el("span", "away-count-label", label));
-    li.append(a);
-    counts.append(li);
-    lines.push(`${label}: ${value}`);
-  }
-  const parts = [sub, counts];
-  if (s.allClear && !s.ongoing) {
-    const clear = el("p", "away-clear");
-    clear.append(el("span", "away-check", "✓"), document.createTextNode(" Nothing needs you and nothing failed."));
-    parts.push(clear);
-  }
-  const needRows = (s.needsYou || []).map((n) => {
-    const a = el("a", "btn small", "Review…");
-    a.href = `./?loop=${encodeURIComponent(n.key)}`;
-    lines.push(`Needs you: ${n.loop} — ${awayHoldText[n.kind] || n.kind}`);
-    return awayRow(n.loop, awayHoldText[n.kind] || n.kind, a);
-  });
-  if (s.approvals) {
-    const a = el("a", "btn small", "Review…");
-    a.href = "./#h-review";
-    needRows.push(awayRow(`${s.approvals} approval${s.approvals === 1 ? "" : "s"} waiting`, "On Overview, under To review", a));
-    lines.push(`Needs you: ${s.approvals} approvals waiting`);
-  }
-  if (needRows.length) parts.push(awaySection("away-needs", "Needs you", needRows));
-  if ((s.decisions || []).length) {
-    parts.push(
-      awaySection(
-        "away-decided",
-        "Decided for you",
-        s.decisions.map((d) => {
-          lines.push(`Decided: ${d.loop} ${d.file}`);
-          return awayRow(d.file, `${d.loop} · ${awayClock(d.at)} · by ${d.by}`);
-        }),
-      ),
-    );
-  }
-  if ((s.failures || []).length) {
-    parts.push(
-      awaySection(
-        "away-failed",
-        "Failed",
-        s.failures.map((f) => {
-          const what = f.kind === "lane" ? "Lane failed" : "Check failed";
-          const why = awayWords(f.detail);
-          lines.push(`Failed: ${f.loop} ${what} ${why}`.trim());
-          return awayRow(`${f.loop} · ${what}`, [why, awayClock(f.at)].filter(Boolean).join(" · "), null, f.detail);
-        }),
-      ),
-    );
-  }
-  if ((s.lanes || []).length) {
-    parts.push(
-      awaySection(
-        "away-lanes",
-        "Lanes",
-        s.lanes.map((l) => {
-          const codes = [l.state, l.outcome].filter(Boolean).join(", ");
-          const outcome = l.outcome ? awayOutcomeText[l.outcome] || awayWords(l.outcome).toLowerCase() : "";
-          return awayRow(`${l.loop} · ${l.id}`, [awayWords(l.state), outcome, awayClock(l.spawnedAt)].filter(Boolean).join(" · "), null, codes);
-        }),
-      ),
-    );
-  }
-  if ((s.controls || []).length) {
-    parts.push(
-      awaySection(
-        "away-holds",
-        "Holds and controls",
-        s.controls.map((h) => awayRow(`${h.loop} · ${awayControlText[h.action] || awayWords(h.action)}`, awayClock(h.at), null, h.action)),
-      ),
-    );
-  }
-  if ((s.sends || []).length) {
-    parts.push(
-      awaySection(
-        "away-sends",
-        "Sends",
-        s.sends.map((r) => awayRow(r.loop, r.cap ? `${r.sent} sent · ${r.used} of ${r.cap} used` : `${r.sent} sent · ${r.used} used`)),
-      ),
-    );
-  }
-  if ((s.unread || []).length) {
-    parts.push(el("p", "away-unread", `Could not read: ${s.unread.join("; ")}`));
-  }
-  const foot = el("p", "away-foot", `Built from records only · ${s.id}`);
-  if (s.truncated) foot.textContent += " · longer lists show their newest 50 rows";
-  parts.push(foot);
-  lines.push("Built from records only; no transcript was read.");
-  body.replaceChildren(...parts);
-  awayUI.text = lines.join("\n");
+  const m = awaySummaryModel(s, state);
+  title.textContent = m.title;
+  body.replaceChildren(...awayRenderModel(m));
+  awayUI.text = awaySummaryText(m);
 }
 
 async function openAwaySummary() {
@@ -7695,11 +7706,20 @@ async function openAwaySummary() {
   if (!dialog.open) dialog.showModal();
   try {
     const doc = await awayFetchDoc();
-    renderAwaySummary(doc.summary || null);
+    renderAwaySummary(doc.summary || null, doc.state || null);
   } catch (err) {
     document.getElementById("away-summary-body").replaceChildren(el("p", "error-line", err.message));
   }
   document.getElementById("away-summary-title").focus();
+}
+
+function awayShowEnded() {
+  const idle = document.getElementById("away-idle-control");
+  for (const slot of document.querySelectorAll("[data-away-slot]")) {
+    if (idle) slot.replaceChildren(idle.content.cloneNode(true));
+    else slot.replaceChildren();
+  }
+  for (const line of document.querySelectorAll("[data-away-line]")) line.remove();
 }
 
 async function awayBack(button) {
@@ -7711,6 +7731,7 @@ async function awayBack(button) {
     const preview = prep && prep.preview;
     if (!preview && prep && prep.result && prep.result.outcome === "unchanged") {
       awayUI.reloadOnClose = true;
+      awayShowEnded();
       await openAwaySummary();
       return;
     }
@@ -7721,6 +7742,7 @@ async function awayBack(button) {
       throw new Error((result && result.text) || "Away mode could not be ended.");
     }
     awayUI.reloadOnClose = true;
+    awayShowEnded();
     await openAwaySummary();
   } catch (err) {
     if (button) button.disabled = false;

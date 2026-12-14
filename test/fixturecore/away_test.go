@@ -125,3 +125,59 @@ func TestAwayStartRefusals(t *testing.T) {
 		t.Fatalf("ended by = %q", d.State.EndedBy)
 	}
 }
+
+func TestAwayEndRefusesExtras(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
+	if err := c.SetAway("away"); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{`{"action":"end","level":"quiet"}`, `{"action":"end","scope":["project:example-api"]}`, `{"action":"end","forMinutes":60}`, `{"action":"end","until":"2030-03-04T12:00:00Z"}`} {
+		if _, err := c.PrepareAway(ctx, session, json.RawMessage(body), c.form); err == nil {
+			t.Fatalf("%s was accepted", body)
+		}
+	}
+}
+
+func TestAwayConfirmChecksThePersonAgain(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
+	body := json.RawMessage(`{"action":"start","level":"quiet","scope":["project:example-api"],"forMinutes":120}`)
+	raw := valid(t, "changeReply")(c.PrepareAway(ctx, session, body, c.form))
+	var prep studio.ChangeReply
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("prepare = %s %v", raw, err)
+	}
+	c.SetPerson(false)
+	raw = valid(t, "changeReply")(c.ConfirmAway(ctx, session, body, prep.Preview.Form))
+	var done studio.ChangeReply
+	if err := json.Unmarshal(raw, &done); err != nil || done.Result == nil || done.Result.Outcome != "refused" {
+		t.Fatalf("confirm from a session that stopped being a person's = %s", raw)
+	}
+	if awayDoc(t, c).State.Active {
+		t.Fatal("away mode started without a person at confirm time")
+	}
+}
+
+func TestAwayConfirmMustMatchTheReviewedRequest(t *testing.T) {
+	reviewed := `{"action":"start","level":"quiet","scope":["project:example-api"],"forMinutes":120}`
+	for _, sent := range []string{
+		`{"action":"start","level":"quiet","scope":["project:example-api"],"forMinutes":60}`,
+		`{"action":"start","level":"quiet","scope":["project:example-site"],"forMinutes":120}`,
+		`{"action":"start","level":"quiet","scope":["project:example-api"],"until":"2030-03-04T12:00:00Z"}`,
+		`{"action":"start","level":"quiet","scope":["project:example-api"]}`,
+	} {
+		c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
+		raw := valid(t, "changeReply")(c.PrepareAway(ctx, session, json.RawMessage(reviewed), c.form))
+		var prep studio.ChangeReply
+		if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil {
+			t.Fatalf("prepare = %s %v", raw, err)
+		}
+		raw = valid(t, "changeReply")(c.ConfirmAway(ctx, session, json.RawMessage(sent), prep.Preview.Form))
+		var done studio.ChangeReply
+		if err := json.Unmarshal(raw, &done); err != nil || done.Result == nil || done.Result.Outcome != "review_again" {
+			t.Fatalf("%s confirmed against a different review: %s", sent, raw)
+		}
+		if awayDoc(t, c).State.Active {
+			t.Fatalf("%s started away mode", sent)
+		}
+	}
+}

@@ -15,6 +15,7 @@ type AwayState struct {
 	Ceiling    time.Time `json:"ceiling,omitzero"`
 	EndedAt    time.Time `json:"endedAt,omitzero"`
 	EndedBy    string    `json:"endedBy,omitempty"`
+	Notice     string    `json:"notice,omitempty"`
 	Unreadable bool      `json:"unreadable,omitempty"`
 }
 
@@ -29,6 +30,7 @@ type AwayView struct {
 	EndISO     string
 	Latest     string
 	Unreadable bool
+	Unnoticed  bool
 }
 
 var awayLevelNames = map[string]string{"quiet": "Quiet", "routine": "Routine", "extended": "Extended", "unleashed": "Unleashed"}
@@ -66,7 +68,7 @@ func awayClock(t, now time.Time) string {
 
 func buildAwayView(a *AwayState, now time.Time) *AwayView {
 	if a == nil {
-		return &AwayView{}
+		return nil
 	}
 	if a.Unreadable {
 		return &AwayView{Unreadable: true}
@@ -74,7 +76,7 @@ func buildAwayView(a *AwayState, now time.Time) *AwayView {
 	if !a.Active {
 		return &AwayView{Latest: a.ID}
 	}
-	v := &AwayView{Active: true, ID: a.ID, Level: awayLevelName(a.Level), Scope: awayScopeText(a.Scope), Since: awayClock(a.Since, now), SinceISO: a.Since.UTC().Format(time.RFC3339)}
+	v := &AwayView{Active: true, ID: a.ID, Level: awayLevelName(a.Level), Scope: awayScopeText(a.Scope), Since: awayClock(a.Since, now), SinceISO: a.Since.UTC().Format(time.RFC3339), Unnoticed: a.Notice == "none_accepted" || a.Notice == "no_channel"}
 	switch {
 	case !a.Until.IsZero():
 		v.End, v.EndISO = "until "+awayClock(a.Until, now), a.Until.UTC().Format(time.RFC3339)

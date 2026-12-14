@@ -48,7 +48,11 @@ for (const scheme of ["light", "dark"]) {
     for (const later of ["routine", "extended", "unleashed"]) {
       await expect(dialog.locator(`input[value="${later}"]`)).toBeDisabled();
     }
-    await expect(dialog.locator(".away-level.is-later .away-level-meta")).toHaveText(["Later · At most 72 h", "Later · At most 24 h", "Later · At most 8 h"]);
+    await expect(dialog.locator(".away-level.is-later .away-level-meta")).toHaveText(["Later", "Later", "Later"]);
+    await expect(dialog.locator(".away-level:not(.is-later) .away-level-meta")).toHaveText("At most 24 h");
+    await expect(dialog.locator("#away-end-note")).toHaveText("Ends after 24\u00a0h");
+    await expect(dialog.locator("#away-end-note")).toBeVisible();
+    await expect(dialog.locator('input[name="level"][aria-describedby]')).toHaveCount(0);
     const spill = await dialog.locator(".away-level").evaluateAll((cards) =>
       cards.flatMap((card) => {
         const box = card.getBoundingClientRect();
@@ -62,6 +66,7 @@ for (const scheme of ["light", "dark"]) {
     await noViolations(page, "#away-start");
     await shoot(page, testInfo, `away-start-${scheme}`);
     await dialog.locator("#away-end").selectOption("120");
+    await expect(dialog.locator("#away-end-note")).toBeHidden();
     await page.locator("#away-start-go").click();
     const review = page.locator("#review");
     await expect(review).toBeVisible();
@@ -72,6 +77,8 @@ for (const scheme of ["light", "dark"]) {
     await expect(slot(page, testInfo).locator(".away-indicator")).toBeVisible();
     await expect(page.locator("[data-away-line]")).toContainText("Quiet");
     await expect(page.locator("[data-away-line]")).toContainText("Example api");
+    await expect(page.locator("[data-away-line]")).not.toHaveAttribute("role", /.+/);
+    await expect(page.locator(".away-unnoticed")).toHaveCount(0);
     await noViolations(page);
     await shoot(page, testInfo, `away-on-${scheme}`);
   });
@@ -83,9 +90,27 @@ for (const scheme of ["light", "dark"]) {
     await expect(summary).toBeVisible();
     await expect(page.locator("#away-summary-title")).toHaveText("While you were away");
     await expect(page.locator("#away-summary-title")).toBeFocused();
-    await expect(summary.locator(".away-count-label")).toHaveText(["Need you", "Decided", "Lanes", "Failed", "Checks", "Sends"]);
+    await expect(page.locator("#away-summary-body")).not.toHaveAttribute("aria-live", /.+/);
+    await expect(slot(page, testInfo).locator(".away-indicator")).toHaveCount(0);
+    await expect(slot(page, testInfo).locator('[data-away-open="start"]')).toHaveCount(1);
+    await expect(page.locator("[data-away-line]")).toHaveCount(0);
+    await expect(summary.locator(".away-count-label")).toHaveText(["Need you", "Decisions", "Lanes", "Failed", "Checks", "Sent while away"]);
     await expect(summary.locator(".away-count.attn .away-count-value")).toHaveText("2");
+    await expect(summary.locator(".away-count").filter({ hasText: "Need you" }).locator("a")).toHaveAttribute("title", /Only loops in this away scope/);
+    await expect(summary.locator(".away-count").filter({ hasText: "Checks" }).locator("a")).toHaveCount(0);
+    await expect(summary.locator(".away-count").filter({ hasText: "Sent while away" }).locator(".away-count-value")).toHaveText("9");
+    for (const href of await summary.locator(".away-count a").evaluateAll((as) => as.map((a) => a.getAttribute("href")))) {
+      await expect(summary.locator(href)).toHaveCount(1);
+    }
+    await expect(summary.locator("#away-decided-h")).toHaveText("Decisions recorded");
     await expect(summary.locator("#away-needs .away-row-main")).toHaveText(["example-api", "1 approval waiting"]);
+    await expect(summary.locator("#away-needs a")).toHaveText(["Open loop", "Open To review"]);
+    await expect(summary.locator("#away-sends .away-row-meta")).toHaveText(["9 sent while away · 47 of 120 used"]);
+    await expect(summary.locator("#away-lanes .away-row-meta")).toHaveText([/^Ended without a handoff · ended \d{2}:\d{2}$/, /^Finished · complete · finished \d{2}:\d{2}$/]);
+    for (const meta of await summary.locator(".away-row-meta").allTextContents()) {
+      expect(meta, "no 12-hour clock").not.toMatch(/\b(AM|PM|am|pm)\b/);
+    }
+    await expect(page.locator(".away-window")).toHaveText(/\d{2}:\d{2} → \d{2}:\d{2}/);
     await expect(summary.locator("#away-failed")).toContainText("Ended without a handoff");
     await expect(summary.locator("#away-failed")).not.toContainText("no_handoff");
     await expect(summary.locator("#away-lanes")).not.toContainText("no_handoff");
@@ -94,6 +119,7 @@ for (const scheme of ["light", "dark"]) {
     await expect(summary.locator("#away-failed .away-row-meta").first()).toHaveAttribute("title", "Recorded as no_handoff");
     await expect(summary.locator(".away-foot")).toContainText("Built from records only");
     await expect(page.locator("#away-summary-back")).toBeHidden();
+    await expect(summary.locator(".away-actions")).toBeInViewport();
     await noViolations(page, "#away-summary");
     await shoot(page, testInfo, `away-back-${scheme}`);
   });
@@ -118,6 +144,11 @@ test("away: so far while away offers I'm back, and Pause all opens its review", 
   await slot(page, testInfo).locator(".away-indicator").click();
   await expect(page.locator("#away-summary-title")).toHaveText("So far");
   await expect(page.locator("#away-summary-back")).toBeVisible();
+  await expect(page.locator(".away-notice")).toHaveCount(0);
+  await expect(page.locator("#away-needs .away-row-meta").first()).toHaveText("Held after a refusal");
+  await expect(page.locator("#away-needs .away-row-meta").first()).toHaveAttribute("title", "Recorded as refused");
+  await expect(page.locator("#away-lanes .away-row-meta")).toHaveText([/^Running · started \d{2}:\d{2}$/]);
+  await expect(page.locator("[data-away-pause-all]")).toBeInViewport();
   await page.locator("[data-away-pause-all]").click();
   await expect(page.locator("#review")).toBeVisible();
   await expect(page.locator("#review-title")).toContainText("all loops");
@@ -129,4 +160,50 @@ test("away: a session that is not a person's cannot start it", async ({ page, re
   await slot(page, testInfo).locator('[data-away-open="start"]').click();
   await expect(page.locator("#away-start-error")).toContainText("your own Studio session");
   await expect(page.locator("#away-start-go")).toBeDisabled();
+});
+
+test("away: a start no channel took says so on the line and in the summary", async ({ page, request }, testInfo) => {
+  await open(page, request, "light", "away-unnoticed");
+  await expect(page.locator("[data-away-line] .away-unnoticed")).toHaveText("No channel took the start notice");
+  await slot(page, testInfo).locator(".away-indicator").click();
+  await expect(page.locator("#away-summary .away-notice")).toHaveText("No channel took the start notice");
+});
+
+test("away: Copy as text copies exactly what the summary shows", async ({ page, request }, testInfo) => {
+  test.skip(testInfo.project.name === "phone", "Last away is in the sidebar");
+  await open(page, request, "light", "back");
+  await page.evaluate(() => {
+    window.__copied = null;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t) => (window.__copied = t) } });
+  });
+  await slot(page, testInfo).locator('[data-away-open="summary"]').click();
+  const summary = page.locator("#away-summary");
+  await expect(summary.locator("#away-needs")).toBeVisible();
+  await page.locator("#away-copy").click();
+  await expect.poll(() => page.evaluate(() => window.__copied)).not.toBeNull();
+  const copied = (await page.evaluate(() => window.__copied)).split("\n").filter((l) => l !== "");
+  const shown = await summary.evaluate((dialog) => {
+    const t = (n) => n.textContent.trim();
+    const lines = [t(dialog.querySelector("#away-summary-title"))];
+    const body = dialog.querySelector("#away-summary-body");
+    for (const node of body.children) {
+      if (node.matches(".away-counts")) {
+        for (const c of node.querySelectorAll(".away-count")) lines.push(`${t(c.querySelector(".away-count-label"))}: ${t(c.querySelector(".away-count-value"))}`);
+      } else if (node.matches("section")) {
+        lines.push(t(node.querySelector("h3")));
+        for (const row of node.querySelectorAll(".away-row-item")) {
+          const main = t(row.querySelector(".away-row-main"));
+          const meta = row.querySelector(".away-row-meta");
+          lines.push(meta ? `${main} — ${t(meta)}` : main);
+        }
+      } else {
+        lines.push(t(node));
+      }
+    }
+    return lines;
+  });
+  expect(copied).toEqual(shown);
+  for (const section of ["Needs you", "Decisions recorded", "Failed", "Lanes", "Holds and controls", "Sends"]) {
+    expect(copied).toContain(section);
+  }
 });
