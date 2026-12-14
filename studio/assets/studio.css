@@ -30,7 +30,7 @@ body {
   position: absolute;
   top: var(--space-2);
   left: var(--space-2);
-  z-index: 10;
+  z-index: 11;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-ui);
   border-radius: var(--radius-control);
@@ -2608,6 +2608,10 @@ dialog h2 {
   body {
     display: block;
     padding-bottom: 72px;
+  }
+
+  html {
+    scroll-padding-block: 72px calc(76px + env(safe-area-inset-bottom));
   }
 
   .phone-top {

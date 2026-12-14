@@ -1347,8 +1347,19 @@ for (const scheme of ["light", "dark"]) {
     await expect(page.locator("#review")).toBeHidden();
     await expect(page.locator("table.accounts tbody tr").nth(0)).toHaveAttribute("data-account", "claude-a");
 
-    await page.locator('tr[data-account="claude-c"] .drag-handle').dragTo(page.locator('tr[data-account="codex-a"]'));
+    const drags = await page.evaluateHandle(() => {
+      const seen = [];
+      for (const type of ["dragstart", "dragend"]) document.addEventListener(type, () => seen.push(type), true);
+      return seen;
+    });
+    const toTop = (account) => page.locator(`tr[data-account="${account}"]`).evaluate((row) => row.scrollIntoView({ block: "start" }));
+    await toTop("claude-c");
+    await page
+      .locator('tr[data-account="claude-c"] .drag-handle')
+      .dragTo(page.locator('tr[data-account="codex-a"]'), { targetPosition: { x: 30, y: 8 } });
+    expect(await drags.jsonValue()).toEqual(["dragstart", "dragend"]);
     await expect(page.locator("#review")).toBeHidden();
+    await toTop("claude-a");
     await page.locator('tr[data-account="claude-c"] .drag-handle').dragTo(page.locator('tr[data-account="claude-a"]'));
     await expect(page.locator("#review")).toBeVisible();
     await page.locator("#review-confirm").click();
@@ -3895,6 +3906,55 @@ test("moving an account changes places only with its own provider's accounts", a
   expect((await prepared).postDataJSON().ids).toEqual(["acct-1", "acct-6", "acct-3", "acct-5", "acct-2", "acct-7", "acct-4"]);
   await expect(page.locator('tr[data-account="claude-b"] [data-autosave-state="order"]')).toHaveText("Saved");
   await expect(page.locator('tr[data-account="codex-a"] .order-btn')).toHaveCount(0);
+});
+
+for (const path of ["", "work", "accounts", "routes", "memory", "skills", "schedules", "settings"]) {
+  test(`on a phone the fixed bars never cover the focused control on ${path || "overview"}`, async ({ page, request }, testInfo) => {
+    test.skip(testInfo.project.name !== "phone", "only the phone layout has fixed bars");
+    test.slow();
+    await open(page, request, path);
+    const covered = async () =>
+      page.evaluate(() => {
+        const control = document.activeElement;
+        if (!control || control === document.body || control.closest(".phone-top, .side")) return "";
+        const box = control.getBoundingClientRect();
+        if (control.matches(".skip")) {
+          const shown = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return shown === control ? "" : "Skip to content";
+        }
+        const top = document.querySelector(".phone-top").getBoundingClientRect().bottom;
+        const bottom = document.querySelector(".side").getBoundingClientRect().top;
+        if (box.height > bottom - top || (box.top >= top && box.bottom <= bottom)) return "";
+        return (control.getAttribute("aria-label") || control.textContent).trim().slice(0, 60);
+      });
+    const found = [];
+    for (const key of ["Tab", "Shift+Tab"]) {
+      for (let i = 0; i < 90; i++) {
+        await page.keyboard.press(key);
+        const name = await covered();
+        if (name) found.push(`${key}: ${name}`);
+      }
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    }
+    expect(found).toEqual([]);
+  });
+}
+
+test("a control half under the phone's top bar moves clear of it when it takes focus", async ({ page, request }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "only the phone layout has fixed bars");
+  await open(page, request, "accounts");
+  const followers = page.locator("[data-route-order-loops]");
+  const bar = page.locator(".phone-top");
+  await page.locator("[data-route-order-edit]").focus();
+  await followers.evaluate((e) => {
+    const barBottom = document.querySelector(".phone-top").getBoundingClientRect().bottom;
+    window.scrollBy(0, e.getBoundingClientRect().top - barBottom + 12);
+  });
+  expect((await followers.boundingBox()).y).toBeLessThan((await bar.boundingBox()).height);
+  await page.keyboard.press("Tab");
+  await expect(followers).toBeFocused();
+  const top = await bar.boundingBox();
+  expect((await followers.boundingBox()).y).toBeGreaterThanOrEqual(top.y + top.height);
 });
 
 test("an empty default route order is one state, and loops say they wait", async ({ page, request }, testInfo) => {
