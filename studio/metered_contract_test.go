@@ -21,7 +21,7 @@ func TestMeteredSpendKeepsAnUnreadableAmountApartFromZero(t *testing.T) {
 		read    bool
 	}{
 		"unreadable": {`{"utcDay":"2026-12-14","dailyCeilingUsd":10,"spendUnreadable":true,"routes":[{"position":0,"dailyCeilingUsd":5,"holdCode":"spend_unknown"}]}`, false},
-		"at least":   {`{"utcDay":"2026-12-14","dailyCeilingUsd":10,"estimatedSpentUsd":0,"turnsUnknown":1,"turnsRunning":1,"turnsPriceGuessed":2,"routes":[{"position":0,"dailyCeilingUsd":5,"estimatedSpentUsd":0,"turnsUnknown":1,"turnsRunning":1,"holdCode":"spend_unknown"}],"turnsToAnswer":[{"id":"turn-000000000001","at":"2026-12-14T09:00:00Z","spendUnknown":true},{"at":"2026-12-14T10:00:00Z","running":true}]}`, true},
+		"at least":   {`{"utcDay":"2026-12-14","dailyCeilingUsd":10,"estimatedSpentUsd":0,"turnsUnknown":1,"turnsRunning":1,"turnsPriceGuessed":2,"turnsPriceNotReported":3,"turnsVersionNotChecked":4,"turnsTotalNotConfirmed":5,"routes":[{"position":0,"dailyCeilingUsd":5,"estimatedSpentUsd":0,"turnsUnknown":1,"turnsRunning":1,"holdCode":"spend_unknown"}],"turnsToAnswer":[{"id":"turn-000000000001","at":"2026-12-14T09:00:00Z","spendUnknown":true},{"at":"2026-12-14T10:00:00Z","running":true},{"id":"turn-000000000002","at":"2028-01-18T12:00:00Z","datedAheadOfClock":true,"estimatedCostUsd":0.42,"priceBasis":"guessed","costCounted":"full_version_not_checked"}]}`, true},
 	} {
 		if err := schema.Validate("loop", []byte(loop(c.metered))); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -33,8 +33,13 @@ func TestMeteredSpendKeepsAnUnreadableAmountApartFromZero(t *testing.T) {
 		if (l.Metered.EstimatedSpentUSD != nil) != c.read || (l.Metered.Routes[0].EstimatedSpentUSD != nil) != c.read {
 			t.Errorf("%s: %+v", name, l.Metered)
 		}
-		if (l.Metered.TurnsPriceGuessed == 2) != c.read {
-			t.Errorf("%s: turns priced by guess: %+v", name, l.Metered)
+		if got, want := [4]int{l.Metered.TurnsPriceGuessed, l.Metered.TurnsPriceNotReported, l.Metered.TurnsVersionNotChecked, l.Metered.TurnsTotalNotConfirmed}, [4]int{2, 3, 4, 5}; (got == want) != c.read {
+			t.Errorf("%s: marked turns: %+v", name, l.Metered)
+		}
+		if c.read {
+			if turn := l.Metered.TurnsToAnswer[2]; turn.PriceBasis != "guessed" || turn.CostCounted != "full_version_not_checked" {
+				t.Errorf("%s: the turn's marks: %+v", name, turn)
+			}
 		}
 		again, err := json.Marshal(l.Metered)
 		if err != nil || strings.Contains(string(again), "estimatedSpentUsd") != c.read {
