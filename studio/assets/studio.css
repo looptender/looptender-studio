@@ -7027,6 +7027,32 @@ table.accounts tbody tr:hover .ghost-refresh,
   font: 400 14px/1.4 var(--sans);
 }
 
+.away-digest-rule {
+  margin: 0 0 var(--space-3);
+  font: 400 12px/1.45 var(--sans);
+  color: var(--muted);
+}
+
+.away-missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: 0 0 var(--space-4);
+  font: 400 14px/1.4 var(--sans);
+}
+
+.away-missing p {
+  margin: 0;
+}
+
+.away-section-hint {
+  display: inline-block;
+  margin: 0 0 var(--space-2);
+  font: 400 12px/1.4 var(--sans);
+  color: var(--accent-ink);
+}
+
 .away-waits {
   display: flex;
   align-items: center;
@@ -7283,4 +7309,19 @@ body[data-mode="remote"] #away-start {
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
+}
+
+.away-dialog .note-pop {
+  inset: auto var(--space-3) var(--space-3) auto;
+  margin: 0;
+  max-width: min(32ch, calc(100vw - 2 * var(--space-3)));
+}
+
+@supports (position-area: block-end) and (anchor-name: --away-note) {
+  .away-dialog .note-pop {
+    inset: auto;
+    margin: 0 var(--space-1);
+    position-area: span-all inline-end;
+    position-try-fallbacks: flip-inline, block-end span-all, block-start span-all;
+  }
 }
