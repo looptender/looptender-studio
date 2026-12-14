@@ -4023,6 +4023,69 @@ async function reviewOverflow(page) {
   return page.locator("#review-body").evaluate((b) => Math.max(b.scrollWidth - b.clientWidth, b.parentElement.scrollWidth - b.parentElement.clientWidth));
 }
 
+const longLoopName = `Example ${"very-long-coordinator-name-".repeat(6)}end`;
+for (const action of ["stop", "pause"]) {
+  for (const long of [false, true]) {
+    test(`the ${action} review shows its limits and button without scrolling at 390x330${long ? " with a long loop name" : ""}`, async ({ page, request }, testInfo) => {
+      await page.setViewportSize({ width: 390, height: 330 });
+      await open(page, request, "work?loop=k-api");
+      const button = page.locator(`.work-detail button[data-action="${action}"]`);
+      if (long) {
+        await button.evaluate((b, name) => {
+          b.dataset.loop = name;
+        }, longLoopName);
+      }
+      await button.click();
+      const dialog = page.locator("#review");
+      const confirm = dialog.locator("#review-confirm");
+      await expect(confirm).toHaveText(action === "stop" ? "Stop" : "Pause");
+      await expect(confirm).toBeFocused();
+      const body = dialog.locator("#review-body");
+      const lines = dialog.locator("#review-lines > li");
+      await expect(lines).toHaveCount(2);
+      await expect(lines.first()).toContainText(action === "stop" ? "This review cannot confirm that the session stopped." : "Nothing is sent until you resume it.");
+      await expect(lines.last()).toContainText(action === "stop" ? "will keep running." : "its lanes keep going.");
+      expect(await body.evaluate((b) => b.scrollTop)).toBe(0);
+      for (const line of ["#review-lines > li:first-child", "#review-lines > li:last-child"]) expect(await shownInReview(page, line)).toBe(true);
+      for (const shown of [dialog.locator("#review-title"), confirm, dialog.locator("#review-cancel")]) await expect(shown).toBeInViewport({ ratio: 1 });
+      const name = long ? longLoopName : "Example API · Coordinator";
+      await expect(dialog.locator("#review-title")).toContainText(name);
+      const details = dialog.locator("#review-details");
+      await expect(details).not.toHaveAttribute("open", "");
+      if (!long) {
+        expect(await body.evaluate((b) => b.scrollHeight - b.clientHeight)).toBeLessThanOrEqual(0);
+        await expect(dialog.locator("#review-more")).toBeHidden();
+      }
+      await noViolations(page);
+      await shoot(page, testInfo, `review-${action}-390x330${long ? "-long" : ""}`);
+      await details.locator("summary").click();
+      await expect(details).toContainText("Now: Supervising.");
+      await expect(details).toContainText("This review expires at");
+      if (long) await expect(details.locator("li").first()).toContainText(longLoopName);
+      else await expect(details).not.toContainText(name);
+    });
+  }
+}
+
+test("a lane action review closed at its end opens again at its title", async ({ page, request }) => {
+  await open(page, request, "work?loop=k-api&lane=docs-page");
+  const approve = page.locator('[data-wt-pending-card="perm-1"]').getByRole("button", { name: "Approve…" });
+  const dialog = page.locator("#review");
+  const body = dialog.locator("#review-body");
+  await approve.click();
+  await expect(dialog.locator("#review-confirm")).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 256 });
+  await enlargeText(page, "#review");
+  await body.evaluate((b) => b.scrollTo(0, b.scrollHeight));
+  expect(await body.evaluate((b) => b.scrollTop)).toBeGreaterThan(40);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await approve.click();
+  await expect(dialog.locator("#review-lines")).toContainText("Option:");
+  await expect(dialog.locator("#review-confirm")).toBeEnabled();
+  expect(await body.evaluate((b) => b.scrollTop)).toBe(0);
+});
+
 test("a tall review closed at its end opens again at its title", async ({ page, request }) => {
   await openTallReview(page, request, { width: 320, height: 256, enlarged: true });
   const dialog = page.locator("#review");

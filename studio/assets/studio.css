@@ -6926,6 +6926,41 @@ table.accounts tbody tr:hover .ghost-refresh,
   border-top: 1px solid var(--rule);
 }
 
+.review-hold #review-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.review-hold .review-subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-height: 30rem) {
+  #review {
+    max-height: calc(100dvh - 1rem);
+  }
+
+  .review-body {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  #review .dialog-actions {
+    padding: var(--space-2) var(--space-4);
+  }
+
+  .review-hold #review-title {
+    margin-bottom: var(--space-2);
+  }
+
+  .review-hold .review-subtitle {
+    margin-bottom: var(--space-2);
+  }
+}
+
 .review-more {
   flex: 1 1 auto;
   min-height: 2rem;

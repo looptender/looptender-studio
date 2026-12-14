@@ -786,6 +786,7 @@ async function prepare() {
   showReviewSubtitle(parts, review.scope === "loop" ? review.internalName : "");
   parts.result.textContent = "";
   delete parts.result.dataset.outcome;
+  review.dialog.classList.toggle("review-hold", review.action === "pause" || review.action === "stop");
   if (parts.presence) {
     parts.presence.textContent = "";
     parts.presence.hidden = true;
@@ -834,6 +835,7 @@ async function prepare() {
         reply.preview.details || [],
         reply.preview.caveats,
       );
+      clipHoldName(reply.preview.action);
       if (parts.presence) {
         const note = String(review.presenceNote || "").trim();
         parts.presence.textContent = note;
@@ -1054,6 +1056,22 @@ function showReviewSubtitle(parts, name) {
   if (!parts.subtitle) return;
   parts.subtitle.textContent = name ? `Loop name: ${name}` : "";
   parts.subtitle.hidden = !name;
+}
+
+function clipHoldName(action) {
+  const hold = action === "pause" || action === "stop";
+  review.dialog.classList.toggle("review-hold", hold);
+  if (!hold) return;
+  const parts = reviewParts();
+  const full = [parts.title, parts.subtitle].filter(
+    (e) => e && !e.hidden && (e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2),
+  );
+  for (const element of full.reverse()) {
+    const item = document.createElement("li");
+    item.textContent = element.textContent;
+    parts.detailsLines.prepend(item);
+    parts.details.hidden = false;
+  }
 }
 
 function withLoopTitle(text) {
@@ -3732,6 +3750,7 @@ function openWorkActionReview(loop, lane, payload) {
 async function workActionPrepare() {
   const parts = reviewParts();
   clearReauthBox();
+  review.dialog.classList.remove("review-hold");
   review.preview = null;
   review.workReply = null;
   review.mode = "confirm";

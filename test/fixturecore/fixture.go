@@ -520,6 +520,24 @@ var verbs = map[string]string{
 	"unignore":        "Unarchive",
 }
 
+func holdReview(action string, all bool, expires time.Time) (lines, details [][]studio.TextPart) {
+	first, second := "Nothing is sent until you resume it.", "The session is not stopped: a running turn, a running check and its lanes keep going."
+	changed := "If the loop's control record changes before you confirm, nothing is changed and you are asked to review again."
+	switch {
+	case action == "stop" && all:
+		first, second = "Each stop is carried out when you confirm, or by a check already running. This review cannot confirm that the sessions stopped.", "Nothing is sent to a stopped loop until you resume it. Lanes keep running."
+	case action == "stop":
+		first, second = "The loop's next check carries out the stop. This review cannot confirm that the session stopped.", "Nothing is sent until you resume it. 3 of its lanes are running now and will keep running."
+	case all:
+		first, second = "Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."
+	}
+	if all {
+		changed = "If a loop's control record changes before you confirm, that loop is not changed and you are asked to review it again."
+	}
+	return [][]studio.TextPart{{{T: first}}, {{T: second}}},
+		[][]studio.TextPart{{{T: changed}}, {{T: "This review expires at "}, {At: at(expires), F: "clock"}, {T: "."}}}
+}
+
 func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMessage, form string) (json.RawMessage, error) {
 	if req, ok, err := isMoveTo(body); ok {
 		if err != nil {
@@ -567,14 +585,14 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 		c.nextForm++
 		token := "review-" + strconv.Itoa(c.nextForm)
 		c.pending[token] = pending{key: "all", action: action, revision: c.revisions["all"], expires: now.Add(2 * time.Minute)}
-		lines := [][]studio.TextPart{
-			{{T: fmt.Sprintf("%s %d loops: %s.", verbs[action], len(names), joinNames(names))}},
-		}
+		lines, details := holdReview(action, true, now.Add(2*time.Minute))
+		details = append([][]studio.TextPart{{{T: fmt.Sprintf("%s %d loops: %s.", verbs[action], len(names), joinNames(names))}}}, details...)
 		return reply(studio.ChangeReply{Preview: &studio.Preview{
 			Action:    action,
 			Key:       "all",
 			Title:     verbs[action] + " all loops",
 			Lines:     lines,
+			Details:   details,
 			Confirm:   verbs[action] + " all",
 			Form:      token,
 			ExpiresAt: now.Add(2 * time.Minute),
@@ -663,13 +681,17 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 	token := "review-" + strconv.Itoa(c.nextForm)
 	c.pending[token] = pending{key: key, action: action, revision: c.revisions[key], expires: now.Add(2 * time.Minute)}
 	lines := [][]studio.TextPart{{{T: "Loop: " + loop.InternalName}}}
+	var details [][]studio.TextPart
 	if action == "resume" {
 		lines = append(lines,
 			[]studio.TextPart{{T: "Clears: " + loop.Reason}},
 			[]studio.TextPart{{T: "Next check by "}, {At: at(now.Add(time.Minute)), F: "clock"}},
 		)
 	}
-	if loop.Sends != nil {
+	if action == "pause" || action == "stop" {
+		lines, details = holdReview(action, false, now.Add(2*time.Minute))
+		details = append([][]studio.TextPart{{{T: "Now: " + loop.Phrase + "."}}}, details...)
+	} else if loop.Sends != nil {
 		lines = append(lines, []studio.TextPart{{T: fmt.Sprintf("Sends used: %d of %d", loop.Sends.Used, loop.Sends.Max)}})
 	}
 	return reply(studio.ChangeReply{Preview: &studio.Preview{
@@ -677,6 +699,7 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 		Key:       key,
 		Title:     verbs[action] + " " + loop.InternalName,
 		Lines:     lines,
+		Details:   details,
 		Confirm:   verbs[action],
 		Form:      token,
 		ExpiresAt: now.Add(2 * time.Minute),
