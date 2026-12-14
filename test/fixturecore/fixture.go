@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/looptender/looptender-studio/studio"
@@ -101,6 +102,7 @@ type Core struct {
 	awaySummary         *AwaySummary
 	awayDigests         []AwayDigest
 	awayForms           map[string]pendingAway
+	clockShift          atomic.Int64
 	awayEndClear        bool
 	awayNoSummary       bool
 	awayQuietOnly       bool
@@ -114,7 +116,8 @@ func New(now func() time.Time) *Core {
 	if now == nil {
 		now = time.Now
 	}
-	c := &Core{now: now, subscribers: map[chan json.RawMessage]struct{}{}, workSubscribers: map[string]map[chan struct{}]struct{}{}}
+	c := &Core{subscribers: map[chan json.RawMessage]struct{}{}, workSubscribers: map[string]map[chan struct{}]struct{}{}}
+	c.now = func() time.Time { return now().Add(time.Duration(c.clockShift.Load())) }
 	c.Reset()
 	return c
 }
@@ -133,7 +136,19 @@ func i64(v int64) *int64 { return &v }
 
 const fixtureHoldNote = "Which pricing table should the launch page use: <b>the March draft</b> or the one at https://example.com/pricing?\nThe March draft drops the team tier; the newer one keeps it but needs copy for the annual discount.\nResume once you pick one, or stop if the launch moved."
 
+func (c *Core) Now() time.Time { return c.now() }
+
+func (c *Core) ResetAt(at time.Time) {
+	c.clockShift.Add(int64(at.Sub(c.now())))
+	c.seed()
+}
+
 func (c *Core) Reset() {
+	c.clockShift.Store(0)
+	c.seed()
+}
+
+func (c *Core) seed() {
 	c.mu.Lock()
 	now := c.now().UTC().Truncate(time.Second)
 	c.person = true

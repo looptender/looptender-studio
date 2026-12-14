@@ -1,6 +1,7 @@
 package studio_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -125,4 +126,42 @@ func TestAwayIndicatorNamesTheNextDigest(t *testing.T) {
 	if body := outsideTemplates(get(t, studio.New(core), "/").Body.String()); strings.Contains(body, "next digest") {
 		t.Fatal("a next digest shown when not away")
 	}
+}
+
+func TestAwayNamesTheExtrasWhereverItSaysExtended(t *testing.T) {
+	core := fixturecore.New(nil)
+	if err := core.SetAway("away-extended"); err != nil {
+		t.Fatal(err)
+	}
+	body := outsideTemplates(get(t, studio.New(core), "/").Body.String())
+	said := strings.Count(body, "· Extended")
+	if named := strings.Count(body, "answer coordinators, deploy on merge, publish seen drafts"); said < 3 || named != said {
+		t.Fatalf("Extended is shown %d times and its extras %d times", said, named)
+	}
+	for level, want := range map[string]int{"extended": said, "routine": 0} {
+		view := studio.New(awayWithoutExtras{core, level})
+		if n := strings.Count(outsideTemplates(get(t, view, "/").Body.String()), "extras not reported"); n != want {
+			t.Fatalf("%s without extras: %d notes, want %d", level, n, want)
+		}
+	}
+}
+
+type awayWithoutExtras struct {
+	*fixturecore.Core
+	level string
+}
+
+func (b awayWithoutExtras) Snapshot(ctx context.Context) (json.RawMessage, error) {
+	raw, err := b.Core.Snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	state := doc["away"].(map[string]any)
+	delete(state, "extras")
+	state["level"] = b.level
+	return json.Marshal(doc)
 }

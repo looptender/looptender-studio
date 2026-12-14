@@ -309,6 +309,15 @@ func (c *Core) Controls() http.Handler {
 		}
 		switch strings.TrimPrefix(r.URL.Path, "/") {
 		case "reset":
+			if raw := r.URL.Query().Get("at"); raw != "" {
+				at, err := time.Parse(time.RFC3339, raw)
+				if err != nil {
+					http.Error(w, "at must be an RFC 3339 time", http.StatusBadRequest)
+					return
+				}
+				c.ResetAt(at)
+				break
+			}
 			c.Reset()
 		case "advance":
 			c.Advance()
