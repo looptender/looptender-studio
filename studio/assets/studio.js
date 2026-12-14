@@ -539,28 +539,27 @@ function reviewParts() {
   };
 }
 
-function reviewFold() {
-  const dialog = review.dialog;
-  return dialog.getBoundingClientRect().bottom - dialog.querySelector(".dialog-actions").offsetHeight;
+function reviewBody() {
+  return document.getElementById("review-body");
 }
 
 function updateReviewCue() {
-  const dialog = review.dialog;
-  if (!dialog || !dialog.open) return;
+  if (!review.dialog || !review.dialog.open) return;
+  const body = reviewBody();
   const more = document.getElementById("review-more");
-  const status = document.getElementById("review-read-status");
-  const below = dialog.scrollHeight - dialog.clientHeight - dialog.scrollTop > 2;
+  const below = body.scrollHeight - body.clientHeight - body.scrollTop > 2;
   let text = "";
   if (below) {
-    const fold = reviewFold();
-    const caveats = [...dialog.querySelectorAll("#review-lines > [data-caveat]")].filter(
+    const fold = body.getBoundingClientRect().bottom;
+    const caveats = [...body.querySelectorAll("#review-lines > [data-caveat]")].filter(
       (line) => line.getBoundingClientRect().bottom > fold + 1,
     ).length;
     text = caveats ? `${caveats} ${caveats === 1 ? "caveat" : "caveats"} below` : "More below";
   }
+  body.tabIndex = body.scrollHeight > body.clientHeight + 2 ? 0 : -1;
   if (more.textContent !== text) {
     more.textContent = text;
-    status.textContent = text || "End of the review.";
+    document.getElementById("review-read-status").textContent = text || "End of the review.";
   }
   if (more.hidden === !below) return;
   const focused = document.activeElement === more;
@@ -570,14 +569,25 @@ function updateReviewCue() {
     if (below) button.setAttribute("aria-describedby", "review-more");
     else button.removeAttribute("aria-describedby");
   }
-  if (focused && !below) document.getElementById("review-lines").focus({ preventScroll: true });
+  if (focused && !below) body.focus({ preventScroll: true });
+}
+
+function scrollReviewByKey(event) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const page = Math.max(40, reviewBody().clientHeight - 40);
+  const step = { ArrowDown: 40, ArrowUp: -40, PageDown: page, PageUp: -page }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  reviewBody().scrollBy({ top: step });
 }
 
 function setupReviewCue() {
   const dialog = review.dialog;
   document.getElementById("review-more").addEventListener("click", showMoreOfReview);
-  dialog.addEventListener("scroll", updateReviewCue, { passive: true });
+  dialog.querySelector(".dialog-actions").addEventListener("keydown", scrollReviewByKey);
+  reviewBody().addEventListener("scroll", updateReviewCue, { passive: true });
   dialog.addEventListener("close", () => {
+    reviewBody().scrollTop = 0;
     document.getElementById("review-more").hidden = true;
     document.getElementById("review-more").textContent = "";
     document.getElementById("review-read-status").textContent = "";
@@ -593,9 +603,8 @@ function setupReviewCue() {
 }
 
 function showMoreOfReview() {
-  const dialog = review.dialog;
-  const actions = dialog.querySelector(".dialog-actions").offsetHeight;
-  dialog.scrollBy({ top: Math.max(40, dialog.clientHeight - actions - 40) });
+  const body = reviewBody();
+  body.scrollBy({ top: Math.max(40, body.clientHeight - 40) });
 }
 
 function revealInReview(element) {
@@ -8182,7 +8191,6 @@ function measureFixedBars() {
   const bars = [
     [document.querySelector(".phone-top"), "--phone-top-bar"],
     [document.querySelector("nav.side"), "--phone-tab-bar"],
-    [document.querySelector("#review .dialog-actions"), "--review-actions"],
   ];
   const measure = () => {
     for (const [bar, name] of bars) {

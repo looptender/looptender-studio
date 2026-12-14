@@ -46,10 +46,11 @@
 <main id="board" tabindex="-1" data-live="{{.Live}}">{{template "live" .}}{{if eq .View "memory"}}{{template "memory" .}}{{end}}</main>
 {{template "ask" .}}
 <dialog id="review" aria-labelledby="review-title">
+<div class="review-body" id="review-body" tabindex="-1">
 <h2 id="review-title">Review</h2>
 <p id="review-subtitle" class="review-subtitle" hidden></p>
 <p id="review-summary" class="review-summary" hidden></p>
-<ul id="review-lines" class="review-lines" tabindex="-1"></ul>
+<ul id="review-lines" class="review-lines"></ul>
 <details id="review-details" class="review-details" hidden><summary>Details</summary><ul id="review-details-lines" class="review-lines"></ul></details>
 <p id="review-presence" class="review-presence" role="note" hidden></p>
 <div id="review-reauth" class="reauth-box" hidden></div>
@@ -68,6 +69,7 @@
 <p id="review-remedy-next" class="review-remedy-next">Next · Step 2 of 2: turn switching on</p>
 </form>
 <p id="review-result" class="review-result" role="status"></p>
+</div>
 <p id="review-read-status" class="visually-hidden" role="status"></p>
 <div class="dialog-actions">
 <button type="button" class="review-more" id="review-more" hidden></button>

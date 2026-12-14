@@ -2093,10 +2093,21 @@ test("work lane remote Tailscale passkey step-up requires assertion for approve 
 
   await page.evaluate(() => {
     window.__passkeyShouldFail = false;
+    const get = navigator.credentials.get;
+    navigator.credentials.get = async () => {
+      await new Promise((resolve) => (window.__passkeyTouch = resolve));
+      return get();
+    };
   });
+  await page.setViewportSize({ width: 390, height: 260 });
   await dialog.locator("#review-confirm").click();
   await expect(dialog.locator("#review-confirm")).toHaveText("Confirm with passkey");
+  await dialog.locator("#review-body").evaluate((b) => b.scrollTo(0, 0));
   await dialog.locator("#review-confirm").click();
+  await expect(dialog.locator("#review-result")).toHaveText("Waiting for your passkey…");
+  expect(await dialog.locator("#review-body").evaluate((b) => b.scrollHeight - b.clientHeight)).toBeGreaterThan(20);
+  await expect.poll(() => shownInReview(page, "#review-result")).toBe(true);
+  await page.evaluate(() => window.__passkeyTouch());
   await expect(dialog).toBeHidden();
   await expect(page.locator("#toast")).toHaveText("Recorded approve.");
   await expect(permCard).toHaveCount(0);
@@ -4002,26 +4013,30 @@ async function openTallReview(page, request, size) {
   await expect(page.locator("#review-confirm")).toBeFocused();
 }
 
-async function clearOfReviewActions(page, selector) {
+async function shownInReview(page, selector) {
   const box = await page.locator(selector).boundingBox();
-  const dialog = await page.locator("#review").boundingBox();
-  const actions = await page.locator("#review .dialog-actions").boundingBox();
-  return box.height > 0 && box.y >= dialog.y && box.y + box.height <= actions.y + 0.5;
+  const body = await page.locator("#review-body").boundingBox();
+  return Boolean(box) && box.height > 0 && box.y >= body.y - 0.5 && box.y + box.height <= body.y + body.height + 0.5;
+}
+
+async function reviewOverflow(page) {
+  return page.locator("#review-body").evaluate((b) => Math.max(b.scrollWidth - b.clientWidth, b.parentElement.scrollWidth - b.parentElement.clientWidth));
 }
 
 for (const size of shortScreens) {
   test(`a tall review opens at its title and says what is still below ${size.name}`, async ({ page, request }, testInfo) => {
     await openTallReview(page, request, size);
     const dialog = page.locator("#review");
+    const body = dialog.locator("#review-body");
     const confirm = dialog.locator("#review-confirm");
     const more = dialog.locator("#review-more");
-    expect(await dialog.evaluate((d) => d.scrollTop)).toBe(0);
+    expect(await body.evaluate((b) => b.scrollTop)).toBe(0);
     for (const shown of [dialog.locator("#review-title"), confirm, more]) await expect(shown).toBeInViewport({ ratio: 1 });
     await expect(more).toHaveText("1 caveat below");
     await expect(confirm).toBeEnabled();
     await expect(confirm).toHaveAccessibleDescription("1 caveat below");
     await expect(dialog.locator("#review-read-status")).toHaveText("1 caveat below");
-    expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
+    expect(await reviewOverflow(page)).toBeLessThanOrEqual(0);
     const actions = await dialog.locator(".dialog-actions").boundingBox();
     expect(actions.height).toBeLessThan((await dialog.boundingBox()).height / 2);
     if (!size.enlarged) expect((await dialog.locator("#review-cancel").boundingBox()).y).toBe((await confirm.boundingBox()).y);
@@ -4037,7 +4052,7 @@ for (const size of shortScreens) {
       await page.waitForTimeout(60);
     }
     await expect(more).toBeHidden();
-    await expect(dialog.locator("#review-lines")).toBeFocused();
+    await expect(body).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(dialog).toBeVisible();
     expect(confirms).toHaveLength(0);
@@ -4046,8 +4061,16 @@ for (const size of shortScreens) {
     const end = await dialog.locator("#review-lines li").last().boundingBox();
     expect(end.y + end.height).toBeLessThanOrEqual((await dialog.locator(".dialog-actions").boundingBox()).y + 0.5);
     await noViolations(page);
-    await dialog.evaluate((d) => d.scrollTo(0, 0));
+    await page.keyboard.press("Home");
     await expect(more).toHaveText("1 caveat below");
+    await confirm.focus();
+    for (let i = 0; i < 20 && (await more.isVisible()); i++) {
+      await page.keyboard.press("PageDown");
+      await page.waitForTimeout(60);
+    }
+    await expect(more).toBeHidden();
+    await expect(confirm).toBeFocused();
+    expect(confirms).toHaveLength(0);
   });
 
   test(`a refused confirm shows its reason above the review's buttons ${size.name}`, async ({ page, request }) => {
@@ -4058,17 +4081,49 @@ for (const size of shortScreens) {
     );
     await page.locator("#review-confirm").click();
     await expect(page.locator("#review-result")).toHaveText(text);
-    await expect.poll(() => clearOfReviewActions(page, "#review-result")).toBe(true);
+    await expect.poll(() => shownInReview(page, "#review-result")).toBe(true);
   });
 }
 
-test("a long word in a review breaks instead of widening it", async ({ page, request }) => {
-  await openTallReview(page, request, shortScreens[2]);
-  const dialog = page.locator("#review");
-  await dialog.evaluate((d) => {
-    for (const e of d.querySelectorAll("h2, li, button")) e.style.letterSpacing = "6px";
+test("a review shows a long name, a path and a command exactly, with no added hyphen and no overflow", async ({ page, request }) => {
+  const lines = [
+    "Account administration-documentation-configuration continues in documentation configuration.",
+    "Reads /home/example/projects/administration/documentation/configuration-reference.md",
+    "Runs looptender init --directory /home/example/administration --succeeds example-documentation-loop",
+  ];
+  await page.route("**/api/v2/accounts/prepare", async (route) => {
+    const response = await route.fetch();
+    const reply = await response.json();
+    if (reply.preview) {
+      reply.preview.title = "Turn on subscription switching for administration-documentation-configuration?";
+      reply.preview.lines = lines.map((t) => [{ t }]);
+      delete reply.preview.caveats;
+    }
+    await route.fulfill({ response, json: reply });
   });
-  expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+  for (const enlarged of [false, true]) {
+    await openTallReview(page, request, { width: 320, height: 568, enlarged });
+    const body = page.locator("#review-body");
+    expect(await page.locator("#review-lines li").allInnerTexts()).toEqual(lines);
+    expect(await reviewOverflow(page)).toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 320, height: 2400 });
+    await expect(page.locator("#review-more")).toBeHidden();
+    const drawnWith = async (hyphens) => {
+      await page.locator("#review").evaluate((d, value) => {
+        for (const e of [d, ...d.querySelectorAll("*")]) e.style.hyphens = value;
+      }, hyphens);
+      return body.screenshot({ animations: "disabled" });
+    };
+    await drawnWith("none");
+    await drawnWith("auto");
+    const exact = await drawnWith("none");
+    await drawnWith("auto");
+    expect((await drawnWith("")).equals(exact)).toBe(true);
+    await page.locator("#review").evaluate((d) => {
+      for (const e of d.querySelectorAll("h2, li, button")) e.style.letterSpacing = "6px";
+    });
+    expect(await reviewOverflow(page)).toBeLessThanOrEqual(0);
+  }
 });
 
 test("a review whose core marks no caveat says only that there is more, and one that fits says nothing", async ({ page, request }) => {
@@ -4096,13 +4151,24 @@ test("on a short screen the default login step shows its refusal and keeps its f
   await page.locator("#review-remedy-name").fill("");
   await page.locator("#review-remedy-go").click();
   await expect(page.locator("#review-result")).toHaveText("Enter a name.");
-  await expect.poll(() => clearOfReviewActions(page, "#review-result")).toBe(true);
+  await expect.poll(() => shownInReview(page, "#review-result")).toBe(true);
   await page.setViewportSize({ width: 390, height: 360 });
-  await page.locator("#review").evaluate((d) => d.scrollTo(0, 0));
+  await page.locator("#review-body").evaluate((b) => b.scrollTo(0, 0));
   await page.locator("#review-remedy-name").focus();
   await page.keyboard.press("Tab");
   await expect(page.locator("#review-remedy-go")).toBeFocused();
-  expect(await clearOfReviewActions(page, "#review-remedy-go")).toBe(true);
+  expect(await shownInReview(page, "#review-remedy-go")).toBe(true);
+  await page.setViewportSize({ width: 390, height: 330 });
+  await page.locator("#review-body").evaluate((b) => b.scrollTo(0, 0));
+  const more = page.locator("#review-more");
+  await expect(more).toBeVisible();
+  await more.focus();
+  for (let i = 0; i < 20 && (await more.isVisible()); i++) {
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(60);
+  }
+  await expect(more).toBeHidden();
+  await expect(page.locator("#review-body")).toBeFocused();
 });
 
 test("on a short screen a re-auth result is shown above the review's buttons", async ({ page, request }) => {
@@ -4112,22 +4178,23 @@ test("on a short screen a re-auth result is shown above the review's buttons", a
   await page.locator("#review-confirm").click();
   await expect(page.locator("#review-reauth")).toBeVisible();
   await expect(page.locator("#review-result")).not.toBeEmpty();
-  await expect.poll(() => clearOfReviewActions(page, "#review-result")).toBe(true);
+  await expect.poll(() => shownInReview(page, "#review-result")).toBe(true);
 });
 
-test("no scrolled text shows below the review's buttons", async ({ page, request }) => {
+test("the review's text never reaches the rows its buttons are in", async ({ page, request }) => {
   await openTallReview(page, request, shortScreens[0]);
-  const dialog = page.locator("#review");
-  for (let height = 329; height <= 334; height++) {
+  const body = page.locator("#review-body");
+  for (let height = 326; height <= 336; height++) {
     await page.setViewportSize({ width: 390, height });
-    const box = await dialog.boundingBox();
-    const strip = { x: box.x + 12, y: box.y + box.height - 4, width: box.width - 24, height: 4 };
-    const seen = new Set();
-    for (let top = 0; top <= 48; top += 4) {
-      await dialog.evaluate((d, y) => d.scrollTo(0, y), top);
-      seen.add((await page.screenshot({ clip: strip })).toString("base64"));
+    for (let top = 0; top <= 48; top += 8) {
+      const gap = await body.evaluate((b, y) => {
+        b.scrollTo(0, y);
+        const actions = b.parentElement.querySelector(".dialog-actions");
+        const clipped = getComputedStyle(b).overflowY !== "visible" && !actions.contains(b) && !b.contains(actions);
+        return clipped ? actions.getBoundingClientRect().top - b.getBoundingClientRect().bottom : -1;
+      }, top);
+      expect(gap, `at ${height} px, scrolled ${top}`).toBeGreaterThanOrEqual(0);
     }
-    expect(seen.size, `at ${height} px`).toBe(1);
   }
 });
 

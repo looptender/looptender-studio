@@ -6889,23 +6889,41 @@ table.accounts tbody tr:hover .ghost-refresh,
 }
 
 #review {
-  overflow-wrap: break-word;
-  hyphens: auto;
   max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  hyphens: manual;
+}
+
+#review[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.review-body {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: var(--space-6);
   overflow-y: auto;
-  scroll-padding-bottom: calc(var(--review-actions, 4.5rem) + 8px);
 }
 
-#review .dialog-actions {
-  flex-wrap: wrap;
-}
-
-#review-lines:focus {
+.review-body:focus {
   outline: none;
 }
 
-#review .dialog-actions button {
-  scroll-margin-bottom: calc(-1 * var(--review-actions, 4.5rem) - 8px);
+.review-body:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -3px;
+}
+
+#review .dialog-actions {
+  flex: none;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: var(--space-3) var(--space-6);
+  border-top: 1px solid var(--rule);
 }
 
 .review-more {
@@ -6926,7 +6944,7 @@ table.accounts tbody tr:hover .ghost-refresh,
   display: none;
 }
 
-:is(#review, .away-dialog) .dialog-actions {
+.away-dialog .dialog-actions {
   position: sticky;
   bottom: calc(-1 * var(--space-6));
   margin-inline: calc(-1 * var(--space-6));
@@ -6934,7 +6952,6 @@ table.accounts tbody tr:hover .ghost-refresh,
   padding: var(--space-3) var(--space-6);
   border-top: 1px solid var(--rule);
   background: var(--surface);
-  box-shadow: 0 2px 0 var(--surface);
 }
 
 .away-actions [data-away-pause-all] {
