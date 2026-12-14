@@ -1273,3 +1273,13 @@ func TestLongNamesFixtureMatchesTheContract(t *testing.T) {
 		t.Fatalf("snapshot has no long-named loop:\n%s", raw)
 	}
 }
+
+func TestRouteAddReviewNamesARouteWithNoModel(t *testing.T) {
+	c := New(time.Now)
+	loop := &fixtureLoopRouteConfig{mode: "own", ownRoutes: []fixtureStandardRoute{{id: "own-1", provider: "claude-code", providerName: "Claude Code", account: "acct-1", accountLabel: "claude-a"}}}
+	rt := fixtureStandardRoute{id: "own-2", provider: "claude-code", providerName: "Claude Code", model: "example-model", account: "acct-2", accountLabel: "claude-b", group: "claude-pro-b"}
+	_, _, _, lines := c.routeAddPreviewLocked(studio.RouteActionRequest{}, loop, "Example loop", rt, 0)
+	if len(lines) < 2 || len(lines[1]) != 1 || lines[1][0].T != "Order before: 1. Claude Code · the CLI's default model on claude-a." {
+		t.Fatalf("order before = %+v", lines)
+	}
+}

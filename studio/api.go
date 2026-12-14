@@ -218,15 +218,16 @@ type Lane struct {
 }
 
 type AccountsPart struct {
-	State             string         `json:"state"`
-	Complete          bool           `json:"complete"`
-	DefaultRouteOrder bool           `json:"defaultRouteOrder,omitempty"`
-	RouteOrderLoops   *int           `json:"routeOrderLoops,omitempty"`
-	DefaultRoutes     []DefaultRoute `json:"defaultRoutes,omitempty"`
-	Switching         *Switching     `json:"switching,omitempty"`
-	Providers         []ProviderUse  `json:"providers,omitempty"`
-	Items             []Account      `json:"items"`
-	Omitted           int            `json:"omitted,omitempty"`
+	State               string         `json:"state"`
+	Complete            bool           `json:"complete"`
+	DefaultRouteOrder   bool           `json:"defaultRouteOrder,omitempty"`
+	RouteOrderLoops     *int           `json:"routeOrderLoops,omitempty"`
+	DefaultRoutes       []DefaultRoute `json:"defaultRoutes,omitempty"`
+	DefaultRoutesDiffer bool           `json:"defaultRoutesDiffer,omitempty"`
+	Switching           *Switching     `json:"switching,omitempty"`
+	Providers           []ProviderUse  `json:"providers,omitempty"`
+	Items               []Account      `json:"items"`
+	Omitted             int            `json:"omitted,omitempty"`
 }
 
 type DefaultRoute struct {
