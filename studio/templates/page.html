@@ -46,7 +46,7 @@
 <main id="board" tabindex="-1" data-live="{{.Live}}">{{template "live" .}}{{if eq .View "memory"}}{{template "memory" .}}{{end}}</main>
 {{template "ask" .}}
 <dialog id="review" aria-labelledby="review-title">
-<div class="review-body" id="review-body" tabindex="-1">
+<div class="review-body" id="review-body" role="region" aria-labelledby="review-title" tabindex="-1">
 <h2 id="review-title">Review</h2>
 <p id="review-subtitle" class="review-subtitle" hidden></p>
 <p id="review-summary" class="review-summary" hidden></p>

@@ -4023,6 +4023,25 @@ async function reviewOverflow(page) {
   return page.locator("#review-body").evaluate((b) => Math.max(b.scrollWidth - b.clientWidth, b.parentElement.scrollWidth - b.parentElement.clientWidth));
 }
 
+test("a tall review closed at its end opens again at its title", async ({ page, request }) => {
+  await openTallReview(page, request, { width: 320, height: 256, enlarged: true });
+  const dialog = page.locator("#review");
+  const body = dialog.locator("#review-body");
+  const position = () => body.evaluate((b) => b.scrollTop);
+  for (let i = 0; i < 2; i++) {
+    expect(await position()).toBe(0);
+    await body.evaluate((b) => b.scrollTo(0, b.scrollHeight));
+    await expect(dialog.locator("#review-more")).toBeHidden();
+    expect(await position()).toBeGreaterThan(100);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await page.locator('button[role="switch"][data-account-action="set_subscription_switching"]').click();
+    await expect(dialog.locator("#review-confirm")).toBeFocused();
+  }
+  expect(await position()).toBe(0);
+  await expect(dialog.locator("#review-more")).toHaveText("1 caveat below");
+});
+
 for (const size of shortScreens) {
   test(`a tall review opens at its title and says what is still below ${size.name}`, async ({ page, request }, testInfo) => {
     await openTallReview(page, request, size);
@@ -4070,6 +4089,8 @@ for (const size of shortScreens) {
     }
     await expect(more).toBeHidden();
     await expect(confirm).toBeFocused();
+    await expect(body).toHaveAccessibleName("Turn on subscription switching?");
+    await expect(body).toHaveRole("region");
     expect(confirms).toHaveLength(0);
   });
 

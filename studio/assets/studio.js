@@ -587,7 +587,6 @@ function setupReviewCue() {
   dialog.querySelector(".dialog-actions").addEventListener("keydown", scrollReviewByKey);
   reviewBody().addEventListener("scroll", updateReviewCue, { passive: true });
   dialog.addEventListener("close", () => {
-    reviewBody().scrollTop = 0;
     document.getElementById("review-more").hidden = true;
     document.getElementById("review-more").textContent = "";
     document.getElementById("review-read-status").textContent = "";
@@ -792,6 +791,7 @@ async function prepare() {
     parts.presence.hidden = true;
   }
   showPreviewDetails("", [[{ t: "Reviewing…" }]], []);
+  reviewBody().scrollTop = 0;
   parts.confirm.hidden = false;
   parts.confirm.disabled = true;
   parts.confirm.textContent = "Confirm";
@@ -3740,6 +3740,7 @@ async function workActionPrepare() {
   parts.result.textContent = "";
   delete parts.result.dataset.outcome;
   showLines([[{ t: "Reviewing…" }]]);
+  reviewBody().scrollTop = 0;
   parts.confirm.hidden = false;
   parts.confirm.disabled = true;
   parts.confirm.textContent = "Confirm";
