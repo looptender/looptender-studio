@@ -2239,6 +2239,7 @@ for (const scheme of ["light", "dark"]) {
     await claudeRow.locator("td.read-cell [data-account-refresh]").click();
     await expect(dialog).toBeHidden();
     await expect(page.locator("#toast")).toHaveText("Refreshed usage reading for claude-a.");
+    await page.evaluate(() => window.scrollTo(0, 0));
     await noViolations(page);
 
     await codexRow.locator('[data-account-action="reauth"]').click();
