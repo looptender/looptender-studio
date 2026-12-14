@@ -180,6 +180,48 @@ type Loop struct {
 	Ignored        bool             `json:"ignored,omitempty"`
 	Account        string           `json:"account,omitempty"`
 	UsageBurn      string           `json:"usageBurn,omitempty"`
+	RouteBilling   []RouteBilling   `json:"routeBilling,omitempty"`
+	Metered        *MeteredSpend    `json:"metered,omitempty"`
+}
+
+type RouteBilling struct {
+	ID       string `json:"id,omitempty"`
+	Position int    `json:"position"`
+	Billing  string `json:"billing"`
+}
+
+type MeteredAmount struct {
+	DailyCeilingUSD   float64  `json:"dailyCeilingUsd"`
+	EstimatedSpentUSD *float64 `json:"estimatedSpentUsd,omitempty"`
+	TurnsUnknown      int      `json:"turnsUnknown,omitempty"`
+	TurnsRunning      int      `json:"turnsRunning,omitempty"`
+	TurnsCleared      int      `json:"turnsCleared,omitempty"`
+}
+
+type MeteredSpend struct {
+	UTCDay string `json:"utcDay"`
+	MeteredAmount
+	SpendUnreadable bool           `json:"spendUnreadable,omitempty"`
+	Routes          []MeteredRoute `json:"routes"`
+	TurnsToAnswer   []MeteredTurn  `json:"turnsToAnswer,omitempty"`
+}
+
+type MeteredRoute struct {
+	ID       string `json:"id,omitempty"`
+	Position int    `json:"position"`
+	MeteredAmount
+	HoldCode string `json:"holdCode,omitempty"`
+	Hold     string `json:"hold,omitempty"`
+}
+
+type MeteredTurn struct {
+	ID                string    `json:"id,omitempty"`
+	Route             string    `json:"route,omitempty"`
+	At                time.Time `json:"at"`
+	Running           bool      `json:"running,omitempty"`
+	SpendUnknown      bool      `json:"spendUnknown,omitempty"`
+	DatedAheadOfClock bool      `json:"datedAheadOfClock,omitempty"`
+	EstimatedCostUSD  *float64  `json:"estimatedCostUsd,omitempty"`
 }
 
 type AtLimit struct {
