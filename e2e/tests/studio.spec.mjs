@@ -4067,6 +4067,62 @@ for (const action of ["stop", "pause"]) {
   }
 }
 
+async function openHoldReview(page, request, { action, all, width, height, enlarged }) {
+  await page.setViewportSize({ width, height });
+  await open(page, request, all ? "" : "work?loop=k-api");
+  if (enlarged) await enlargeText(page, "#review");
+  await page.locator(all ? `.bulk-actions [data-action="${action}"][data-key="all"]` : `.work-detail button[data-action="${action}"]`).click();
+  await expect(page.locator("#review-confirm")).toBeFocused();
+  await expect(page.locator("#review-lines > li")).toHaveCount(2);
+  expect(await page.locator("#review-body").evaluate((b) => b.scrollTop)).toBe(0);
+  for (const shown of ["#review-title", "#review-cancel", "#review-confirm"]) await expect(page.locator(shown)).toBeInViewport({ ratio: 1 });
+  expect(await reviewOverflow(page)).toBeLessThanOrEqual(0);
+}
+
+for (const action of ["stop", "pause"]) {
+  for (const all of [false, true]) {
+    const what = `${action}${all ? " all" : ""}`;
+    if (all) {
+      test(`the ${what} review shows its limits and buttons without scrolling at 390x330`, async ({ page, request }, testInfo) => {
+        await openHoldReview(page, request, { action, all, width: 390, height: 330 });
+        for (const line of ["first", "last"]) expect(await shownInReview(page, `#review-lines > li:${line}-child`)).toBe(true);
+        expect(await page.locator("#review-body").evaluate((b) => b.scrollHeight - b.clientHeight)).toBeLessThanOrEqual(0);
+        await expect(page.locator("#review-details")).toContainText("loops:");
+        await noViolations(page);
+        await shoot(page, testInfo, `review-${action}-all-390x330`);
+      });
+    }
+
+    test(`the ${what} review shows both limits without scrolling at 390x844 with text at 200%`, async ({ page, request }) => {
+      await openHoldReview(page, request, { action, all, width: 390, height: 844, enlarged: true });
+      for (const line of ["first", "last"]) expect(await shownInReview(page, `#review-lines > li:${line}-child`)).toBe(true);
+    });
+
+    test(`the ${what} review starts its limits in view at 390x330 with text at 200% and scrolls to the rest`, async ({ page, request }, testInfo) => {
+      await openHoldReview(page, request, { action, all, width: 390, height: 330, enlarged: true });
+      const rowsInView = await page.locator("#review-lines").evaluate((list) => {
+        const range = document.createRange();
+        range.selectNodeContents(list);
+        const fold = document.getElementById("review-body").getBoundingClientRect().bottom;
+        return new Set([...range.getClientRects()].filter((r) => r.height < 80 && r.bottom <= fold + 1).map((r) => Math.round(r.top))).size;
+      });
+      expect(rowsInView).toBeGreaterThanOrEqual(2);
+      const more = page.locator("#review-more");
+      await expect(more).toHaveText("More below");
+      await expect(more).toBeInViewport({ ratio: 1 });
+      if (!all) await expect(page.locator("#review-details")).toContainText("Loop name: example-api");
+      await shoot(page, testInfo, `review-${action}${all ? "-all" : ""}-390x330-200`);
+      for (let i = 0; i < 20 && !(await shownInReview(page, "#review-details summary")); i++) {
+        await page.keyboard.press("ArrowDown");
+        await page.waitForTimeout(40);
+      }
+      await expect(page.locator("#review-details summary")).toBeInViewport();
+      await expect(page.locator("#review-confirm")).toBeFocused();
+      await noViolations(page);
+    });
+  }
+}
+
 test("a lane action review closed at its end opens again at its title", async ({ page, request }) => {
   await open(page, request, "work?loop=k-api&lane=docs-page");
   const approve = page.locator('[data-wt-pending-card="perm-1"]').getByRole("button", { name: "Approve…" });

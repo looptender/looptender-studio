@@ -525,9 +525,9 @@ func holdReview(action string, all bool, expires time.Time) (lines, details [][]
 	changed := "If the loop's control record changes before you confirm, nothing is changed and you are asked to review again."
 	switch {
 	case action == "stop" && all:
-		first, second = "Each stop is carried out when you confirm, or by a check already running. This review cannot confirm that the sessions stopped.", "Nothing is sent to a stopped loop until you resume it. Lanes keep running."
+		first, second = "Running turns are cut off where the agent allows: 1 loop when you confirm, the other 2 at their next check. This review cannot confirm that the sessions stopped.", "Nothing is sent to a stopped loop until you resume it. Lanes keep running."
 	case action == "stop":
-		first, second = "The loop's next check carries out the stop. This review cannot confirm that the session stopped.", "Nothing is sent until you resume it. 3 of its lanes are running now and will keep running."
+		first, second = "The loop's next check cuts off a running turn if its agent allows that. This review cannot confirm that the session stopped.", "Nothing is sent until you resume it. 3 of its lanes are running now and will keep running."
 	case all:
 		first, second = "Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."
 	}

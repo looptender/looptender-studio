@@ -787,6 +787,7 @@ async function prepare() {
   parts.result.textContent = "";
   delete parts.result.dataset.outcome;
   review.dialog.classList.toggle("review-hold", review.action === "pause" || review.action === "stop");
+  review.dialog.classList.remove("review-tight");
   if (parts.presence) {
     parts.presence.textContent = "";
     parts.presence.hidden = true;
@@ -1061,10 +1062,14 @@ function showReviewSubtitle(parts, name) {
 function clipHoldName(action) {
   const hold = action === "pause" || action === "stop";
   review.dialog.classList.toggle("review-hold", hold);
+  review.dialog.classList.remove("review-tight");
   if (!hold) return;
   const parts = reviewParts();
+  const last = parts.lines.lastElementChild;
+  const tight = Boolean(last) && last.getBoundingClientRect().bottom > reviewBody().getBoundingClientRect().bottom;
+  review.dialog.classList.toggle("review-tight", tight);
   const full = [parts.title, parts.subtitle].filter(
-    (e) => e && !e.hidden && (e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2),
+    (e) => e && !e.hidden && (!e.clientHeight || e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2),
   );
   for (const element of full.reverse()) {
     const item = document.createElement("li");
@@ -3750,7 +3755,7 @@ function openWorkActionReview(loop, lane, payload) {
 async function workActionPrepare() {
   const parts = reviewParts();
   clearReauthBox();
-  review.dialog.classList.remove("review-hold");
+  review.dialog.classList.remove("review-hold", "review-tight");
   review.preview = null;
   review.workReply = null;
   review.mode = "confirm";

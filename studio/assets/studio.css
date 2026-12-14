@@ -6939,6 +6939,14 @@ table.accounts tbody tr:hover .ghost-refresh,
   white-space: nowrap;
 }
 
+.review-tight #review-title {
+  -webkit-line-clamp: 1;
+}
+
+.review-tight .review-subtitle {
+  display: none;
+}
+
 @media (max-height: 30rem) {
   #review {
     max-height: calc(100dvh - 1rem);
