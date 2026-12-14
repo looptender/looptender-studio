@@ -122,7 +122,7 @@ type AccountView struct {
 	Loops          Cell
 	Read           Cell
 	ReservePercent int
-	Rank           int
+	RouteTag       string
 	CanMoveUp      bool
 	CanMoveDown    bool
 	Selected       bool
@@ -407,39 +407,34 @@ type Wakes struct {
 }
 
 type Board struct {
-	Away              *AwayView
-	Error             string
-	Build             string
-	ReadAge           string
-	Partial           *Note
-	HostNotice        *HostNoticeView
-	Counts            string
-	Needs             []NeedView
-	Usage             []UsageCard
-	WindowNames       []string
-	DefaultRouteOrder bool
-	RouteOrderLoops   string
-	RouteOrderNote    *Note
-	Switching         *Switching
-	SwitchingCovers   string
-	SwitchingNote     *Note
-	ProviderUse       []ProviderUseView
-	Accounts          []AccountView
-	NoSuchAccount     bool
-	AccountsOmitted   int
-	Updating          int
-	NotUpdating       int
-	CannotUpdate      int
-	UpdatesUnknown    int
-	NoReading         []string
-	Loops             []LoopView
-	Resting           []LoopView
-	Inactive          int
-	Archived          int
-	CanPauseAll       bool
-	CanStopAll        bool
-	CanBulk           bool
-	Selected          *LoopView
+	Away            *AwayView
+	Error           string
+	Build           string
+	ReadAge         string
+	Partial         *Note
+	HostNotice      *HostNoticeView
+	Counts          string
+	Needs           []NeedView
+	Usage           []UsageCard
+	WindowNames     []string
+	RouteOrder      RouteOrderView
+	AccountGroups   []AccountGroupView
+	Accounts        []AccountView
+	NoSuchAccount   bool
+	AccountsOmitted int
+	Updating        int
+	NotUpdating     int
+	CannotUpdate    int
+	UpdatesUnknown  int
+	NoReading       []string
+	Loops           []LoopView
+	Resting         []LoopView
+	Inactive        int
+	Archived        int
+	CanPauseAll     bool
+	CanStopAll      bool
+	CanBulk         bool
+	Selected        *LoopView
 }
 
 const dash = "—"
@@ -501,25 +496,14 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	}
 	b.WindowNames = accountWindowColumns
 	b.AccountsOmitted = snap.Accounts.Omitted
-	b.DefaultRouteOrder = snap.Accounts.DefaultRouteOrder
-	b.RouteOrderLoops, b.RouteOrderNote = routeOrderLoops(snap.Accounts, notes)
-	b.Switching = snap.Accounts.Switching
-	b.SwitchingCovers, b.SwitchingNote = switchingCovers(snap.Accounts, notes)
-	for _, pu := range snap.Accounts.Providers {
-		b.ProviderUse = append(b.ProviderUse, buildProviderUse(pu, notes))
-	}
-	totalAccounts := len(snap.Accounts.Items)
 	atLimitOf := loopsAtLimit(snap.Loops)
-	for i, a := range snap.Accounts.Items {
+	for _, a := range snap.Accounts.Items {
 		av := buildAccount(a, now, notes)
 		if a.Warning == "" {
 			if text := accountLoopsAtLimit(a, atLimitOf); text != "" {
 				av.Loops.Note = notes.note(text)
 			}
 		}
-		av.Rank = i + 1
-		av.CanMoveUp = i > 0
-		av.CanMoveDown = i+1 < totalAccounts
 		b.Accounts = append(b.Accounts, av)
 		b.Usage = append(b.Usage, usageCard(a, now, notes))
 		switch {
@@ -536,6 +520,8 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 			b.NoReading = append(b.NoReading, a.Label)
 		}
 	}
+	b.RouteOrder = buildRouteOrder(snap, b.Accounts, notes)
+	b.AccountGroups = buildAccountGroups(snap.Accounts, b.Accounts, notes)
 	workByLoop := map[string][]WorkLane{}
 	if snap.Work != nil {
 		for _, item := range snap.Work.Items {
@@ -663,15 +649,17 @@ func (b Board) UpdateGroups() []UpdateGroup {
 	return out
 }
 
-func (b Board) NoReadingText() string {
-	n := len(b.NoReading)
+func (b Board) NoReadingText() string { return noReadingText(b.NoReading) }
+
+func noReadingText(labels []string) string {
+	n := len(labels)
 	switch n {
 	case 0:
 		return ""
 	case 1:
-		return b.NoReading[0] + " reports no usage reading yet."
+		return labels[0] + " reports no usage reading yet."
 	}
-	return strings.Join(b.NoReading[:n-1], ", ") + " and " + b.NoReading[n-1] + " report no usage reading yet."
+	return strings.Join(labels[:n-1], ", ") + " and " + labels[n-1] + " report no usage reading yet."
 }
 
 func countsLine(s Summary) string {
