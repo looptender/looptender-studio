@@ -4024,6 +4024,7 @@ for (const size of shortScreens) {
     expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
     const actions = await dialog.locator(".dialog-actions").boundingBox();
     expect(actions.height).toBeLessThan((await dialog.boundingBox()).height / 2);
+    if (!size.enlarged) expect((await dialog.locator("#review-cancel").boundingBox()).y).toBe((await confirm.boundingBox()).y);
     await noViolations(page);
     await shoot(page, testInfo, `review-more-${size.width}x${size.height}`);
 
