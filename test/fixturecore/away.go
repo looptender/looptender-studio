@@ -329,7 +329,9 @@ func fixtureAwaySummary(kind string, a *studio.AwayState, now time.Time) *AwaySu
 		end = a.EndedAt
 	}
 	span := end.Sub(a.Since)
-	t := func(h float64) time.Time { return a.Since.Add(time.Duration(h / 8 * float64(span))).Truncate(time.Minute) }
+	t := func(h float64) time.Time {
+		return a.Since.Add(time.Duration(h / 8 * float64(span))).Truncate(time.Minute)
+	}
 	switch kind {
 	case "away":
 		s.Counts = AwayCounts{Checks: 18, Sends: 3, SendsCap: 120, Lanes: 1, Decided: 1}

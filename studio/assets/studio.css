@@ -7010,3 +7010,14 @@ body[data-mode="remote"] #away-start {
     align-items: flex-start;
   }
 }
+
+@media (max-width: 400px) {
+  .phone-tools .theme-toggle [data-theme-name] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
