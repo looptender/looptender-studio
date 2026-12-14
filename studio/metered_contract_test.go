@@ -21,7 +21,7 @@ func TestMeteredSpendKeepsAnUnreadableAmountApartFromZero(t *testing.T) {
 		read    bool
 	}{
 		"unreadable": {`{"utcDay":"2026-12-14","dailyCeilingUsd":10,"spendUnreadable":true,"routes":[{"position":0,"dailyCeilingUsd":5,"holdCode":"spend_unknown"}]}`, false},
-		"at least":   {`{"utcDay":"2026-12-14","dailyCeilingUsd":10,"estimatedSpentUsd":0,"turnsUnknown":1,"turnsRunning":1,"routes":[{"position":0,"dailyCeilingUsd":5,"estimatedSpentUsd":0,"turnsUnknown":1,"turnsRunning":1,"holdCode":"spend_unknown"}],"turnsToAnswer":[{"id":"turn-000000000001","at":"2026-12-14T09:00:00Z","spendUnknown":true},{"at":"2026-12-14T10:00:00Z","running":true}]}`, true},
+		"at least":   {`{"utcDay":"2026-12-14","dailyCeilingUsd":10,"estimatedSpentUsd":0,"turnsUnknown":1,"turnsRunning":1,"turnsPriceGuessed":2,"routes":[{"position":0,"dailyCeilingUsd":5,"estimatedSpentUsd":0,"turnsUnknown":1,"turnsRunning":1,"holdCode":"spend_unknown"}],"turnsToAnswer":[{"id":"turn-000000000001","at":"2026-12-14T09:00:00Z","spendUnknown":true},{"at":"2026-12-14T10:00:00Z","running":true}]}`, true},
 	} {
 		if err := schema.Validate("loop", []byte(loop(c.metered))); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -32,6 +32,9 @@ func TestMeteredSpendKeepsAnUnreadableAmountApartFromZero(t *testing.T) {
 		}
 		if (l.Metered.EstimatedSpentUSD != nil) != c.read || (l.Metered.Routes[0].EstimatedSpentUSD != nil) != c.read {
 			t.Errorf("%s: %+v", name, l.Metered)
+		}
+		if (l.Metered.TurnsPriceGuessed == 2) != c.read {
+			t.Errorf("%s: turns priced by guess: %+v", name, l.Metered)
 		}
 		again, err := json.Marshal(l.Metered)
 		if err != nil || strings.Contains(string(again), "estimatedSpentUsd") != c.read {

@@ -196,6 +196,7 @@ type MeteredAmount struct {
 	TurnsUnknown      int      `json:"turnsUnknown,omitempty"`
 	TurnsRunning      int      `json:"turnsRunning,omitempty"`
 	TurnsCleared      int      `json:"turnsCleared,omitempty"`
+	TurnsPriceGuessed int      `json:"turnsPriceGuessed,omitempty"`
 }
 
 type MeteredSpend struct {
