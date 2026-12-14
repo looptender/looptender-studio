@@ -7632,6 +7632,23 @@ function awaySummaryText(m) {
   return lines.join("\n");
 }
 
+let awayNoteSeq = 0;
+
+function awayNote(label, text) {
+  const btn = el("button", "note");
+  btn.append(el("span", "note-i", "i"));
+  btn.lastChild.setAttribute("aria-hidden", "true");
+  btn.type = "button";
+  const id = `away-note-${++awayNoteSeq}`;
+  btn.setAttribute("popovertarget", id);
+  btn.setAttribute("aria-label", label);
+  btn.title = text;
+  const pop = el("span", "note-pop", text);
+  pop.id = id;
+  pop.setAttribute("popover", "");
+  return [btn, pop];
+}
+
 function awayRenderModel(m) {
   const parts = [el("p", "away-window", m.window)];
   if (m.notice) parts.push(el("p", "away-notice", m.notice));
@@ -7640,9 +7657,9 @@ function awayRenderModel(m) {
     const li = el("li", `away-count ${t.cls}`.trim());
     const box = t.target ? el("a") : el("span", "away-count-static");
     if (t.target) box.href = `#${t.target}`;
-    if (t.note) box.title = t.note;
     box.append(el("span", "away-count-value", t.value), el("span", "away-count-label", t.label));
     li.append(box);
+    if (t.note) li.append(...awayNote(`About ${t.label}`, t.note));
     counts.append(li);
   }
   parts.push(counts);
@@ -7664,8 +7681,13 @@ function awayRenderModel(m) {
       text.append(el("span", "away-row-main", r.main));
       if (r.meta) {
         const meta = el("span", "away-row-meta", r.meta);
-        if (r.code) meta.title = `Recorded as ${r.code}`;
-        text.append(meta);
+        if (r.code) {
+          const line = el("span", "away-row-meta-line");
+          line.append(meta, ...awayNote(`Recorded code for ${r.main}`, `Recorded as ${r.code}`));
+          text.append(line);
+        } else {
+          text.append(meta);
+        }
       }
       li.append(text);
       if (r.href) {
