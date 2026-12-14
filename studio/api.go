@@ -41,6 +41,7 @@ type Snapshot struct {
 	Loops         []Loop       `json:"loops"`
 	Accounts      AccountsPart `json:"accounts"`
 	Work          *WorkPart    `json:"work,omitempty"`
+	Away          *AwayState   `json:"away,omitempty"`
 }
 
 type HostLoad struct {

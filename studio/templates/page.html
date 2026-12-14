@@ -17,7 +17,7 @@
 <a class="skip" href="#board">Skip to content</a>
 <header class="phone-top">
 <a class="brand" href="./">{{template "icon" "logo"}}<span>looptender</span></a>
-<div class="phone-tools"><span class="chip mode-chip" data-mode-chip hidden>Remote</span><span class="read" data-read>read {{.Board.ReadAge}} ago</span><button type="button" class="btn quiet theme-toggle" data-theme-toggle title="Change theme">{{template "icon" "theme"}}<span><span class="theme-prefix">Theme: </span><span data-theme-name>System</span></span></button></div>
+<div class="phone-tools"><span class="chip mode-chip" data-mode-chip hidden>Remote</span><span class="away-slot" data-away-slot>{{template "away-control" .Board.Away}}</span><span class="read" data-read>read {{.Board.ReadAge}} ago</span><button type="button" class="btn quiet theme-toggle" data-theme-toggle title="Change theme">{{template "icon" "theme"}}<span><span class="theme-prefix">Theme: </span><span data-theme-name>System</span></span></button></div>
 </header>
 <nav class="side" aria-label="Studio">
 <a class="brand" href="./">{{template "icon" "logo"}}<span>looptender <span class="brand-sub">studio</span></span></a>
@@ -34,6 +34,7 @@
 <li class="nav-extra"><a href="#ask" class="nav-ask">{{template "icon" "ask"}}<span class="nav-label">Ask</span></a></li>
 </ul>
 <div class="side-foot">
+<div class="away-slot" data-away-slot>{{template "away-control" .Board.Away}}</div>
 <span class="chip mode-chip" data-mode-chip hidden>Remote</span>
 {{if .Board.Build}}<span class="build">{{.Board.Build}}</span>{{end}}
 <span class="read" data-read>read {{.Board.ReadAge}} ago</span>
@@ -72,6 +73,37 @@
 <button type="button" class="btn primary" id="review-confirm">Confirm</button>
 </div>
 </dialog>
+{{if .Board.Away}}
+<dialog id="away-start" class="away-dialog" aria-labelledby="away-start-title">
+<form id="away-start-form" class="away-form" novalidate>
+<div class="away-head"><h2 id="away-start-title">Go away</h2><button type="button" class="icon-btn" data-away-close aria-label="Close Go away">{{template "icon" "close"}}</button></div>
+<p class="away-lead">Looptender records that you are away and keeps a summary for when you are back.</p>
+<fieldset class="away-levels"><legend>What happens while you are away</legend><div class="away-level-grid" id="away-levels"></div></fieldset>
+<div class="away-row">
+<div class="away-field"><label for="away-end">Back</label><select id="away-end" name="end" aria-describedby="away-end-note">
+<option value="">When I'm back</option>
+<option value="60">In 1 hour</option>
+<option value="120">In 2 hours</option>
+<option value="240">In 4 hours</option>
+<option value="480">In 8 hours</option>
+<option value="at">At a time…</option>
+</select><span class="away-hint" id="away-end-note">Ends after 24&nbsp;h</span></div>
+<div class="away-field" id="away-at-wrap" hidden><label for="away-at">At</label><input id="away-at" name="at" type="time"></div>
+<div class="away-field"><label for="away-scope">For</label><select id="away-scope" name="scope"></select></div>
+</div>
+<p class="away-waits"><span>Installs, routes, accounts and spend always wait for you</span><button type="button" class="note" popovertarget="away-waits-note" aria-label="About what always waits" title="What always waits"><span class="note-i" aria-hidden="true">i</span></button><span class="note-pop" id="away-waits-note" popover>Installs, handoffs, lane cleanup, routes, accounts, sign-ins, grants, keys, spend and rule changes wait for you at every level. Stop and pause still work while you are away.</span></p>
+<label class="away-remember"><input type="checkbox" id="away-remember"> Use these next time</label>
+<p id="away-start-error" class="away-error" aria-live="assertive" hidden></p>
+<div class="dialog-actions"><button type="button" class="btn" data-away-close>Cancel</button><button type="submit" class="btn primary" id="away-start-go">Start away</button></div>
+</form>
+</dialog>
+<dialog id="away-summary" class="away-dialog away-summary" aria-labelledby="away-summary-title">
+<div class="away-head"><h2 id="away-summary-title" tabindex="-1">While you were away</h2><div class="away-head-tools"><button type="button" class="icon-btn" data-away-close aria-label="Close summary">{{template "icon" "close"}}</button></div></div>
+<div id="away-summary-body" class="away-summary-body"></div>
+<div class="dialog-actions away-actions">{{if .Board.CanPauseAll}}<button type="button" class="btn quiet" data-away-pause-all>Pause all…</button>{{end}}<button type="button" class="btn" id="away-copy">Copy as text</button><button type="button" class="btn" data-away-back id="away-summary-back" hidden>I'm back</button><button type="button" class="btn primary" data-away-close>Done</button></div>
+</dialog>
+<template id="away-idle-control"><button type="button" class="btn quiet away-open" data-away-open="start" aria-haspopup="dialog">{{template "icon" "away"}}<span>Away…</span></button><button type="button" class="btn quiet small away-last" data-away-open="summary" aria-haspopup="dialog">Last away</button></template>
+{{end}}
 {{if and (eq .View "work") .Work .Work.Supported}}
 <dialog id="work-new-dialog" class="work-new-dialog" aria-labelledby="work-new-title">
 <form id="work-new-form" class="work-new-form">

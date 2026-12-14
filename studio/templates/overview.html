@@ -4,6 +4,7 @@
 <div><h1>Overview</h1><p class="page-sub">{{.Board.Counts}}{{if .NeedsYou}}{{if .Board.Counts}} · {{end}}<a class="needs-link" href="{{.NeedsHref}}" data-needs-link>Needs you <b>{{.NeedsYou}}</b><span aria-hidden="true"> →</span></a>{{end}}</p></div>
 {{template "ask-button"}}
 </header>
+{{template "away-line" .Board}}
 {{template "status" .Board}}
 
 {{with .Board.Reviews}}
