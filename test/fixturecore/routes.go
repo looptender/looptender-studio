@@ -761,7 +761,7 @@ func (c *Core) PrepareRoutes(_ context.Context, _ string, body json.RawMessage, 
 		}
 	}
 
-	var title, confirm string
+	var title, confirm, summary string
 	var lines [][]studio.TextPart
 	p := pendingRoute{
 		action:           req.Action,
@@ -787,7 +787,7 @@ func (c *Core) PrepareRoutes(_ context.Context, _ string, body json.RawMessage, 
 			return refused("refused", refusal, false)
 		}
 		p.route, p.at = rt, at
-		title, confirm, lines = c.routeAddPreviewLocked(req, loopCfg, loopName, rt, at)
+		title, confirm, summary, lines = c.routeAddPreviewLocked(req, loopCfg, loopName, rt, at)
 	case "timing_off":
 		title = "Turn device timing switch off"
 		confirm = "Turn off"
@@ -848,6 +848,7 @@ func (c *Core) PrepareRoutes(_ context.Context, _ string, body json.RawMessage, 
 			Action:    req.Action,
 			Key:       key,
 			Title:     title,
+			Summary:   summary,
 			Lines:     lines,
 			Confirm:   confirm,
 			Form:      token,
@@ -1114,13 +1115,17 @@ func (c *Core) planRouteAddLocked(req studio.RouteActionRequest, loopCfg *fixtur
 	}, at, ""
 }
 
-func (c *Core) routeAddPreviewLocked(req studio.RouteActionRequest, loopCfg *fixtureLoopRouteConfig, loopName string, rt fixtureStandardRoute, at int) (string, string, [][]studio.TextPart) {
+func (c *Core) routeAddPreviewLocked(req studio.RouteActionRequest, loopCfg *fixtureLoopRouteConfig, loopName string, rt fixtureStandardRoute, at int) (string, string, string, [][]studio.TextPart) {
 	label := func(r fixtureStandardRoute) string {
-		out := r.providerName + " · " + r.model
+		model := r.model
+		if model == "" {
+			model = "the CLI's default model"
+		}
+		out := r.providerName + " · " + model
 		if r.effort != "" {
 			out += " (" + r.effort + ")"
 		}
-		if r.accountLabel != "" {
+		if r.accountLabel != "" && r.accountLabel != r.providerName {
 			out += " on " + r.accountLabel
 		}
 		return out
@@ -1162,8 +1167,9 @@ func (c *Core) routeAddPreviewLocked(req studio.RouteActionRequest, loopCfg *fix
 			used = append(used, r.group)
 		}
 	}
+	summary := ""
 	if len(used) > 0 {
-		lines = append(lines, []studio.TextPart{{T: "Limit label differs: routes already on " + rt.accountLabel + " use " + strings.Join(used, ", ") + ", not " + rt.group + ". Different labels record separate limits; use the same label if these routes share one."}})
+		summary = "Warning: routes already on " + rt.accountLabel + " use the limit label " + strings.Join(used, ", ") + ", not " + rt.group + ". Different labels record separate limits; use the same label if these routes share one."
 	}
 	lines = append(lines, [][]studio.TextPart{
 		{{T: "Model: " + rt.model + ". Effort: " + effort + "."}},
@@ -1186,7 +1192,7 @@ func (c *Core) routeAddPreviewLocked(req studio.RouteActionRequest, loopCfg *fix
 		lines = append(lines, []studio.TextPart{{T: fmt.Sprintf("Loops that follow the default order gain it at their next check: %d.", following)}})
 	}
 	lines = append(lines, []studio.TextPart{{T: "No model or probe is run, and nothing signs in. Holds and limits stay in place."}})
-	return title, "Add route", lines
+	return title, "Add route", summary, lines
 }
 
 func (c *Core) applyRouteAddLocked(p pendingRoute, loopCfg *fixtureLoopRouteConfig) string {
