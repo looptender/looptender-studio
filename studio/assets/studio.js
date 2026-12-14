@@ -7308,6 +7308,36 @@ const awayHoldText = {
   brief: "A brief waits for review",
 };
 
+const awayLaneStateText = {
+  running: "Running",
+  settled: "Finished",
+  no_handoff: "Ended without a handoff",
+  error: "Stopped with an error",
+  unknown: "Outcome unknown",
+};
+
+const awayControlText = {
+  await_user: "Waiting for you",
+  pause: "Paused",
+  resume: "Resumed",
+  stop: "Stopped",
+  start: "Started",
+};
+
+const awayOutcomeText = {
+  complete: "complete",
+  waiting: "waiting for you",
+  unfinished: "unfinished",
+  superseded: "superseded",
+};
+
+function awayWords(code) {
+  if (!code) return "";
+  if (awayLaneStateText[code]) return awayLaneStateText[code];
+  const text = String(code).replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 const awayEndedText = {
   person: "you came back",
   end_time: "its end time passed",
@@ -7381,11 +7411,12 @@ function awayLevelCard(level, checked) {
   input.setAttribute("aria-describedby", `${id}-body`);
   const head = el("span", "away-level-head");
   head.append(input, el("span", "away-level-name", meta.name));
-  if (!level.available) head.append(el("span", "chip muted", "Later"));
+
   const body = el("span", "away-level-body", meta.body);
   body.id = `${id}-body`;
   label.append(head, body);
-  if (level.maxHours) label.append(el("span", "away-level-meta", `At most ${level.maxHours} h`));
+  const foot = [level.available ? "" : "Later", level.maxHours ? `At most ${level.maxHours} h` : ""].filter(Boolean).join(" · ");
+  if (foot) label.append(el("span", "away-level-meta", foot));
   return label;
 }
 
@@ -7514,11 +7545,15 @@ function awaySection(id, title, rows) {
   return section;
 }
 
-function awayRow(main, meta, action) {
+function awayRow(main, meta, action, code) {
   const li = el("li", "away-row-item");
   const text = el("div", "away-row-text");
   text.append(el("span", "away-row-main", main));
-  if (meta) text.append(el("span", "away-row-meta", meta));
+  if (meta) {
+    const m = el("span", "away-row-meta", meta);
+    if (code) m.title = `Recorded as ${code}`;
+    text.append(m);
+  }
   li.append(text);
   if (action) li.append(action);
   return li;
@@ -7605,8 +7640,9 @@ function renderAwaySummary(s) {
         "Failed",
         s.failures.map((f) => {
           const what = f.kind === "lane" ? "Lane failed" : "Check failed";
-          lines.push(`Failed: ${f.loop} ${what} ${f.detail || ""}`.trim());
-          return awayRow(`${f.loop} · ${what}`, [f.detail, awayClock(f.at)].filter(Boolean).join(" · "));
+          const why = awayWords(f.detail);
+          lines.push(`Failed: ${f.loop} ${what} ${why}`.trim());
+          return awayRow(`${f.loop} · ${what}`, [why, awayClock(f.at)].filter(Boolean).join(" · "), null, f.detail);
         }),
       ),
     );
@@ -7616,7 +7652,11 @@ function renderAwaySummary(s) {
       awaySection(
         "away-lanes",
         "Lanes",
-        s.lanes.map((l) => awayRow(`${l.loop} · ${l.id}`, [l.state, l.outcome, awayClock(l.spawnedAt)].filter(Boolean).join(" · "))),
+        s.lanes.map((l) => {
+          const codes = [l.state, l.outcome].filter(Boolean).join(", ");
+          const outcome = l.outcome ? awayOutcomeText[l.outcome] || awayWords(l.outcome).toLowerCase() : "";
+          return awayRow(`${l.loop} · ${l.id}`, [awayWords(l.state), outcome, awayClock(l.spawnedAt)].filter(Boolean).join(" · "), null, codes);
+        }),
       ),
     );
   }
@@ -7625,7 +7665,7 @@ function renderAwaySummary(s) {
       awaySection(
         "away-holds",
         "Holds and controls",
-        s.controls.map((h) => awayRow(`${h.loop} · ${h.action.replace(/_/g, " ")}`, awayClock(h.at))),
+        s.controls.map((h) => awayRow(`${h.loop} · ${awayControlText[h.action] || awayWords(h.action)}`, awayClock(h.at), null, h.action)),
       ),
     );
   }

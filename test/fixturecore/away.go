@@ -341,7 +341,7 @@ func fixtureAwaySummary(kind string, a *studio.AwayState, now time.Time) *AwaySu
 		s.AllClear = true
 	case "clear":
 		s.Counts = AwayCounts{Checks: 46, Sends: 7, SendsCap: 120, Lanes: 2, Decided: 2}
-		s.Lanes = []AwayLane{{Loop: "example-api", ID: "retry-tests", State: "settled", Outcome: "done", SpawnedAt: t(4), SettledAt: t(6)}, {Loop: "example-api", ID: "docs-page", State: "settled", Outcome: "done", SpawnedAt: t(1), SettledAt: t(3)}}
+		s.Lanes = []AwayLane{{Loop: "example-api", ID: "retry-tests", State: "settled", Outcome: "complete", SpawnedAt: t(4), SettledAt: t(6)}, {Loop: "example-api", ID: "docs-page", State: "settled", Outcome: "complete", SpawnedAt: t(1), SettledAt: t(3)}}
 		s.Decisions = []AwayDecision{{Loop: "example-api", File: "decisions/docs-order.md", At: t(5), By: "lane"}, {Loop: "example-api", File: "decisions/retry-budget.md", At: t(1.5), By: "loop"}}
 		s.Sends = []AwaySends{{Loop: "example-api", Sent: 7, Used: 45, Cap: 120}}
 		s.AllClear = true
@@ -351,7 +351,7 @@ func fixtureAwaySummary(kind string, a *studio.AwayState, now time.Time) *AwaySu
 		s.Approvals = 1
 		s.Controls = []AwayControl{{Loop: "example-api", At: t(6.5), Action: "await_user"}, {Loop: "example-api", At: t(2.2), Action: "resume"}, {Loop: "example-api", At: t(2), Action: "pause"}}
 		s.Failures = []AwayFailure{{Loop: "example-api", At: t(4.5), Kind: "lane", Detail: "no_handoff"}}
-		s.Lanes = []AwayLane{{Loop: "example-api", ID: "retry-tests", State: "no_handoff", SpawnedAt: t(3.5), SettledAt: t(4.5)}, {Loop: "example-api", ID: "docs-page", State: "settled", Outcome: "done", SpawnedAt: t(1), SettledAt: t(3)}}
+		s.Lanes = []AwayLane{{Loop: "example-api", ID: "retry-tests", State: "no_handoff", SpawnedAt: t(3.5), SettledAt: t(4.5)}, {Loop: "example-api", ID: "docs-page", State: "settled", Outcome: "complete", SpawnedAt: t(1), SettledAt: t(3)}}
 		s.Decisions = []AwayDecision{{Loop: "example-api", File: "decisions/docs-order.md", At: t(5), By: "lane"}, {Loop: "example-api", File: "decisions/retry-budget.md", At: t(1.5), By: "loop"}}
 		s.Sends = []AwaySends{{Loop: "example-api", Sent: 9, Used: 47, Cap: 120}}
 	}

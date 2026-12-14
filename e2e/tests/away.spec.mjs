@@ -48,7 +48,15 @@ for (const scheme of ["light", "dark"]) {
     for (const later of ["routine", "extended", "unleashed"]) {
       await expect(dialog.locator(`input[value="${later}"]`)).toBeDisabled();
     }
-    await expect(dialog.locator(".away-level.is-later .chip")).toHaveText(["Later", "Later", "Later"]);
+    await expect(dialog.locator(".away-level.is-later .away-level-meta")).toHaveText(["Later · At most 72 h", "Later · At most 24 h", "Later · At most 8 h"]);
+    const spill = await dialog.locator(".away-level").evaluateAll((cards) =>
+      cards.flatMap((card) => {
+        const box = card.getBoundingClientRect();
+        const edge = box.right - parseFloat(getComputedStyle(card).paddingRight) - parseFloat(getComputedStyle(card).borderRightWidth);
+        return [...card.querySelectorAll("*")].filter((n) => n.getBoundingClientRect().right > edge + 0.5).map((n) => n.textContent.trim());
+      }),
+    );
+    expect(spill, "nothing runs past a level card's edge").toEqual([]);
     await expect(dialog.locator("#away-scope")).toHaveValue("project:example-api");
     await expect(page.locator("#away-start-go")).toBeEnabled();
     await noViolations(page, "#away-start");
@@ -78,7 +86,12 @@ for (const scheme of ["light", "dark"]) {
     await expect(summary.locator(".away-count-label")).toHaveText(["Need you", "Decided", "Lanes", "Failed", "Checks", "Sends"]);
     await expect(summary.locator(".away-count.attn .away-count-value")).toHaveText("2");
     await expect(summary.locator("#away-needs .away-row-main")).toHaveText(["example-api", "1 approval waiting"]);
-    await expect(summary.locator("#away-failed")).toContainText("no_handoff");
+    await expect(summary.locator("#away-failed")).toContainText("Ended without a handoff");
+    await expect(summary.locator("#away-failed")).not.toContainText("no_handoff");
+    await expect(summary.locator("#away-lanes")).not.toContainText("no_handoff");
+    await expect(summary.locator("#away-holds")).toContainText("Waiting for you");
+    await expect(summary.locator("#away-holds")).not.toContainText("await");
+    await expect(summary.locator("#away-failed .away-row-meta").first()).toHaveAttribute("title", "Recorded as no_handoff");
     await expect(summary.locator(".away-foot")).toContainText("Built from records only");
     await expect(page.locator("#away-summary-back")).toBeHidden();
     await noViolations(page, "#away-summary");
