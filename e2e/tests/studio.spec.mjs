@@ -3679,7 +3679,7 @@ test("no page scrolls sideways from 360 px up, and wide tables scroll in their o
   const box = page.locator("table.accounts").first().locator("xpath=..");
   await expect(box).toHaveAttribute("data-cue-end", "");
   await expect(box).not.toHaveAttribute("data-cue-start", "");
-  const slider = page.locator('tr[data-account="Grok Build"] [data-reserve-slider]');
+  const slider = page.locator('tr[data-account="claude-d"] [data-reserve-slider]');
   await slider.focus();
   await expect(slider).toBeInViewport({ ratio: 1 });
   const inside = await slider.evaluate((el) => {
