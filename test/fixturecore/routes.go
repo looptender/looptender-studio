@@ -1115,10 +1115,46 @@ func (c *Core) planRouteAddLocked(req studio.RouteActionRequest, loopCfg *fixtur
 }
 
 func (c *Core) routeAddPreviewLocked(req studio.RouteActionRequest, loopCfg *fixtureLoopRouteConfig, loopName string, rt fixtureStandardRoute, at int) (string, string, [][]studio.TextPart) {
-	how := map[string]string{"headless": "runs the loop's CLI on this account", "same_conversation": "switches the loop's own thread to this model", "new_conversation": "may start a new thread at a limit, only for loops that allow it"}[rt.enter]
+	label := func(r fixtureStandardRoute) string {
+		out := r.providerName + " · " + r.model
+		if r.effort != "" {
+			out += " (" + r.effort + ")"
+		}
+		return out
+	}
+	before := c.standardRoutes
+	if c.standardMissing || c.standardEmpty {
+		before = nil
+	}
+	if loopCfg != nil {
+		before = loopCfg.ownRoutes
+	}
+	pos := at - 1
+	if pos < 0 || pos > len(before) {
+		pos = len(before)
+	}
+	after := append(append(append([]fixtureStandardRoute{}, before[:pos]...), rt), before[pos:]...)
+	order := func(list []fixtureStandardRoute) string {
+		if len(list) == 0 {
+			return "no routes"
+		}
+		parts := make([]string, len(list))
+		for i, r := range list {
+			parts[i] = fmt.Sprintf("%d. %s", i+1, label(r))
+		}
+		return strings.Join(parts, ", ")
+	}
+	effort := rt.effort
+	if effort == "" {
+		effort = "the provider's default"
+	}
 	lines := [][]studio.TextPart{
-		{{T: fmt.Sprintf("%s · %s · %s, at #%d.", rt.accountLabel, rt.model, how, at)}},
-		{{T: "Limit label " + rt.group + ": your statement of which usage limit it draws on; not checked."}},
+		{{T: fmt.Sprintf("Adds %s on %s at #%d of %d.", label(rt), rt.accountLabel, pos+1, len(after))}},
+		{{T: "Order before: " + order(before) + "."}},
+		{{T: "Order after: " + order(after) + "."}},
+		{{T: "Model: " + rt.model + ". Effort: " + effort + "."}},
+		{{T: "Billing: saved as subscription, as the account catalog records this account."}},
+		{{T: "Recorded limit label: " + rt.group + ". Sharing or independence is your configuration statement, not verified quota."}},
 	}
 	title := "Add a route to the default route order?"
 	if loopCfg != nil {
