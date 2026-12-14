@@ -42,6 +42,7 @@ type fixtureLoopRouteConfig struct {
 	timingOwn             string
 	timingReserve         int64
 	revision              int
+	headless              bool
 }
 
 type pendingRoute struct {
@@ -59,6 +60,8 @@ type pendingRoute struct {
 	loopRev          int
 	timingOff        bool
 	expires          time.Time
+	route            fixtureStandardRoute
+	at               int
 }
 
 func f64(v float64) *float64 { return &v }
@@ -212,6 +215,7 @@ func initialLoopRouteConfigs() map[string]*fixtureLoopRouteConfig {
 			revision:      1,
 		},
 		"k-batch": {
+			headless:              true,
 			mode:                  "none",
 			handoff:               "off",
 			allowsNewConversation: false,
@@ -350,6 +354,10 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 		default:
 			can = append([]string{"follow_standard"}, can...)
 		}
+		addReason := fixtureAddReason(cfg)
+		if addReason == "" {
+			can = append(can, "add")
+		}
 		rem := cfg.sendMax - cfg.sendUsed
 		if rem < 0 {
 			rem = 0
@@ -380,7 +388,8 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 				Reserve:        fmt.Sprintf("%d%%", cfg.timingReserve),
 				Changes:        []studio.RouteTimingChange{},
 			},
-			Can: can,
+			Can:       can,
+			AddReason: addReason,
 		}
 		if identifiers {
 			lr.Current = cfg.current
@@ -403,10 +412,12 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 			DefaultRouteOrder: c.defaultRouteOrder,
 			Routes:            stdRoutes,
 			Followers:         followers,
-			Can:               []string{"ladder", "move", "off", "on", "remove"},
+			Can:               []string{"add", "ladder", "move", "off", "on", "remove"},
 		},
-		Loops:   loopsOut,
-		Omitted: 0,
+		AddAccounts: c.routeAddAccountsLocked(identifiers),
+		AddOmitted:  c.routeAddOmittedLocked(),
+		Loops:       loopsOut,
+		Omitted:     0,
 	}
 	return json.Marshal(doc)
 }
@@ -654,7 +665,7 @@ func decodeRouteActionRequest(body json.RawMessage, prepare bool) (studio.RouteA
 		return studio.RouteActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "invalid request"}
 	}
 	validActions := map[string]bool{
-		"ladder": true, "move": true, "off": true, "on": true, "remove": true,
+		"ladder": true, "add": true, "move": true, "off": true, "on": true, "remove": true,
 		"follow_standard": true, "own": true, "set_send_allowance": true,
 		"timing_off": true, "timing_on": true, "set_timing_reserve": true,
 	}
@@ -662,12 +673,19 @@ func decodeRouteActionRequest(body json.RawMessage, prepare bool) (studio.RouteA
 		return studio.RouteActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "invalid request"}
 	}
 	if !prepare {
-		if req.ID != "" || req.To != 0 || len(req.Order) > 0 || len(req.Disabled) > 0 || len(req.SwitchAt) > 0 || req.ExpectedRevision != "" || req.Allowance != nil || req.Reserve != nil {
+		if req.ID != "" || req.To != 0 || len(req.Order) > 0 || len(req.Disabled) > 0 || len(req.SwitchAt) > 0 || req.ExpectedRevision != "" || req.Allowance != nil || req.Reserve != nil || req.Account != "" || req.Model != "" || req.Effort != "" || req.Limit != "" || req.Behavior != "" || req.NewConversation || req.At != 0 {
 			return studio.RouteActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "invalid request"}
 		}
 		return req, nil
 	}
+	if req.Action != "add" && (req.Account != "" || req.Model != "" || req.Effort != "" || req.Limit != "" || req.Behavior != "" || req.NewConversation || req.At != 0) {
+		return studio.RouteActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "invalid request"}
+	}
 	switch req.Action {
+	case "add":
+		if req.Account == "" || req.Model == "" || req.Limit == "" || req.Behavior == "" || req.At < 0 || req.ID != "" || req.To != 0 {
+			return studio.RouteActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "invalid request"}
+		}
 	case "move":
 		if req.ID == "" || req.To < 1 {
 			return studio.RouteActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "invalid request"}
@@ -763,6 +781,13 @@ func (c *Core) PrepareRoutes(_ context.Context, _ string, body json.RawMessage, 
 	}
 
 	switch req.Action {
+	case "add":
+		rt, at, refusal := c.planRouteAddLocked(req, loopCfg)
+		if refusal != "" {
+			return refused("refused", refusal, false)
+		}
+		p.route, p.at = rt, at
+		title, confirm, lines = c.routeAddPreviewLocked(req, loopCfg, loopName, rt, at)
 	case "timing_off":
 		title = "Turn device timing switch off"
 		confirm = "Turn off"
@@ -865,6 +890,8 @@ func (c *Core) ConfirmRoutes(_ context.Context, _ string, body json.RawMessage, 
 
 	var text string
 	switch p.action {
+	case "add":
+		text = c.applyRouteAddLocked(p, loopCfg)
 	case "timing_off":
 		c.timingOff = true
 		c.timingHistory = append([]studio.RouteTimingChange{{At: at(now), By: "person", Action: "timing_off", Summary: "Turned timing switch off."}}, c.timingHistory...)
@@ -978,4 +1005,193 @@ func (c *Core) ConfirmRoutes(_ context.Context, _ string, body json.RawMessage, 
 	return reply(studio.ChangeReply{
 		Result: &studio.Result{Outcome: "done", Text: text},
 	})
+}
+
+func fixtureAddReason(cfg *fixtureLoopRouteConfig) string {
+	switch {
+	case cfg.mode == "standard":
+		return "follows_standard"
+	case !cfg.headless:
+		return "conversation_loop"
+	}
+	return ""
+}
+
+const (
+	fixtureAddRefusalBilling      = "This account is recorded as metered or local. Metered and local routes are added with `looptender routes add --billing` for now. Nothing was changed."
+	fixtureAddRefusalConversation = "Studio adds headless routes for a catalog account. A route that continues or starts a BB conversation is added with `looptender routes add` for now. Nothing was changed."
+)
+
+func fixtureAccountMetered(id string) bool { return id == "acct-7" }
+
+func (c *Core) routeAddOmittedLocked() int {
+	n := 0
+	for _, a := range c.accounts {
+		if (a.Provider == "claude-code" || a.Provider == "codex") && fixtureAccountMetered(a.ID) {
+			n++
+		}
+	}
+	return n
+}
+
+func (c *Core) routeAddAccountsLocked(identifiers bool) []studio.RouteAddAccount {
+	out := []studio.RouteAddAccount{}
+	for _, a := range c.accounts {
+		if a.Provider != "claude-code" && a.Provider != "codex" {
+			continue
+		}
+		if fixtureAccountMetered(a.ID) {
+			continue
+		}
+		limit := ""
+		for _, r := range c.standardRoutes {
+			if identifiers && !c.standardMissing && !c.standardEmpty && r.account == a.ID && limit == "" {
+				limit = r.group
+			}
+		}
+		out = append(out, studio.RouteAddAccount{Account: a.ID, Label: a.Label, Provider: a.Provider, ProviderName: a.ProviderName, Selection: "explicit_directory", Enter: []string{"headless"}, Limit: limit})
+	}
+	return out
+}
+
+func (c *Core) planRouteAddLocked(req studio.RouteActionRequest, loopCfg *fixtureLoopRouteConfig) (fixtureStandardRoute, int, string) {
+	if fixtureAccountMetered(req.Account) {
+		return fixtureStandardRoute{}, 0, fixtureAddRefusalBilling
+	}
+	if req.Behavior != "headless" {
+		return fixtureStandardRoute{}, 0, fixtureAddRefusalConversation
+	}
+	var acct *studio.RouteAddAccount
+	for _, a := range c.routeAddAccountsLocked(false) {
+		if a.Account == req.Account {
+			copy := a
+			acct = &copy
+		}
+	}
+	if acct == nil {
+		return fixtureStandardRoute{}, 0, "Choose an existing Claude Code or Codex account selection. Nothing was changed."
+	}
+	if !slices.Contains(acct.Enter, req.Behavior) {
+		return fixtureStandardRoute{}, 0, "This account cannot run a route that way. Nothing was changed."
+	}
+	if req.Behavior == "new_conversation" && !req.NewConversation {
+		return fixtureStandardRoute{}, 0, "Starting a conversation requires explicit permission. Nothing was changed."
+	}
+	if strings.ContainsAny(req.Limit, " /") || strings.ContainsAny(req.Model, " /") {
+		return fixtureStandardRoute{}, 0, "Enter a plain model name and a limit label using letters, digits, dots, underscores or hyphens. Nothing was changed."
+	}
+	if req.Behavior == "headless" && acct.Provider == "codex" && req.Effort != "" {
+		return fixtureStandardRoute{}, 0, "Codex CLI routes have no effort override. Nothing was changed."
+	}
+	list := c.standardRoutes
+	if c.standardMissing || c.standardEmpty {
+		list = nil
+	}
+	if loopCfg != nil {
+		if reason := fixtureAddReason(loopCfg); reason != "" {
+			return fixtureStandardRoute{}, 0, "This loop cannot take a route here (" + reason + "). Nothing was changed."
+		}
+		if req.Effort != "" || req.Behavior != "headless" {
+			return fixtureStandardRoute{}, 0, "A loop's own list takes a headless route with no effort. Nothing was changed."
+		}
+		list = loopCfg.ownRoutes
+	}
+	at := req.At
+	if at == 0 || at > len(list)+1 {
+		at = len(list) + 1
+	}
+	c.nextRouteID++
+	return fixtureStandardRoute{
+		id:           fmt.Sprintf("route-added-%d", c.nextRouteID),
+		provider:     acct.Provider,
+		providerName: acct.ProviderName,
+		model:        req.Model,
+		effort:       req.Effort,
+		group:        req.Limit,
+		enter:        req.Behavior,
+		account:      acct.Account,
+		accountLabel: acct.Label,
+	}, at, ""
+}
+
+func (c *Core) routeAddPreviewLocked(req studio.RouteActionRequest, loopCfg *fixtureLoopRouteConfig, loopName string, rt fixtureStandardRoute, at int) (string, string, [][]studio.TextPart) {
+	label := func(r fixtureStandardRoute) string {
+		out := r.providerName + " · " + r.model
+		if r.effort != "" {
+			out += " (" + r.effort + ")"
+		}
+		return out
+	}
+	before := c.standardRoutes
+	if c.standardMissing || c.standardEmpty {
+		before = nil
+	}
+	if loopCfg != nil {
+		before = loopCfg.ownRoutes
+	}
+	pos := at - 1
+	if pos < 0 || pos > len(before) {
+		pos = len(before)
+	}
+	after := append(append(append([]fixtureStandardRoute{}, before[:pos]...), rt), before[pos:]...)
+	order := func(list []fixtureStandardRoute) string {
+		if len(list) == 0 {
+			return "no routes"
+		}
+		parts := make([]string, len(list))
+		for i, r := range list {
+			parts[i] = fmt.Sprintf("%d. %s", i+1, label(r))
+		}
+		return strings.Join(parts, ", ")
+	}
+	effort := rt.effort
+	if effort == "" {
+		effort = "the provider's default"
+	}
+	lines := [][]studio.TextPart{
+		{{T: fmt.Sprintf("Adds %s on %s at #%d of %d.", label(rt), rt.accountLabel, pos+1, len(after))}},
+		{{T: "Order before: " + order(before) + "."}},
+		{{T: "Order after: " + order(after) + "."}},
+		{{T: "Model: " + rt.model + ". Effort: " + effort + "."}},
+		{{T: "Billing: saved as subscription, as the account catalog records this account."}},
+		{{T: "Recorded limit label: " + rt.group + ". Sharing or independence is your configuration statement, not verified quota."}},
+	}
+	title := "Add a route to the default route order?"
+	if loopCfg != nil {
+		title = "Add a route to " + loopName + "?"
+		if loopCfg.mode == "none" {
+			lines = append(lines, []studio.TextPart{{T: "This loop has no other routes yet: this starts its own list. Scheduled checks stay off and automatic handoff stays off."}})
+		}
+	} else {
+		following := 0
+		for _, cfg := range c.loopRoutes {
+			if cfg.mode == "standard" {
+				following++
+			}
+		}
+		lines = append(lines, []studio.TextPart{{T: fmt.Sprintf("Loops that follow the default order gain it at their next check: %d.", following)}})
+	}
+	lines = append(lines, []studio.TextPart{{T: "No model or probe is run, and nothing signs in. Holds and limits stay in place."}})
+	return title, "Add route", lines
+}
+
+func (c *Core) applyRouteAddLocked(p pendingRoute, loopCfg *fixtureLoopRouteConfig) string {
+	insert := func(list []fixtureStandardRoute) []fixtureStandardRoute {
+		pos := p.at - 1
+		if pos < 0 || pos > len(list) {
+			pos = len(list)
+		}
+		return append(list[:pos:pos], append([]fixtureStandardRoute{p.route}, list[pos:]...)...)
+	}
+	if loopCfg != nil {
+		loopCfg.ownRoutes = insert(loopCfg.ownRoutes)
+		loopCfg.mode = "own"
+		return "Added the route to this loop's own list. No model or probe was run."
+	}
+	if c.standardMissing || c.standardEmpty {
+		c.standardRoutes = nil
+		c.standardMissing, c.standardEmpty = false, false
+	}
+	c.standardRoutes = insert(c.standardRoutes)
+	return "Added the route to the default route order. No model or probe was run."
 }
