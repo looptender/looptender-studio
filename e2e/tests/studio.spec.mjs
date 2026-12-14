@@ -2427,8 +2427,11 @@ for (const scheme of ["light", "dark"]) {
     await expect(dialog.locator("#review-title")).toContainText("Pause all loops");
     await noViolations(page);
     await dialog.locator("#review-confirm").click();
+    await expect(dialog.locator("#review-result")).toContainText("2 loops were left out and not paused");
+    await expect(dialog).toBeVisible();
+    await noViolations(page);
+    await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
-    await expect(page.locator("#toast")).toContainText("Paused");
     await shoot(page, testInfo, `${scheme}-overview-s5`);
   });
 }
@@ -4044,12 +4047,19 @@ for (const action of ["stop", "pause"]) {
       const lines = dialog.locator("#review-lines > li");
       await expect(lines).toHaveCount(2);
       await expect(lines.first()).toContainText(action === "stop" ? "This review cannot confirm that the session stopped." : "Nothing is sent until you resume it.");
-      await expect(lines.last()).toContainText(action === "stop" ? "will keep running." : "its lanes keep going.");
+      await expect(lines.last()).toContainText(action === "stop" ? "will keep running, and 4 queued messages may run." : "its lanes keep going.");
       expect(await body.evaluate((b) => b.scrollTop)).toBe(0);
       for (const line of ["#review-lines > li:first-child", "#review-lines > li:last-child"]) expect(await shownInReview(page, line)).toBe(true);
       for (const shown of [dialog.locator("#review-title"), confirm, dialog.locator("#review-cancel")]) await expect(shown).toBeInViewport({ ratio: 1 });
       const name = long ? longLoopName : "Example API · Coordinator";
-      await expect(dialog.locator("#review-title")).toContainText(name);
+      const title = dialog.locator("#review-title");
+      await expect(dialog.getByRole("heading", { name: new RegExp(name.replace(/[.·]/g, ".")) })).toBeVisible();
+      if (long) {
+        expect(await title.textContent()).toMatch(/^(Stop|Pause) Example .*….*name-end$/);
+        expect(await title.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(2);
+      } else {
+        await expect(title).toContainText(name);
+      }
       const details = dialog.locator("#review-details");
       await expect(details).not.toHaveAttribute("open", "");
       if (!long) {
@@ -4087,15 +4097,22 @@ for (const action of ["stop", "pause"]) {
         await openHoldReview(page, request, { action, all, width: 390, height: 330 });
         for (const line of ["first", "last"]) expect(await shownInReview(page, `#review-lines > li:${line}-child`)).toBe(true);
         expect(await page.locator("#review-body").evaluate((b) => b.scrollHeight - b.clientHeight)).toBeLessThanOrEqual(0);
+        await expect(page.locator("#review-lines > li").first()).toContainText(`2 loops are left out, not ${action === "stop" ? "stopped" : "paused"} (1 mid-check, 1 unreadable).`);
         await expect(page.locator("#review-details")).toContainText("loops:");
+        for (const name of ["example-notes", "example-docs"]) await expect(page.locator("#review-details")).toContainText(`${name} will not be`);
         await noViolations(page);
         await shoot(page, testInfo, `review-${action}-all-390x330`);
+        await page.locator("#review-confirm").click();
+        const said = page.locator("#review").getByText(`2 loops were left out and not ${action === "stop" ? "stopped" : "paused"} (1 mid-check, 1 unreadable).`);
+        await expect(said).toBeInViewport();
       });
     }
 
-    test(`the ${what} review shows both limits without scrolling at 390x844 with text at 200%`, async ({ page, request }) => {
+    const tooLong = all && action === "stop";
+    test(`the ${what} review shows ${tooLong ? "its first limit and says there is more" : "both limits"} without scrolling at 390x844 with text at 200%`, async ({ page, request }) => {
       await openHoldReview(page, request, { action, all, width: 390, height: 844, enlarged: true });
-      for (const line of ["first", "last"]) expect(await shownInReview(page, `#review-lines > li:${line}-child`)).toBe(true);
+      if (tooLong) await expect(page.locator("#review-more")).toBeInViewport({ ratio: 1 });
+      for (const line of tooLong ? ["first"] : ["first", "last"]) expect(await shownInReview(page, `#review-lines > li:${line}-child`)).toBe(true);
     });
 
     test(`the ${what} review starts its limits in view at 390x330 with text at 200% and scrolls to the rest`, async ({ page, request }, testInfo) => {
@@ -4111,6 +4128,16 @@ for (const action of ["stop", "pause"]) {
       await expect(more).toHaveText("More below");
       await expect(more).toBeInViewport({ ratio: 1 });
       if (!all) await expect(page.locator("#review-details")).toContainText("Loop name: example-api");
+      if (all) {
+        const countInView = await page.locator("#review-lines > li").first().evaluate((line) => {
+          const text = line.firstChild.nodeType === Node.TEXT_NODE ? line.firstChild : line.querySelector("*").firstChild;
+          const range = document.createRange();
+          range.setStart(text, 0);
+          range.setEnd(text, text.data.indexOf(" ("));
+          return range.toString() + (range.getBoundingClientRect().bottom <= document.getElementById("review-body").getBoundingClientRect().bottom + 1 ? " in view" : " cut off");
+        });
+        expect(countInView).toBe(`2 loops are left out, not ${action === "stop" ? "stopped" : "paused"} in view`);
+      }
       await shoot(page, testInfo, `review-${action}${all ? "-all" : ""}-390x330-200`);
       for (let i = 0; i < 20 && !(await shownInReview(page, "#review-details summary")); i++) {
         await page.keyboard.press("ArrowDown");
@@ -4121,6 +4148,29 @@ for (const action of ["stop", "pause"]) {
       await noViolations(page);
     });
   }
+}
+
+for (const enlarged of [false, true]) {
+  test(`a cut stop title keeps the end that tells loops apart at 390x330${enlarged ? " with text at 200%" : ""}`, async ({ page, request }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 330 });
+    await open(page, request, "work?loop=k-api");
+    if (enlarged) await enlargeText(page, "#review");
+    const name = `Example Notes ${enlarged ? "" : "with a much longer project name than usual, ".repeat(2)}· Coordinator 2 (Codex)`;
+    const button = page.locator('.work-detail button[data-action="stop"]');
+    await button.evaluate((b, value) => {
+      b.dataset.loop = value;
+    }, name);
+    await button.click();
+    await expect(page.locator("#review-confirm")).toBeFocused();
+    const title = page.locator("#review-title");
+    await expect(title).toBeInViewport({ ratio: 1 });
+    expect(await title.textContent()).toMatch(/^Stop Example.*2 \(Codex\)$/);
+    expect(await title.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(2);
+    await expect(page.getByRole("heading", { name: `Stop ${name}` })).toBeVisible();
+    expect(await reviewOverflow(page)).toBeLessThanOrEqual(0);
+    await noViolations(page);
+    await shoot(page, testInfo, `review-stop-390x330-name${enlarged ? "-200" : ""}`);
+  });
 }
 
 test("a lane action review closed at its end opens again at its title", async ({ page, request }) => {
@@ -4140,6 +4190,19 @@ test("a lane action review closed at its end opens again at its title", async ({
   await expect(dialog.locator("#review-lines")).toContainText("Option:");
   await expect(dialog.locator("#review-confirm")).toBeEnabled();
   expect(await body.evaluate((b) => b.scrollTop)).toBe(0);
+});
+
+test("a lane action review after a cut stop review keeps none of its title rules", async ({ page, request }) => {
+  await open(page, request, "work?loop=k-api&lane=docs-page");
+  const dialog = page.locator("#review");
+  await dialog.evaluate((d) => {
+    d.classList.add("review-hold", "review-tight");
+    d.querySelector("#review-title").setAttribute("aria-label", "Stop example-loop");
+  });
+  await page.locator('[data-wt-pending-card="perm-1"]').getByRole("button", { name: "Approve…" }).click();
+  await expect(dialog.locator("#review-lines")).toContainText("Option:");
+  await expect(dialog).not.toHaveClass(/review-(hold|tight)/);
+  await expect(dialog.locator("#review-title")).not.toHaveAttribute("aria-label");
 });
 
 test("a tall review closed at its end opens again at its title", async ({ page, request }) => {

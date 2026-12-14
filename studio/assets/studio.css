@@ -6940,7 +6940,7 @@ table.accounts tbody tr:hover .ghost-refresh,
 }
 
 .review-tight #review-title {
-  -webkit-line-clamp: 1;
+  margin-bottom: var(--space-1);
 }
 
 .review-tight .review-subtitle {
@@ -6962,6 +6962,8 @@ table.accounts tbody tr:hover .ghost-refresh,
 
   .review-hold #review-title {
     margin-bottom: var(--space-2);
+    font-size: 14px;
+    line-height: 1.25;
   }
 
   .review-hold .review-subtitle {

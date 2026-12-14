@@ -764,7 +764,7 @@ func TestS5BulkControlsAndIgnoreLifecycle(t *testing.T) {
 		t.Fatalf("expected bulk preview, got %s", raw)
 	}
 	resp, raw = postJSON("/loops/all/confirm", `{"action":"pause"}`, prep.Preview.Form)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"done"`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"partial","text":"Paused 3 loops. 2 loops were left out and not paused`) {
 		t.Fatalf("confirm pause all = %d %s", resp.StatusCode, raw)
 	}
 

@@ -520,16 +520,22 @@ var verbs = map[string]string{
 	"unignore":        "Unarchive",
 }
 
+var pastTense = map[string]string{"pause": "paused", "stop": "stopped"}
+
+func leftOut(action string) string {
+	return "2 loops are left out, not " + pastTense[action] + " (1 mid-check, 1 unreadable). "
+}
+
 func holdReview(action string, all bool, expires time.Time) (lines, details [][]studio.TextPart) {
 	first, second := "Nothing is sent until you resume it.", "The session is not stopped: a running turn, a running check and its lanes keep going."
 	changed := "If the loop's control record changes before you confirm, nothing is changed and you are asked to review again."
 	switch {
 	case action == "stop" && all:
-		first, second = "Running turns are cut off where the agent allows: 1 loop when you confirm, the other 2 at their next check. This review cannot confirm that the sessions stopped.", "Nothing is sent to a stopped loop until you resume it. Lanes keep running."
+		first, second = leftOut(action)+"Running turns are cut off where the agent allows: 1 loop on confirming, 2 at the next check. This review cannot confirm that the sessions stopped.", "Nothing is sent to a stopped loop until you resume it. Lanes keep running, and 4 queued messages may run."
 	case action == "stop":
-		first, second = "The loop's next check cuts off a running turn if its agent allows that. This review cannot confirm that the session stopped.", "Nothing is sent until you resume it. 3 of its lanes are running now and will keep running."
+		first, second = "The loop's next check cuts off a running turn. This review cannot confirm that the session stopped.", "Nothing is sent until you resume it. 3 of its lanes will keep running, and 4 queued messages may run."
 	case all:
-		first, second = "Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."
+		first, second = leftOut(action)+"Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."
 	}
 	if all {
 		changed = "If a loop's control record changes before you confirm, that loop is not changed and you are asked to review it again."
@@ -586,7 +592,7 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 		token := "review-" + strconv.Itoa(c.nextForm)
 		c.pending[token] = pending{key: "all", action: action, revision: c.revisions["all"], expires: now.Add(2 * time.Minute)}
 		lines, details := holdReview(action, true, now.Add(2*time.Minute))
-		details = append([][]studio.TextPart{{{T: fmt.Sprintf("%s %d loops: %s.", verbs[action], len(names), joinNames(names))}}}, details...)
+		details = append([][]studio.TextPart{{{T: fmt.Sprintf("%s %d loops: %s.", verbs[action], len(names), joinNames(names))}}, {{T: "example-notes will not be " + pastTense[action] + ": looptender is in the middle of a check on it."}}, {{T: "example-docs will not be " + pastTense[action] + ": its control record could not be read."}}}, details...)
 		return reply(studio.ChangeReply{Preview: &studio.Preview{
 			Action:    action,
 			Key:       "all",
@@ -800,10 +806,10 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 		if action == "stop" {
 			verbPast = "Stopped"
 		}
-		text := fmt.Sprintf("%s %d loops.", verbPast, changed)
+		text := fmt.Sprintf("%s %d loops. 2 loops were left out and not %s (1 mid-check, 1 unreadable).", verbPast, changed, pastTense[action])
 		c.mu.Unlock()
 		c.broadcast()
-		return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: text}})
+		return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "partial", Text: text}})
 	}
 	i := c.loopIndex(key)
 	loop := &c.loops[i]

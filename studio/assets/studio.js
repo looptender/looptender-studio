@@ -786,8 +786,7 @@ async function prepare() {
   showReviewSubtitle(parts, review.scope === "loop" ? review.internalName : "");
   parts.result.textContent = "";
   delete parts.result.dataset.outcome;
-  review.dialog.classList.toggle("review-hold", review.action === "pause" || review.action === "stop");
-  review.dialog.classList.remove("review-tight");
+  clearHoldReview(review.action === "pause" || review.action === "stop");
   if (parts.presence) {
     parts.presence.textContent = "";
     parts.presence.hidden = true;
@@ -1059,21 +1058,47 @@ function showReviewSubtitle(parts, name) {
   parts.subtitle.hidden = !name;
 }
 
-function clipHoldName(action) {
-  const hold = action === "pause" || action === "stop";
+function clearHoldReview(hold) {
   review.dialog.classList.toggle("review-hold", hold);
   review.dialog.classList.remove("review-tight");
+  reviewParts().title.removeAttribute("aria-label");
+}
+
+function cutMiddle(element) {
+  const full = element.textContent;
+  const fits = () => element.scrollHeight <= element.clientHeight + 2;
+  if (fits()) return false;
+  const letters = Array.from(full);
+  let low = 0;
+  let high = letters.length - 1;
+  while (low < high) {
+    const keep = Math.ceil((low + high) / 2);
+    const tail = Math.ceil(keep / 2);
+    element.textContent = `${letters.slice(0, keep - tail).join("")}…${letters.slice(-tail).join("")}`;
+    if (fits()) low = keep;
+    else high = keep - 1;
+  }
+  const tail = Math.ceil(low / 2);
+  element.textContent = `${letters.slice(0, low - tail).join("")}…${tail ? letters.slice(-tail).join("") : ""}`;
+  element.setAttribute("aria-label", full);
+  return true;
+}
+
+function clipHoldName(action) {
+  const hold = action === "pause" || action === "stop";
+  clearHoldReview(hold);
   if (!hold) return;
   const parts = reviewParts();
+  const title = parts.title.textContent;
   const last = parts.lines.lastElementChild;
   const tight = Boolean(last) && last.getBoundingClientRect().bottom > reviewBody().getBoundingClientRect().bottom;
   review.dialog.classList.toggle("review-tight", tight);
-  const full = [parts.title, parts.subtitle].filter(
-    (e) => e && !e.hidden && (!e.clientHeight || e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2),
-  );
-  for (const element of full.reverse()) {
+  const full = [];
+  if (cutMiddle(parts.title)) full.push(title);
+  if (parts.subtitle && !parts.subtitle.hidden && (!parts.subtitle.clientHeight || parts.subtitle.scrollWidth > parts.subtitle.clientWidth + 2)) full.push(parts.subtitle.textContent);
+  for (const text of full.reverse()) {
     const item = document.createElement("li");
-    item.textContent = element.textContent;
+    item.textContent = text;
     parts.detailsLines.prepend(item);
     parts.details.hidden = false;
   }
@@ -3755,7 +3780,7 @@ function openWorkActionReview(loop, lane, payload) {
 async function workActionPrepare() {
   const parts = reviewParts();
   clearReauthBox();
-  review.dialog.classList.remove("review-hold", "review-tight");
+  clearHoldReview(false);
   review.preview = null;
   review.workReply = null;
   review.mode = "confirm";
