@@ -39,7 +39,7 @@ func awayStep(t *testing.T, c *Core, body, form string) studio.ChangeReply {
 
 func TestAwayDocsMatchTheContractInEveryState(t *testing.T) {
 	c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
-	for _, state := range []string{"none", "away", "back", "clear", "clear-unread", "unreadable"} {
+	for _, state := range []string{"none", "away", "back", "away-routine", "back-routine", "clear", "clear-unread", "quiet-only", "unreadable"} {
 		if err := c.SetAway(state); err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +90,7 @@ func TestAwayStartRefusals(t *testing.T) {
 	c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
 	form := c.form
 	for _, body := range []string{
-		`{"action":"start","level":"routine","scope":["project:example-api"]}`,
+		`{"action":"start","level":"extended","scope":["project:example-api"]}`,
 		`{"action":"start","level":"unleashed","scope":["project:example-api"]}`,
 		`{"action":"start","level":"quiet","scope":["project:example-nowhere"]}`,
 		`{"action":"start","level":"quiet","scope":["project:example-api","project:example-site"]}`,
@@ -295,5 +295,97 @@ func TestAwayDocWithoutASummaryKeepsTheStateAndDigests(t *testing.T) {
 	}
 	if err := c.SetAway("none-no-summary"); err == nil {
 		t.Fatal("an unknown state was accepted")
+	}
+}
+
+func TestAwayRoutineStartsOnlyWhereItIsAvailable(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
+	body := `{"action":"start","level":"routine","scope":["project:example-api"],"forMinutes":120}`
+	if err := c.SetAway("quiet-only"); err != nil {
+		t.Fatal(err)
+	}
+	if d := awayDoc(t, c); d.Levels[1].Level != "routine" || d.Levels[1].Available {
+		t.Fatalf("levels = %+v", d.Levels)
+	}
+	if r := awayStep(t, c, body, c.form); r.Result == nil || r.Result.Outcome != "refused" {
+		t.Fatalf("Routine started where it is not available: %+v", r)
+	}
+	if err := c.SetAway("none"); err != nil {
+		t.Fatal(err)
+	}
+	if d := awayDoc(t, c); !d.Levels[0].Available || !d.Levels[1].Available || d.Levels[2].Available || d.Levels[3].Available {
+		t.Fatalf("levels = %+v", d.Levels)
+	}
+	raw := valid(t, "changeReply")(c.PrepareAway(ctx, session, json.RawMessage(body), c.form))
+	for _, want := range []string{"Routine", "project's own rules", "No permission, route, control or hold changes."} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("the review does not say %q: %s", want, raw)
+		}
+	}
+	if strings.Contains(string(raw), "no agent is told") {
+		t.Fatalf("the review says no agent is told: %s", raw)
+	}
+	if r := awayStep(t, c, body, c.form); r.Result == nil || r.Result.Outcome != "done" {
+		t.Fatalf("start = %+v", r)
+	}
+	if d := awayDoc(t, c); d.State.Level != "routine" {
+		t.Fatalf("level = %q", d.State.Level)
+	}
+	quiet := strings.Replace(body, "routine", "quiet", 1)
+	raw = valid(t, "changeReply")(c.PrepareAway(ctx, session, json.RawMessage(body), c.form))
+	var prep studio.ChangeReply
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("prepare = %s %v", raw, err)
+	}
+	raw = valid(t, "changeReply")(c.ConfirmAway(ctx, session, json.RawMessage(quiet), prep.Preview.Form))
+	if !strings.Contains(string(raw), "review_again") {
+		t.Fatalf("another level confirmed than the one reviewed: %s", raw)
+	}
+}
+
+func TestAwayQuestionTextIsForThePersonWithIdentifiersOnly(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
+	if err := c.SetAway("back-routine"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		person, identifiers bool
+		text                bool
+		withheld            string
+	}{{true, true, true, ""}, {true, false, false, "identifiers_off"}, {false, true, false, "person_only"}, {false, false, false, "person_only"}} {
+		c.SetPerson(tc.person)
+		raw := valid(t, "awayDoc")(c.Away(ctx, tc.identifiers))
+		var d AwayDoc
+		if err := json.Unmarshal(raw, &d); err != nil {
+			t.Fatal(err)
+		}
+		if len(d.Summary.Questions) != 2 || d.Summary.Counts.Questions != 2 || d.Summary.Counts.NeedsYou != 4 {
+			t.Fatalf("%+v: questions %+v, counts %+v", tc, d.Summary.Questions, d.Summary.Counts)
+		}
+		if q := d.Summary.Questions[0]; (q.Text != "") != tc.text || q.Withheld != tc.withheld {
+			t.Fatalf("%+v: %+v", tc, q)
+		}
+		if strings.Contains(string(raw), "retry a failed upload") != tc.text {
+			t.Fatalf("%+v: text in the document: %s", tc, raw)
+		}
+	}
+	c.SetPerson(true)
+	d := awayDoc(t, c)
+	if q := d.Summary.Questions[1]; q.Text != "" || q.Withheld != "unreadable" {
+		t.Fatalf("an unreadable question = %+v", q)
+	}
+	var after, under int
+	for _, dec := range d.Summary.Decisions {
+		if dec.AfterReturn {
+			after++
+			if !dec.At.After(d.Summary.EndedAt) {
+				t.Fatalf("marked after return, but recorded before the end: %+v", dec)
+			}
+		} else if dec.Away != "" {
+			under++
+		}
+	}
+	if after != d.Summary.Counts.AfterReturn || under != d.Summary.Counts.Delegated || len(d.Summary.Decisions)-after != d.Summary.Counts.Decided {
+		t.Fatalf("decisions %+v, counts %+v", d.Summary.Decisions, d.Summary.Counts)
 	}
 }

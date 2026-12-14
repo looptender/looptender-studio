@@ -14,7 +14,11 @@ func TestAwayRequestsTheContractAccepts(t *testing.T) {
 		{"awayStartRequest", `{"action":"start","level":"quiet","scope":["project:example-api"],"until":"2026-01-02T18:00:00Z"}`},
 		{"awayStartRequest", `{"action":"start","level":"quiet","scope":["project:example-api"],"forMinutes":120,"digestEvery":"2h"}`},
 		{"awayStartRequest", `{"action":"start","level":"quiet","scope":["project:example-api"],"until":"2026-01-02T18:00:00Z","digestEvery":"off"}`},
+		{"awayStartRequest", `{"action":"start","level":"routine","scope":["project:example-api"],"digestEvery":"2h"}`},
 		{"awayEndRequest", `{"action":"end"}`},
+		{"awaySummary", awaySummaryWith("", "", "")},
+		{"awaySummary", awaySummaryWith(`,"questions":1,"delegated":1,"afterReturn":1`, `,"away":"aw-7f3c","afterReturn":true`, `,"questions":[`+awayQuestionWith(`,"text":"Which one?"`)+`,`+awayQuestionWith(`,"withheld":"identifiers_off"`)+`]`)},
+		{"awaySummary", awaySummaryWith("", "", `,"questions":[`+strings.TrimSuffix(strings.Repeat(awayQuestionWith("")+",", 50), ",")+`]`)},
 		{"awayState", `{"active":true,"id":"aw-7f3c","level":"quiet","since":"2026-01-02T09:00:00Z","digest":{"every":"2h","sent":2,"lastAt":"2026-01-02T13:00:00Z","held":3}}`},
 		{"awayState", `{"active":true,"id":"aw-7f3c","level":"quiet","digest":{"every":"off","sent":0,"held":0}}`},
 		{"awayState", `{"active":false,"id":"aw-7f3c","digest":{"every":"8h","sent":12,"held":0}}`},
@@ -32,7 +36,7 @@ func TestAwayRequestsTheContractAccepts(t *testing.T) {
 func TestAwayRequestsTheContractRefuses(t *testing.T) {
 	s := mustLoad(t)
 	for _, tc := range []struct{ name, def, doc, want string }{
-		{"a level beyond quiet", "awayStartRequest", `{"action":"start","level":"routine","scope":["project:example-api"]}`, "is not one of"},
+		{"a level beyond routine", "awayStartRequest", `{"action":"start","level":"extended","scope":["project:example-api"]}`, "is not one of"},
 		{"a loop scope", "awayStartRequest", `{"action":"start","level":"quiet","scope":["loop:example-loop"]}`, "does not match"},
 		{"both a length and a time, with a cadence", "awayStartRequest", `{"action":"start","level":"quiet","scope":["project:example-api"],"forMinutes":60,"until":"2026-01-02T18:00:00Z","digestEvery":"2h"}`, "more than 5"},
 		{"a cadence not offered", "awayStartRequest", `{"action":"start","level":"quiet","scope":["project:example-api"],"digestEvery":"3h"}`, "is not one of"},
@@ -55,6 +59,13 @@ func TestAwayRequestsTheContractRefuses(t *testing.T) {
 		{"an end action on start", "awayStartRequest", `{"action":"end","level":"quiet","scope":["project:example-api"]}`, "want start"},
 		{"an end with a level", "awayEndRequest", `{"action":"end","level":"quiet"}`, `unexpected property "level"`},
 		{"an end with a scope", "awayEndRequest", `{"action":"end","scope":["project:example-api"]}`, `unexpected property "scope"`},
+		{"fifty-one questions", "awaySummary", awaySummaryWith("", "", `,"questions":[`+strings.TrimSuffix(strings.Repeat(awayQuestionWith("")+",", 51), ",")+`]`), "more than 50"},
+		{"a question withheld for an unlisted reason", "awaySummary", awaySummaryWith("", "", `,"questions":[`+awayQuestionWith(`,"withheld":"because"`)+`]`), "is not one of"},
+		{"a question with a hold note", "awaySummary", awaySummaryWith("", "", `,"questions":[`+awayQuestionWith(`,"note":"private"`)+`]`), `unexpected property "note"`},
+		{"a question over 8 KiB", "awaySummary", awaySummaryWith("", "", `,"questions":[{"question":"q-1b2c3d4e5f60","loop":"example-api","at":"2026-01-02T11:00:00Z","bytes":8193}]`), "above the maximum 8192"},
+		{"a question id of another shape", "awaySummary", awaySummaryWith("", "", `,"questions":[{"question":"example","loop":"example-api","at":"2026-01-02T11:00:00Z","bytes":12}]`), "does not match"},
+		{"a decision under something that is not an absence", "awaySummary", awaySummaryWith("", `,"away":"example"`, ""), "does not match"},
+		{"a negative question count", "awaySummary", awaySummaryWith(`,"questions":-1`, "", ""), "below the minimum 0"},
 		{"a start sent as an end", "awayEndRequest", `{"action":"start"}`, "want end"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -68,6 +79,14 @@ func TestAwayRequestsTheContractRefuses(t *testing.T) {
 
 func awayDocWith(extra string) string {
 	return `{"schemaVersion":2,"readAt":"2026-01-02T14:00:00Z","state":{"active":true,"id":"aw-7f3c","level":"quiet"},"canStart":true,"levels":[{"level":"quiet","available":true,"maxHours":72}],"projects":["example-api"],` + extra + `}`
+}
+
+func awayQuestionWith(extra string) string {
+	return `{"question":"q-1b2c3d4e5f60","loop":"example-api","at":"2026-01-02T11:00:00Z","bytes":12` + extra + `}`
+}
+
+func awaySummaryWith(counts, decision, extra string) string {
+	return `{"id":"aw-7f3c","level":"routine","scope":[],"since":"2026-01-02T09:00:00Z","ongoing":true,"builtAt":"2026-01-02T14:00:00Z","allClear":false,"loops":1,"counts":{"needsYou":1,"decided":1,"failed":0,"sends":0,"sendsCap":0,"checks":0,"lanes":0` + counts + `},"needsYou":[],"approvals":0,"controls":[],"failures":[],"lanes":[],"decisions":[{"loop":"example-api","file":"withheld","at":"2026-01-02T10:00:00Z","by":"loop"` + decision + `}],"sends":[],"unread":[]` + extra + `}`
 }
 
 func digestsOf(n int) string {

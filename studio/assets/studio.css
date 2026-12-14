@@ -6604,6 +6604,20 @@ table.accounts tbody tr:hover .ghost-refresh,
   flex-direction: column;
 }
 
+.side-foot .away-indicator {
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: var(--space-2) var(--space-3);
+}
+
+.side-foot .away-indicator-text {
+  gap: 2px;
+}
+
+.side-foot .away-dot {
+  margin-top: 4px;
+}
+
 .away-end {
   font: 400 11px/1.3 var(--mono);
   color: var(--muted);
@@ -6995,6 +7009,51 @@ table.accounts tbody tr:hover .ghost-refresh,
   color: var(--attn);
 }
 
+.away-row-item.is-question {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+}
+
+.away-question,
+.away-question-withheld {
+  margin: 0;
+  max-width: 68ch;
+  font: 400 13px/1.5 var(--sans);
+}
+
+.away-question {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.away-question-withheld {
+  color: var(--muted);
+}
+
+.away-answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.away-command {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 400 12px/1.4 var(--mono);
+  color: var(--muted);
+}
+
+.away-answer-how {
+  margin: var(--space-2) 0 0;
+  max-width: 68ch;
+  font: 400 12px/1.45 var(--sans);
+  color: var(--muted);
+}
+
 .away-unread {
   margin: 0 0 var(--space-3);
   font: 400 12px/1.4 var(--sans);
@@ -7013,6 +7072,14 @@ body[data-mode="remote"] #away-start {
 }
 
 @media (min-width: 761px) and (max-width: 960px) {
+  .side-foot .away-indicator {
+    align-items: center;
+  }
+
+  .side-foot .away-dot {
+    margin-top: 0;
+  }
+
   .side-foot .away-last {
     display: none;
   }
