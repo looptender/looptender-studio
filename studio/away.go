@@ -6,17 +6,25 @@ import (
 )
 
 type AwayState struct {
-	Active     bool      `json:"active"`
-	ID         string    `json:"id,omitempty"`
-	Level      string    `json:"level,omitempty"`
-	Scope      []string  `json:"scope,omitempty"`
-	Since      time.Time `json:"since,omitzero"`
-	Until      time.Time `json:"until,omitzero"`
-	Ceiling    time.Time `json:"ceiling,omitzero"`
-	EndedAt    time.Time `json:"endedAt,omitzero"`
-	EndedBy    string    `json:"endedBy,omitempty"`
-	Notice     string    `json:"notice,omitempty"`
-	Unreadable bool      `json:"unreadable,omitempty"`
+	Active     bool             `json:"active"`
+	ID         string           `json:"id,omitempty"`
+	Level      string           `json:"level,omitempty"`
+	Scope      []string         `json:"scope,omitempty"`
+	Since      time.Time        `json:"since,omitzero"`
+	Until      time.Time        `json:"until,omitzero"`
+	Ceiling    time.Time        `json:"ceiling,omitzero"`
+	EndedAt    time.Time        `json:"endedAt,omitzero"`
+	EndedBy    string           `json:"endedBy,omitempty"`
+	Notice     string           `json:"notice,omitempty"`
+	Unreadable bool             `json:"unreadable,omitempty"`
+	Digest     *AwayDigestState `json:"digest,omitempty"`
+}
+
+type AwayDigestState struct {
+	Every  string    `json:"every"`
+	Sent   int       `json:"sent"`
+	LastAt time.Time `json:"lastAt,omitzero"`
+	Held   int       `json:"held"`
 }
 
 type AwayView struct {
@@ -31,6 +39,39 @@ type AwayView struct {
 	Latest     string
 	Unreadable bool
 	Unnoticed  bool
+	NextDigest string
+}
+
+const awayDigestsPerAbsence = 12
+
+var awayDigestEvery = map[string]time.Duration{"1h": time.Hour, "2h": 2 * time.Hour, "4h": 4 * time.Hour, "8h": 8 * time.Hour}
+
+func awayNextDigest(a *AwayState, now time.Time) time.Time {
+	d := a.Digest
+	if d == nil || d.Sent >= awayDigestsPerAbsence {
+		return time.Time{}
+	}
+	every := awayDigestEvery[d.Every]
+	if every == 0 {
+		return time.Time{}
+	}
+	from := a.Since
+	if !d.LastAt.IsZero() {
+		from = d.LastAt
+	}
+	if from.IsZero() {
+		return time.Time{}
+	}
+	next := from.Add(every)
+	for _, end := range []time.Time{a.Until, a.Ceiling} {
+		if !end.IsZero() && !next.Before(end) {
+			return time.Time{}
+		}
+	}
+	if !next.After(now) {
+		return time.Time{}
+	}
+	return next
 }
 
 var awayLevelNames = map[string]string{"quiet": "Quiet", "routine": "Routine", "extended": "Extended", "unleashed": "Unleashed"}
@@ -77,6 +118,9 @@ func buildAwayView(a *AwayState, now time.Time) *AwayView {
 		return &AwayView{Latest: a.ID}
 	}
 	v := &AwayView{Active: true, ID: a.ID, Level: awayLevelName(a.Level), Scope: awayScopeText(a.Scope), Since: awayClock(a.Since, now), SinceISO: a.Since.UTC().Format(time.RFC3339), Unnoticed: a.Notice == "none_accepted" || a.Notice == "no_channel"}
+	if next := awayNextDigest(a, now); !next.IsZero() {
+		v.NextDigest = "next digest ~" + awayClock(next, now)
+	}
 	switch {
 	case !a.Until.IsZero():
 		v.End, v.EndISO = "until "+awayClock(a.Until, now), a.Until.UTC().Format(time.RFC3339)
