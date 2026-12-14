@@ -23,6 +23,7 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 | `POST /fixture/empty` | no loops and no accounts, as on a first run (`reset` restores them) |
 | `POST /fixture/routes-empty` | no default route order written while account order is linked to it; loops that follow it stay counted and wait with no other route (`reset` restores it) |
 | `POST /fixture/routes-written-empty` | a default route order written with no routes while account order is linked to it (`reset` restores it) |
+| `POST /fixture/default-routes-differ` | account order is linked to a default route order written in another order, so Accounts offers the reviewed step that writes it (`reset` restores it) |
 | `POST /fixture/new-thread-cap` | Example API has used its new-thread cap, so at a limit it holds for you (`reset` restores it) |
 | `POST /fixture/switching?value=true` | subscription switching on, as after its review, so Claude Code loops' at-limit tooltips name the router (`value=false` turns it off) |
 | `POST /fixture/person?value=false` | treat the session as not a person's, so resume is refused |

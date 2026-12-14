@@ -482,7 +482,7 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 		`data-account-action="reauth"`,
 		`aria-label="Re-auth codex-a"`,
 		`aria-label="Move claude-a up" disabled`,
-		`aria-label="Move Grok Build down" disabled`,
+		`aria-label="Move claude-d down" disabled`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/accounts lacks %q", want)
@@ -519,7 +519,7 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 func TestAccountsMarkInUseAndNext(t *testing.T) {
 	h := studio.New(fixturecore.New(nil))
 	body := get(t, h, "/accounts").Body.String()
-	for _, want := range []string{`data-account-use="in_use">in use</span>`, `data-account-use="next">next</span>`, `data-provider-use="claude-code"><strong>Claude Code</strong> · In use: claude-a. Next in order: claude-b.`, `data-provider-use="codex" data-unknown-reasons="no_entry bb_unreachable"><strong>Codex</strong> · In use: unknown (no saved account: 2 loops; BB not read: 1 loop). Next: unknown.`, `title="no saved account (no_entry): nightly-report, usage-reader. What was observed matches no saved account. BB not read (bb_unreachable): docs-page. bb could not be run, or did not report exactly one machine, so BB&#39;s settings were not read."`, `data-provider-use="antigravity"><strong>Antigravity</strong> · In use: no loop runs on it. Next: unknown.</p>`} {
+	for _, want := range []string{`data-account-use="in_use">in use</span>`, `data-account-use="next">next</span>`, `data-provider-use="claude-code">In use: claude-a. Next in order: claude-b.`, `data-provider-use="codex" data-unknown-reasons="no_entry bb_unreachable">In use: unknown (no saved account: 2 loops; BB not read: 1 loop). Next: unknown.`, `title="no saved account (no_entry): nightly-report, usage-reader. What was observed matches no saved account. BB not read (bb_unreachable): docs-page. bb could not be run, or did not report exactly one machine, so BB&#39;s settings were not read."`, `data-provider-use="antigravity">In use: no loop runs on it. Next: unknown.</p>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/accounts lacks %q", want)
 		}
@@ -537,7 +537,7 @@ func TestAccountsSubscriptionSwitchingSwitch(t *testing.T) {
 	core := fixturecore.New(nil)
 	h := studio.New(core)
 	body := get(t, h, "/accounts").Body.String()
-	for _, want := range []string{`data-subscription-switching="false"`, `data-account-action="set_subscription_switching" data-next="true"`, `Switch subscriptions at a limit`, `Turning it on also installs the router service.`} {
+	for _, want := range []string{`data-subscription-switching="false"`, `data-account-action="set_subscription_switching" data-next="true"`, `>Switch at a limit</span>`, `Turning it on also installs the router service.`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/accounts lacks %q", want)
 		}

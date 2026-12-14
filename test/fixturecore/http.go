@@ -316,6 +316,8 @@ func (c *Core) Controls() http.Handler {
 			c.Empty()
 		case "routes-empty":
 			c.EmptyStandardRoutes()
+		case "default-routes-differ":
+			c.DefaultRoutesDiffer()
 		case "same-titles":
 			c.SameTitles()
 		case "long-names":
