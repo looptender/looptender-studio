@@ -3995,6 +3995,26 @@ test("every info button uses the one ringed icon and says what it explains", asy
   expect(bare).toBe(0);
 });
 
+function loopNameReport(squeeze) {
+  const table = document.querySelector("table.loops");
+  if (squeeze) table.style.width = "1px";
+  const broken = [];
+  for (const cell of table.querySelectorAll("tbody th.name")) {
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (const m of node.data.matchAll(/[^\s\-‐]+/g)) {
+        const range = document.createRange();
+        range.setStart(node, m.index);
+        range.setEnd(node, m.index + m[0].length);
+        const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+        if (lines.size > 1) broken.push(m[0]);
+      }
+    }
+  }
+  const box = table.closest(".scroll");
+  return { wrap: getComputedStyle(table.querySelector("tbody th.name")).overflowWrap, room: box.scrollWidth - box.clientWidth, broken };
+}
+
 test("the overview loops table fits beside the side panel and never breaks a loop name inside a word", async ({ page, request }, testInfo) => {
   test.skip(isPhone(testInfo), "widths are set here");
   for (const width of [1180, 1200, 1280, 1440]) {
@@ -4002,25 +4022,22 @@ test("the overview loops table fits beside the side panel and never breaks a loo
     await open(page, request);
     await request.post("/fixture/long-names");
     await expect(page.locator('a.loop-link[href="?loop=k-onboarding"]')).toBeVisible();
-    const report = await page.evaluate(() => {
-      const table = document.querySelector("table.loops");
-      const box = table.closest(".scroll");
-      const broken = [];
-      for (const cell of table.querySelectorAll("tbody th.name")) {
-        const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          for (const m of node.data.matchAll(/[^\s\-‐]+/g)) {
-            const range = document.createRange();
-            range.setStart(node, m.index);
-            range.setEnd(node, m.index + m[0].length);
-            const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
-            if (lines.size > 1) broken.push(m[0]);
-          }
-        }
-      }
-      return { room: box.scrollWidth - box.clientWidth, broken };
-    });
+    const report = await page.evaluate(loopNameReport, false);
     expect(report.broken, `words broken at ${width}px`).toEqual([]);
     expect(report.room, `loops table at ${width}px`).toBeLessThanOrEqual(0);
   }
+  const squeezed = await page.evaluate(loopNameReport, true);
+  expect(squeezed.wrap).toBe("break-word");
+  expect(squeezed.broken, "words broken in a table squeezed to its narrowest").toEqual([]);
+});
+
+test("the work table fits beside the side panel at 1180 px", async ({ page, request }, testInfo) => {
+  test.skip(isPhone(testInfo), "widths are set here");
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await open(page, request, "work");
+  const room = await page.locator(".work-table").evaluate((table) => {
+    const box = table.closest(".scroll");
+    return box.scrollWidth - box.clientWidth;
+  });
+  expect(room).toBeLessThanOrEqual(0);
 });

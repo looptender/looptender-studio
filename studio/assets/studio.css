@@ -1144,17 +1144,17 @@ td.route .part ~ .part {
     font-size: 12px;
   }
 
-  .loops td.state .state-line {
+  body[data-view="overview"] .loops td.state .state-line {
     display: grid;
     grid-template-columns: auto 1fr;
   }
 
-  .loops td.state .state-line > span {
+  body[data-view="overview"] .loops td.state .state-line > span {
     white-space: normal;
   }
 
-  .loops td.state .cadence,
-  .loops td.state .state-line > .note {
+  body[data-view="overview"] .loops td.state .cadence,
+  body[data-view="overview"] .loops td.state .state-line > .note {
     grid-column: 2;
     justify-self: start;
     margin-left: 0;
