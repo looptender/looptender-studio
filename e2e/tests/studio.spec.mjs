@@ -4011,7 +4011,10 @@ test("adding a route pre-fills the limit label used on that account, and shows a
   await form.locator('[data-route-add-review="standard"]').click();
   await expect(page.locator("#review-confirm")).toHaveText("Add route");
   await expect(page.locator("#review-lines")).toContainText(/Order before: 1\. [^,]+ on [^,]+,/);
-  await expect(page.locator("#review-lines")).toContainText("use claude-pro-b, not claude-pro-other. Different labels record separate limits");
+  await expect(page.locator("#review-summary")).toHaveText("Warning: routes already on claude-b use the limit label claude-pro-b, not claude-pro-other. Different labels record separate limits; use the same label if these routes share one.");
+  await expect(page.locator("#review-lines")).not.toContainText("Warning");
+  await expect(page.locator("#review-lines")).toContainText("Grok Build · grok-build,");
+  await expect(page.locator("#review-lines")).not.toContainText("on Grok Build");
   await request.post("/fixture/reset");
   await page.locator("#review-confirm").click();
   await expect(dialog.locator("#review-result")).toContainText("Review again");
