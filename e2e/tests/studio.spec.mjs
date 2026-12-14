@@ -225,9 +225,9 @@ test("accounts lists every provider with usage bars", async ({ page, request }) 
   await expect(accountCell(page, "codex-a", 0).locator(".win-name")).toHaveText("Week");
   await expect(accountCell(page, "claude-a", 3)).toContainText("9%/h");
   await expect(accountCell(page, "claude-a", 4)).toContainText("2d · Week");
-  await expect(page.locator("table.accounts")).not.toContainText(/primary|secondary/i);
+  await expect(page.locator("main")).not.toContainText(/primary|secondary/i);
   await expect(accountCell(page, "antigravity-a", 6)).toContainText("no reading");
-  await expect(page.locator("#note-col-read")).toContainText("antigravity-a and Grok Build report no usage reading yet.");
+  await expect(page.locator('[data-account-group="antigravity"] [id^="note-col-read"]')).toContainText("antigravity-a reports no usage reading yet.");
   await page.locator('tr[data-account="Grok Build"] .note').click();
   await expect(page.locator(".note-pop:popover-open")).toHaveText(
     "No usage reader for this provider yet.",
@@ -238,8 +238,8 @@ test("turning switching on asks which account is the default Claude Code login",
   await open(page, request, "accounts");
   await request.post("/fixture/default-login?value=missing");
   await page.reload();
-  const card = page.locator(".accounts-switching");
-  await expect(card.locator(".accounts-routing-desc").first()).toHaveText("Off · 1 step left: name the default login");
+  const card = page.locator('[data-account-group="claude-code"]');
+  await expect(card.locator("[data-switching-text]")).toHaveText("Switching: Off · 1 step left: name the default login");
   await expect(card).not.toContainText("looptender accounts add");
   await page.locator('[data-account-action="set_subscription_switching"]').click();
   const dialog = page.locator("#review");
@@ -284,7 +284,7 @@ test("turning switching on asks which account is the default Claude Code login",
   await shoot(page, testInfo, "switching-step-two");
   await dialog.locator("#review-confirm").click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator(".accounts-switching")).toHaveAttribute("data-subscription-switching", "true");
+  await expect(page.locator("[data-subscription-switching]")).toHaveAttribute("data-subscription-switching", "true");
   await expect(page.locator("#board tr[data-account]")).toHaveCount(7);
 
   await page.locator('[data-account-action="set_default_route_order"]').click();
@@ -441,8 +441,8 @@ test("turning switching on adds the default login's account to the router's set 
   await open(page, request, "accounts");
   await request.post("/fixture/default-login?value=outside-set");
   await page.reload();
-  await expect(page.locator(".accounts-switching .accounts-routing-desc").first()).toHaveText("Off · 1 step left: add example-default to the router's set");
-  await expect(page.locator(".accounts-switching")).not.toContainText("router account add");
+  await expect(page.locator("[data-switching-text]")).toHaveText("Switching: Off · 1 step left: add example-default to the router's set");
+  await expect(page.locator('[data-account-group="claude-code"]')).not.toContainText("router account add");
   await page.locator('[data-account-action="set_subscription_switching"]').click();
   const dialog = page.locator("#review");
   await expect(dialog.locator("#review-result")).toContainText("is not in the router's set");
@@ -1171,9 +1171,10 @@ test(`lanes show their titles and fold finished or failed ones behind a count in
 
 test("accounts name every provider, with no reading where there is none", async ({ page, request }, testInfo) => {
   await open(page, request, "accounts");
-  await expect(page.locator('tr[data-account="antigravity-a"] th .sub')).toHaveText("Antigravity");
-  await expect(page.locator('tr[data-account="Grok Build"] th .sub')).toHaveCount(0);
-  await expect(page.locator("table.accounts")).not.toContainText("Cursor");
+  await expect(page.locator(".account-group h2")).toHaveText(["Claude Code · 4 accounts", "Codex · 1 account", "Antigravity · 1 account", "Grok Build · 1 account"]);
+  await expect(page.locator('[data-account-group="claude-code"] tr[data-account]')).toHaveCount(4);
+  await expect(page.locator('[data-account-group="antigravity"] tr[data-account]')).toHaveAttribute("data-account", "antigravity-a");
+  await expect(page.locator("main")).not.toContainText("Cursor");
   const codex = page.locator('[data-provider-use="codex"]');
   await expect(codex).toHaveAttribute("data-unknown-reasons", "no_entry bb_unreachable");
   await expect(codex.locator(".note")).toHaveAttribute("title", /BB not read \(bb_unreachable\): docs-page\./);
@@ -1192,8 +1193,10 @@ test("a remote session shows Remote, hides Ask and sends actions to the passkey 
   await open(page, request, "accounts");
   await expect(page.locator("[data-mode-chip]:visible")).toHaveText("Remote");
   await expect(page.locator(".nav-ask")).toBeHidden();
-  await expect(page.locator(".accounts-routing:not(.accounts-switching)")).toBeHidden();
-  await expect(page.locator(".accounts-switching")).toBeHidden();
+  await expect(page.locator("[data-route-order-list]")).toBeVisible();
+  await expect(page.locator('[data-account-action="set_default_route_order"]')).toBeHidden();
+  await expect(page.locator("[data-route-order-edit]")).toBeHidden();
+  await expect(page.locator('[data-account-action="set_subscription_switching"]')).toBeHidden();
   await expect(page.locator(".reserve-slider").first()).toBeHidden();
   await expect(page.locator(".order-btn").first()).toBeHidden();
   await expect(page.locator(".account-actions").first()).toBeHidden();
@@ -1344,11 +1347,13 @@ for (const scheme of ["light", "dark"]) {
     await expect(page.locator("#review")).toBeHidden();
     await expect(page.locator("table.accounts tbody tr").nth(0)).toHaveAttribute("data-account", "claude-a");
 
-    await page.locator('tr[data-account="codex-a"] .drag-handle').dragTo(page.locator('tr[data-account="claude-a"]'));
+    await page.locator('tr[data-account="claude-c"] .drag-handle').dragTo(page.locator('tr[data-account="codex-a"]'));
+    await expect(page.locator("#review")).toBeHidden();
+    await page.locator('tr[data-account="claude-c"] .drag-handle').dragTo(page.locator('tr[data-account="claude-a"]'));
     await expect(page.locator("#review")).toBeVisible();
     await page.locator("#review-confirm").click();
     await expect(page.locator("#review")).toBeHidden();
-    await expect(page.locator("table.accounts tbody tr").nth(0)).toHaveAttribute("data-account", "codex-a");
+    await expect(page.locator("table.accounts tbody tr").nth(0)).toHaveAttribute("data-account", "claude-c");
 
     const reserves = confirmsOf(page, "set_account_reserve");
     const claudeRow = page.locator('tr[data-account="claude-a"]');
@@ -3671,7 +3676,7 @@ test("no page scrolls sideways from 360 px up, and wide tables scroll in their o
   }
   await page.setViewportSize({ width: 1024, height: 900 });
   await open(page, request, "accounts");
-  const box = page.locator("table.accounts").locator("xpath=..");
+  const box = page.locator("table.accounts").first().locator("xpath=..");
   await expect(box).toHaveAttribute("data-cue-end", "");
   await expect(box).not.toHaveAttribute("data-cue-start", "");
   const slider = page.locator('tr[data-account="Grok Build"] [data-reserve-slider]');
@@ -3692,7 +3697,7 @@ test("no page scrolls sideways from 360 px up, and wide tables scroll in their o
   await expect(box).toHaveAttribute("data-cue-start", "");
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, request, "accounts");
-  await expect(page.locator("table.accounts").locator("xpath=..")).not.toHaveAttribute("data-cue-end", "");
+  await expect(page.locator("table.accounts").first().locator("xpath=..")).not.toHaveAttribute("data-cue-end", "");
 });
 
 test("info buttons are named after what they explain", async ({ page, request }) => {
@@ -3823,7 +3828,7 @@ test("the More tab says it holds the current page, and the scroll fade is off in
   }
   await page.setViewportSize({ width: 1024, height: 900 });
   await open(page, request, "accounts");
-  const box = page.locator("table.accounts").locator("xpath=..");
+  const box = page.locator("table.accounts").first().locator("xpath=..");
   await expect(box).toHaveAttribute("data-cue-end", "");
   await expect(box).not.toHaveCSS("mask-image", "none");
   await page.emulateMedia({ forcedColors: "active" });
@@ -3832,12 +3837,63 @@ test("the More tab says it holds the current page, and the scroll fade is off in
 
 test("account controls say what they cover and each loop says what happens at a limit", async ({ page, request }) => {
   await open(page, request, "accounts");
-  await expect(page.locator("[data-switching-covers]")).toHaveText("Claude Code only · 2 accounts");
-  await expect(page.locator("[data-route-order-loops]")).toHaveText("3 loops follow it");
+  await expect(page.locator('[data-account-group="claude-code"] [data-switching-covers]')).toHaveText("covers 2 of 4");
+  await expect(page.locator("[data-route-order-loops]")).toHaveText("3 loops follow · 3 don't");
   await noViolations(page);
   await page.goto(studio + "?loop=k-api");
   await expect(page.locator(".loop-detail [data-at-limit]")).toContainText("next at 85%: Codex · gpt-5.3-codex · other provider");
   await noViolations(page);
+});
+
+test("the default route order has its own strip, and each provider says whether it can switch", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  const strip = page.locator("#default-route-order");
+  await expect(strip.locator("[data-route-order-list] li")).toHaveText(["1claude-a", "2codex-anew thread", "3claude-b", "4Grok Buildnew threadoff"]);
+  await expect(page.locator('tr[data-account="claude-b"] .route-tag')).toHaveText("route 3");
+  await page.locator('tr[data-account="claude-b"] .route-tag').click();
+  await expect(page).toHaveURL(/accounts#default-route-order$/);
+  await expect(strip).toBeInViewport();
+  await expect(page.locator('[data-account-group="codex"] [data-provider-switch]')).toContainText("CLI only");
+  await expect(page.locator('[data-account-group="antigravity"] [data-provider-switch]')).toContainText("n/a");
+  await expect(page.locator('button[role="switch"][data-account-action="set_subscription_switching"]')).toHaveCount(1);
+  await expect(page.getByRole("switch", { name: "Claude Code · 4 accounts Switch at a limit" })).toBeVisible();
+  await strip.locator("[data-route-order-loops]").click();
+  await expect(strip.locator("li", { hasText: "Example Docs" })).toContainText("own list");
+  await request.post("/fixture/advance");
+  await expect(strip.locator("details")).toHaveAttribute("open", "");
+  await noViolations(page);
+  await strip.locator("[data-route-order-edit]").click();
+  await expect(page).toHaveURL(/routes#h-routes-standard$/);
+});
+
+test("a linked order that differs is written only after its review, and keeps routes between providers", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  await request.post("/fixture/default-routes-differ");
+  await page.reload();
+  const names = page.locator("[data-route-order-list] .route-order-name");
+  const differ = page.locator("[data-route-order-differ]");
+  await expect(names).toHaveText(["claude-b", "codex-a", "claude-a", "Grok Build"]);
+  await expect(differ).toContainText("Order differs from the account order");
+  await noViolations(page);
+  const orders = confirmsOf(page, "set_account_order");
+  const prepared = page.waitForRequest((req) => req.url().endsWith("/api/v2/accounts/prepare"));
+  await differ.getByRole("button", { name: "Use account order…" }).click();
+  expect((await prepared).postDataJSON().ids).toEqual(["acct-1", "acct-2", "acct-3", "acct-5", "acct-6", "acct-7", "acct-4"]);
+  await expect(page.locator("#review-confirm")).toBeVisible();
+  expect(orders).toHaveLength(0);
+  await expect(names).toHaveText(["claude-b", "codex-a", "claude-a", "Grok Build"]);
+  await page.locator("#review-confirm").click();
+  await expect(differ).toHaveCount(0);
+  await expect(names).toHaveText(["claude-a", "codex-a", "claude-b", "Grok Build"]);
+});
+
+test("moving an account changes places only with its own provider's accounts", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  const prepared = page.waitForRequest((req) => req.url().endsWith("/api/v2/accounts/prepare"));
+  await page.locator('button[aria-label="Move claude-b down"]').click();
+  expect((await prepared).postDataJSON().ids).toEqual(["acct-1", "acct-6", "acct-3", "acct-5", "acct-2", "acct-7", "acct-4"]);
+  await expect(page.locator('tr[data-account="claude-b"] [data-autosave-state="order"]')).toHaveText("Saved");
+  await expect(page.locator('tr[data-account="codex-a"] .order-btn')).toHaveCount(0);
 });
 
 test("an empty default route order is one state, and loops say they wait", async ({ page, request }, testInfo) => {
@@ -3854,7 +3910,7 @@ test("an empty default route order is one state, and loops say they wait", async
   await shoot(page, testInfo, "routes-empty-order");
   await noViolations(page);
   await page.goto(studio + "accounts");
-  await expect(page.locator("[data-route-order-loops]")).toHaveText("3 loops follow it");
+  await expect(page.locator("[data-route-order-loops]")).toHaveText("3 loops follow · 3 don't");
 });
 
 test("at-limit notes open, and each kind keeps its chip on the live Routes page", async ({ page, request }) => {
@@ -4086,7 +4142,7 @@ test("the scroll fade is as wide as what is left to scroll", async ({ page, requ
   test.skip(isPhone(testInfo), "widths are set here");
   await page.setViewportSize({ width: 1024, height: 900 });
   await open(page, request, "accounts");
-  const box = page.locator("table.accounts").locator("xpath=..");
+  const box = page.locator("table.accounts").first().locator("xpath=..");
   await expect(box).toHaveAttribute("data-cue-end", "");
   const room = await box.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(room).toBeGreaterThan(40);

@@ -371,7 +371,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		Host:          &hostCopy,
 		NeedsYou:      needs,
 		Loops:         slices.Clone(c.loops),
-		Accounts:      studio.AccountsPart{State: "available", Complete: true, DefaultRouteOrder: c.defaultRouteOrder, RouteOrderLoops: c.routeOrderLoopsLocked(), Switching: c.switchingPart(), Providers: fixtureProviderUse(), Items: slices.Clone(c.accounts)},
+		Accounts:      studio.AccountsPart{State: "available", Complete: true, DefaultRouteOrder: c.defaultRouteOrder, RouteOrderLoops: c.routeOrderLoopsLocked(), Switching: c.switchingPart(), Providers: fixtureProviderUse(), DefaultRoutes: c.defaultRoutesLocked(), DefaultRoutesDiffer: c.defaultRoutesDifferLocked(), Items: slices.Clone(c.accounts)},
 		Work:          c.workLocked(),
 		Away:          c.awaySnapshotLocked(),
 	}
@@ -1351,6 +1351,9 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 			return refused("refused", "Only a person can change whether Accounts order drives the default route order. Nothing was changed.", false)
 		}
 		c.defaultRouteOrder = p.enabled
+		if p.enabled {
+			c.projectRoutesLocked()
+		}
 		c.accountsRevision++
 		if p.enabled {
 			text = "Accounts order now drives the default route order."
@@ -1378,6 +1381,7 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 		c.accounts = reordered
 		c.accountsRevision++
 		if p.defaultBefore {
+			c.projectRoutesLocked()
 			text = "Account priority order saved and projected to the standard route list."
 		} else {
 			text = "Order saved."
@@ -1716,12 +1720,13 @@ func personOnlyAccountAction(action string) bool {
 
 func fixtureProviderUse() []studio.ProviderUse {
 	return []studio.ProviderUse{
-		{Provider: "claude-code", ProviderName: "Claude Code", InUse: []string{"acct-1"}, InUseBasis: "loops", Next: "acct-2", NextState: "account", NextBasis: "order", Text: "In use: claude-a. Next in order: claude-b."},
-		{Provider: "codex", ProviderName: "Codex", InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", Unknown: []studio.UnknownLoop{
+		{Provider: "claude-code", Switch: "studio", ProviderName: "Claude Code", InUse: []string{"acct-1"}, InUseBasis: "loops", Next: "acct-2", NextState: "account", NextBasis: "order", Text: "In use: claude-a. Next in order: claude-b."},
+		{Provider: "codex", Switch: "cli_only", ProviderName: "Codex", InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", Unknown: []studio.UnknownLoop{
 			{Loop: "nightly-report", Reason: "no_entry", Label: "no saved account", Detail: "What was observed matches no saved account."},
 			{Loop: "usage-reader", Reason: "no_entry", Label: "no saved account", Detail: "What was observed matches no saved account."},
 			{Loop: "docs-page", Reason: "bb_unreachable", Label: "BB not read", Detail: "bb could not be run, or did not report exactly one machine, so BB's settings were not read."},
 		}, Text: "In use: unknown (no saved account: 2 loops; BB not read: 1 loop). Next: unknown."},
-		{Provider: "antigravity", ProviderName: "Antigravity", InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", NoLoops: true, Text: "In use: no loop runs on it. Next: unknown."},
+		{Provider: "antigravity", Switch: "none", ProviderName: "Antigravity", InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", NoLoops: true, Text: "In use: no loop runs on it. Next: unknown."},
+		{Provider: "cursor", Switch: "none", ProviderName: "Grok Build", InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", NoLoops: true, Text: "In use: no loop runs on it. Next: unknown."},
 	}
 }

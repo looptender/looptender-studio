@@ -1381,31 +1381,42 @@ function openProposalReview(exID, proposal, card) {
 }
 
 function accountRowIDs() {
-  return [...document.querySelectorAll("#board table.accounts tbody tr[data-account-id]")]
-    .map((row) => row.dataset.accountId)
-    .filter(Boolean);
+  const strip = document.querySelector("#board [data-account-order]");
+  return strip ? strip.dataset.accountOrder.split(",").filter(Boolean) : [];
+}
+
+function accountGroupIDs(id) {
+  const row = document.querySelector(`#board table.accounts tr[data-account-id="${CSS.escape(id)}"]`);
+  if (!row) return [];
+  return [...row.closest("tbody").querySelectorAll("tr[data-account-id]")].map((r) => r.dataset.accountId);
+}
+
+function changeAccountPlace(id, move) {
+  const group = accountGroupIDs(id);
+  const next = move([...group], group.indexOf(id));
+  if (!next) return;
+  const ids = accountRowIDs();
+  if (group.some((member) => !ids.includes(member))) return;
+  changeAccountOrder(id, ids.map((entry) => (group.includes(entry) ? next.shift() : entry)));
 }
 
 function moveAccountOrder(id, direction) {
-  const ids = accountRowIDs();
-  const index = ids.indexOf(id);
-  if (index < 0) return;
-  const target = direction === "up" ? index - 1 : index + 1;
-  if (target < 0 || target >= ids.length) return;
-  const next = [...ids];
-  [next[index], next[target]] = [next[target], next[index]];
-  changeAccountOrder(id, next);
+  changeAccountPlace(id, (group, index) => {
+    const target = direction === "up" ? index - 1 : index + 1;
+    if (index < 0 || target < 0 || target >= group.length) return null;
+    [group[index], group[target]] = [group[target], group[index]];
+    return group;
+  });
 }
 
 function reorderAccountRows(sourceID, targetID) {
-  const ids = accountRowIDs();
-  const from = ids.indexOf(sourceID);
-  const to = ids.indexOf(targetID);
-  if (from < 0 || to < 0 || from === to) return;
-  const next = [...ids];
-  const [moved] = next.splice(from, 1);
-  next.splice(to, 0, moved);
-  changeAccountOrder(sourceID, next);
+  changeAccountPlace(sourceID, (group, from) => {
+    const to = group.indexOf(targetID);
+    if (from < 0 || to < 0 || from === to) return null;
+    const [moved] = group.splice(from, 1);
+    group.splice(to, 0, moved);
+    return group;
+  });
 }
 
 function accountOrderLinked() {
@@ -1433,28 +1444,29 @@ function changeAccountOrder(movedID, ids) {
 }
 
 function showAccountOrder(ids) {
-  const tbody = document.querySelector("#board table.accounts tbody");
-  if (!tbody) return;
-  const rows = new Map(
-    [...tbody.querySelectorAll("tr[data-account-id]")].map((row) => [row.dataset.accountId, row]),
-  );
-  const slots = [...rows.values()].map((row) => {
-    const mark = document.createComment("");
-    row.replaceWith(mark);
-    return mark;
-  });
-  const placed = ids.filter((id) => rows.has(id));
-  for (const id of rows.keys()) if (!placed.includes(id)) placed.push(id);
-  slots.forEach((mark, i) => mark.replaceWith(rows.get(placed[i])));
-  const all = [...tbody.querySelectorAll("tr")];
-  all.forEach((row, i) => {
-    const rank = row.querySelector(".order-rank");
-    if (rank) rank.textContent = `#${i + 1}`;
-    const up = row.querySelector('[data-move="up"]');
-    const down = row.querySelector('[data-move="down"]');
-    if (up) up.disabled = i === 0;
-    if (down) down.disabled = i === all.length - 1;
-  });
+  const strip = document.querySelector("#board [data-account-order]");
+  if (!strip) return;
+  strip.dataset.accountOrder = ids.join(",");
+  for (const tbody of document.querySelectorAll("#board table.accounts tbody")) {
+    const rows = new Map(
+      [...tbody.querySelectorAll("tr[data-account-id]")].map((row) => [row.dataset.accountId, row]),
+    );
+    const slots = [...rows.values()].map((row) => {
+      const mark = document.createComment("");
+      row.replaceWith(mark);
+      return mark;
+    });
+    const placed = ids.filter((id) => rows.has(id));
+    for (const id of rows.keys()) if (!placed.includes(id)) placed.push(id);
+    slots.forEach((mark, i) => mark.replaceWith(rows.get(placed[i])));
+    const all = [...tbody.querySelectorAll("tr")];
+    all.forEach((row, i) => {
+      const up = row.querySelector('[data-move="up"]');
+      const down = row.querySelector('[data-move="down"]');
+      if (up) up.disabled = i === 0;
+      if (down) down.disabled = i === all.length - 1;
+    });
+  }
 }
 
 function releaseAutosaveHold() {
@@ -1802,6 +1814,10 @@ document.addEventListener("DOMContentLoaded", () => {
         );
         return;
       }
+      if (action === "set_account_order") {
+        openAccountReview(action, { ids: accountRowIDs() }, "Use the account order for the default route order");
+        return;
+      }
       if (action === "set_subscription_switching") {
         const enabled = accountButton.dataset.next === "true";
         openAccountReview(
@@ -1971,6 +1987,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!draggedAccountID) return;
     const row = event.target.closest("table.accounts tbody tr[data-account-id]");
     if (!row || row.dataset.accountId === draggedAccountID) return;
+    if (!accountGroupIDs(draggedAccountID).includes(row.dataset.accountId)) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
     for (const other of board.querySelectorAll("table.accounts tbody tr.drag-over")) {

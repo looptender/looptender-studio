@@ -471,16 +471,16 @@ func TestBuildBoardMapsRoutingOrderReserveAndLoopRoutePin(t *testing.T) {
 		},
 	}
 	b := buildBoard(snap, now, "k-1")
-	if !b.DefaultRouteOrder {
-		t.Fatal("want DefaultRouteOrder true")
+	if !b.RouteOrder.Linked {
+		t.Fatal("want the route order linked")
 	}
 	if len(b.Accounts) != 2 {
 		t.Fatalf("accounts = %d", len(b.Accounts))
 	}
-	if b.Accounts[0].ID != "a1" || b.Accounts[0].Rank != 1 || b.Accounts[0].CanMoveUp || !b.Accounts[0].CanMoveDown || b.Accounts[0].ReservePercent != 25 {
+	if b.Accounts[0].ID != "a1" || b.Accounts[0].ReservePercent != 25 {
 		t.Errorf("first account = %+v", b.Accounts[0])
 	}
-	if b.Accounts[1].ID != "a2" || b.Accounts[1].Rank != 2 || !b.Accounts[1].CanMoveUp || b.Accounts[1].CanMoveDown || b.Accounts[1].ReservePercent != 50 {
+	if b.Accounts[1].ID != "a2" || b.Accounts[1].ReservePercent != 50 {
 		t.Errorf("second account = %+v", b.Accounts[1])
 	}
 	if b.Selected == nil || b.Selected.RouteModeLabel != "Follows default route order" || len(b.Selected.RouteActions) != 1 || b.Selected.RouteActions[0].Action != "own" {

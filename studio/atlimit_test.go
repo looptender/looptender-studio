@@ -1,43 +1,6 @@
 package studio
 
-import (
-	"strings"
-	"testing"
-)
-
-func TestSwitchingCoversNamesProviderCountAndOthers(t *testing.T) {
-	two := 2
-	a := AccountsPart{
-		Switching: &Switching{Provider: "claude-code", ProviderName: "Claude Code", Accounts: &two},
-		Items:     []Account{{Provider: "claude-code", ProviderName: "Claude Code"}, {Provider: "codex", ProviderName: "Codex"}, {Provider: "antigravity", ProviderName: "Antigravity"}, {Provider: "codex", ProviderName: "Codex"}},
-	}
-	covers, note := switchingCovers(a, &noteSet{})
-	if covers != "Claude Code only · 2 accounts" {
-		t.Fatalf("covers = %q", covers)
-	}
-	if note == nil || note.Text != "Moves a Claude Code session between Claude Code accounts only, never to another provider. Not covered: Codex, Antigravity." {
-		t.Fatalf("note = %+v", note)
-	}
-	alias := AccountsPart{Switching: a.Switching, Items: []Account{{Provider: "claude", ProviderName: "Claude Code"}}}
-	if _, note := switchingCovers(alias, &noteSet{}); note == nil || strings.Contains(note.Text, "Not covered") {
-		t.Fatalf("the covered provider must never be listed as not covered: %+v", note)
-	}
-	if covers, note := switchingCovers(AccountsPart{Switching: &Switching{On: true}}, &noteSet{}); covers != "" || note != nil {
-		t.Fatalf("an older core that names no provider must add nothing: %q %+v", covers, note)
-	}
-}
-
-func TestRouteOrderLoopsSaysWhenNoneFollow(t *testing.T) {
-	zero, three, one := 0, 3, 1
-	for _, tt := range []struct {
-		in   *int
-		want string
-	}{{nil, ""}, {&zero, "no loop follows it"}, {&one, "1 loop follows it"}, {&three, "3 loops follow it"}} {
-		if got, _ := routeOrderLoops(AccountsPart{RouteOrderLoops: tt.in}, &noteSet{}); got != tt.want {
-			t.Fatalf("routeOrderLoops(%v) = %q, want %q", tt.in, got, tt.want)
-		}
-	}
-}
+import "testing"
 
 func TestStandardRoutesHeaderHasOneTruthfulState(t *testing.T) {
 	route := []StandardRoute{{Rank: 1, Provider: "codex", Model: "gpt-5.3-codex"}}
