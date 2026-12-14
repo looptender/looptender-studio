@@ -124,11 +124,11 @@ for (const scheme of ["light", "dark"]) {
     await expect(summary.locator("#away-needs .away-row-main")).toHaveText(["example-api", "1 approval waiting"]);
     await expect(summary.locator("#away-needs a")).toHaveText(["Open loop", "Open To review"]);
     await expect(summary.locator("#away-sends .away-row-meta")).toHaveText(["9 sent while away · 47 of 120 used"]);
-    await expect(summary.locator("#away-lanes .away-row-meta")).toHaveText([/^Ended without a handoff · ended \d{2}:\d{2}$/, /^Finished · complete · finished \d{2}:\d{2}$/]);
+    await expect(summary.locator("#away-lanes .away-row-meta")).toHaveText([/^Ended without a handoff · ended (\w{3} )?\d{2}:\d{2}$/, /^Finished · complete · finished (\w{3} )?\d{2}:\d{2}$/]);
     for (const meta of await summary.locator(".away-row-meta").allTextContents()) {
       expect(meta, "no 12-hour clock").not.toMatch(/\b(AM|PM|am|pm)\b/);
     }
-    await expect(page.locator(".away-window")).toHaveText(/\d{2}:\d{2} → \d{2}:\d{2}/);
+    await expect(page.locator(".away-window")).toHaveText(/(\w{3} )?\d{2}:\d{2} → (\w{3} )?\d{2}:\d{2}/);
     await expect(summary.locator("#away-failed")).toContainText("Ended without a handoff");
     for (const t of await summary.locator("#away-failed .away-row-text").evaluateAll((ns) => ns.map((n) => n.innerText))) expect(t).not.toContain("no_handoff");
     for (const t of await summary.locator("#away-lanes .away-row-text").evaluateAll((ns) => ns.map((n) => n.innerText))) expect(t).not.toContain("no_handoff");
@@ -176,7 +176,7 @@ test("away: so far while away offers I'm back, and Pause all opens its review", 
   await expect(page.locator(`#${await refusedNote.getAttribute("popovertarget")}`)).toHaveText("Recorded as refused");
   await shoot(page, testInfo, "away-note-open");
   await refusedNote.click();
-  await expect(page.locator("#away-lanes .away-row-meta")).toHaveText([/^Running · started \d{2}:\d{2}$/]);
+  await expect(page.locator("#away-lanes .away-row-meta")).toHaveText([/^Running · started (\w{3} )?\d{2}:\d{2}$/]);
   await expect(page.locator("[data-away-pause-all]")).toBeInViewport();
   await page.locator("[data-away-pause-all]").click();
   await expect(page.locator("#review")).toBeVisible();
@@ -203,7 +203,7 @@ for (const scheme of ["light", "dark"]) {
   });
 }
 
-for (const state of ["back", "back-routine"]) {
+for (const state of ["back", "back-routine", "back-lowered", "back-extended"]) {
   test(`away: Copy as text copies exactly what the summary shows (${state})`, async ({ page, request }, testInfo) => {
     test.skip(testInfo.project.name === "phone", "Last away is in the sidebar");
     await open(page, request, "light", state);
@@ -267,8 +267,8 @@ test("away: records that could not be read are listed, and never read as all cle
   await noViolations(page, "#away-summary");
 });
 
-test("away: the page does not scroll sideways at 360 px while away or after, nor at 320 px at Routine", async ({ page, request }) => {
-  for (const [state, width] of [["none", 360], ["away", 360], ["away-routine", 360], ["back", 360], ["away-routine", 320]]) {
+test("away: the page does not scroll sideways at 360 px while away or after, nor at 320 px at Routine or Extended", async ({ page, request }) => {
+  for (const [state, width] of [["none", 360], ["away", 360], ["away-routine", 360], ["back", 360], ["away-routine", 320], ["away-extended", 360], ["away-extended", 320]]) {
     await page.setViewportSize({ width, height: 800 });
     await open(page, request, "light", state);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -279,12 +279,12 @@ test("away: the page does not scroll sideways at 360 px while away or after, nor
 for (const scheme of ["light", "dark"]) {
   test(`away: So far lists the digests sent, newest first, with counts only (${scheme})`, async ({ page, request }, testInfo) => {
     await open(page, request, scheme, "away");
-    await expect(page.locator("[data-away-line]")).toContainText(/next digest ~\d{2}:\d{2}/);
+    await expect(page.locator("[data-away-line]")).toContainText(/next digest ~(\w{3} )?\d{2}:\d{2}/);
     await slot(page, testInfo).locator(".away-indicator").click();
     const summary = page.locator("#away-summary");
     await expect(page.locator("#away-summary-title")).toHaveText("So far");
     await expect(summary.locator("#away-digests-h")).toHaveText("Digests");
-    await expect(summary.locator("#away-digests .away-row-main")).toHaveText([/^Digest 2 · \d{2}:\d{2}$/, /^Digest 1 · \d{2}:\d{2}$/]);
+    await expect(summary.locator("#away-digests .away-row-main")).toHaveText([/^Digest 2 · (\w{3} )?\d{2}:\d{2}$/, /^Digest 1 · (\w{3} )?\d{2}:\d{2}$/]);
     await expect(summary.locator("#away-digests .away-row-meta")).toHaveText(["1 need you · 1 decided · 0 failed · 2 held", "1 need you · 1 decided · 0 failed · 1 held · No channel took it"]);
     await summary.locator("#away-digests").scrollIntoViewIfNeeded();
     await noViolations(page, "#away-summary");
@@ -301,7 +301,7 @@ test("away: digests off is sent as off and the review says so", async ({ page, r
   for (const every of ["1h", "2h", "4h", "8h"]) {
     await page.locator("#away-digest").selectOption(every);
     await expect(rule).toHaveText(
-      "Ordinary notices wait for the next digest. A hold after a refusal or restriction, a spent send limit, every loop held, or a loop finishing still pushes at once. When no digest is left before the end, notices push as they happen.",
+      "Ordinary notices wait for the next digest. A hold after a refusal or restriction, a hold over metered spend, a spent send limit, every loop held, or a loop finishing still pushes at once. When no digest is left before the end, notices push as they happen.",
     );
     await expect(page.locator("#away-digest-note")).toBeVisible();
   }
@@ -723,5 +723,71 @@ test("away: questions counted but not sent are said to be missing", async ({ pag
     const note = page.locator("#away-needs .away-row-main").filter({ hasText: "could not be listed" });
     if (want) await expect(note).toHaveText(want);
     else await expect(note).toHaveCount(0);
+  }
+});
+
+for (const scheme of ["light", "dark"]) {
+  test(`away: the summary shows both levels, when they changed and who changed them (${scheme})`, async ({ page, request }, testInfo) => {
+    await open(page, request, scheme, "away");
+    await request.post("/fixture/away?state=back-lowered");
+    const summary = page.locator("#away-summary");
+    await page.evaluate(() => openAwaySummary());
+    await expect(summary.locator(".away-window")).toContainText("Quiet");
+    await expect(summary.locator(".away-level-history")).toHaveText(/^Level: Routine, lowered to Quiet at (\w{3} )?\d{2}:\d{2} by an agent\.$/);
+    await noViolations(page, "#away-summary");
+    await shoot(page, testInfo, `away-lowered-${scheme}`);
+  });
+}
+
+test("away: a level history names every step and the extras, and is left out when nothing changed", async ({ page, request }) => {
+  await open(page, request, "light", "back");
+  const said = await page.evaluate(() => {
+    const at = new Date().toISOString();
+    return [
+      awayLevelHistory(undefined),
+      awayLevelHistory([]),
+      awayLevelHistory([
+        { at, from: "extended", to: "extended", by: "agent", fromExtras: ["deploy-on-merge", "publish-seen-drafts"], toExtras: ["deploy-on-merge"] },
+        { at, from: "extended", to: "routine", by: "person", fromExtras: ["deploy-on-merge"] },
+        { at, from: "routine", to: "quiet", by: "agent" },
+        { at, from: "quiet", to: "routine", by: "person" },
+      ]).replace(/\d{2}:\d{2}/g, "TIME"),
+    ];
+  });
+  expect(said).toEqual([
+    "",
+    "",
+    "Level: Extended (deploy on merge, publish seen drafts), changed to Extended (deploy on merge) at TIME by an agent, lowered to Routine at TIME by a person, lowered to Quiet at TIME by an agent, raised to Routine at TIME by a person.",
+  ]);
+  await page.evaluate(() => openAwaySummary());
+  await expect(page.locator("#away-summary .away-window")).toBeVisible();
+  await expect(page.locator("#away-summary .away-level-history")).toHaveCount(0);
+});
+
+const extrasNamed = "answer coordinators, deploy on merge, publish seen drafts";
+
+for (const scheme of ["light", "dark"]) {
+  test(`away: Extended names the extras in the control, the Overview line and the summary (${scheme})`, async ({ page, request }, testInfo) => {
+    await open(page, request, scheme, "away-extended");
+    await expect(slot(page, testInfo).locator(".away-indicator")).toContainText("Away · Extended");
+    await expect(slot(page, testInfo).locator(".away-extras")).toHaveText(extrasNamed);
+    await expect(slot(page, testInfo).locator(".away-extras")).toBeVisible();
+    await expect(page.locator("[data-away-line]")).toContainText(`Away · Extended (${extrasNamed}) · `);
+    await noViolations(page, "[data-away-line]");
+    await shoot(page, testInfo, `away-extended-${scheme}`);
+    await slot(page, testInfo).locator(".away-indicator").click();
+    await expect(page.locator("#away-summary .away-window")).toContainText(`Extended (${extrasNamed}) · `);
+    await noViolations(page, "#away-summary");
+    await shoot(page, testInfo, `away-extended-summary-${scheme}`);
+  });
+}
+
+test("away: Extended without its extras says they were not reported, and no other level names any", async ({ page, request }) => {
+  await open(page, request, "light", "back");
+  const said = await page.evaluate(() => [awayLevelName("extended"), awayLevelName("extended", []), awayLevelName("routine"), awayLevelName("quiet", ["deploy-on-merge"])]);
+  expect(said).toEqual(["Extended (extras not reported)", "Extended (extras not reported)", "Routine", "Quiet"]);
+  for (const state of ["away", "away-routine"]) {
+    await open(page, request, "light", state);
+    await expect(page.locator(".away-extras")).toHaveCount(0);
   }
 });
