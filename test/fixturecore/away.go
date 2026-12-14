@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender-studio/studio"
@@ -106,14 +107,26 @@ type AwayDoc struct {
 	Projects      []string         `json:"projects"`
 	DefaultScope  string           `json:"defaultScope,omitempty"`
 	Summary       *AwaySummary     `json:"summary,omitempty"`
+	Digests       []AwayDigest     `json:"digests,omitempty"`
+}
+
+type AwayDigest struct {
+	At       time.Time `json:"at"`
+	N        int       `json:"n"`
+	NeedsYou int       `json:"needsYou"`
+	Decided  int       `json:"decided"`
+	Failed   int       `json:"failed"`
+	Held     int       `json:"held"`
+	Accepted bool      `json:"accepted"`
 }
 
 type AwayActionRequest struct {
-	Action     string    `json:"action"`
-	Level      string    `json:"level,omitempty"`
-	ForMinutes int       `json:"forMinutes,omitempty"`
-	Until      time.Time `json:"until,omitzero"`
-	Scope      []string  `json:"scope,omitempty"`
+	Action      string    `json:"action"`
+	Level       string    `json:"level,omitempty"`
+	ForMinutes  int       `json:"forMinutes,omitempty"`
+	Until       time.Time `json:"until,omitzero"`
+	Scope       []string  `json:"scope,omitempty"`
+	DigestEvery string    `json:"digestEvery,omitempty"`
 }
 
 type pendingAway struct {
@@ -122,6 +135,12 @@ type pendingAway struct {
 }
 
 const awayFixtureID = "aw-7f3c"
+
+const awayWithheld = "withheld"
+
+var errAwayState = errors.New("state must be none, away, away-clear, away-unnoticed, away-no-summary, back, back-no-summary, clear, clear-unread or unreadable")
+
+var awayDigestWords = map[string]string{"off": "No digests while away.", "1h": "A digest every hour", "2h": "A digest every 2 hours", "4h": "A digest every 4 hours", "8h": "A digest every 8 hours"}
 
 func (c *Core) awayProjectsLocked() []string {
 	var out []string
@@ -140,18 +159,43 @@ func (c *Core) awaySnapshotLocked() *studio.AwayState {
 	}
 	a := *c.away
 	a.Scope = slices.Clone(a.Scope)
+	if a.Digest != nil {
+		d := *a.Digest
+		a.Digest = &d
+	}
 	return &a
 }
 
-func (c *Core) Away(_ context.Context) (json.RawMessage, error) {
+func maskedAwaySummary(s *AwaySummary) *AwaySummary {
+	if s == nil {
+		return nil
+	}
+	m := *s
+	m.Scope = []string{}
+	m.Decisions = slices.Clone(s.Decisions)
+	for i := range m.Decisions {
+		m.Decisions[i].File = awayWithheld
+	}
+	return &m
+}
+
+func (c *Core) Away(_ context.Context, identifiers bool) (json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	doc := AwayDoc{SchemaVersion: studio.SchemaVersion, ReadAt: c.now().UTC().Truncate(time.Second), State: *c.awaySnapshotLocked(), CanStart: c.person && c.changes == "all",
 		Levels:   []AwayLevel{{Level: "quiet", Available: true, MaxHours: 72}, {Level: "routine", MaxHours: 72}, {Level: "extended", MaxHours: 24}, {Level: "unleashed", MaxHours: 8}},
-		Projects: c.awayProjectsLocked(), DefaultScope: "project:example-api", Summary: c.awaySummary}
-	if doc.Projects == nil {
-		doc.Projects = []string{}
-		doc.DefaultScope = ""
+		Projects: []string{}, Summary: c.awaySummary, Digests: slices.Clone(c.awayDigests)}
+	if identifiers || doc.CanStart {
+		if p := c.awayProjectsLocked(); p != nil {
+			doc.Projects, doc.DefaultScope = p, "project:example-api"
+		}
+	}
+	if c.awayNoSummary {
+		doc.Summary = nil
+	}
+	if !identifiers {
+		doc.State.Scope = nil
+		doc.Summary = maskedAwaySummary(doc.Summary)
 	}
 	return json.Marshal(doc)
 }
@@ -164,7 +208,14 @@ func decodeAwayRequest(body json.RawMessage) (AwayActionRequest, error) {
 	if err := dec.Decode(&req); err != nil || (req.Action != "start" && req.Action != "end") {
 		return req, bad
 	}
-	if req.Action == "end" && (req.Level != "" || req.ForMinutes != 0 || !req.Until.IsZero() || req.Scope != nil) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return req, bad
+	}
+	if _, sent := fields["digestEvery"]; sent && req.DigestEvery == "" {
+		return req, bad
+	}
+	if req.Action == "end" && (req.Level != "" || req.ForMinutes != 0 || !req.Until.IsZero() || req.Scope != nil || req.DigestEvery != "") {
 		return req, bad
 	}
 	return req, nil
@@ -194,6 +245,9 @@ func (c *Core) PrepareAway(_ context.Context, _ string, body json.RawMessage, fo
 		if len(req.Scope) != 1 || !slices.Contains(c.awayProjectsLocked(), trimScope(req.Scope[0])) {
 			return refused("refused", "No registered loop matches that scope. Nothing was changed.", false)
 		}
+		if req.DigestEvery != "" && awayDigestWords[req.DigestEvery] == "" {
+			return refused("refused", "Digests can be off or every 1, 2, 4 or 8 hours. Nothing was changed.", false)
+		}
 		end := "until you're back (at most 24 hours)"
 		switch {
 		case req.ForMinutes != 0 && !req.Until.IsZero():
@@ -218,6 +272,7 @@ func (c *Core) PrepareAway(_ context.Context, _ string, body json.RawMessage, fo
 		lines = [][]studio.TextPart{
 			{{T: "Away from " + trimScope(req.Scope[0]) + " " + end + "."}},
 			{{T: "Quiet: no agent is told, and nothing an agent may do changes."}},
+			{{T: awayDigestLine(req)}},
 			{{T: "A notice goes to BB push: “Away mode started (Quiet), " + end + "”. It names no project or loop."}},
 		}
 	case "end":
@@ -234,8 +289,23 @@ func (c *Core) PrepareAway(_ context.Context, _ string, body json.RawMessage, fo
 	return reply(studio.ChangeReply{Preview: &studio.Preview{Action: req.Action, Key: "away", Title: title, Lines: lines, Confirm: confirm, Form: token, ExpiresAt: expires}})
 }
 
+func awayDigestEveryOf(req AwayActionRequest) string {
+	if req.DigestEvery == "" {
+		return "2h"
+	}
+	return req.DigestEvery
+}
+
+func awayDigestLine(req AwayActionRequest) string {
+	every := awayDigestEveryOf(req)
+	if every == "off" {
+		return awayDigestWords[every]
+	}
+	return awayDigestWords[every] + ", at most 12, counts only."
+}
+
 func sameAwayRequest(a, b AwayActionRequest) bool {
-	return a.Action == b.Action && a.Level == b.Level && a.ForMinutes == b.ForMinutes && a.Until.Equal(b.Until) && slices.Equal(a.Scope, b.Scope)
+	return a.Action == b.Action && a.Level == b.Level && a.ForMinutes == b.ForMinutes && a.Until.Equal(b.Until) && slices.Equal(a.Scope, b.Scope) && a.DigestEvery == b.DigestEvery
 }
 
 func trimScope(s string) string {
@@ -268,9 +338,15 @@ func (c *Core) ConfirmAway(_ context.Context, _ string, body json.RawMessage, fo
 			c.mu.Unlock()
 			return refused("refused", "Going away is a person's step. Nothing was changed.", false)
 		}
-		a := &studio.AwayState{Active: true, ID: awayFixtureID, Level: "quiet", Scope: slices.Clone(p.req.Scope), Since: now, Ceiling: now.Add(24 * time.Hour), Notice: "accepted"}
+		a := &studio.AwayState{Active: true, ID: awayFixtureID, Level: "quiet", Scope: slices.Clone(p.req.Scope), Since: now, Ceiling: now.Add(24 * time.Hour), Notice: "accepted",
+			Digest: &studio.AwayDigestState{Every: awayDigestEveryOf(p.req)}}
 		if c.away != nil && c.away.Active {
 			a.ID, a.Since = c.away.ID, c.away.Since
+			if c.away.Digest != nil {
+				a.Digest.Sent, a.Digest.LastAt, a.Digest.Held = c.away.Digest.Sent, c.away.Digest.LastAt, c.away.Digest.Held
+			}
+		} else {
+			c.awayDigests = nil
 		}
 		switch {
 		case p.req.ForMinutes > 0:
@@ -308,26 +384,41 @@ func (c *Core) ConfirmAway(_ context.Context, _ string, body json.RawMessage, fo
 func (c *Core) SetAway(state string) error {
 	c.mu.Lock()
 	now := c.now().UTC().Truncate(time.Second)
+	state, noSummary := strings.CutSuffix(state, "-no-summary")
+	if noSummary && state != "away" && state != "back" {
+		c.mu.Unlock()
+		return errAwayState
+	}
 	switch state {
 	case "", "none":
-		c.away, c.awaySummary = nil, nil
+		c.away, c.awaySummary, c.awayDigests = nil, nil, nil
 	case "away", "away-clear", "away-unnoticed":
 		c.awayEndClear = state == "away-clear"
 		notice := "accepted"
 		if state == "away-unnoticed" {
 			notice = "none_accepted"
 		}
-		c.away = &studio.AwayState{Active: true, ID: awayFixtureID, Level: "quiet", Scope: []string{"project:example-api"}, Since: now.Add(-3 * time.Hour), Until: now.Add(2 * time.Hour), Ceiling: now.Add(2 * time.Hour), Notice: notice}
+		since := now.Add(-5 * time.Hour)
+		c.away = &studio.AwayState{Active: true, ID: awayFixtureID, Level: "quiet", Scope: []string{"project:example-api"}, Since: since, Until: now.Add(2 * time.Hour), Ceiling: now.Add(2 * time.Hour), Notice: notice,
+			Digest: &studio.AwayDigestState{Every: "2h", Sent: 2, LastAt: since.Add(4 * time.Hour), Held: 2}}
 		c.awaySummary = fixtureAwaySummary("away", c.away, now)
-	case "back", "clear":
-		c.away = &studio.AwayState{Active: false, ID: awayFixtureID, Level: "quiet", Scope: []string{"project:example-api"}, Since: now.Add(-8 * time.Hour), Ceiling: now.Add(16 * time.Hour), EndedAt: now, EndedBy: "person"}
-		c.awaySummary = fixtureAwaySummary(state, c.away, now)
+		c.awayDigests = []AwayDigest{{At: since.Add(2 * time.Hour), N: 1, NeedsYou: 1, Decided: 1, Held: 1}, {At: since.Add(4 * time.Hour), N: 2, NeedsYou: 1, Decided: 1, Held: 2, Accepted: true}}
+	case "back", "clear", "clear-unread":
+		since := now.Add(-8 * time.Hour)
+		c.away = &studio.AwayState{Active: false, ID: awayFixtureID, Level: "quiet", Scope: []string{"project:example-api"}, Since: since, Ceiling: now.Add(16 * time.Hour), EndedAt: now, EndedBy: "person",
+			Digest: &studio.AwayDigestState{Every: "2h", Sent: 2, LastAt: since.Add(4 * time.Hour)}}
+		c.awaySummary = fixtureAwaySummary(strings.TrimSuffix(state, "-unread"), c.away, now)
+		if state == "clear-unread" {
+			c.awaySummary.Unread = []string{"example-api: run log", "the loop registry"}
+		}
+		c.awayDigests = []AwayDigest{{At: since.Add(4 * time.Hour), N: 2, Decided: 1, Failed: 1, Accepted: true}}
 	case "unreadable":
-		c.away, c.awaySummary = &studio.AwayState{Active: false, Unreadable: true}, nil
+		c.away, c.awaySummary, c.awayDigests = &studio.AwayState{Active: false, Unreadable: true}, nil, nil
 	default:
 		c.mu.Unlock()
-		return errors.New("state must be none, away, away-clear, away-unnoticed, back, clear or unreadable")
+		return errAwayState
 	}
+	c.awayNoSummary = noSummary
 	c.mu.Unlock()
 	c.broadcast()
 	return nil
