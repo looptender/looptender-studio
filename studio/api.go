@@ -1407,6 +1407,16 @@ type LoopRoutes struct {
 	Timing                *LoopTimingView    `json:"timing,omitempty"`
 	Can                   []string           `json:"can"`
 	CanReason             string             `json:"canReason,omitempty"`
+	AddReason             string             `json:"addReason,omitempty"`
+}
+
+type RouteAddAccount struct {
+	Account      string   `json:"account"`
+	Label        string   `json:"label"`
+	Provider     string   `json:"provider"`
+	ProviderName string   `json:"providerName"`
+	Selection    string   `json:"selection"`
+	Enter        []string `json:"enter"`
 }
 
 type RoutesDoc struct {
@@ -1415,6 +1425,7 @@ type RoutesDoc struct {
 	Identifiers   bool              `json:"identifiers"`
 	TimingSwitch  RouteTimingSwitch `json:"timingSwitch"`
 	Standard      StandardRoutes    `json:"standard"`
+	AddAccounts   []RouteAddAccount `json:"addAccounts,omitempty"`
 	Loops         []LoopRoutes      `json:"loops"`
 	Omitted       int               `json:"omitted"`
 }
@@ -1505,6 +1516,13 @@ type RouteActionRequest struct {
 	ExpectedRevision string             `json:"expectedRevision,omitempty"`
 	Allowance        *int64             `json:"allowance,omitempty"`
 	Reserve          *int64             `json:"reserve,omitempty"`
+	Account          string             `json:"account,omitempty"`
+	Model            string             `json:"model,omitempty"`
+	Effort           string             `json:"effort,omitempty"`
+	Limit            string             `json:"limit,omitempty"`
+	Behavior         string             `json:"behavior,omitempty"`
+	NewConversation  bool               `json:"newConversation,omitempty"`
+	At               int                `json:"at,omitempty"`
 }
 
 type ApprovalItem struct {

@@ -6349,6 +6349,186 @@ async function runRoutesPreview() {
   }
 }
 
+const routeAddEnterLabels = {
+  headless: "Headless CLI",
+  same_conversation: "Same thread",
+  new_conversation: "New thread",
+};
+
+const routeAddReasonText = {
+  follows_standard: "Add route · pin own list first",
+  conversation_loop: "Add route · n/a for a BB thread · subscriptions switch via the router",
+  tool_unsupported: "Add route · n/a for this tool",
+  configuration_unavailable: "Add route · config unreadable",
+};
+
+let routeAddSeq = 0;
+
+function routeAddLimitDefault(label) {
+  const slug = String(label || "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+  return slug ? `${slug}-limit` : "";
+}
+
+function buildRouteAddForm(accounts, opts) {
+  const id = `route-add-${++routeAddSeq}`;
+  const loopKey = opts.loopKey || "";
+  const usable = accounts.filter((a) => (loopKey ? a.enter.includes("headless") : a.enter.length > 0));
+  const form = el("form", "routes-add-form");
+  form.dataset.routeAddForm = loopKey || "standard";
+  form.hidden = true;
+  form.noValidate = true;
+
+  const field = (label, control, name) => {
+    const wrap = el("div", "routes-field");
+    control.id = `${id}-${name}`;
+    control.name = name;
+    const lab = el("label", "", label);
+    lab.htmlFor = control.id;
+    wrap.append(lab, control);
+    return wrap;
+  };
+
+  const acct = document.createElement("select");
+  for (const a of usable) {
+    const o = document.createElement("option");
+    o.value = a.account;
+    o.textContent = `${a.label} · ${a.providerName}`;
+    acct.append(o);
+  }
+  const model = document.createElement("input");
+  model.type = "text";
+  model.required = true;
+  model.autocomplete = "off";
+  model.spellcheck = false;
+  model.placeholder = "model";
+  const effort = document.createElement("input");
+  effort.type = "text";
+  effort.autocomplete = "off";
+  effort.spellcheck = false;
+  effort.placeholder = "default";
+  const limit = document.createElement("input");
+  limit.type = "text";
+  limit.required = true;
+  limit.autocomplete = "off";
+  limit.spellcheck = false;
+  const runs = document.createElement("select");
+  const at = document.createElement("input");
+  at.type = "number";
+  at.min = "1";
+  at.step = "1";
+  at.placeholder = "last";
+  at.className = "routes-num-input";
+  const consentWrap = el("label", "routes-add-consent");
+  const consent = document.createElement("input");
+  consent.type = "checkbox";
+  consent.name = "newConversation";
+  consentWrap.append(consent, document.createTextNode(" Allow a new thread at a limit"));
+
+  const effortField = field("Effort", effort, "effort");
+  const selected = () => usable.find((a) => a.account === acct.value) || usable[0];
+  let limitTouched = false;
+  limit.addEventListener("input", () => {
+    limitTouched = true;
+  });
+  const sync = () => {
+    const a = selected();
+    if (!a) return;
+    const kinds = loopKey ? ["headless"] : a.enter;
+    const prev = runs.value;
+    runs.replaceChildren(...kinds.map((k) => {
+      const o = document.createElement("option");
+      o.value = k;
+      o.textContent = routeAddEnterLabels[k] || k;
+      return o;
+    }));
+    if (kinds.includes(prev)) runs.value = prev;
+    const noEffort = Boolean(loopKey) || (runs.value === "headless" && a.provider === "codex");
+    effortField.hidden = noEffort;
+    if (noEffort) effort.value = "";
+    consentWrap.hidden = runs.value !== "new_conversation";
+    if (consentWrap.hidden) consent.checked = false;
+    if (!limitTouched) limit.value = routeAddLimitDefault(a.label);
+  };
+  acct.addEventListener("change", sync);
+  runs.addEventListener("change", sync);
+
+  const fields = el("div", "routes-preview-controls");
+  fields.append(
+    field("Account", acct, "account"),
+    field("Model", model, "model"),
+    effortField,
+    field("Limit label", limit, "limit"),
+    field("Runs as", runs, "behavior"),
+    field("At #", at, "at"),
+  );
+  const note = el("p", "routes-add-error", "");
+  note.hidden = true;
+  note.setAttribute("role", "alert");
+  const actions = el("div", "routes-add-actions");
+  const submit = el("button", "btn primary small", "Review…");
+  submit.type = "submit";
+  submit.dataset.routeAddReview = loopKey || "standard";
+  const cancel = el("button", "btn quiet small", "Cancel");
+  cancel.type = "button";
+  actions.append(consentWrap, submit, cancel);
+  form.append(fields, note, actions);
+
+  const toggle = el("button", "btn small", "+ Add route…");
+  toggle.type = "button";
+  toggle.dataset.routeAddOpen = loopKey || "standard";
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-controls", id);
+  form.id = id;
+  const show = (open) => {
+    form.hidden = !open;
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      sync();
+      model.focus();
+    }
+  };
+  toggle.addEventListener("click", () => show(form.hidden));
+  cancel.addEventListener("click", () => {
+    show(false);
+    toggle.focus();
+  });
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const a = selected();
+    const plain = /^[A-Za-z0-9._:-]+$/;
+    let problem = "";
+    if (!a) problem = "No account can take a route here.";
+    else if (!plain.test(model.value.trim())) problem = "Model: letters, digits, dots, dashes.";
+    else if (effort.value.trim() && !plain.test(effort.value.trim())) problem = "Effort: letters, digits, dots, dashes.";
+    else if (!/^[A-Za-z0-9._-]+$/.test(limit.value.trim())) problem = "Limit label: letters, digits, dots, dashes.";
+    else if (runs.value === "new_conversation" && !consent.checked) problem = "Tick “Allow a new thread at a limit” to add a new-thread route.";
+    else if (at.value && !(Number.isInteger(Number(at.value)) && Number(at.value) >= 1)) problem = "At #: a whole number from 1.";
+    note.textContent = problem;
+    note.hidden = !problem;
+    if (problem) return;
+    const body = { action: "add", account: a.account, model: model.value.trim(), limit: limit.value.trim(), behavior: runs.value };
+    if (effort.value.trim()) body.effort = effort.value.trim();
+    if (runs.value === "new_conversation") body.newConversation = true;
+    if (at.value) body.at = Number(at.value);
+    const conf = { action: "add" };
+    if (loopKey) {
+      body.loop = loopKey;
+      conf.loop = loopKey;
+    }
+    openStudioActionReview({
+      key: loopKey || "routes",
+      action: "add",
+      title: loopKey ? `Add a route to ${opts.loopName}` : "Add a route to the default route order",
+      preparePath: "routes/prepare",
+      confirmPath: "routes/confirm",
+      prepareBody: body,
+      confirmBody: conf,
+      onConfirmed: opts.onDone,
+    });
+  });
+  return { toggle, form, usable: usable.length > 0 };
+}
+
 function renderRoutes(doc, canEdit, isRemote) {
   routesState.doc = doc;
   routesState.canEdit = canEdit;
@@ -6459,10 +6639,19 @@ function renderRoutes(doc, canEdit, isRemote) {
 
   const stdBody = root.querySelector("[data-routes-standard-body]");
   const showIdent = Boolean(!isRemote && identifiersWanted() && doc.identifiers);
+  const addAccounts = Array.isArray(doc.addAccounts) ? doc.addAccounts : [];
+  const stdCan = Array.isArray(std.can) ? std.can : [];
+  const stdAddSlot = root.querySelector("[data-routes-standard-add]");
+  let stdAdd = null;
+  if (canEdit && stdCan.includes("add") && addAccounts.length > 0) {
+    stdAdd = buildRouteAddForm(addAccounts, { onDone: () => loadRoutes() });
+  }
+  if (stdAddSlot) stdAddSlot.replaceChildren(...(stdAdd ? [stdAdd.toggle] : []));
   if (stdBody) {
     const routes = Array.isArray(std.routes) ? std.routes : [];
     if (routes.length === 0) {
-      stdBody.replaceChildren(el("p", "calm-line", stdChip && stdChip.textContent === "Empty" ? "No routes yet." : "No standard routes configured."));
+      const empty = stdChip && stdChip.textContent === "Empty";
+      stdBody.replaceChildren(el("p", "calm-line", empty || stdAdd ? "No routes yet." : "No standard routes configured."));
     } else {
       const wrap = el("div", "scroll");
       wrap.tabIndex = 0;
@@ -6576,6 +6765,8 @@ function renderRoutes(doc, canEdit, isRemote) {
       wrap.append(table);
       stdBody.replaceChildren(wrap);
     }
+    for (const stale of stdBody.parentElement.querySelectorAll(':scope > [data-route-add-form="standard"]')) stale.remove();
+    if (stdAdd) stdBody.before(stdAdd.form);
   }
 
   syncPreviewControls(doc);
@@ -6665,8 +6856,15 @@ function renderRoutes(doc, canEdit, isRemote) {
           });
           headActions.append(btn);
         }
+        let loopAdd = null;
+        if (canEdit && can.includes("add") && addAccounts.length > 0) {
+          loopAdd = buildRouteAddForm(addAccounts, { loopKey: lp.key, loopName: lp.name, onDone: () => loadRoutes() });
+          if (loopAdd.usable) headActions.append(loopAdd.toggle);
+          else loopAdd = null;
+        }
         head.append(headActions);
         li.append(head);
+        if (loopAdd) li.append(loopAdd.form);
 
         const facts = el("dl", "schedule-facts");
         facts.append(scheduleFact("First route", lp.first ? routeDisplayName(lp.first) : "—"));
@@ -6692,6 +6890,11 @@ function renderRoutes(doc, canEdit, isRemote) {
         li.append(facts);
         const atLimit = atLimitLine(entry.atLimit, `route-at-limit-${lp.key}`);
         if (atLimit) li.append(atLimit);
+        if (canEdit && lp.addReason && routeAddReasonText[lp.addReason]) {
+          const why = el("p", "routes-add-reason", routeAddReasonText[lp.addReason]);
+          why.dataset.routeAddReason = lp.addReason;
+          li.append(why);
+        }
 
         if (canEdit && (can.includes("set_send_allowance") || can.includes("set_timing_reserve"))) {
           const edits = el("div", "routes-loop-edits");

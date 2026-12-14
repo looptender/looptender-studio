@@ -93,6 +93,7 @@ type Core struct {
 	routesRevision      int
 	loopRoutes          map[string]*fixtureLoopRouteConfig
 	routeForms          map[string]pendingRoute
+	nextRouteID         int
 	presence            bool
 	presenceReason      string
 	approvals           []studio.ApprovalItem

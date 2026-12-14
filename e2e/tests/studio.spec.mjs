@@ -3886,6 +3886,50 @@ test("at-limit notes open, and each kind keeps its chip on the live Routes page"
   await expect(card.locator(".chip")).toHaveClass(/\blimit\b/);
 });
 
+test("a person adds a route to an empty default route order and to a loop's own list", async ({ page, request }, testInfo) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/routes-empty");
+  await page.goto(studio + "routes");
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator('[data-route-add-reason="follows_standard"]').first()).toHaveText("Add route · pin own list first");
+  await expect(page.locator('[data-route-loop="k-docs"] [data-route-add-reason="conversation_loop"]')).toBeVisible();
+  await expect(page.locator('[data-route-add-open="k-docs"]')).toHaveCount(0);
+
+  await page.locator('[data-route-add-open="standard"]').click();
+  const form = page.locator('[data-route-add-form="standard"]');
+  await expect(form).toBeVisible();
+  await form.locator('select[name="account"]').selectOption("acct-2");
+  await expect(form.locator('input[name="limit"]')).toHaveValue("claude-b-limit");
+  await form.locator('[data-route-add-review="standard"]').click();
+  await expect(form.locator(".routes-add-error")).toHaveText("Model: letters, digits, dots, dashes.");
+  await form.locator('input[name="model"]').fill("claude-sonnet-5-5");
+  await form.locator('input[name="effort"]').fill("medium");
+  await shoot(page, testInfo, "routes-add-form");
+  await form.locator('[data-route-add-review="standard"]').click();
+  const dialog = page.locator("#review");
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#review-title")).toContainText("Add a route to the default route order");
+  await page.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("[data-routes-standard-chip]")).not.toHaveText("Empty");
+  await expect(page.locator('[data-standard-rank="1"]')).toContainText("claude-sonnet-5-5");
+
+  await page.locator('[data-route-add-open="k-batch"]').click();
+  const loopForm = page.locator('[data-route-add-form="k-batch"]');
+  await expect(loopForm).toBeVisible();
+  await expect(loopForm.locator('input[name="effort"]')).toBeHidden();
+  await expect(loopForm.locator('select[name="account"] option[value="acct-1"]')).toHaveCount(0);
+  await loopForm.locator('input[name="model"]').fill("gpt-5.3-codex");
+  await loopForm.locator('[data-route-add-review="k-batch"]').click();
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#review-title")).toContainText("Add a route to Nightly report");
+  await page.locator("#review-confirm").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('[data-route-loop="k-batch"]')).toContainText("Own route list");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await noViolations(page);
+});
+
 test("a default route order written with no routes is Empty on the live Routes page", async ({ page, request }) => {
   await request.post("/fixture/reset");
   await page.goto(studio + "routes");

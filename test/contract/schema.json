@@ -5052,6 +5052,15 @@
         },
         "canReason": {
           "type": "string"
+        },
+        "addReason": {
+          "enum": [
+            "follows_standard",
+            "conversation_loop",
+            "tool_unsupported",
+            "configuration_unavailable"
+          ],
+          "description": "Unreleased. Why add is not offered for this loop."
         }
       }
     },
@@ -5141,6 +5150,13 @@
         "omitted": {
           "type": "integer",
           "minimum": 0
+        },
+        "addAccounts": {
+          "type": "array",
+          "description": "Unreleased.",
+          "items": {
+            "$ref": "#/$defs/routeAddAccount"
+          }
         }
       }
     },
@@ -5575,6 +5591,49 @@
         },
         "note": {
           "type": "string"
+        }
+      }
+    },
+    "routeAddAccount": {
+      "type": "object",
+      "description": "Unreleased. A Claude Code or Codex account a new route can name.",
+      "required": [
+        "account",
+        "label",
+        "provider",
+        "providerName",
+        "selection",
+        "enter"
+      ],
+      "properties": {
+        "account": {
+          "type": "string",
+          "description": "The same handle as the Accounts snapshot's items[].id."
+        },
+        "label": {
+          "type": "string"
+        },
+        "provider": {
+          "enum": [
+            "claude-code",
+            "codex"
+          ]
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "selection": {
+          "type": "string"
+        },
+        "enter": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "same_conversation",
+              "new_conversation",
+              "headless"
+            ]
+          }
         }
       }
     }

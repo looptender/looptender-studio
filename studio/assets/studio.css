@@ -5751,6 +5751,83 @@ table.accounts tbody tr:hover .ghost-refresh,
   font: 400 13.5px/1.3 var(--sans);
 }
 
+.routes-field input[type="text"],
+.routes-field input[type="number"] {
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-ui);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--fg);
+  font: 400 13.5px/1.3 var(--sans);
+}
+
+.routes-field input.routes-num-input {
+  width: 88px;
+}
+
+.routes-field[hidden] {
+  display: none;
+}
+
+.routes-head-end {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+}
+
+.routes-add-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+}
+
+.routes-loop-row .routes-add-form {
+  margin: 12px 0 0;
+}
+
+.routes-add-form[hidden] {
+  display: none;
+}
+
+.routes-add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+}
+
+.routes-add-consent {
+  margin-inline-end: auto;
+  font-size: 13px;
+  color: var(--fg);
+}
+
+.routes-add-consent[hidden] {
+  display: none;
+}
+
+.routes-add-error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--warn);
+}
+
+.routes-add-reason {
+  margin: 10px 0 0;
+  font: 400 12px/1.4 var(--mono);
+  color: var(--muted);
+}
+
 .routes-limited-group {
   margin: 0;
   padding: 0;
