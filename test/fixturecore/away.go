@@ -1,0 +1,357 @@
+package fixturecore
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"sort"
+	"time"
+
+	"github.com/looptender/looptender-studio/studio"
+)
+
+type AwayCounts struct {
+	NeedsYou int   `json:"needsYou"`
+	Decided  int   `json:"decided"`
+	Failed   int   `json:"failed"`
+	Sends    int64 `json:"sends"`
+	SendsCap int64 `json:"sendsCap"`
+	Checks   int   `json:"checks"`
+	Lanes    int   `json:"lanes"`
+}
+
+type AwayNeed struct {
+	Loop  string    `json:"loop"`
+	Key   string    `json:"key"`
+	Kind  string    `json:"kind"`
+	Since time.Time `json:"since,omitzero"`
+}
+
+type AwayControl struct {
+	Loop   string    `json:"loop"`
+	At     time.Time `json:"at"`
+	Action string    `json:"action"`
+}
+
+type AwayFailure struct {
+	Loop   string    `json:"loop"`
+	At     time.Time `json:"at"`
+	Kind   string    `json:"kind"`
+	Detail string    `json:"detail,omitempty"`
+}
+
+type AwayLane struct {
+	Loop      string    `json:"loop"`
+	ID        string    `json:"id"`
+	State     string    `json:"state"`
+	Outcome   string    `json:"outcome,omitempty"`
+	SpawnedAt time.Time `json:"spawnedAt"`
+	SettledAt time.Time `json:"settledAt,omitzero"`
+}
+
+type AwayDecision struct {
+	Loop string    `json:"loop"`
+	File string    `json:"file"`
+	At   time.Time `json:"at"`
+	By   string    `json:"by"`
+}
+
+type AwaySends struct {
+	Loop string `json:"loop"`
+	Sent int64  `json:"sent"`
+	Used int64  `json:"used"`
+	Cap  int64  `json:"cap,omitempty"`
+}
+
+type AwaySummary struct {
+	ID        string         `json:"id"`
+	Level     string         `json:"level"`
+	Scope     []string       `json:"scope"`
+	Since     time.Time      `json:"since"`
+	Until     time.Time      `json:"until,omitzero"`
+	EndedAt   time.Time      `json:"endedAt,omitzero"`
+	EndedBy   string         `json:"endedBy,omitempty"`
+	Ongoing   bool           `json:"ongoing"`
+	BuiltAt   time.Time      `json:"builtAt"`
+	AllClear  bool           `json:"allClear"`
+	Loops     int            `json:"loops"`
+	Counts    AwayCounts     `json:"counts"`
+	NeedsYou  []AwayNeed     `json:"needsYou"`
+	Approvals int            `json:"approvals"`
+	Controls  []AwayControl  `json:"controls"`
+	Failures  []AwayFailure  `json:"failures"`
+	Lanes     []AwayLane     `json:"lanes"`
+	Decisions []AwayDecision `json:"decisions"`
+	Sends     []AwaySends    `json:"sends"`
+	Unread    []string       `json:"unread"`
+	Truncated bool           `json:"truncated,omitempty"`
+}
+
+type AwayLevel struct {
+	Level     string `json:"level"`
+	Available bool   `json:"available"`
+	MaxHours  int    `json:"maxHours,omitempty"`
+}
+
+type AwayDoc struct {
+	SchemaVersion int              `json:"schemaVersion"`
+	ReadAt        time.Time        `json:"readAt"`
+	State         studio.AwayState `json:"state"`
+	CanStart      bool             `json:"canStart"`
+	Levels        []AwayLevel      `json:"levels"`
+	Projects      []string         `json:"projects"`
+	DefaultScope  string           `json:"defaultScope,omitempty"`
+	Summary       *AwaySummary     `json:"summary,omitempty"`
+}
+
+type AwayActionRequest struct {
+	Action     string    `json:"action"`
+	Level      string    `json:"level,omitempty"`
+	ForMinutes int       `json:"forMinutes,omitempty"`
+	Until      time.Time `json:"until,omitzero"`
+	Scope      []string  `json:"scope,omitempty"`
+}
+
+type pendingAway struct {
+	req     AwayActionRequest
+	expires time.Time
+}
+
+const awayFixtureID = "aw-7f3c"
+
+func (c *Core) awayProjectsLocked() []string {
+	var out []string
+	for _, l := range c.loops {
+		if l.Project != "" && !l.Archived && !slices.Contains(out, l.Project) {
+			out = append(out, l.Project)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (c *Core) awaySnapshotLocked() *studio.AwayState {
+	if c.away == nil {
+		return &studio.AwayState{Active: false}
+	}
+	a := *c.away
+	a.Scope = slices.Clone(a.Scope)
+	return &a
+}
+
+func (c *Core) Away(_ context.Context) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	doc := AwayDoc{SchemaVersion: studio.SchemaVersion, ReadAt: c.now().UTC().Truncate(time.Second), State: *c.awaySnapshotLocked(), CanStart: c.person && c.changes == "all",
+		Levels:   []AwayLevel{{Level: "quiet", Available: true, MaxHours: 72}, {Level: "routine", MaxHours: 72}, {Level: "extended", MaxHours: 24}, {Level: "unleashed", MaxHours: 8}},
+		Projects: c.awayProjectsLocked(), DefaultScope: "project:example-api", Summary: c.awaySummary}
+	if doc.Projects == nil {
+		doc.Projects = []string{}
+		doc.DefaultScope = ""
+	}
+	return json.Marshal(doc)
+}
+
+func decodeAwayRequest(body json.RawMessage) (AwayActionRequest, error) {
+	var req AwayActionRequest
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || (req.Action != "start" && req.Action != "end") {
+		return req, &Refusal{Status: http.StatusBadRequest, Text: "The away request is not valid."}
+	}
+	return req, nil
+}
+
+func (c *Core) PrepareAway(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if form != c.form {
+		return nil, &Refusal{Status: http.StatusForbidden, Text: "refused"}
+	}
+	req, err := decodeAwayRequest(body)
+	if err != nil {
+		return nil, err
+	}
+	now := c.now().UTC().Truncate(time.Second)
+	var title, confirm string
+	var lines [][]studio.TextPart
+	switch req.Action {
+	case "start":
+		if !c.person {
+			return refused("refused", "Going away is a person's step: start it from your own Studio session on this device. Nothing was changed.", false)
+		}
+		if req.Level != "quiet" {
+			return refused("refused", "Only Quiet is available so far. Nothing was changed.", false)
+		}
+		if len(req.Scope) != 1 || !slices.Contains(c.awayProjectsLocked(), trimScope(req.Scope[0])) {
+			return refused("refused", "No registered loop matches that scope. Nothing was changed.", false)
+		}
+		end := "until you're back (at most 24 hours)"
+		switch {
+		case req.ForMinutes != 0 && !req.Until.IsZero():
+			return refused("refused", "Choose a length or an end time, not both. Nothing was changed.", false)
+		case req.ForMinutes != 0:
+			if req.ForMinutes < 5 || req.ForMinutes > 72*60 {
+				return refused("refused", "At Quiet you may be away for 5 minutes to 72 hours. Nothing was changed.", false)
+			}
+			end = "until " + now.Add(time.Duration(req.ForMinutes)*time.Minute).Local().Format("15:04")
+		case !req.Until.IsZero():
+			if !req.Until.After(now) || req.Until.Sub(now) > 72*time.Hour {
+				return refused("refused", "The end must be in the next 72 hours. Nothing was changed.", false)
+			}
+			end = "until " + req.Until.Local().Format("Mon 15:04")
+		}
+		verb := "Go away"
+		if c.away != nil && c.away.Active {
+			verb = "Stay away"
+		}
+		title = fmt.Sprintf("%s · Quiet · %s", verb, trimScope(req.Scope[0]))
+		confirm = "Start away"
+		lines = [][]studio.TextPart{
+			{{T: "Away from " + trimScope(req.Scope[0]) + " " + end + "."}},
+			{{T: "Quiet: no agent is told, and nothing an agent may do changes."}},
+			{{T: "A notice goes to 2 channels: Telegram and Slack (example-api)."}},
+		}
+	case "end":
+		if c.away == nil || !c.away.Active {
+			return refused("unchanged", "You are not away. Nothing was changed.", false)
+		}
+		title, confirm = "I'm back", "End away mode"
+		lines = [][]studio.TextPart{{{T: "Ends away mode now and shows the summary."}}}
+	}
+	c.nextForm++
+	token := fmt.Sprintf("away-form-%d", c.nextForm)
+	expires := now.Add(2 * time.Minute)
+	c.awayForms[token] = pendingAway{req: req, expires: expires}
+	return reply(studio.ChangeReply{Preview: &studio.Preview{Action: req.Action, Key: "away", Title: title, Lines: lines, Confirm: confirm, Form: token, ExpiresAt: expires}})
+}
+
+func trimScope(s string) string {
+	for i := 0; i < len(s); i++ {
+		if s[i] == ':' {
+			return s[i+1:]
+		}
+	}
+	return s
+}
+
+func (c *Core) ConfirmAway(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
+	c.mu.Lock()
+	req, err := decodeAwayRequest(body)
+	if err != nil {
+		c.mu.Unlock()
+		return nil, err
+	}
+	p, ok := c.awayForms[form]
+	delete(c.awayForms, form)
+	now := c.now().UTC().Truncate(time.Second)
+	if !ok || p.req.Action != req.Action || !now.Before(p.expires) {
+		c.mu.Unlock()
+		return refused("review_again", "This review expired, was already used, or does not match. Review again; nothing was changed.", true)
+	}
+	var text string
+	switch req.Action {
+	case "start":
+		if !c.person {
+			c.mu.Unlock()
+			return refused("refused", "Going away is a person's step. Nothing was changed.", false)
+		}
+		a := &studio.AwayState{Active: true, ID: awayFixtureID, Level: "quiet", Scope: slices.Clone(p.req.Scope), Since: now, Ceiling: now.Add(24 * time.Hour)}
+		if c.away != nil && c.away.Active {
+			a.ID, a.Since = c.away.ID, c.away.Since
+		}
+		switch {
+		case p.req.ForMinutes > 0:
+			a.Until = now.Add(time.Duration(p.req.ForMinutes) * time.Minute)
+			a.Ceiling = a.Until
+		case !p.req.Until.IsZero():
+			a.Until, a.Ceiling = p.req.Until.UTC(), p.req.Until.UTC()
+		}
+		c.away = a
+		c.awaySummary = fixtureAwaySummary("away", a, now)
+		text = "Away mode is on at Quiet. The notice went to 2 channels; each accepted it, which does not prove it reached you."
+	case "end":
+		if c.away == nil || !c.away.Active {
+			c.mu.Unlock()
+			return refused("unchanged", "You were not away. Nothing was changed.", false)
+		}
+		ended := *c.away
+		ended.Active, ended.EndedAt, ended.EndedBy = false, now, "person"
+		if !c.person {
+			ended.EndedBy = "agent_lowered"
+		}
+		c.away = &ended
+		kind := "back"
+		if c.awayEndClear {
+			kind = "clear"
+		}
+		c.awaySummary = fixtureAwaySummary(kind, &ended, now)
+		text = "Away mode ended. The summary is ready."
+	}
+	c.mu.Unlock()
+	c.broadcast()
+	return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: text}})
+}
+
+func (c *Core) SetAway(state string) error {
+	c.mu.Lock()
+	now := c.now().UTC().Truncate(time.Second)
+	switch state {
+	case "", "none":
+		c.away, c.awaySummary = nil, nil
+	case "away", "away-clear":
+		c.awayEndClear = state == "away-clear"
+		c.away = &studio.AwayState{Active: true, ID: awayFixtureID, Level: "quiet", Scope: []string{"project:example-api"}, Since: now.Add(-3 * time.Hour), Until: now.Add(2 * time.Hour), Ceiling: now.Add(2 * time.Hour)}
+		c.awaySummary = fixtureAwaySummary("away", c.away, now)
+	case "back", "clear":
+		c.away = &studio.AwayState{Active: false, ID: awayFixtureID, Level: "quiet", Scope: []string{"project:example-api"}, Since: now.Add(-8 * time.Hour), Ceiling: now.Add(16 * time.Hour), EndedAt: now, EndedBy: "person"}
+		c.awaySummary = fixtureAwaySummary(state, c.away, now)
+	case "unreadable":
+		c.away, c.awaySummary = &studio.AwayState{Active: false, Unreadable: true}, nil
+	default:
+		c.mu.Unlock()
+		return errors.New("state must be none, away, away-clear, back, clear or unreadable")
+	}
+	c.mu.Unlock()
+	c.broadcast()
+	return nil
+}
+
+func fixtureAwaySummary(kind string, a *studio.AwayState, now time.Time) *AwaySummary {
+	s := &AwaySummary{ID: a.ID, Level: a.Level, Scope: slices.Clone(a.Scope), Since: a.Since, Until: a.Until, EndedAt: a.EndedAt, EndedBy: a.EndedBy, Ongoing: a.Active, BuiltAt: now, Loops: 3,
+		NeedsYou: []AwayNeed{}, Controls: []AwayControl{}, Failures: []AwayFailure{}, Lanes: []AwayLane{}, Decisions: []AwayDecision{}, Sends: []AwaySends{}, Unread: []string{}}
+	end := now
+	if !a.EndedAt.IsZero() {
+		end = a.EndedAt
+	}
+	span := end.Sub(a.Since)
+	t := func(h float64) time.Time { return a.Since.Add(time.Duration(h / 8 * float64(span))).Truncate(time.Minute) }
+	switch kind {
+	case "away":
+		s.Counts = AwayCounts{Checks: 18, Sends: 3, SendsCap: 120, Lanes: 1, Decided: 1}
+		s.Lanes = []AwayLane{{Loop: "example-api", ID: "docs-page", State: "running", SpawnedAt: t(1)}}
+		s.Decisions = []AwayDecision{{Loop: "example-api", File: "decisions/retry-budget.md", At: t(1.5), By: "loop"}}
+		s.Sends = []AwaySends{{Loop: "example-api", Sent: 3, Used: 41, Cap: 120}}
+		s.AllClear = true
+	case "clear":
+		s.Counts = AwayCounts{Checks: 46, Sends: 7, SendsCap: 120, Lanes: 2, Decided: 2}
+		s.Lanes = []AwayLane{{Loop: "example-api", ID: "retry-tests", State: "settled", Outcome: "done", SpawnedAt: t(4), SettledAt: t(6)}, {Loop: "example-api", ID: "docs-page", State: "settled", Outcome: "done", SpawnedAt: t(1), SettledAt: t(3)}}
+		s.Decisions = []AwayDecision{{Loop: "example-api", File: "decisions/docs-order.md", At: t(5), By: "lane"}, {Loop: "example-api", File: "decisions/retry-budget.md", At: t(1.5), By: "loop"}}
+		s.Sends = []AwaySends{{Loop: "example-api", Sent: 7, Used: 45, Cap: 120}}
+		s.AllClear = true
+	case "back":
+		s.Counts = AwayCounts{NeedsYou: 2, Checks: 46, Sends: 9, SendsCap: 120, Lanes: 2, Decided: 2, Failed: 1}
+		s.NeedsYou = []AwayNeed{{Loop: "example-api", Key: "k-api", Kind: "question", Since: t(6.5)}}
+		s.Approvals = 1
+		s.Controls = []AwayControl{{Loop: "example-api", At: t(6.5), Action: "await_user"}, {Loop: "example-api", At: t(2.2), Action: "resume"}, {Loop: "example-api", At: t(2), Action: "pause"}}
+		s.Failures = []AwayFailure{{Loop: "example-api", At: t(4.5), Kind: "lane", Detail: "no_handoff"}}
+		s.Lanes = []AwayLane{{Loop: "example-api", ID: "retry-tests", State: "no_handoff", SpawnedAt: t(3.5), SettledAt: t(4.5)}, {Loop: "example-api", ID: "docs-page", State: "settled", Outcome: "done", SpawnedAt: t(1), SettledAt: t(3)}}
+		s.Decisions = []AwayDecision{{Loop: "example-api", File: "decisions/docs-order.md", At: t(5), By: "lane"}, {Loop: "example-api", File: "decisions/retry-budget.md", At: t(1.5), By: "loop"}}
+		s.Sends = []AwaySends{{Loop: "example-api", Sent: 9, Used: 47, Cap: 120}}
+	}
+	return s
+}

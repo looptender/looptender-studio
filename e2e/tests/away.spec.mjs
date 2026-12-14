@@ -1,0 +1,119 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+
+const studio = "/s/dev/studio/";
+const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+
+async function open(page, request, scheme, away = "none") {
+  await request.post("/fixture/reset");
+  await request.post(`/fixture/away?state=${away}`);
+  await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+  await page.goto(studio);
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+}
+
+async function noViolations(page, include) {
+  let builder = new AxeBuilder({ page }).withTags(wcag);
+  if (include) builder = builder.include(include);
+  const results = await builder.analyze();
+  expect(
+    results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`),
+  ).toEqual([]);
+}
+
+async function shoot(page, testInfo, name) {
+  const file = `${testInfo.project.name}-${name}.png`;
+  await page.screenshot({ path: testInfo.outputPath(file) });
+  if (process.env.SCREENSHOT_DIR) {
+    mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true });
+    await page.screenshot({ path: join(process.env.SCREENSHOT_DIR, file) });
+  }
+}
+
+function slot(page, testInfo) {
+  return testInfo.project.name === "phone" ? page.locator(".phone-tools") : page.locator(".side-foot");
+}
+
+for (const scheme of ["light", "dark"]) {
+  test(`away: the chooser offers Quiet only and starts through the core's review (${scheme})`, async ({ page, request }, testInfo) => {
+    await open(page, request, scheme);
+    await slot(page, testInfo).locator('[data-away-open="start"]').click();
+    const dialog = page.locator("#away-start");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('input[name="level"]')).toHaveCount(4);
+    await expect(dialog.locator('input[value="quiet"]')).toBeChecked();
+    await expect(dialog.locator('input[value="quiet"]')).toBeFocused();
+    for (const later of ["routine", "extended", "unleashed"]) {
+      await expect(dialog.locator(`input[value="${later}"]`)).toBeDisabled();
+    }
+    await expect(dialog.locator(".away-level.is-later .chip")).toHaveText(["Later", "Later", "Later"]);
+    await expect(dialog.locator("#away-scope")).toHaveValue("project:example-api");
+    await expect(page.locator("#away-start-go")).toBeEnabled();
+    await noViolations(page, "#away-start");
+    await shoot(page, testInfo, `away-start-${scheme}`);
+    await dialog.locator("#away-end").selectOption("120");
+    await page.locator("#away-start-go").click();
+    const review = page.locator("#review");
+    await expect(review).toBeVisible();
+    await expect(page.locator("#review-title")).toContainText("Quiet");
+    await expect(page.locator("#review-lines")).toContainText("no agent is told");
+    await page.locator("#review-confirm").click();
+    await page.waitForLoadState("load");
+    await expect(slot(page, testInfo).locator(".away-indicator")).toBeVisible();
+    await expect(page.locator("[data-away-line]")).toContainText("Quiet");
+    await expect(page.locator("[data-away-line]")).toContainText("Example api");
+    await noViolations(page);
+    await shoot(page, testInfo, `away-on-${scheme}`);
+  });
+
+  test(`away: I'm back shows what needs you, from records (${scheme})`, async ({ page, request }, testInfo) => {
+    await open(page, request, scheme, "away");
+    await page.locator("[data-away-line] [data-away-back]").click();
+    const summary = page.locator("#away-summary");
+    await expect(summary).toBeVisible();
+    await expect(page.locator("#away-summary-title")).toHaveText("While you were away");
+    await expect(page.locator("#away-summary-title")).toBeFocused();
+    await expect(summary.locator(".away-count-label")).toHaveText(["Need you", "Decided", "Lanes", "Failed", "Checks", "Sends"]);
+    await expect(summary.locator(".away-count.attn .away-count-value")).toHaveText("2");
+    await expect(summary.locator("#away-needs .away-row-main")).toHaveText(["example-api", "1 approval waiting"]);
+    await expect(summary.locator("#away-failed")).toContainText("no_handoff");
+    await expect(summary.locator(".away-foot")).toContainText("Built from records only");
+    await expect(page.locator("#away-summary-back")).toBeHidden();
+    await noViolations(page, "#away-summary");
+    await shoot(page, testInfo, `away-back-${scheme}`);
+  });
+
+  test(`away: all clear when nothing needs you (${scheme})`, async ({ page, request }, testInfo) => {
+    await open(page, request, scheme, "away-clear");
+    await page.locator("[data-away-line] [data-away-back]").click();
+    const summary = page.locator("#away-summary");
+    await expect(page.locator("#away-summary-title")).toHaveText("All clear");
+    await expect(summary.locator(".away-clear")).toContainText("Nothing needs you");
+    await expect(summary.locator("#away-needs")).toHaveCount(0);
+    await noViolations(page, "#away-summary");
+    await shoot(page, testInfo, `away-clear-${scheme}`);
+    await page.keyboard.press("Escape");
+    await page.waitForLoadState("load");
+    await expect(slot(page, testInfo).locator('[data-away-open="start"]')).toBeVisible();
+  });
+}
+
+test("away: so far while away offers I'm back, and Pause all opens its review", async ({ page, request }, testInfo) => {
+  await open(page, request, "light", "away");
+  await slot(page, testInfo).locator(".away-indicator").click();
+  await expect(page.locator("#away-summary-title")).toHaveText("So far");
+  await expect(page.locator("#away-summary-back")).toBeVisible();
+  await page.locator("[data-away-pause-all]").click();
+  await expect(page.locator("#review")).toBeVisible();
+  await expect(page.locator("#review-title")).toContainText("all loops");
+});
+
+test("away: a session that is not a person's cannot start it", async ({ page, request }, testInfo) => {
+  await open(page, request, "light");
+  await request.post("/fixture/person?value=false");
+  await slot(page, testInfo).locator('[data-away-open="start"]').click();
+  await expect(page.locator("#away-start-error")).toContainText("your own Studio session");
+  await expect(page.locator("#away-start-go")).toBeDisabled();
+});

@@ -97,6 +97,10 @@ type Core struct {
 	presence            bool
 	presenceReason      string
 	approvals           []studio.ApprovalItem
+	away                *studio.AwayState
+	awaySummary         *AwaySummary
+	awayForms           map[string]pendingAway
+	awayEndClear        bool
 	approvalForms       map[string]pendingApproval
 	revisions           map[string]int
 	pending             map[string]pending
@@ -131,6 +135,8 @@ func (c *Core) Reset() {
 	now := c.now().UTC().Truncate(time.Second)
 	c.person = true
 	c.changes = "all"
+	c.away, c.awaySummary, c.awayEndClear = nil, nil, false
+	c.awayForms = map[string]pendingAway{}
 	c.defaultRouteOrder = false
 	c.standardMissing = false
 	c.standardEmpty = false
@@ -367,6 +373,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		Loops:         slices.Clone(c.loops),
 		Accounts:      studio.AccountsPart{State: "available", Complete: true, DefaultRouteOrder: c.defaultRouteOrder, RouteOrderLoops: c.routeOrderLoopsLocked(), Switching: c.switchingPart(), Providers: fixtureProviderUse(), Items: slices.Clone(c.accounts)},
 		Work:          c.workLocked(),
+		Away:          c.awaySnapshotLocked(),
 	}
 	for i, l := range s.Loops {
 		s.Loops[i].AtLimit = c.atLimitLocked(l)

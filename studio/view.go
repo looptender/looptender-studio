@@ -407,6 +407,7 @@ type Wakes struct {
 }
 
 type Board struct {
+	Away              *AwayView
 	Error             string
 	Build             string
 	ReadAge           string
@@ -470,6 +471,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		b.Partial = notes.note("Part of this read did not complete; some rows may be missing or old.")
 	}
 	b.HostNotice = buildHostNoticeView(snap.Host)
+	b.Away = buildAwayView(snap.Away, now)
 	accounts := map[string]Account{}
 	for _, a := range snap.Accounts.Items {
 		accounts[a.Label] = a

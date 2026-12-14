@@ -65,6 +65,8 @@ func (c *Core) API() http.Handler {
 			respond(w)(c.RoutesPreview(r.Context(), q.Get("scope"), q.Get("loop"), q.Get("limited"), q.Get("host"), q.Get("identifiers") == "1"))
 		case "approvals":
 			respond(w)(c.Approvals(r.Context(), r.URL.Query().Get("identifiers") == "1"))
+		case "away":
+			respond(w)(c.Away(r.Context()))
 		default:
 			if parts := strings.Split(path, "/"); len(parts) >= 4 && parts[0] == "work" && parts[2] == "lanes" {
 				switch {
@@ -144,7 +146,8 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isRoutes := len(parts) == 2 && parts[0] == "routes" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isApprovals := len(parts) == 2 && parts[0] == "approvals" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isImports := len(parts) == 2 && parts[0] == "memory-imports" && (parts[1] == "prepare" || parts[1] == "confirm")
-	if !isLoop && !isAccounts && !isAccountRefresh && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
+	isAway := len(parts) == 2 && parts[0] == "away" && (parts[1] == "prepare" || parts[1] == "confirm")
+	if !isAway && !isLoop && !isAccounts && !isAccountRefresh && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
@@ -219,6 +222,14 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 			return
 		}
 		respond(w)(c.ConfirmMemoryImport(r.Context(), session, body, form))
+		return
+	}
+	if isAway {
+		if parts[1] == "prepare" {
+			respond(w)(c.PrepareAway(r.Context(), session, body, form))
+			return
+		}
+		respond(w)(c.ConfirmAway(r.Context(), session, body, form))
 		return
 	}
 	if isSchedules {
@@ -317,6 +328,11 @@ func (c *Core) Controls() http.Handler {
 			c.SetSwitching(r.URL.Query().Get("value") != "false")
 		case "person":
 			c.SetPerson(r.URL.Query().Get("value") != "false")
+		case "away":
+			if err := c.SetAway(r.URL.Query().Get("state")); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 		case "changes":
 			c.SetChanges(r.URL.Query().Get("value"))
 		case "default-login-mark":

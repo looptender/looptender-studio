@@ -7279,3 +7279,470 @@ async function loadApprovals() {
 }
 
 document.addEventListener("DOMContentLoaded", schedulesAndSettingsInit);
+
+const awayLevelText = {
+  quiet: {
+    name: "Quiet",
+    body: "Records that you are away and keeps a summary. No agent is told, and nothing an agent may do changes.",
+  },
+  routine: {
+    name: "Routine",
+    body: "Agents keep going on what you already asked and queue their questions for you.",
+  },
+  extended: {
+    name: "Extended",
+    body: "Adds a few advisory extras you tick, confirmed with Touch ID on this device.",
+  },
+  unleashed: {
+    name: "Unleashed",
+    body: "Two steps you pre-approve with Touch ID, only after the away state is sealed.",
+  },
+};
+
+const awayHoldText = {
+  stop: "Stopped",
+  paused: "Paused",
+  question: "A question waits for you",
+  await_user: "Waiting for you",
+  episode: "Held after repeated turns",
+  brief: "A brief waits for review",
+};
+
+const awayEndedText = {
+  person: "you came back",
+  end_time: "its end time passed",
+  ceiling: "its ceiling passed",
+  stop: "a stop",
+  agent_lowered: "ended from an agent session",
+  unreadable: "its record could not be trusted",
+};
+
+const awayRememberKey = "looptender.away.choice";
+
+const awayUI = { start: null, summary: null, text: "", reloadOnClose: false };
+
+function awayClock(iso) {
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return "";
+  const now = new Date();
+  const sameDay = t.toDateString() === now.toDateString();
+  const time = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return sameDay ? time : `${t.toLocaleDateString([], { weekday: "short" })} ${time}`;
+}
+
+function awayScopeLabel(scope) {
+  const [kind, ...rest] = String(scope || "").split(":");
+  const name = rest.join(":");
+  if (kind === "project") {
+    const words = name.split(/[-_. ]+/).filter(Boolean).join(" ");
+    return words ? words.charAt(0).toUpperCase() + words.slice(1) : "";
+  }
+  if (kind === "loop") return `Loop ${name}`;
+  return scope;
+}
+
+async function awayFetchDoc() {
+  const res = await fetch(new URL("away", api), {
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) throw new Error(`Away mode could not be read (HTTP ${res.status}).`);
+  return res.json();
+}
+
+async function awayFetchInfo() {
+  const res = await fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+function awayStoredChoice() {
+  try {
+    const v = JSON.parse(localStorage.getItem(awayRememberKey) || "null");
+    return v && typeof v === "object" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function awayLevelCard(level, checked) {
+  const meta = awayLevelText[level.level] || { name: level.level, body: "" };
+  const id = `away-level-${level.level}`;
+  const label = el("label", "away-level");
+  label.htmlFor = id;
+  if (!level.available) label.classList.add("is-later");
+  const input = el("input");
+  input.type = "radio";
+  input.name = "level";
+  input.value = level.level;
+  input.id = id;
+  input.checked = checked;
+  input.disabled = !level.available;
+  input.setAttribute("aria-describedby", `${id}-body`);
+  const head = el("span", "away-level-head");
+  head.append(input, el("span", "away-level-name", meta.name));
+  if (!level.available) head.append(el("span", "chip muted", "Later"));
+  const body = el("span", "away-level-body", meta.body);
+  body.id = `${id}-body`;
+  label.append(head, body);
+  if (level.maxHours) label.append(el("span", "away-level-meta", `At most ${level.maxHours} h`));
+  return label;
+}
+
+function awayShowStartError(text) {
+  const p = document.getElementById("away-start-error");
+  p.textContent = text || "";
+  p.hidden = !text;
+}
+
+async function openAwayStart() {
+  if (document.body.dataset.mode === "remote") return;
+  const dialog = awayUI.start;
+  const grid = document.getElementById("away-levels");
+  const scope = document.getElementById("away-scope");
+  const go = document.getElementById("away-start-go");
+  awayShowStartError("");
+  grid.replaceChildren(el("p", "muted", "Reading…"));
+  go.disabled = true;
+  dialog.showModal();
+  let doc;
+  let info;
+  try {
+    [doc, info] = await Promise.all([awayFetchDoc(), awayFetchInfo()]);
+  } catch (err) {
+    grid.replaceChildren();
+    awayShowStartError(err.message);
+    return;
+  }
+  const levels = Array.isArray(doc.levels) ? doc.levels : [];
+  const first = levels.find((l) => l.available);
+  grid.replaceChildren(...levels.map((l) => awayLevelCard(l, first && l.level === first.level)));
+  scope.replaceChildren();
+  const projects = Array.isArray(doc.projects) ? doc.projects : [];
+  for (const p of projects) {
+    const opt = el("option", "", awayScopeLabel(`project:${p}`));
+    opt.value = `project:${p}`;
+    scope.append(opt);
+  }
+  const stored = awayStoredChoice();
+  const wanted = (stored && stored.scope) || doc.defaultScope || "";
+  if (wanted && [...scope.options].some((o) => o.value === wanted)) scope.value = wanted;
+  if (stored && typeof stored.end === "string") {
+    const end = document.getElementById("away-end");
+    if ([...end.options].some((o) => o.value === stored.end)) end.value = stored.end;
+    document.getElementById("away-remember").checked = true;
+  }
+  awaySyncEnd();
+  const person = Boolean(info && info.person === true && info.changes === "all");
+  if (!doc.canStart || !person) {
+    awayShowStartError("Start away mode from your own Studio session on this device.");
+    return;
+  }
+  if (!projects.length) {
+    awayShowStartError("No registered loop has a project yet, so there is nothing to be away from.");
+    return;
+  }
+  go.disabled = !first;
+  const checked = grid.querySelector("input:checked");
+  if (checked) checked.focus();
+}
+
+function awaySyncEnd() {
+  const end = document.getElementById("away-end");
+  const wrap = document.getElementById("away-at-wrap");
+  wrap.hidden = end.value !== "at";
+}
+
+function awayStartBody() {
+  const form = document.getElementById("away-start-form");
+  const level = form.querySelector('input[name="level"]:checked');
+  const end = document.getElementById("away-end").value;
+  const scope = document.getElementById("away-scope").value;
+  if (!level) return { error: "Choose a level." };
+  if (!scope) return { error: "Choose what you are away from." };
+  const body = { action: "start", level: level.value, scope: [scope] };
+  if (end === "at") {
+    const at = document.getElementById("away-at").value;
+    const m = /^(\d{2}):(\d{2})$/.exec(at);
+    if (!m) return { error: "Choose a time to be back." };
+    const when = new Date();
+    when.setHours(Number(m[1]), Number(m[2]), 0, 0);
+    if (when.getTime() <= Date.now()) when.setDate(when.getDate() + 1);
+    body.until = when.toISOString().replace(/\.\d{3}Z$/, "Z");
+  } else if (end) {
+    body.forMinutes = Number(end);
+  }
+  return { body, end, scope };
+}
+
+function submitAwayStart(event) {
+  event.preventDefault();
+  const { body, end, scope, error } = awayStartBody();
+  if (error) {
+    awayShowStartError(error);
+    return;
+  }
+  if (document.getElementById("away-remember").checked) {
+    localStorage.setItem(awayRememberKey, JSON.stringify({ end: end === "at" ? "" : end, scope }));
+  } else {
+    localStorage.removeItem(awayRememberKey);
+  }
+  awayUI.start.close();
+  const name = (awayLevelText[body.level] || { name: body.level }).name;
+  openStudioActionReview({
+    key: "away",
+    action: "start",
+    target: "away mode",
+    title: `Go away · ${name}`,
+    preparePath: "away/prepare",
+    confirmPath: "away/confirm",
+    prepareBody: body,
+    confirmBody: body,
+    onConfirmed: () => location.reload(),
+  });
+}
+
+function awaySection(id, title, rows) {
+  const section = el("section", "away-section");
+  section.id = id;
+  section.setAttribute("aria-labelledby", `${id}-h`);
+  const h = el("h3", "", title);
+  h.id = `${id}-h`;
+  const list = el("ul", "away-rows");
+  for (const r of rows) list.append(r);
+  section.append(h, list);
+  return section;
+}
+
+function awayRow(main, meta, action) {
+  const li = el("li", "away-row-item");
+  const text = el("div", "away-row-text");
+  text.append(el("span", "away-row-main", main));
+  if (meta) text.append(el("span", "away-row-meta", meta));
+  li.append(text);
+  if (action) li.append(action);
+  return li;
+}
+
+function awayWindowText(s) {
+  const start = awayClock(s.since);
+  const end = s.ongoing ? "now" : awayClock(s.endedAt);
+  const parts = [(awayLevelText[s.level] || { name: s.level }).name, (s.scope || []).map(awayScopeLabel).join(", "), `${start} → ${end}`];
+  if (!s.ongoing && s.endedBy && s.endedBy !== "person") parts.push(`ended: ${awayEndedText[s.endedBy] || s.endedBy}`);
+  return parts.filter(Boolean).join(" · ");
+}
+
+function renderAwaySummary(s) {
+  const body = document.getElementById("away-summary-body");
+  const title = document.getElementById("away-summary-title");
+  const lines = [];
+  if (!s) {
+    title.textContent = "Away mode";
+    document.getElementById("away-summary-back").hidden = true;
+    body.replaceChildren(el("p", "muted", "No absence is recorded yet."));
+    awayUI.text = "";
+    return;
+  }
+  const c = s.counts || {};
+  document.getElementById("away-summary-back").hidden = !s.ongoing;
+  title.textContent = s.ongoing ? "So far" : s.allClear ? "All clear" : "While you were away";
+  lines.push(`${title.textContent} · ${s.id}`, awayWindowText(s));
+  const sub = el("p", "away-window", awayWindowText(s));
+  const counts = el("ul", "away-counts");
+  const sendText = c.sendsCap ? `${c.sends} of ${c.sendsCap}` : String(c.sends || 0);
+  const tiles = [
+    ["Need you", c.needsYou || 0, "away-needs", (c.needsYou || 0) > 0 ? "attn" : ""],
+    ["Decided", c.decided || 0, "away-decided", ""],
+    ["Lanes", c.lanes || 0, "away-lanes", ""],
+    ["Failed", c.failed || 0, "away-failed", (c.failed || 0) > 0 ? "bad" : ""],
+    ["Checks", c.checks || 0, "away-holds", ""],
+    ["Sends", sendText, "away-sends", ""],
+  ];
+  for (const [label, value, target, cls] of tiles) {
+    const li = el("li", `away-count ${cls}`.trim());
+    const a = el("a");
+    a.href = `#${target}`;
+    a.append(el("span", "away-count-value", value), el("span", "away-count-label", label));
+    li.append(a);
+    counts.append(li);
+    lines.push(`${label}: ${value}`);
+  }
+  const parts = [sub, counts];
+  if (s.allClear && !s.ongoing) {
+    const clear = el("p", "away-clear");
+    clear.append(el("span", "away-check", "✓"), document.createTextNode(" Nothing needs you and nothing failed."));
+    parts.push(clear);
+  }
+  const needRows = (s.needsYou || []).map((n) => {
+    const a = el("a", "btn small", "Review…");
+    a.href = `./?loop=${encodeURIComponent(n.key)}`;
+    lines.push(`Needs you: ${n.loop} — ${awayHoldText[n.kind] || n.kind}`);
+    return awayRow(n.loop, awayHoldText[n.kind] || n.kind, a);
+  });
+  if (s.approvals) {
+    const a = el("a", "btn small", "Review…");
+    a.href = "./#h-review";
+    needRows.push(awayRow(`${s.approvals} approval${s.approvals === 1 ? "" : "s"} waiting`, "On Overview, under To review", a));
+    lines.push(`Needs you: ${s.approvals} approvals waiting`);
+  }
+  if (needRows.length) parts.push(awaySection("away-needs", "Needs you", needRows));
+  if ((s.decisions || []).length) {
+    parts.push(
+      awaySection(
+        "away-decided",
+        "Decided for you",
+        s.decisions.map((d) => {
+          lines.push(`Decided: ${d.loop} ${d.file}`);
+          return awayRow(d.file, `${d.loop} · ${awayClock(d.at)} · by ${d.by}`);
+        }),
+      ),
+    );
+  }
+  if ((s.failures || []).length) {
+    parts.push(
+      awaySection(
+        "away-failed",
+        "Failed",
+        s.failures.map((f) => {
+          const what = f.kind === "lane" ? "Lane failed" : "Check failed";
+          lines.push(`Failed: ${f.loop} ${what} ${f.detail || ""}`.trim());
+          return awayRow(`${f.loop} · ${what}`, [f.detail, awayClock(f.at)].filter(Boolean).join(" · "));
+        }),
+      ),
+    );
+  }
+  if ((s.lanes || []).length) {
+    parts.push(
+      awaySection(
+        "away-lanes",
+        "Lanes",
+        s.lanes.map((l) => awayRow(`${l.loop} · ${l.id}`, [l.state, l.outcome, awayClock(l.spawnedAt)].filter(Boolean).join(" · "))),
+      ),
+    );
+  }
+  if ((s.controls || []).length) {
+    parts.push(
+      awaySection(
+        "away-holds",
+        "Holds and controls",
+        s.controls.map((h) => awayRow(`${h.loop} · ${h.action.replace(/_/g, " ")}`, awayClock(h.at))),
+      ),
+    );
+  }
+  if ((s.sends || []).length) {
+    parts.push(
+      awaySection(
+        "away-sends",
+        "Sends",
+        s.sends.map((r) => awayRow(r.loop, r.cap ? `${r.sent} sent · ${r.used} of ${r.cap} used` : `${r.sent} sent · ${r.used} used`)),
+      ),
+    );
+  }
+  if ((s.unread || []).length) {
+    parts.push(el("p", "away-unread", `Could not read: ${s.unread.join("; ")}`));
+  }
+  const foot = el("p", "away-foot", `Built from records only · ${s.id}`);
+  if (s.truncated) foot.textContent += " · longer lists show their newest 50 rows";
+  parts.push(foot);
+  lines.push("Built from records only; no transcript was read.");
+  body.replaceChildren(...parts);
+  awayUI.text = lines.join("\n");
+}
+
+async function openAwaySummary() {
+  const dialog = awayUI.summary;
+  document.getElementById("away-summary-body").replaceChildren(el("p", "muted", "Reading…"));
+  if (!dialog.open) dialog.showModal();
+  try {
+    const doc = await awayFetchDoc();
+    renderAwaySummary(doc.summary || null);
+  } catch (err) {
+    document.getElementById("away-summary-body").replaceChildren(el("p", "error-line", err.message));
+  }
+  document.getElementById("away-summary-title").focus();
+}
+
+async function awayBack(button) {
+  if (button) button.disabled = true;
+  try {
+    const info = await awayFetchInfo();
+    if (!info || !info.form) throw new Error("This Studio session cannot make changes.");
+    const prep = await post("away/prepare", { action: "end" }, info.form);
+    const preview = prep && prep.preview;
+    if (!preview && prep && prep.result && prep.result.outcome === "unchanged") {
+      awayUI.reloadOnClose = true;
+      await openAwaySummary();
+      return;
+    }
+    if (!preview) throw new Error((prep && prep.result && prep.result.text) || "Away mode could not be ended.");
+    const done = await post("away/confirm", { action: "end" }, preview.form);
+    const result = done && done.result;
+    if (!result || (result.outcome !== "done" && result.outcome !== "unchanged")) {
+      throw new Error((result && result.text) || "Away mode could not be ended.");
+    }
+    awayUI.reloadOnClose = true;
+    await openAwaySummary();
+  } catch (err) {
+    if (button) button.disabled = false;
+    awayUI.reloadOnClose = false;
+    document.getElementById("away-summary-body").replaceChildren(el("p", "error-line", err.message));
+    if (!awayUI.summary.open) awayUI.summary.showModal();
+  }
+}
+
+function awayPauseAll() {
+  const button = el("button");
+  button.dataset.action = "pause";
+  button.dataset.key = "all";
+  button.dataset.loop = "all loops";
+  openReview(button);
+}
+
+async function awayCopy(button) {
+  if (!awayUI.text) return;
+  try {
+    await navigator.clipboard.writeText(awayUI.text);
+    button.textContent = "Copied";
+  } catch {
+    button.textContent = "Copy failed";
+  }
+  setTimeout(() => {
+    button.textContent = "Copy as text";
+  }, 1500);
+}
+
+function awayInit() {
+  awayUI.start = document.getElementById("away-start");
+  awayUI.summary = document.getElementById("away-summary");
+  if (!awayUI.start || !awayUI.summary) return;
+  document.getElementById("away-start-form").addEventListener("submit", submitAwayStart);
+  document.getElementById("away-end").addEventListener("change", awaySyncEnd);
+  document.getElementById("away-copy").addEventListener("click", (event) => awayCopy(event.currentTarget));
+  awayUI.summary.addEventListener("close", () => {
+    if (awayUI.reloadOnClose) location.reload();
+  });
+  document.addEventListener("click", (event) => {
+    const open = event.target.closest("[data-away-open]");
+    if (open) {
+      if (open.dataset.awayOpen === "start") openAwayStart();
+      else openAwaySummary();
+      return;
+    }
+    const back = event.target.closest("[data-away-back]");
+    if (back) {
+      awayBack(back);
+      return;
+    }
+    if (event.target.closest("[data-away-pause-all]")) {
+      awayPauseAll();
+      return;
+    }
+    const close = event.target.closest("[data-away-close]");
+    if (close) {
+      const dialog = close.closest("dialog");
+      if (dialog) dialog.close();
+    }
+  });
+}
+
+document.addEventListener("DOMContentLoaded", awayInit);
