@@ -2093,10 +2093,21 @@ test("work lane remote Tailscale passkey step-up requires assertion for approve 
 
   await page.evaluate(() => {
     window.__passkeyShouldFail = false;
+    const get = navigator.credentials.get;
+    navigator.credentials.get = async () => {
+      await new Promise((resolve) => (window.__passkeyTouch = resolve));
+      return get();
+    };
   });
+  await page.setViewportSize({ width: 390, height: 260 });
   await dialog.locator("#review-confirm").click();
   await expect(dialog.locator("#review-confirm")).toHaveText("Confirm with passkey");
+  await dialog.locator("#review-body").evaluate((b) => b.scrollTo(0, 0));
   await dialog.locator("#review-confirm").click();
+  await expect(dialog.locator("#review-result")).toHaveText("Waiting for your passkey…");
+  expect(await dialog.locator("#review-body").evaluate((b) => b.scrollHeight - b.clientHeight)).toBeGreaterThan(20);
+  await expect.poll(() => shownInReview(page, "#review-result")).toBe(true);
+  await page.evaluate(() => window.__passkeyTouch());
   await expect(dialog).toBeHidden();
   await expect(page.locator("#toast")).toHaveText("Recorded approve.");
   await expect(permCard).toHaveCount(0);
@@ -3908,11 +3919,26 @@ test("moving an account changes places only with its own provider's accounts", a
   await expect(page.locator('tr[data-account="codex-a"] .order-btn')).toHaveCount(0);
 });
 
-for (const path of ["", "work", "accounts", "routes", "memory", "skills", "schedules", "settings"]) {
-  test(`on a phone the fixed bars never cover the focused control on ${path || "overview"}`, async ({ page, request }, testInfo) => {
+async function enlargeText(page, selector) {
+  await page.evaluate((within) => {
+    const bars = document.querySelectorAll(within);
+    const texts = [...bars].flatMap((bar) => [bar, ...bar.querySelectorAll("*")]);
+    const sizes = texts.map((e) => parseFloat(getComputedStyle(e).fontSize));
+    texts.forEach((e, i) => (e.style.fontSize = `${sizes[i] * 2}px`));
+  }, selector);
+}
+
+const phonePages = ["", "work", "accounts", "routes", "memory", "skills", "schedules", "settings"];
+for (const [path, enlarged] of phonePages.flatMap((p) => [[p, false], [p, true]])) {
+  test(`on a phone the fixed bars never cover the focused control on ${path || "overview"}${enlarged ? " with text at 200%" : ""}`, async ({ page, request }, testInfo) => {
     test.skip(testInfo.project.name !== "phone", "only the phone layout has fixed bars");
     test.slow();
     await open(page, request, path);
+    if (enlarged) {
+      const before = await page.locator(".phone-top").evaluate((bar) => bar.offsetHeight);
+      await enlargeText(page, ".phone-top, .side");
+      expect(await page.locator(".phone-top").evaluate((bar) => bar.offsetHeight)).toBeGreaterThan(before + 8);
+    }
     const covered = async () =>
       page.evaluate(() => {
         const control = document.activeElement;
@@ -3955,6 +3981,242 @@ test("a control half under the phone's top bar moves clear of it when it takes f
   await expect(followers).toBeFocused();
   const top = await bar.boundingBox();
   expect((await followers.boundingBox()).y).toBeGreaterThanOrEqual(top.y + top.height);
+});
+
+test("the space kept for the phone's tab bar includes the screen's safe area", async ({ page, request }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "only the phone layout has fixed bars");
+  await open(page, request, "accounts");
+  const kept = () =>
+    page.evaluate(() => ({
+      bar: document.querySelector("nav.side").offsetHeight,
+      padding: parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom),
+    }));
+  const before = await kept();
+  expect(before.padding).toBe(before.bar + 8);
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34, bottomMax: 34 } });
+  await expect.poll(async () => (await kept()).bar).toBe(before.bar + 34);
+  await expect.poll(async () => (await kept()).padding).toBe(before.bar + 42);
+});
+
+const shortScreens = [
+  { name: "at 390x330", width: 390, height: 330 },
+  { name: "at 390x360", width: 390, height: 360 },
+  { name: "at 320 px with text at 200%", width: 320, height: 568, enlarged: true },
+];
+
+async function openTallReview(page, request, size) {
+  await page.setViewportSize({ width: size.width, height: size.height });
+  await open(page, request, "accounts");
+  if (size.enlarged) await enlargeText(page, "#review");
+  await page.locator('button[role="switch"][data-account-action="set_subscription_switching"]').click();
+  await expect(page.locator("#review-confirm")).toBeFocused();
+}
+
+async function shownInReview(page, selector) {
+  const box = await page.locator(selector).boundingBox();
+  const body = await page.locator("#review-body").boundingBox();
+  return Boolean(box) && box.height > 0 && box.y >= body.y - 0.5 && box.y + box.height <= body.y + body.height + 0.5;
+}
+
+async function reviewOverflow(page) {
+  return page.locator("#review-body").evaluate((b) => Math.max(b.scrollWidth - b.clientWidth, b.parentElement.scrollWidth - b.parentElement.clientWidth));
+}
+
+test("a tall review closed at its end opens again at its title", async ({ page, request }) => {
+  await openTallReview(page, request, { width: 320, height: 256, enlarged: true });
+  const dialog = page.locator("#review");
+  const body = dialog.locator("#review-body");
+  const position = () => body.evaluate((b) => b.scrollTop);
+  for (let i = 0; i < 2; i++) {
+    expect(await position()).toBe(0);
+    await body.evaluate((b) => b.scrollTo(0, b.scrollHeight));
+    await expect(dialog.locator("#review-more")).toBeHidden();
+    expect(await position()).toBeGreaterThan(100);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await page.locator('button[role="switch"][data-account-action="set_subscription_switching"]').click();
+    await expect(dialog.locator("#review-confirm")).toBeFocused();
+  }
+  expect(await position()).toBe(0);
+  await expect(dialog.locator("#review-more")).toHaveText("1 caveat below");
+});
+
+for (const size of shortScreens) {
+  test(`a tall review opens at its title and says what is still below ${size.name}`, async ({ page, request }, testInfo) => {
+    await openTallReview(page, request, size);
+    const dialog = page.locator("#review");
+    const body = dialog.locator("#review-body");
+    const confirm = dialog.locator("#review-confirm");
+    const more = dialog.locator("#review-more");
+    expect(await body.evaluate((b) => b.scrollTop)).toBe(0);
+    for (const shown of [dialog.locator("#review-title"), confirm, more]) await expect(shown).toBeInViewport({ ratio: 1 });
+    await expect(more).toHaveText("1 caveat below");
+    await expect(confirm).toBeEnabled();
+    await expect(confirm).toHaveAccessibleDescription("1 caveat below");
+    await expect(dialog.locator("#review-read-status")).toHaveText("1 caveat below");
+    expect(await reviewOverflow(page)).toBeLessThanOrEqual(0);
+    const actions = await dialog.locator(".dialog-actions").boundingBox();
+    expect(actions.height).toBeLessThan((await dialog.boundingBox()).height / 2);
+    if (!size.enlarged) expect((await dialog.locator("#review-cancel").boundingBox()).y).toBe((await confirm.boundingBox()).y);
+    await noViolations(page);
+    await shoot(page, testInfo, `review-more-${size.width}x${size.height}`);
+
+    const confirms = confirmsOf(page, "set_subscription_switching");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(more).toBeFocused();
+    for (let i = 0; i < 20 && (await more.isVisible()); i++) {
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(60);
+    }
+    await expect(more).toBeHidden();
+    await expect(body).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    expect(confirms).toHaveLength(0);
+    await expect(confirm).toHaveAccessibleDescription("");
+    await expect(dialog.locator("#review-read-status")).toHaveText("End of the review.");
+    const end = await dialog.locator("#review-lines li").last().boundingBox();
+    expect(end.y + end.height).toBeLessThanOrEqual((await dialog.locator(".dialog-actions").boundingBox()).y + 0.5);
+    await noViolations(page);
+    await page.keyboard.press("Home");
+    await expect(more).toHaveText("1 caveat below");
+    await confirm.focus();
+    for (let i = 0; i < 20 && (await more.isVisible()); i++) {
+      await page.keyboard.press("PageDown");
+      await page.waitForTimeout(60);
+    }
+    await expect(more).toBeHidden();
+    await expect(confirm).toBeFocused();
+    await expect(body).toHaveAccessibleName("Turn on subscription switching?");
+    await expect(body).toHaveRole("region");
+    expect(confirms).toHaveLength(0);
+  });
+
+  test(`a refused confirm shows its reason above the review's buttons ${size.name}`, async ({ page, request }) => {
+    await openTallReview(page, request, size);
+    const text = "The router service could not be installed. Nothing was changed.";
+    await page.route("**/api/v2/accounts/confirm", (route) =>
+      route.fulfill({ json: { schemaVersion: 1, result: { outcome: "refused", text } } }),
+    );
+    await page.locator("#review-confirm").click();
+    await expect(page.locator("#review-result")).toHaveText(text);
+    await expect.poll(() => shownInReview(page, "#review-result")).toBe(true);
+  });
+}
+
+test("a review shows a long name, a path and a command exactly, with no added hyphen and no overflow", async ({ page, request }) => {
+  const lines = [
+    "Account administration-documentation-configuration continues in documentation configuration.",
+    "Reads /home/example/projects/administration/documentation/configuration-reference.md",
+    "Runs looptender init --directory /home/example/administration --succeeds example-documentation-loop",
+  ];
+  await page.route("**/api/v2/accounts/prepare", async (route) => {
+    const response = await route.fetch();
+    const reply = await response.json();
+    if (reply.preview) {
+      reply.preview.title = "Turn on subscription switching for administration-documentation-configuration?";
+      reply.preview.lines = lines.map((t) => [{ t }]);
+      delete reply.preview.caveats;
+    }
+    await route.fulfill({ response, json: reply });
+  });
+  for (const enlarged of [false, true]) {
+    await openTallReview(page, request, { width: 320, height: 568, enlarged });
+    const body = page.locator("#review-body");
+    expect(await page.locator("#review-lines li").allInnerTexts()).toEqual(lines);
+    expect(await reviewOverflow(page)).toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 320, height: 2400 });
+    await expect(page.locator("#review-more")).toBeHidden();
+    const drawnWith = async (hyphens) => {
+      await page.locator("#review").evaluate((d, value) => {
+        for (const e of [d, ...d.querySelectorAll("*")]) e.style.hyphens = value;
+      }, hyphens);
+      return body.screenshot({ animations: "disabled" });
+    };
+    await drawnWith("none");
+    await drawnWith("auto");
+    const exact = await drawnWith("none");
+    await drawnWith("auto");
+    expect((await drawnWith("")).equals(exact)).toBe(true);
+    await page.locator("#review").evaluate((d) => {
+      for (const e of d.querySelectorAll("h2, li, button")) e.style.letterSpacing = "6px";
+    });
+    expect(await reviewOverflow(page)).toBeLessThanOrEqual(0);
+  }
+});
+
+test("a review whose core marks no caveat says only that there is more, and one that fits says nothing", async ({ page, request }) => {
+  await page.route("**/api/v2/accounts/prepare", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    if (body.preview) delete body.preview.caveats;
+    await route.fulfill({ response, json: body });
+  });
+  await openTallReview(page, request, shortScreens[0]);
+  await expect(page.locator("#review-more")).toHaveText("More below");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("#review-more")).toBeHidden();
+  await expect(page.locator("#review-confirm")).toHaveAccessibleDescription("");
+});
+
+test("on a short screen the default login step shows its refusal and keeps its focused button clear", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  await open(page, request, "accounts");
+  await request.post("/fixture/default-login?value=missing");
+  await page.locator('button[role="switch"][data-account-action="set_subscription_switching"]').click();
+  await expect(page.locator("#review-remedy")).toBeVisible();
+  const asNew = page.locator('#review-remedy-options input[value="new"]');
+  if (await asNew.count()) await asNew.check();
+  await page.locator("#review-remedy-name").fill("");
+  await page.locator("#review-remedy-go").click();
+  await expect(page.locator("#review-result")).toHaveText("Enter a name.");
+  await expect.poll(() => shownInReview(page, "#review-result")).toBe(true);
+  await page.setViewportSize({ width: 390, height: 360 });
+  await page.locator("#review-body").evaluate((b) => b.scrollTo(0, 0));
+  await page.locator("#review-remedy-name").focus();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#review-remedy-go")).toBeFocused();
+  expect(await shownInReview(page, "#review-remedy-go")).toBe(true);
+  await page.setViewportSize({ width: 390, height: 330 });
+  await page.locator("#review-body").evaluate((b) => b.scrollTo(0, 0));
+  const more = page.locator("#review-more");
+  await expect(more).toBeVisible();
+  await more.focus();
+  for (let i = 0; i < 20 && (await more.isVisible()); i++) {
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(60);
+  }
+  await expect(more).toBeHidden();
+  await expect(page.locator("#review-body")).toBeFocused();
+});
+
+test("on a short screen a re-auth result is shown above the review's buttons", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 360 });
+  await open(page, request, "accounts");
+  await page.locator('tr[data-account="codex-a"] [data-account-action="reauth"]').click();
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#review-reauth")).toBeVisible();
+  await expect(page.locator("#review-result")).not.toBeEmpty();
+  await expect.poll(() => shownInReview(page, "#review-result")).toBe(true);
+});
+
+test("the review's text never reaches the rows its buttons are in", async ({ page, request }) => {
+  await openTallReview(page, request, shortScreens[0]);
+  const body = page.locator("#review-body");
+  for (let height = 326; height <= 336; height++) {
+    await page.setViewportSize({ width: 390, height });
+    for (let top = 0; top <= 48; top += 8) {
+      const gap = await body.evaluate((b, y) => {
+        b.scrollTo(0, y);
+        const actions = b.parentElement.querySelector(".dialog-actions");
+        const clipped = getComputedStyle(b).overflowY !== "visible" && !actions.contains(b) && !b.contains(actions);
+        return clipped ? actions.getBoundingClientRect().top - b.getBoundingClientRect().bottom : -1;
+      }, top);
+      expect(gap, `at ${height} px, scrolled ${top}`).toBeGreaterThanOrEqual(0);
+    }
+  }
 });
 
 test("an empty default route order is one state, and loops say they wait", async ({ page, request }, testInfo) => {

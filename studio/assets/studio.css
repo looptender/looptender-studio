@@ -2607,11 +2607,11 @@ dialog h2 {
 @media (max-width: 760px) {
   body {
     display: block;
-    padding-bottom: 72px;
+    padding-bottom: calc(var(--phone-tab-bar, calc(64px + env(safe-area-inset-bottom))) + 8px);
   }
 
   html {
-    scroll-padding-block: 72px calc(76px + env(safe-area-inset-bottom));
+    scroll-padding-block: calc(var(--phone-top-bar, 64px) + 8px) calc(var(--phone-tab-bar, calc(68px + env(safe-area-inset-bottom))) + 8px);
   }
 
   .phone-top {
@@ -6886,6 +6886,62 @@ table.accounts tbody tr:hover .ghost-refresh,
 
 .away-summary {
   width: min(46rem, calc(100vw - 2rem));
+}
+
+#review {
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  hyphens: manual;
+}
+
+#review[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.review-body {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: var(--space-6);
+  overflow-y: auto;
+}
+
+.review-body:focus {
+  outline: none;
+}
+
+.review-body:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -3px;
+}
+
+#review .dialog-actions {
+  flex: none;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: var(--space-3) var(--space-6);
+  border-top: 1px solid var(--rule);
+}
+
+.review-more {
+  flex: 1 1 auto;
+  min-height: 2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.review-more[hidden] {
+  display: none;
 }
 
 .away-dialog .dialog-actions {

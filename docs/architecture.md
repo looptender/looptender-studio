@@ -38,7 +38,7 @@ Approve (a resume, in schema 1) goes from the browser to the core's own API at `
 
 1. `GET ../api/v2/` for the session's form value.
 2. `POST ../api/v2/loops/<key>/prepare` with `X-Keepgoing-Form` and `{"action":"resume"}`. The core answers with a review of the exact change, or a refusal.
-3. The page shows the review in a dialog. Confirming sends `POST ../api/v2/loops/<key>/confirm` with the review's single-use form value.
+3. The page shows the review in a dialog. While text remains below the fold, a button beside Cancel and Confirm says so and scrolls on: "More below", or "1 caveat below" when the core lists that line in the review's optional `caveats`. Studio never guesses a caveat from its wording. Confirming sends `POST ../api/v2/loops/<key>/confirm` with the review's single-use form value.
 4. The page shows the core's result text. A `review_again` result offers a fresh review.
 
 So the core's guard sees the person's own browser request, and its person-only checks (a person's session on a panel a person started, an unchanged control record, a presence check where one applies) decide. Studio holds no form value, token or credential of its own.

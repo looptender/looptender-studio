@@ -922,6 +922,7 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 	var title, summary, confirm, previewKey, attemptID string
 	previewKey = "accounts"
 	var lines, details [][]studio.TextPart
+	var caveats []int
 	p := pending{key: "accounts", action: req.Action, revision: c.accountsRevision, expires: now.Add(2 * time.Minute), defaultBefore: c.defaultRouteOrder}
 	switch req.Action {
 	case "set_default_route_order":
@@ -984,6 +985,7 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 				{{T: "Claude Code sessions in the fictional example directory continue on the next subscription with room when theirs is at a limit."}},
 				{{T: "Using several subscriptions through one router may be governed by your plan's terms. Check them for each subscription you add."}},
 			}...)
+			caveats = []int{len(lines) - 1}
 		} else {
 			title, confirm = "Turn off subscription switching?", "Turn off"
 			lines = [][]studio.TextPart{
@@ -1282,6 +1284,7 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 		Summary:   summary,
 		Lines:     lines,
 		Details:   details,
+		Caveats:   caveats,
 		Confirm:   confirm,
 		Form:      token,
 		ExpiresAt: now.Add(2 * time.Minute),
