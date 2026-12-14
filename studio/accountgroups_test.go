@@ -79,6 +79,9 @@ func TestSwitchAtALimitSitsOnTheProviderItGoverns(t *testing.T) {
 		t.Fatalf("antigravity = %+v", antigravity)
 	}
 
+	if g := buildGroups(AccountsPart{Complete: true, Omitted: 2, Items: items, Switching: sw, Providers: providers("studio")})[0]; g.Covers != "" || g.Switching == nil {
+		t.Fatalf("a partial account list must not say how many the switch covers: %+v", g)
+	}
 	if g := buildGroups(AccountsPart{Complete: true, Items: items, Switching: sw, Providers: providers("none")})[0]; g.Switching != nil || g.Switch != "none" {
 		t.Fatalf("a build without switching must offer no switch: %+v", g)
 	}
@@ -97,6 +100,7 @@ func TestSwitchAtALimitSitsOnTheProviderItGoverns(t *testing.T) {
 func TestRouteOrderNamesEachRouteAndTagsItsAccount(t *testing.T) {
 	one := 1
 	snap := Snapshot{
+		Complete: true,
 		Accounts: AccountsPart{DefaultRouteOrder: true, DefaultRoutesDiffer: true, RouteOrderLoops: &one,
 			Items: []Account{{ID: "a1", Label: "claude-a"}, {ID: "a2", Label: "codex-a"}, {Label: "unsaved"}},
 			DefaultRoutes: []DefaultRoute{
@@ -110,7 +114,6 @@ func TestRouteOrderNamesEachRouteAndTagsItsAccount(t *testing.T) {
 			{Key: "k-own", Name: "Example B", RouteMode: "own", AtLimit: &AtLimit{Text: "next: Codex"}},
 			{Key: "k-follows", Name: "Example A", RouteMode: "standard"},
 			{Key: "k-archived", Name: "Example D", RouteMode: "own", Archived: true},
-			{Key: "k-unknown", Name: "Example E"},
 		},
 	}
 	views := []AccountView{{ID: "a1"}, {ID: "a2"}, {}}
@@ -133,6 +136,16 @@ func TestRouteOrderNamesEachRouteAndTagsItsAccount(t *testing.T) {
 	}
 	if len(v.Followers) != 3 || v.Followers[0].Mode != "follows" || v.Followers[1].Mode != "own list" || v.Followers[1].AtLimit != "next: Codex" || v.Followers[2].Mode != "no other routes" {
 		t.Fatalf("followers = %+v", v.Followers)
+	}
+	snap.Complete = false
+	if got := buildRouteOrder(snap, views, &noteSet{}).Count; got != "1 loop follows" {
+		t.Fatalf("a partial read must not count who does not follow: %q", got)
+	}
+	snap.Complete = true
+	unknown := snap
+	unknown.Loops = append(append([]Loop{}, snap.Loops...), Loop{Key: "k-unknown", Name: "Example E"})
+	if got := buildRouteOrder(unknown, views, &noteSet{}).Count; got != "1 loop follows" {
+		t.Fatalf("a loop with no reported mode must not be left out of a count: %q", got)
 	}
 	snap.Accounts.DefaultRouteOrder = false
 	if buildRouteOrder(snap, views, &noteSet{}).Differ {

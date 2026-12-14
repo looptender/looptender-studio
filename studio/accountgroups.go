@@ -119,11 +119,12 @@ func buildAccountGroups(part AccountsPart, views []AccountView, notes *noteSet) 
 			g.Switch = ""
 		}
 	}
+	partial := !part.Complete || part.Omitted > 0
 	out := make([]AccountGroupView, 0, len(order))
 	for _, id := range order {
 		g := groups[id]
 		n := len(g.Accounts)
-		if n == 0 && g.Switching == nil && (!part.Complete || part.Omitted > 0) {
+		if n == 0 && g.Switching == nil && partial {
 			continue
 		}
 		for i := range g.Accounts {
@@ -134,7 +135,7 @@ func buildAccountGroups(part AccountsPart, views []AccountView, notes *noteSet) 
 		if n > 0 {
 			g.Count = plural(n, "account")
 		}
-		if g.Switching != nil && g.Switching.Accounts != nil && *g.Switching.Accounts != n {
+		if !partial && g.Switching != nil && g.Switching.Accounts != nil && *g.Switching.Accounts != n {
 			g.Covers = "covers " + strconv.Itoa(*g.Switching.Accounts) + " of " + strconv.Itoa(n)
 		}
 		if n > 0 || g.Switching != nil {
@@ -208,7 +209,12 @@ func buildRouteOrder(snap Snapshot, views []AccountView, notes *noteSet) RouteOr
 	if part.RouteOrderLoops == nil {
 		return v
 	}
-	others := 0
+	others, allKnown := 0, snap.Complete
+	for _, l := range snap.Loops {
+		if !l.Archived && !l.Inactive && followerModes[l.RouteMode] == "" {
+			allKnown = false
+		}
+	}
 	for _, mode := range []string{"standard", "own", "none"} {
 		for _, l := range snap.Loops {
 			if l.Archived || l.Inactive || l.RouteMode != mode {
@@ -231,6 +237,9 @@ func buildRouteOrder(snap Snapshot, views []AccountView, notes *noteSet) RouteOr
 	}
 	if n == 0 {
 		v.Count = "no loop follows"
+	}
+	if !allKnown {
+		return v
 	}
 	if others == 1 {
 		v.Count += " · 1 doesn't"
