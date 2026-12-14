@@ -191,11 +191,15 @@ type RouteBilling struct {
 }
 
 type MeteredAmount struct {
-	DailyCeilingUSD   float64  `json:"dailyCeilingUsd"`
-	EstimatedSpentUSD *float64 `json:"estimatedSpentUsd,omitempty"`
-	TurnsUnknown      int      `json:"turnsUnknown,omitempty"`
-	TurnsRunning      int      `json:"turnsRunning,omitempty"`
-	TurnsCleared      int      `json:"turnsCleared,omitempty"`
+	DailyCeilingUSD        float64  `json:"dailyCeilingUsd"`
+	EstimatedSpentUSD      *float64 `json:"estimatedSpentUsd,omitempty"`
+	TurnsUnknown           int      `json:"turnsUnknown,omitempty"`
+	TurnsRunning           int      `json:"turnsRunning,omitempty"`
+	TurnsCleared           int      `json:"turnsCleared,omitempty"`
+	TurnsPriceGuessed      int      `json:"turnsPriceGuessed,omitempty"`
+	TurnsPriceNotReported  int      `json:"turnsPriceNotReported,omitempty"`
+	TurnsVersionNotChecked int      `json:"turnsVersionNotChecked,omitempty"`
+	TurnsTotalNotConfirmed int      `json:"turnsTotalNotConfirmed,omitempty"`
 }
 
 type MeteredSpend struct {
@@ -222,6 +226,8 @@ type MeteredTurn struct {
 	SpendUnknown      bool      `json:"spendUnknown,omitempty"`
 	DatedAheadOfClock bool      `json:"datedAheadOfClock,omitempty"`
 	EstimatedCostUSD  *float64  `json:"estimatedCostUsd,omitempty"`
+	PriceBasis        string    `json:"priceBasis,omitempty"`
+	CostCounted       string    `json:"costCounted,omitempty"`
 }
 
 type AtLimit struct {
