@@ -98,9 +98,9 @@ func routes(core *fixturecore.Core, live *liveReload) http.Handler {
 	mux.Handle(apiPath+"/", http.StripPrefix(apiPath, core.API()))
 	var studioHandler http.Handler
 	if live == nil {
-		studioHandler = http.StripPrefix(studioPath, studio.New(core))
+		studioHandler = http.StripPrefix(studioPath, studio.New(core, studio.WithClock(core.Now)))
 	} else {
-		studioHandler = withReload(http.StripPrefix(studioPath, studio.New(core, studio.WithLiveFiles(live.files))))
+		studioHandler = withReload(http.StripPrefix(studioPath, studio.New(core, studio.WithClock(core.Now), studio.WithLiveFiles(live.files))))
 		mux.HandleFunc("GET /dev/events", live.watcher.events)
 		mux.HandleFunc("GET /dev/reload.js", serveReloadScript)
 	}

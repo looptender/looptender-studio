@@ -6,8 +6,15 @@ import { expect, test } from "@playwright/test";
 const studio = "/s/dev/studio/";
 const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
-async function open(page, request, scheme, away = "none") {
-  await request.post("/fixture/reset");
+function today(hour, minute = 0) {
+  const at = new Date();
+  at.setHours(hour, minute, 0, 0);
+  return at;
+}
+
+async function open(page, request, scheme, away = "none", at = today(15)) {
+  await request.post(`/fixture/reset?at=${at.toISOString()}`);
+  await page.clock.setFixedTime(at);
   await request.post(`/fixture/away?state=${away}`);
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
   await page.goto(studio);
@@ -124,11 +131,11 @@ for (const scheme of ["light", "dark"]) {
     await expect(summary.locator("#away-needs .away-row-main")).toHaveText(["example-api", "1 approval waiting"]);
     await expect(summary.locator("#away-needs a")).toHaveText(["Open loop", "Open To review"]);
     await expect(summary.locator("#away-sends .away-row-meta")).toHaveText(["9 sent while away · 47 of 120 used"]);
-    await expect(summary.locator("#away-lanes .away-row-meta")).toHaveText([/^Ended without a handoff · ended (\w{3} )?\d{2}:\d{2}$/, /^Finished · complete · finished (\w{3} )?\d{2}:\d{2}$/]);
+    await expect(summary.locator("#away-lanes .away-row-meta")).toHaveText([/^Ended without a handoff · ended \d{2}:\d{2}$/, /^Finished · complete · finished \d{2}:\d{2}$/]);
     for (const meta of await summary.locator(".away-row-meta").allTextContents()) {
       expect(meta, "no 12-hour clock").not.toMatch(/\b(AM|PM|am|pm)\b/);
     }
-    await expect(page.locator(".away-window")).toHaveText(/(\w{3} )?\d{2}:\d{2} → (\w{3} )?\d{2}:\d{2}/);
+    await expect(page.locator(".away-window")).toHaveText(/\d{2}:\d{2} → \d{2}:\d{2}/);
     await expect(summary.locator("#away-failed")).toContainText("Ended without a handoff");
     for (const t of await summary.locator("#away-failed .away-row-text").evaluateAll((ns) => ns.map((n) => n.innerText))) expect(t).not.toContain("no_handoff");
     for (const t of await summary.locator("#away-lanes .away-row-text").evaluateAll((ns) => ns.map((n) => n.innerText))) expect(t).not.toContain("no_handoff");
@@ -176,7 +183,7 @@ test("away: so far while away offers I'm back, and Pause all opens its review", 
   await expect(page.locator(`#${await refusedNote.getAttribute("popovertarget")}`)).toHaveText("Recorded as refused");
   await shoot(page, testInfo, "away-note-open");
   await refusedNote.click();
-  await expect(page.locator("#away-lanes .away-row-meta")).toHaveText([/^Running · started (\w{3} )?\d{2}:\d{2}$/]);
+  await expect(page.locator("#away-lanes .away-row-meta")).toHaveText([/^Running · started \d{2}:\d{2}$/]);
   await expect(page.locator("[data-away-pause-all]")).toBeInViewport();
   await page.locator("[data-away-pause-all]").click();
   await expect(page.locator("#review")).toBeVisible();
@@ -279,12 +286,12 @@ test("away: the page does not scroll sideways at 360 px while away or after, nor
 for (const scheme of ["light", "dark"]) {
   test(`away: So far lists the digests sent, newest first, with counts only (${scheme})`, async ({ page, request }, testInfo) => {
     await open(page, request, scheme, "away");
-    await expect(page.locator("[data-away-line]")).toContainText(/next digest ~(\w{3} )?\d{2}:\d{2}/);
+    await expect(page.locator("[data-away-line]")).toContainText(/next digest ~\d{2}:\d{2}/);
     await slot(page, testInfo).locator(".away-indicator").click();
     const summary = page.locator("#away-summary");
     await expect(page.locator("#away-summary-title")).toHaveText("So far");
     await expect(summary.locator("#away-digests-h")).toHaveText("Digests");
-    await expect(summary.locator("#away-digests .away-row-main")).toHaveText([/^Digest 2 · (\w{3} )?\d{2}:\d{2}$/, /^Digest 1 · (\w{3} )?\d{2}:\d{2}$/]);
+    await expect(summary.locator("#away-digests .away-row-main")).toHaveText([/^Digest 2 · \d{2}:\d{2}$/, /^Digest 1 · \d{2}:\d{2}$/]);
     await expect(summary.locator("#away-digests .away-row-meta")).toHaveText(["1 need you · 1 decided · 0 failed · 2 held", "1 need you · 1 decided · 0 failed · 1 held · No channel took it"]);
     await summary.locator("#away-digests").scrollIntoViewIfNeeded();
     await noViolations(page, "#away-summary");
@@ -585,7 +592,7 @@ test("away: where only Quiet is available it is chosen, and a remembered level i
 
 test("away: the side bar's away text has room inside its box", async ({ page, request }, testInfo) => {
   test.skip(testInfo.project.name === "phone", "the side bar");
-  for (const state of ["away", "away-routine"]) {
+  for (const [state, lines] of [["away", 3], ["away-routine", 3], ["away-extended", 4]]) {
     await open(page, request, "light", state);
     const at = await page.locator(".side-foot .away-indicator").evaluate((n) => {
       const box = n.getBoundingClientRect();
@@ -593,7 +600,7 @@ test("away: the side bar's away text has room inside its box", async ({ page, re
       const side = n.closest(".side").getBoundingClientRect();
       return { top: lines[0].top - box.top, bottom: box.bottom - lines.at(-1).bottom, right: box.right - Math.max(...lines.map((l) => l.right)), gaps: lines.slice(1).map((l, i) => l.top - lines[i].bottom), past: box.right - side.right, count: lines.length };
     });
-    expect(at.count).toBe(3);
+    expect(at.count).toBe(lines);
     expect(Math.min(at.top, at.bottom, at.right), "space inside the box").toBeGreaterThanOrEqual(8);
     expect(Math.min(...at.gaps), "space between lines").toBeGreaterThanOrEqual(2);
     expect(at.past, "inside the side bar").toBeLessThan(0);
@@ -789,5 +796,23 @@ test("away: Extended without its extras says they were not reported, and no othe
   for (const state of ["away", "away-routine"]) {
     await open(page, request, "light", state);
     await expect(page.locator(".away-extras")).toHaveCount(0);
+  }
+});
+
+test("away: times on another day name it, before and after midnight", async ({ page, request }, testInfo) => {
+  const day = (offset) => {
+    const at = today(12);
+    at.setDate(at.getDate() + offset);
+    return at.toLocaleDateString("en-US", { weekday: "short" });
+  };
+  for (const [at, next, digests] of [
+    [today(22, 30), "23:30", ["Digest 2 · 21:30", "Digest 1 · 19:30"]],
+    [today(23, 30), `${day(1)} 00:30`, ["Digest 2 · 22:30", "Digest 1 · 20:30"]],
+    [today(0, 30), "01:30", [`Digest 2 · ${day(-1)} 23:30`, `Digest 1 · ${day(-1)} 21:30`]],
+  ]) {
+    await open(page, request, "light", "away", at);
+    await expect(page.locator("[data-away-line]")).toContainText(`next digest ~${next}`);
+    await slot(page, testInfo).locator(".away-indicator").click();
+    await expect(page.locator("#away-digests .away-row-main")).toHaveText(digests);
   }
 });

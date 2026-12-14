@@ -18,7 +18,7 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 
 | Request | Effect |
 | --- | --- |
-| `POST /fixture/reset` | back to the starting data |
+| `POST /fixture/reset` | back to the starting data and the real time; with `?at=<RFC 3339 time>`, the fixture core and the pages Studio renders run from that time instead, until the next reset |
 | `POST /fixture/advance` | move usage on by half an hour of burn |
 | `POST /fixture/empty` | no loops and no accounts, as on a first run (`reset` restores them) |
 | `POST /fixture/routes-empty` | no default route order written while account order is linked to it; loops that follow it stay counted and wait with no other route (`reset` restores it) |
@@ -65,6 +65,8 @@ npm ci
 npx playwright install chromium
 npx playwright test
 ```
+
+Playwright starts its own `studio-dev` and never uses a server that is already running, because the tests change the fixture and would change it for whoever else is using that server. It listens on port 8787; if that is taken, the run stops before any test. Set `STUDIO_PORT` to a port of your own when several checkouts run tests on one machine.
 
 Set `SCREENSHOT_DIR` to also save screenshots there. Node is used only for these tests.
 

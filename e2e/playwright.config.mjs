@@ -20,7 +20,7 @@ export default defineConfig({
     command: `go run ./cmd/studio-dev -addr 127.0.0.1:${port}`,
     cwd: "..",
     url: `${baseURL}/healthz`,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 120000,
   },
   projects: [
