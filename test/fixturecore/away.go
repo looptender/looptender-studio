@@ -117,6 +117,7 @@ type AwayDigest struct {
 	Decided  int       `json:"decided"`
 	Failed   int       `json:"failed"`
 	Held     int       `json:"held"`
+	Accepted bool      `json:"accepted"`
 }
 
 type AwayActionRequest struct {
@@ -137,7 +138,7 @@ const awayFixtureID = "aw-7f3c"
 
 const awayWithheld = "withheld"
 
-var errAwayState = errors.New("state must be none, away, away-clear, away-unnoticed, away-no-summary, back, back-no-summary, clear or unreadable")
+var errAwayState = errors.New("state must be none, away, away-clear, away-unnoticed, away-no-summary, back, back-no-summary, clear, clear-unread or unreadable")
 
 var awayDigestWords = map[string]string{"off": "No digests while away.", "1h": "A digest every hour", "2h": "A digest every 2 hours", "4h": "A digest every 4 hours", "8h": "A digest every 8 hours"}
 
@@ -401,13 +402,16 @@ func (c *Core) SetAway(state string) error {
 		c.away = &studio.AwayState{Active: true, ID: awayFixtureID, Level: "quiet", Scope: []string{"project:example-api"}, Since: since, Until: now.Add(2 * time.Hour), Ceiling: now.Add(2 * time.Hour), Notice: notice,
 			Digest: &studio.AwayDigestState{Every: "2h", Sent: 2, LastAt: since.Add(4 * time.Hour), Held: 2}}
 		c.awaySummary = fixtureAwaySummary("away", c.away, now)
-		c.awayDigests = []AwayDigest{{At: since.Add(2 * time.Hour), N: 1, NeedsYou: 1, Decided: 1, Held: 1}, {At: since.Add(4 * time.Hour), N: 2, NeedsYou: 1, Decided: 1, Held: 2}}
-	case "back", "clear":
+		c.awayDigests = []AwayDigest{{At: since.Add(2 * time.Hour), N: 1, NeedsYou: 1, Decided: 1, Held: 1}, {At: since.Add(4 * time.Hour), N: 2, NeedsYou: 1, Decided: 1, Held: 2, Accepted: true}}
+	case "back", "clear", "clear-unread":
 		since := now.Add(-8 * time.Hour)
 		c.away = &studio.AwayState{Active: false, ID: awayFixtureID, Level: "quiet", Scope: []string{"project:example-api"}, Since: since, Ceiling: now.Add(16 * time.Hour), EndedAt: now, EndedBy: "person",
-			Digest: &studio.AwayDigestState{Every: "4h", Sent: 1, LastAt: since.Add(4 * time.Hour)}}
-		c.awaySummary = fixtureAwaySummary(state, c.away, now)
-		c.awayDigests = []AwayDigest{{At: since.Add(4 * time.Hour), N: 1, Decided: 1, Failed: 1}}
+			Digest: &studio.AwayDigestState{Every: "2h", Sent: 2, LastAt: since.Add(4 * time.Hour)}}
+		c.awaySummary = fixtureAwaySummary(strings.TrimSuffix(state, "-unread"), c.away, now)
+		if state == "clear-unread" {
+			c.awaySummary.Unread = []string{"example-api: run log", "the loop registry"}
+		}
+		c.awayDigests = []AwayDigest{{At: since.Add(4 * time.Hour), N: 2, Decided: 1, Failed: 1, Accepted: true}}
 	case "unreadable":
 		c.away, c.awaySummary, c.awayDigests = &studio.AwayState{Active: false, Unreadable: true}, nil, nil
 	default:

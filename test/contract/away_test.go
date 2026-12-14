@@ -18,8 +18,9 @@ func TestAwayRequestsTheContractAccepts(t *testing.T) {
 		{"awayState", `{"active":true,"id":"aw-7f3c","level":"quiet","since":"2026-01-02T09:00:00Z","digest":{"every":"2h","sent":2,"lastAt":"2026-01-02T13:00:00Z","held":3}}`},
 		{"awayState", `{"active":true,"id":"aw-7f3c","level":"quiet","digest":{"every":"off","sent":0,"held":0}}`},
 		{"awayState", `{"active":false,"id":"aw-7f3c","digest":{"every":"8h","sent":12,"held":0}}`},
-		{"awayDoc", awayDocWith(`"digests":[{"at":"2026-01-02T11:00:00Z","n":1,"needsYou":1,"decided":0,"failed":0,"held":2},{"at":"2026-01-02T13:00:00Z","n":2,"needsYou":2,"decided":5,"failed":1,"held":0}]`)},
+		{"awayDoc", awayDocWith(`"digests":[{"at":"2026-01-02T11:00:00Z","n":1,"needsYou":1,"decided":0,"failed":0,"held":2,"accepted":true},{"at":"2026-01-02T13:00:00Z","n":2,"needsYou":2,"decided":5,"failed":1,"held":0,"accepted":true}]`)},
 		{"awayDoc", awayDocWith(`"digests":[]`)},
+		{"awayDoc", awayDocWith(`"digests":[{"at":"2026-01-02T11:00:00Z","n":1,"needsYou":0,"decided":0,"failed":0,"held":0,"accepted":true},{"at":"2026-01-02T15:00:00Z","n":3,"needsYou":0,"decided":0,"failed":0,"held":0,"accepted":false}]`)},
 		{"awayDoc", awayDocWith(`"digests":[` + digestsOf(12) + `]`)},
 	} {
 		if err := s.Validate(tc.def, []byte(tc.doc)); err != nil {
@@ -42,10 +43,12 @@ func TestAwayRequestsTheContractRefuses(t *testing.T) {
 		{"a digest state without its count", "awayState", `{"active":true,"digest":{"every":"2h","held":0}}`, `missing required "sent"`},
 		{"a digest state with text", "awayState", `{"active":true,"digest":{"every":"2h","sent":1,"held":0,"label":"example-api needs you"}}`, `unexpected property "label"`},
 		{"thirteen digests", "awayDoc", awayDocWith(`"digests":[` + digestsOf(13) + `]`), "more than 12"},
-		{"a digest numbered 13", "awayDoc", awayDocWith(`"digests":[{"at":"2026-01-02T11:00:00Z","n":13,"needsYou":0,"decided":0,"failed":0,"held":0}]`), "above the maximum 12"},
-		{"a digest numbered 0", "awayDoc", awayDocWith(`"digests":[{"at":"2026-01-02T11:00:00Z","n":0,"needsYou":0,"decided":0,"failed":0,"held":0}]`), "below the minimum 1"},
-		{"a digest without its time", "awayDoc", awayDocWith(`"digests":[{"n":1,"needsYou":0,"decided":0,"failed":0,"held":0}]`), `missing required "at"`},
-		{"a digest naming a loop", "awayDoc", awayDocWith(`"digests":[{"at":"2026-01-02T11:00:00Z","n":1,"needsYou":1,"decided":0,"failed":0,"held":0,"loop":"example-loop"}]`), `unexpected property "loop"`},
+		{"a digest numbered 13", "awayDoc", awayDocWith(`"digests":[{"at":"2026-01-02T11:00:00Z","n":13,"needsYou":0,"decided":0,"failed":0,"held":0,"accepted":true}]`), "above the maximum 12"},
+		{"a digest numbered 0", "awayDoc", awayDocWith(`"digests":[{"at":"2026-01-02T11:00:00Z","n":0,"needsYou":0,"decided":0,"failed":0,"held":0,"accepted":true}]`), "below the minimum 1"},
+		{"a digest without its time", "awayDoc", awayDocWith(`"digests":[{"n":1,"needsYou":0,"decided":0,"failed":0,"held":0,"accepted":true}]`), `missing required "at"`},
+		{"a digest that does not say whether it was accepted", "awayDoc", awayDocWith(`"digests":[{"at":"2026-01-02T11:00:00Z","n":1,"needsYou":0,"decided":0,"failed":0,"held":0}]`), `missing required "accepted"`},
+		{"a digest accepted in words", "awayDoc", awayDocWith(`"digests":[{"at":"2026-01-02T11:00:00Z","n":1,"needsYou":0,"decided":0,"failed":0,"held":0,"accepted":"yes"}]`), "want boolean"},
+		{"a digest naming a loop", "awayDoc", awayDocWith(`"digests":[{"at":"2026-01-02T11:00:00Z","n":1,"needsYou":1,"decided":0,"failed":0,"held":0,"accepted":true,"loop":"example-loop"}]`), `unexpected property "loop"`},
 		{"no scope", "awayStartRequest", `{"action":"start","level":"quiet"}`, `missing required "scope"`},
 		{"an empty scope", "awayStartRequest", `{"action":"start","level":"quiet","scope":[]}`, "fewer than 1"},
 		{"two scopes", "awayStartRequest", `{"action":"start","level":"quiet","scope":["project:example-api","project:example-site"]}`, "more than 1"},
@@ -70,7 +73,7 @@ func awayDocWith(extra string) string {
 func digestsOf(n int) string {
 	items := make([]string, n)
 	for i := range items {
-		items[i] = fmt.Sprintf(`{"at":"2026-01-02T%02d:00:00Z","n":%d,"needsYou":0,"decided":0,"failed":0,"held":0}`, i+1, min(i+1, 12))
+		items[i] = fmt.Sprintf(`{"at":"2026-01-02T%02d:00:00Z","n":%d,"needsYou":0,"decided":0,"failed":0,"held":0,"accepted":true}`, i+1, min(i+1, 12))
 	}
 	return strings.Join(items, ",")
 }

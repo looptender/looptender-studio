@@ -7574,7 +7574,7 @@ function awayLaneTime(l) {
 }
 
 function awayDigestRow(d) {
-  const counts = [`${d.needsYou} need you`, `${d.decided} decided`, `${d.failed} failed`, `${d.held} held`];
+  const counts = [`${d.needsYou} need you`, `${d.decided} decided`, `${d.failed} failed`, `${d.held} held`, d.accepted === false ? "No channel took it" : ""].filter(Boolean);
   return { main: `Digest ${d.n} · ${awayClock(d.at)}`, meta: counts.join(" · ") };
 }
 
@@ -7610,7 +7610,9 @@ function awayNoticeText(state) {
 function awaySummaryModel(s, state, digests) {
   const c = s.counts || {};
   const m = { sections: [] };
-  m.title = s.ongoing ? "So far" : s.allClear ? "All clear" : "While you were away";
+  const unread = s.unread || [];
+  const clear = s.allClear && !unread.length;
+  m.title = s.ongoing ? "So far" : clear ? "All clear" : "While you were away";
   m.window = awayWindowText(s);
   if (s.ongoing) m.notice = awayNoticeText(state);
   const needs = (s.needsYou || [])
@@ -7666,8 +7668,8 @@ function awaySummaryModel(s, state, digests) {
     tile("Checks", c.checks || 0, "", ""),
     tile("Sent while away", c.sends || 0, "away-sends", "", "Sends made while away; each loop's use of its cap is under Sends"),
   ];
-  if (s.allClear && !s.ongoing) m.clear = "✓ Nothing needs you and nothing failed.";
-  if ((s.unread || []).length) m.unread = `Could not read: ${s.unread.join("; ")}`;
+  if (clear && !s.ongoing) m.clear = "✓ Nothing needs you and nothing failed.";
+  if (unread.length) m.unread = `Could not read: ${unread.join("; ")}. The counts may be too low.`;
   m.foot = `Built from records only · ${s.id}${s.truncated ? " · longer lists show their newest 50 rows" : ""}`;
   return m;
 }
@@ -7677,6 +7679,7 @@ function awaySummaryText(m) {
   if (m.window) lines.push(m.window);
   if (m.notice) lines.push(m.notice);
   if (m.missing) lines.push(m.missing);
+  if (m.unread) lines.push(m.unread);
   for (const t of m.counts) lines.push(`${t.label}: ${t.value}`);
   if (m.clear) lines.push(m.clear);
   for (const sec of m.sections) {
@@ -7684,7 +7687,6 @@ function awaySummaryText(m) {
     if (sec.hint) lines.push(sec.hint.text);
     for (const r of sec.rows) lines.push(r.meta ? `${r.main} — ${r.meta}` : r.main);
   }
-  if (m.unread) lines.push("", m.unread);
   if (m.foot) lines.push("", m.foot);
   return lines.join("\n");
 }
@@ -7728,6 +7730,7 @@ function awayRenderModel(m) {
     missing.append(el("p", "", m.missing), again);
     parts.push(missing);
   }
+  if (m.unread) parts.push(el("p", "away-unread", m.unread));
   const counts = el("ul", "away-counts");
   for (const t of m.counts) {
     const li = el("li", `away-count ${t.cls}`.trim());
@@ -7782,7 +7785,6 @@ function awayRenderModel(m) {
     section.append(list);
     parts.push(section);
   }
-  if (m.unread) parts.push(el("p", "away-unread", m.unread));
   if (m.foot) parts.push(el("p", "away-foot", m.foot));
   return parts;
 }

@@ -240,6 +240,19 @@ test("away: Copy as text copies exactly what the summary shows", async ({ page, 
   }
 });
 
+test("away: records that could not be read are listed, and never read as all clear", async ({ page, request }, testInfo) => {
+  test.skip(testInfo.project.name === "phone", "Last away is in the sidebar");
+  await open(page, request, "light", "clear-unread");
+  const summary = page.locator("#away-summary");
+  await slot(page, testInfo).locator('[data-away-open="summary"]').click();
+  await expect(page.locator("#away-summary-title")).toHaveText("While you were away");
+  await expect(summary.locator(".away-unread")).toHaveText("Could not read: example-api: run log; the loop registry. The counts may be too low.");
+  await expect(summary.locator(".away-clear")).toHaveCount(0);
+  await expect(summary).not.toContainText("All clear");
+  await expect(summary).not.toContainText("Nothing needs you");
+  await noViolations(page, "#away-summary");
+});
+
 test("away: the page does not scroll sideways at 360 px while away or after", async ({ page, request }) => {
   for (const state of ["none", "away", "back"]) {
     await page.setViewportSize({ width: 360, height: 800 });
@@ -258,7 +271,7 @@ for (const scheme of ["light", "dark"]) {
     await expect(page.locator("#away-summary-title")).toHaveText("So far");
     await expect(summary.locator("#away-digests-h")).toHaveText("Digests");
     await expect(summary.locator("#away-digests .away-row-main")).toHaveText([/^Digest 2 · \d{2}:\d{2}$/, /^Digest 1 · \d{2}:\d{2}$/]);
-    await expect(summary.locator("#away-digests .away-row-meta")).toHaveText(["1 need you · 1 decided · 0 failed · 2 held", "1 need you · 1 decided · 0 failed · 1 held"]);
+    await expect(summary.locator("#away-digests .away-row-meta")).toHaveText(["1 need you · 1 decided · 0 failed · 2 held", "1 need you · 1 decided · 0 failed · 1 held · No channel took it"]);
     await summary.locator("#away-digests").scrollIntoViewIfNeeded();
     await noViolations(page, "#away-summary");
     await shoot(page, testInfo, `away-digests-${scheme}`);
@@ -341,7 +354,8 @@ test("away: an ended absence with no summary says so, and only no absence at all
   const summary = page.locator("#away-summary");
   await expect(page.locator("#away-summary-title")).toHaveText("While you were away");
   await expect(summary.locator(".away-missing")).toBeVisible();
-  await expect(summary.locator("#away-digests .away-row-item")).toHaveCount(1);
+  await expect(summary.locator("#away-digests .away-row-main")).toHaveText([/^Digest 2 · /]);
+  await expect(summary.locator("#away-digests")).not.toContainText("No channel took it");
   await expect(page.locator("#away-summary-back")).toBeHidden();
   for (const [state, text] of [["none", "No absence is recorded yet."], ["unreadable", "The away record could not be read, so it counts as ended."]]) {
     await request.post("/fixture/away?state=back-no-summary");

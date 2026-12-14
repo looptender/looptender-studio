@@ -6207,7 +6207,8 @@
               "needsYou",
               "decided",
               "failed",
-              "held"
+              "held",
+              "accepted"
             ],
             "properties": {
               "at": {
@@ -6233,11 +6234,15 @@
               "held": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "accepted": {
+                "type": "boolean",
+                "description": "Whether a push channel accepted this digest. Acceptance does not prove it reached the person."
               }
             },
             "additionalProperties": false
           },
-          "description": "The So far digests of the current or latest absence, oldest first: when each was built and the counts it carried."
+          "description": "The So far digests of the current or latest absence, oldest first: when each was built and the counts it carried. Numbers can have gaps, since a digest that was claimed but could not be built is not listed."
         }
       },
       "additionalProperties": false
