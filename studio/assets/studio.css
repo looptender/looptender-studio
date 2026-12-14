@@ -7067,3 +7067,21 @@ body[data-mode="remote"] #away-start {
     white-space: nowrap;
   }
 }
+
+.away-count {
+  position: relative;
+}
+
+.away-count > .note {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  margin: 0;
+}
+
+.away-row-meta-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}

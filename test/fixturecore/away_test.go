@@ -92,6 +92,7 @@ func TestAwayStartRefusals(t *testing.T) {
 		`{"action":"start","level":"routine","scope":["project:example-api"]}`,
 		`{"action":"start","level":"unleashed","scope":["project:example-api"]}`,
 		`{"action":"start","level":"quiet","scope":["project:example-nowhere"]}`,
+		`{"action":"start","level":"quiet","scope":["project:example-api","project:example-api"]}`,
 		`{"action":"start","level":"quiet","scope":["project:example-api"],"forMinutes":4400}`,
 		`{"action":"start","level":"quiet","scope":["project:example-api"],"until":"2030-03-01T00:00:00Z"}`,
 	} {

@@ -96,7 +96,13 @@ for (const scheme of ["light", "dark"]) {
     await expect(page.locator("[data-away-line]")).toHaveCount(0);
     await expect(summary.locator(".away-count-label")).toHaveText(["Need you", "Decisions", "Lanes", "Failed", "Checks", "Sent while away"]);
     await expect(summary.locator(".away-count.attn .away-count-value")).toHaveText("2");
-    await expect(summary.locator(".away-count").filter({ hasText: "Need you" }).locator("a")).toHaveAttribute("title", /Only loops in this away scope/);
+    const scopeNote = summary.locator(".away-count").filter({ hasText: "Need you" }).locator("button.note");
+    await scopeNote.focus();
+    await page.keyboard.press("Enter");
+    await expect(summary.locator(`#${await scopeNote.getAttribute("popovertarget")}`)).toBeVisible();
+    await expect(summary.locator(`#${await scopeNote.getAttribute("popovertarget")}`)).toHaveText(/Only loops in this away scope/);
+    await page.keyboard.press("Enter");
+    await expect(summary.locator(`#${await scopeNote.getAttribute("popovertarget")}`)).toBeHidden();
     await expect(summary.locator(".away-count").filter({ hasText: "Checks" }).locator("a")).toHaveCount(0);
     await expect(summary.locator(".away-count").filter({ hasText: "Sent while away" }).locator(".away-count-value")).toHaveText("9");
     for (const href of await summary.locator(".away-count a").evaluateAll((as) => as.map((a) => a.getAttribute("href")))) {
@@ -112,11 +118,18 @@ for (const scheme of ["light", "dark"]) {
     }
     await expect(page.locator(".away-window")).toHaveText(/\d{2}:\d{2} → \d{2}:\d{2}/);
     await expect(summary.locator("#away-failed")).toContainText("Ended without a handoff");
-    await expect(summary.locator("#away-failed")).not.toContainText("no_handoff");
-    await expect(summary.locator("#away-lanes")).not.toContainText("no_handoff");
+    for (const t of await summary.locator("#away-failed .away-row-text").evaluateAll((ns) => ns.map((n) => n.innerText))) expect(t).not.toContain("no_handoff");
+    for (const t of await summary.locator("#away-lanes .away-row-text").evaluateAll((ns) => ns.map((n) => n.innerText))) expect(t).not.toContain("no_handoff");
     await expect(summary.locator("#away-holds")).toContainText("Waiting for you");
-    await expect(summary.locator("#away-holds")).not.toContainText("await");
-    await expect(summary.locator("#away-failed .away-row-meta").first()).toHaveAttribute("title", "Recorded as no_handoff");
+    for (const t of await summary.locator("#away-holds .away-row-text").evaluateAll((ns) => ns.map((n) => n.innerText))) expect(t).not.toContain("await");
+    const codeNote = summary.locator("#away-failed .away-row-meta-line button.note").first();
+    await codeNote.focus();
+    await page.keyboard.press("Space");
+    const codePop = summary.locator(`#${await codeNote.getAttribute("popovertarget")}`);
+    await expect(codePop).toBeVisible();
+    await expect(codePop).toHaveText("Recorded as no_handoff");
+    await page.keyboard.press("Space");
+    await expect(codePop).toBeHidden();
     await expect(summary.locator(".away-foot")).toContainText("Built from records only");
     await expect(page.locator("#away-summary-back")).toBeHidden();
     await expect(summary.locator(".away-actions")).toBeInViewport();
@@ -146,7 +159,11 @@ test("away: so far while away offers I'm back, and Pause all opens its review", 
   await expect(page.locator("#away-summary-back")).toBeVisible();
   await expect(page.locator(".away-notice")).toHaveCount(0);
   await expect(page.locator("#away-needs .away-row-meta").first()).toHaveText("Held after a refusal");
-  await expect(page.locator("#away-needs .away-row-meta").first()).toHaveAttribute("title", "Recorded as refused");
+  const refusedNote = page.locator("#away-needs .away-row-meta-line button.note").first();
+  await refusedNote.click();
+  await expect(page.locator(`#${await refusedNote.getAttribute("popovertarget")}`)).toHaveText("Recorded as refused");
+  await shoot(page, testInfo, "away-note-open");
+  await refusedNote.click();
   await expect(page.locator("#away-lanes .away-row-meta")).toHaveText([/^Running · started \d{2}:\d{2}$/]);
   await expect(page.locator("[data-away-pause-all]")).toBeInViewport();
   await page.locator("[data-away-pause-all]").click();
@@ -162,12 +179,17 @@ test("away: a session that is not a person's cannot start it", async ({ page, re
   await expect(page.locator("#away-start-go")).toBeDisabled();
 });
 
-test("away: a start no channel took says so on the line and in the summary", async ({ page, request }, testInfo) => {
-  await open(page, request, "light", "away-unnoticed");
-  await expect(page.locator("[data-away-line] .away-unnoticed")).toHaveText("No channel took the start notice");
-  await slot(page, testInfo).locator(".away-indicator").click();
-  await expect(page.locator("#away-summary .away-notice")).toHaveText("No channel took the start notice");
-});
+for (const scheme of ["light", "dark"]) {
+  test(`away: a start no channel took says so on the line and in the summary, refusals first (${scheme})`, async ({ page, request }, testInfo) => {
+    await open(page, request, scheme, "away-unnoticed");
+    await expect(page.locator("[data-away-line] .away-unnoticed")).toHaveText("No channel took the start notice");
+    await slot(page, testInfo).locator(".away-indicator").click();
+    await expect(page.locator("#away-summary .away-notice")).toHaveText("No channel took the start notice");
+    await expect(page.locator("#away-needs .away-row-meta").first()).toHaveText("Held after a refusal");
+    await noViolations(page, "#away-summary");
+    await shoot(page, testInfo, `away-unnoticed-${scheme}`);
+  });
+}
 
 test("away: Copy as text copies exactly what the summary shows", async ({ page, request }, testInfo) => {
   test.skip(testInfo.project.name === "phone", "Last away is in the sidebar");

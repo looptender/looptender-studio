@@ -27,7 +27,7 @@ func TestAwayRequestsTheContractRefuses(t *testing.T) {
 		{"both a length and a time", "awayStartRequest", `{"action":"start","level":"quiet","scope":["project:example-api"],"forMinutes":60,"until":"2026-01-02T18:00:00Z"}`, "more than 4"},
 		{"no scope", "awayStartRequest", `{"action":"start","level":"quiet"}`, `missing required "scope"`},
 		{"an empty scope", "awayStartRequest", `{"action":"start","level":"quiet","scope":[]}`, "fewer than 1"},
-		{"too many scopes", "awayStartRequest", `{"action":"start","level":"quiet","scope":["project:a","project:b","project:c","project:d","project:e","project:f","project:g","project:h","project:i"]}`, "more than 8"},
+		{"two scopes", "awayStartRequest", `{"action":"start","level":"quiet","scope":["project:example-api","project:example-site"]}`, "more than 1"},
 		{"an end action on start", "awayStartRequest", `{"action":"end","level":"quiet","scope":["project:example-api"]}`, "want start"},
 		{"an end with a level", "awayEndRequest", `{"action":"end","level":"quiet"}`, `unexpected property "level"`},
 		{"an end with a scope", "awayEndRequest", `{"action":"end","scope":["project:example-api"]}`, `unexpected property "scope"`},
