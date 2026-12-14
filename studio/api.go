@@ -218,14 +218,26 @@ type Lane struct {
 }
 
 type AccountsPart struct {
-	State             string        `json:"state"`
-	Complete          bool          `json:"complete"`
-	DefaultRouteOrder bool          `json:"defaultRouteOrder,omitempty"`
-	RouteOrderLoops   *int          `json:"routeOrderLoops,omitempty"`
-	Switching         *Switching    `json:"switching,omitempty"`
-	Providers         []ProviderUse `json:"providers,omitempty"`
-	Items             []Account     `json:"items"`
-	Omitted           int           `json:"omitted,omitempty"`
+	State             string         `json:"state"`
+	Complete          bool           `json:"complete"`
+	DefaultRouteOrder bool           `json:"defaultRouteOrder,omitempty"`
+	RouteOrderLoops   *int           `json:"routeOrderLoops,omitempty"`
+	DefaultRoutes     []DefaultRoute `json:"defaultRoutes,omitempty"`
+	Switching         *Switching     `json:"switching,omitempty"`
+	Providers         []ProviderUse  `json:"providers,omitempty"`
+	Items             []Account      `json:"items"`
+	Omitted           int            `json:"omitted,omitempty"`
+}
+
+type DefaultRoute struct {
+	Rank         int    `json:"rank"`
+	Account      string `json:"account,omitempty"`
+	Provider     string `json:"provider"`
+	ProviderName string `json:"providerName"`
+	Model        string `json:"model"`
+	Effort       string `json:"effort,omitempty"`
+	Enter        string `json:"enter"`
+	Off          bool   `json:"off,omitempty"`
 }
 
 type ProviderUse struct {
@@ -237,6 +249,7 @@ type ProviderUse struct {
 	Next         string        `json:"next,omitempty"`
 	NextState    string        `json:"nextState"`
 	NextBasis    string        `json:"nextBasis,omitempty"`
+	Switch       string        `json:"switch,omitempty"`
 	Skipped      []string      `json:"skipped,omitempty"`
 	Unknown      []UnknownLoop `json:"unknown,omitempty"`
 	NoLoops      bool          `json:"noLoops,omitempty"`

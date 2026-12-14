@@ -1035,6 +1035,15 @@
           ],
           "description": "router: the account router's own answer for where work goes when the account it serves is full, using only subscriptions whose login it can use; order: the first account with room in the person's order."
         },
+        "switch": {
+          "type": "string",
+          "enum": [
+            "studio",
+            "cli_only",
+            "none"
+          ],
+          "description": "Where subscription switching at a limit can be turned on for this provider: studio (Claude Code), cli_only (Codex, router on --codex-home), none."
+        },
         "skipped": {
           "type": "array",
           "items": {
@@ -1196,6 +1205,13 @@
               "type": "integer",
               "minimum": 0,
               "description": "How many live loops follow the default route order (loop.routes: standard). Zero means nothing follows it, whatever defaultRouteOrder says."
+            },
+            "defaultRoutes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/defaultRoute"
+              },
+              "description": "The default route order as loops use it (as projected while the account order is linked), without route ids."
             },
             "switching": {
               "type": "object",
@@ -5634,6 +5650,45 @@
               "headless"
             ]
           }
+        }
+      }
+    },
+    "defaultRoute": {
+      "type": "object",
+      "required": [
+        "rank",
+        "provider",
+        "providerName",
+        "model",
+        "enter"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rank": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "account": {
+          "type": "string",
+          "description": "The bound account's handle; absent when the route names none."
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "enter": {
+          "type": "string"
+        },
+        "off": {
+          "type": "boolean"
         }
       }
     }
