@@ -1264,3 +1264,12 @@ func TestRenewPersonMovesIsAPersonsAndResetsTheCount(t *testing.T) {
 		t.Error("an unknown field was accepted")
 	}
 }
+
+func TestLongNamesFixtureMatchesTheContract(t *testing.T) {
+	c := New(nil)
+	c.LongNames()
+	raw := valid(t, "snapshot")(c.Snapshot(ctx))
+	if !strings.Contains(string(raw), "Customer onboarding documentation refresh") {
+		t.Fatalf("snapshot has no long-named loop:\n%s", raw)
+	}
+}

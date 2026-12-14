@@ -3966,8 +3966,10 @@ test("the More row closes when focus leaves it and on a tap outside it", async (
   const more = page.locator(".nav-more");
   await more.tap();
   await expect(more).toHaveAttribute("aria-expanded", "true");
-  await page.locator("main h1").tap();
+  await expect(more).toBeFocused();
+  await page.locator(".phone-tools .read").dispatchEvent("click");
   await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(more).toBeFocused();
   await expect(page.locator('.side-nav a[href="skills"]')).toBeHidden();
   await more.tap();
   await expect(more).toHaveAttribute("aria-expanded", "true");
@@ -3993,12 +3995,32 @@ test("every info button uses the one ringed icon and says what it explains", asy
   expect(bare).toBe(0);
 });
 
-test("the overview loops table fits beside the side panel at 1180 px", async ({ page, request }, testInfo) => {
+test("the overview loops table fits beside the side panel and never breaks a loop name inside a word", async ({ page, request }, testInfo) => {
   test.skip(isPhone(testInfo), "widths are set here");
-  for (const width of [1180, 1200]) {
+  for (const width of [1180, 1200, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await open(page, request);
-    const rooms = await page.evaluate(() => [...document.querySelectorAll(".scroll")].filter((s) => s.getBoundingClientRect().width > 0).map((s) => s.scrollWidth - s.clientWidth));
-    for (const room of rooms) expect(room, `loops table at ${width}px`).toBeLessThanOrEqual(0);
+    await request.post("/fixture/long-names");
+    await expect(page.locator('a.loop-link[href="?loop=k-onboarding"]')).toBeVisible();
+    const report = await page.evaluate(() => {
+      const table = document.querySelector("table.loops");
+      const box = table.closest(".scroll");
+      const broken = [];
+      for (const cell of table.querySelectorAll("tbody th.name")) {
+        const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          for (const m of node.data.matchAll(/[^\s\-‐]+/g)) {
+            const range = document.createRange();
+            range.setStart(node, m.index);
+            range.setEnd(node, m.index + m[0].length);
+            const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+            if (lines.size > 1) broken.push(m[0]);
+          }
+        }
+      }
+      return { room: box.scrollWidth - box.clientWidth, broken };
+    });
+    expect(report.broken, `words broken at ${width}px`).toEqual([]);
+    expect(report.room, `loops table at ${width}px`).toBeLessThanOrEqual(0);
   }
 });

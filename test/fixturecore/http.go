@@ -307,6 +307,8 @@ func (c *Core) Controls() http.Handler {
 			c.EmptyStandardRoutes()
 		case "same-titles":
 			c.SameTitles()
+		case "long-names":
+			c.LongNames()
 		case "routes-written-empty":
 			c.EmptyWrittenStandardRoutes()
 		case "new-thread-cap":
