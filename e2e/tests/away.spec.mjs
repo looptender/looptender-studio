@@ -221,6 +221,8 @@ test("away: Copy as text copies exactly what the summary shows", async ({ page, 
         for (const c of node.querySelectorAll(".away-count")) lines.push(`${t(c.querySelector(".away-count-label"))}: ${t(c.querySelector(".away-count-value"))}`);
       } else if (node.matches("section")) {
         lines.push(t(node.querySelector("h3")));
+        const hint = node.querySelector(".away-section-hint");
+        if (hint) lines.push(t(hint));
         for (const row of node.querySelectorAll(".away-row-item")) {
           const main = t(row.querySelector(".away-row-main"));
           const meta = row.querySelector(".away-row-meta");
@@ -267,13 +269,91 @@ test("away: digests off is sent as off and the review says so", async ({ page, r
   await open(page, request, "light");
   await slot(page, testInfo).locator('[data-away-open="start"]').click();
   await expect(page.locator("#away-start-go")).toBeEnabled();
+  const rule = page.locator("#away-digest-rule");
+  await expect(page.locator("#away-digest")).toHaveAttribute("aria-describedby", /away-digest-rule/);
+  for (const every of ["1h", "2h", "4h", "8h"]) {
+    await page.locator("#away-digest").selectOption(every);
+    await expect(rule).toHaveText(
+      "Ordinary notices wait for the next digest. A hold after a refusal or restriction, a spent send limit, every loop held, or a loop finishing still pushes at once. When no digest is left before the end, notices push as they happen.",
+    );
+    await expect(page.locator("#away-digest-note")).toBeVisible();
+  }
   await page.locator("#away-digest").selectOption("off");
+  await expect(rule).toHaveText("Nothing waits. Every notice pushes as it happens.");
+  await expect(page.locator("#away-digest-note")).toBeHidden();
+  await noViolations(page, "#away-start");
   await page.locator("#away-remember").check();
   await page.locator("#away-start-go").click();
   await expect(page.locator("#review-lines")).toContainText("No digests while away.");
   await page.keyboard.press("Escape");
   await slot(page, testInfo).locator('[data-away-open="start"]').click();
   await expect(page.locator("#away-digest")).toHaveValue("off");
+  await expect(rule).toHaveText("Nothing waits. Every notice pushes as it happens.");
+});
+
+test("away: decisions lead with the loop, and file names follow the identifiers setting", async ({ page, request }, testInfo) => {
+  await open(page, request, "light", "away");
+  await slot(page, testInfo).locator(".away-indicator").click();
+  const decided = page.locator("#away-decided");
+  await expect(decided.locator(".away-row-main")).toHaveText(["example-api"]);
+  await expect(decided.locator(".away-row-meta")).toHaveText([/^file withheld · (\w{3} )?\d{2}:\d{2} · by loop$/]);
+  await decided.getByRole("link", { name: "Show file names in Settings" }).click();
+  await expect(page).toHaveURL(/\/settings#h-identifiers$/);
+  await page.locator("[data-ident-toggle]").click();
+  await expect(page.locator("[data-ident-toggle]")).toHaveAttribute("aria-checked", "true");
+  await page.goto(studio);
+  await slot(page, testInfo).locator(".away-indicator").click();
+  await expect(decided.locator(".away-row-main")).toHaveText(["example-api"]);
+  await expect(decided.locator(".away-row-meta")).toHaveText([/^decisions\/retry-budget\.md · (\w{3} )?\d{2}:\d{2} · by loop$/]);
+  await expect(decided.locator(".away-section-hint")).toHaveCount(0);
+});
+
+for (const scheme of ["light", "dark"]) {
+  test(`away: with no summary yet, an absence keeps its digests and I'm back (${scheme})`, async ({ page, request }, testInfo) => {
+    await open(page, request, scheme, "away-no-summary");
+    await slot(page, testInfo).locator(".away-indicator").click();
+    const summary = page.locator("#away-summary");
+    await expect(page.locator("#away-summary-title")).toHaveText("So far");
+    await expect(summary.locator(".away-missing p")).toHaveText("The summary is not available yet. Try again in a moment.");
+    await expect(summary).not.toContainText("No absence is recorded yet");
+    await expect(summary.locator(".away-window")).toContainText("now");
+    await expect(summary.locator("#away-digests .away-row-item")).toHaveCount(2);
+    await expect(page.locator("#away-summary-back")).toBeVisible();
+    await noViolations(page, "#away-summary");
+    await page.locator("#away-summary-back").click();
+    await expect(page.locator("#away-summary-title")).toHaveText("While you were away");
+    await expect(summary.locator(".away-missing")).toBeVisible();
+    await expect(summary.locator("#away-digests .away-row-item")).toHaveCount(2);
+    await expect(page.locator("#away-summary-back")).toBeHidden();
+    await noViolations(page, "#away-summary");
+    await request.post("/fixture/away?state=back");
+    await summary.getByRole("button", { name: "Try again" }).click();
+    await expect(summary.locator("#away-needs")).toBeVisible();
+    await expect(summary.locator(".away-missing")).toHaveCount(0);
+  });
+}
+
+test("away: an ended absence with no summary says so, and only no absence at all says none is recorded", async ({ page, request }, testInfo) => {
+  test.skip(testInfo.project.name === "phone", "Last away is in the sidebar");
+  await open(page, request, "light", "back-no-summary");
+  const last = slot(page, testInfo).locator('[data-away-open="summary"]');
+  await last.click();
+  const summary = page.locator("#away-summary");
+  await expect(page.locator("#away-summary-title")).toHaveText("While you were away");
+  await expect(summary.locator(".away-missing")).toBeVisible();
+  await expect(summary.locator("#away-digests .away-row-item")).toHaveCount(1);
+  await expect(page.locator("#away-summary-back")).toBeHidden();
+  for (const [state, text] of [["none", "No absence is recorded yet."], ["unreadable", "The away record could not be read, so it counts as ended."]]) {
+    await request.post("/fixture/away?state=back-no-summary");
+    await page.goto(studio);
+    await page.route("**/api/v2/away*", async (route) => {
+      await request.post(`/fixture/away?state=${state}`);
+      await route.continue();
+    });
+    await last.click();
+    await expect(page.locator("#away-summary-body")).toHaveText(text);
+    await page.unroute("**/api/v2/away*");
+  }
 });
 
 async function notePlacement(page, note) {

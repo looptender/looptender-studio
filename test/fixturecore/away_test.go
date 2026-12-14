@@ -96,6 +96,7 @@ func TestAwayStartRefusals(t *testing.T) {
 		`{"action":"start","level":"quiet","scope":["project:example-api","project:example-site"]}`,
 		`{"action":"start","level":"quiet","scope":["project:example-api"],"forMinutes":4400}`,
 		`{"action":"start","level":"quiet","scope":["project:example-api"],"until":"2030-03-01T00:00:00Z"}`,
+		`{"action":"start","level":"quiet","scope":["project:example-api"],"forMinutes":60,"until":"2030-03-04T12:00:00Z"}`,
 	} {
 		r := awayStep(t, c, body, form)
 		if r.Result == nil || r.Result.Outcome != "refused" {
@@ -104,6 +105,11 @@ func TestAwayStartRefusals(t *testing.T) {
 	}
 	if _, err := c.PrepareAway(ctx, session, json.RawMessage(`{"action":"start","level":"quiet","scope":["project:example-api"],"extra":1}`), form); err == nil {
 		t.Fatal("an unknown field was accepted")
+	}
+	for _, empty := range []string{`""`, `null`} {
+		if _, err := c.PrepareAway(ctx, session, json.RawMessage(`{"action":"start","level":"quiet","scope":["project:example-api"],"digestEvery":`+empty+`}`), form); err == nil {
+			t.Fatalf("a digest cadence of %s was accepted", empty)
+		}
 	}
 	if _, err := c.PrepareAway(ctx, session, json.RawMessage(`{"action":"end"}`), "wrong-form"); err == nil {
 		t.Fatal("a wrong form value was accepted")
@@ -264,5 +270,30 @@ func TestAwayDigestCadence(t *testing.T) {
 	}
 	if d := awayDoc(t, c); d.State.Digest.Every != "8h" || d.State.Digest.Sent != 2 || len(d.Digests) != 2 {
 		t.Fatalf("staying away must keep the digests sent: %+v %+v", d.State.Digest, d.Digests)
+	}
+}
+
+func TestAwayDocWithoutASummaryKeepsTheStateAndDigests(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
+	for _, tc := range []struct {
+		state   string
+		active  bool
+		digests int
+	}{{"away-no-summary", true, 2}, {"back-no-summary", false, 1}} {
+		if err := c.SetAway(tc.state); err != nil {
+			t.Fatal(err)
+		}
+		if d := awayDoc(t, c); d.Summary != nil || d.State.Active != tc.active || d.State.ID == "" || len(d.Digests) != tc.digests {
+			t.Fatalf("%s: %+v", tc.state, d)
+		}
+	}
+	if err := c.SetAway("back"); err != nil {
+		t.Fatal(err)
+	}
+	if awayDoc(t, c).Summary == nil {
+		t.Fatal("the summary stayed missing after another state was set")
+	}
+	if err := c.SetAway("none-no-summary"); err == nil {
+		t.Fatal("an unknown state was accepted")
 	}
 }

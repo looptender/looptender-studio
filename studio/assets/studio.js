@@ -7358,6 +7358,14 @@ const awayRememberKey = "looptender.away.choice";
 
 const awayDigestDefault = "2h";
 
+const awayDigestRule = {
+  waits:
+    "Ordinary notices wait for the next digest. A hold after a refusal or restriction, a spent send limit, every loop held, or a loop finishing still pushes at once. When no digest is left before the end, notices push as they happen.",
+  off: "Nothing waits. Every notice pushes as it happens.",
+};
+
+const awayFileWithheld = "withheld";
+
 const awayUI = { start: null, summary: null, text: "", reloadOnClose: false };
 
 function awayClock(iso) {
@@ -7474,6 +7482,7 @@ async function openAwayStart() {
     document.getElementById("away-remember").checked = true;
   }
   awaySyncEnd();
+  awaySyncDigest();
   const person = Boolean(info && info.person === true && info.changes === "all");
   if (!doc.canStart || !person) {
     awayShowStartError("Start away mode from your own Studio session on this device.");
@@ -7493,6 +7502,12 @@ function awaySyncEnd() {
   const wrap = document.getElementById("away-at-wrap");
   wrap.hidden = end.value !== "at";
   document.getElementById("away-end-note").hidden = end.value !== "";
+}
+
+function awaySyncDigest() {
+  const off = document.getElementById("away-digest").value === "off";
+  document.getElementById("away-digest-note").hidden = off;
+  document.getElementById("away-digest-rule").textContent = off ? awayDigestRule.off : awayDigestRule.waits;
 }
 
 function awayStartBody() {
@@ -7563,14 +7578,41 @@ function awayDigestRow(d) {
   return { main: `Digest ${d.n} · ${awayClock(d.at)}`, meta: counts.join(" · ") };
 }
 
+function awayDigestSections(digests) {
+  if (!Array.isArray(digests) || !digests.length) return [];
+  return [{ id: "away-digests", title: "Digests", rows: [...digests].reverse().map(awayDigestRow) }];
+}
+
+function awayDecisionSection(decisions) {
+  const withheld = decisions.some((d) => d.file === awayFileWithheld);
+  return {
+    id: "away-decided",
+    title: "Decisions recorded",
+    hint: withheld && document.body.dataset.mode !== "remote" ? { text: "Show file names in Settings", href: "settings#h-identifiers" } : null,
+    rows: decisions.map((d) => ({ main: d.loop, meta: [d.file === awayFileWithheld ? "file withheld" : d.file, awayClock(d.at), d.by ? `by ${d.by}` : ""].filter(Boolean).join(" · ") })),
+  };
+}
+
+function awayMissingModel(state, digests) {
+  const st = state || {};
+  const m = { counts: [], sections: awayDigestSections(digests) };
+  m.title = st.active ? "So far" : "While you were away";
+  m.window = st.since ? awayWindowText({ ...st, ongoing: Boolean(st.active) }) : "";
+  m.notice = awayNoticeText(st);
+  m.missing = "The summary is not available yet. Try again in a moment.";
+  return m;
+}
+
+function awayNoticeText(state) {
+  return state && state.active && (state.notice === "none_accepted" || state.notice === "no_channel") ? "No channel took the start notice" : "";
+}
+
 function awaySummaryModel(s, state, digests) {
   const c = s.counts || {};
   const m = { sections: [] };
   m.title = s.ongoing ? "So far" : s.allClear ? "All clear" : "While you were away";
   m.window = awayWindowText(s);
-  if (s.ongoing && state && (state.notice === "none_accepted" || state.notice === "no_channel")) {
-    m.notice = "No channel took the start notice";
-  }
+  if (s.ongoing) m.notice = awayNoticeText(state);
   const needs = (s.needsYou || [])
     .map((n, i) => ({ n, i }))
     .sort((a, b) => {
@@ -7584,7 +7626,7 @@ function awaySummaryModel(s, state, digests) {
   }
   if (needs.length) m.sections.push({ id: "away-needs", title: "Needs you", rows: needs });
   if ((s.decisions || []).length) {
-    m.sections.push({ id: "away-decided", title: "Decisions recorded", rows: s.decisions.map((d) => ({ main: d.file, meta: [d.loop, awayClock(d.at), d.by ? `by ${d.by}` : ""].filter(Boolean).join(" · ") })) });
+    m.sections.push(awayDecisionSection(s.decisions));
   }
   if ((s.failures || []).length) {
     m.sections.push({
@@ -7613,9 +7655,7 @@ function awaySummaryModel(s, state, digests) {
       rows: s.sends.map((r) => ({ main: r.loop, meta: r.cap ? `${r.sent} sent while away · ${r.used} of ${r.cap} used` : `${r.sent} sent while away · ${r.used} used` })),
     });
   }
-  if (Array.isArray(digests) && digests.length) {
-    m.sections.push({ id: "away-digests", title: "Digests", rows: [...digests].reverse().map(awayDigestRow) });
-  }
+  m.sections.push(...awayDigestSections(digests));
   const has = new Set(m.sections.map((x) => x.id));
   const tile = (label, value, target, cls, note) => ({ label, value: String(value), target: value > 0 && has.has(target) ? target : "", cls, note });
   m.counts = [
@@ -7633,16 +7673,19 @@ function awaySummaryModel(s, state, digests) {
 }
 
 function awaySummaryText(m) {
-  const lines = [m.title, m.window];
+  const lines = [m.title];
+  if (m.window) lines.push(m.window);
   if (m.notice) lines.push(m.notice);
+  if (m.missing) lines.push(m.missing);
   for (const t of m.counts) lines.push(`${t.label}: ${t.value}`);
   if (m.clear) lines.push(m.clear);
   for (const sec of m.sections) {
     lines.push("", sec.title);
+    if (sec.hint) lines.push(sec.hint.text);
     for (const r of sec.rows) lines.push(r.meta ? `${r.main} — ${r.meta}` : r.main);
   }
   if (m.unread) lines.push("", m.unread);
-  lines.push("", m.foot);
+  if (m.foot) lines.push("", m.foot);
   return lines.join("\n");
 }
 
@@ -7674,8 +7717,17 @@ function awayNote(label, text) {
 }
 
 function awayRenderModel(m) {
-  const parts = [el("p", "away-window", m.window)];
+  const parts = [];
+  if (m.window) parts.push(el("p", "away-window", m.window));
   if (m.notice) parts.push(el("p", "away-notice", m.notice));
+  if (m.missing) {
+    const missing = el("div", "away-missing");
+    const again = el("button", "btn small", "Try again");
+    again.type = "button";
+    again.dataset.awayOpen = "summary";
+    missing.append(el("p", "", m.missing), again);
+    parts.push(missing);
+  }
   const counts = el("ul", "away-counts");
   for (const t of m.counts) {
     const li = el("li", `away-count ${t.cls}`.trim());
@@ -7686,7 +7738,7 @@ function awayRenderModel(m) {
     if (t.note) li.append(...awayNote(`About ${t.label}`, t.note));
     counts.append(li);
   }
-  parts.push(counts);
+  if (m.counts.length) parts.push(counts);
   if (m.clear) {
     const clear = el("p", "away-clear");
     clear.append(el("span", "away-check", m.clear.slice(0, 1)), document.createTextNode(m.clear.slice(1)));
@@ -7721,26 +7773,33 @@ function awayRenderModel(m) {
       }
       list.append(li);
     }
-    section.append(h, list);
+    section.append(h);
+    if (sec.hint) {
+      const hint = el("a", "away-section-hint", sec.hint.text);
+      hint.href = sec.hint.href;
+      section.append(hint);
+    }
+    section.append(list);
     parts.push(section);
   }
   if (m.unread) parts.push(el("p", "away-unread", m.unread));
-  parts.push(el("p", "away-foot", m.foot));
+  if (m.foot) parts.push(el("p", "away-foot", m.foot));
   return parts;
 }
 
 function renderAwaySummary(s, state, digests) {
   const body = document.getElementById("away-summary-body");
   const title = document.getElementById("away-summary-title");
-  if (!s) {
+  const recorded = Boolean((state && (state.active || state.id)) || (digests && digests.length));
+  if (!s && !recorded) {
     title.textContent = "Away mode";
     document.getElementById("away-summary-back").hidden = true;
-    body.replaceChildren(el("p", "muted", "No absence is recorded yet."));
+    body.replaceChildren(el("p", "muted", state && state.unreadable ? "The away record could not be read, so it counts as ended." : "No absence is recorded yet."));
     awayUI.text = "";
     return;
   }
-  document.getElementById("away-summary-back").hidden = !s.ongoing;
-  const m = awaySummaryModel(s, state, digests);
+  document.getElementById("away-summary-back").hidden = s ? !s.ongoing : !state || !state.active;
+  const m = s ? awaySummaryModel(s, state, digests) : awayMissingModel(state, digests);
   title.textContent = m.title;
   body.replaceChildren(...awayRenderModel(m));
   awayAnchorNotes(body);
@@ -7827,6 +7886,8 @@ function awayInit() {
   document.getElementById("away-start-form").addEventListener("submit", submitAwayStart);
   awayAnchorNotes(awayUI.start);
   document.getElementById("away-end").addEventListener("change", awaySyncEnd);
+  document.getElementById("away-digest").addEventListener("change", awaySyncDigest);
+  awaySyncDigest();
   document.getElementById("away-copy").addEventListener("click", (event) => awayCopy(event.currentTarget));
   awayUI.summary.addEventListener("close", () => {
     if (awayUI.reloadOnClose) location.reload();

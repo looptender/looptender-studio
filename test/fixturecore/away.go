@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender-studio/studio"
@@ -136,6 +137,8 @@ const awayFixtureID = "aw-7f3c"
 
 const awayWithheld = "withheld"
 
+var errAwayState = errors.New("state must be none, away, away-clear, away-unnoticed, away-no-summary, back, back-no-summary, clear or unreadable")
+
 var awayDigestWords = map[string]string{"off": "No digests while away.", "1h": "A digest every hour", "2h": "A digest every 2 hours", "4h": "A digest every 4 hours", "8h": "A digest every 8 hours"}
 
 func (c *Core) awayProjectsLocked() []string {
@@ -186,6 +189,9 @@ func (c *Core) Away(_ context.Context, identifiers bool) (json.RawMessage, error
 			doc.Projects, doc.DefaultScope = p, "project:example-api"
 		}
 	}
+	if c.awayNoSummary {
+		doc.Summary = nil
+	}
 	if !identifiers {
 		doc.State.Scope = nil
 		doc.Summary = maskedAwaySummary(doc.Summary)
@@ -199,6 +205,13 @@ func decodeAwayRequest(body json.RawMessage) (AwayActionRequest, error) {
 	dec.DisallowUnknownFields()
 	bad := &Refusal{Status: http.StatusBadRequest, Text: "The away request is not valid."}
 	if err := dec.Decode(&req); err != nil || (req.Action != "start" && req.Action != "end") {
+		return req, bad
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return req, bad
+	}
+	if _, sent := fields["digestEvery"]; sent && req.DigestEvery == "" {
 		return req, bad
 	}
 	if req.Action == "end" && (req.Level != "" || req.ForMinutes != 0 || !req.Until.IsZero() || req.Scope != nil || req.DigestEvery != "") {
@@ -370,6 +383,11 @@ func (c *Core) ConfirmAway(_ context.Context, _ string, body json.RawMessage, fo
 func (c *Core) SetAway(state string) error {
 	c.mu.Lock()
 	now := c.now().UTC().Truncate(time.Second)
+	state, noSummary := strings.CutSuffix(state, "-no-summary")
+	if noSummary && state != "away" && state != "back" {
+		c.mu.Unlock()
+		return errAwayState
+	}
 	switch state {
 	case "", "none":
 		c.away, c.awaySummary, c.awayDigests = nil, nil, nil
@@ -394,8 +412,9 @@ func (c *Core) SetAway(state string) error {
 		c.away, c.awaySummary, c.awayDigests = &studio.AwayState{Active: false, Unreadable: true}, nil, nil
 	default:
 		c.mu.Unlock()
-		return errors.New("state must be none, away, away-clear, away-unnoticed, back, clear or unreadable")
+		return errAwayState
 	}
+	c.awayNoSummary = noSummary
 	c.mu.Unlock()
 	c.broadcast()
 	return nil

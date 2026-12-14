@@ -100,6 +100,7 @@ func TestAwayNextDigestComesFromTheStateAlone(t *testing.T) {
 		{"an unknown cadence", studio.AwayState{Since: since, Digest: &studio.AwayDigestState{Every: "3h"}}, time.Time{}},
 		{"twelve sent", studio.AwayState{Since: since, Digest: &studio.AwayDigestState{Every: "1h", Sent: 12, LastAt: now.Add(-10 * time.Minute)}}, time.Time{}},
 		{"after the end", studio.AwayState{Since: since, Until: now.Add(30 * time.Minute), Digest: &studio.AwayDigestState{Every: "4h"}}, time.Time{}},
+		{"at the end", studio.AwayState{Since: now.Add(-time.Hour), Until: now.Add(time.Hour), Digest: &studio.AwayDigestState{Every: "2h"}}, time.Time{}},
 		{"after the ceiling", studio.AwayState{Since: since, Ceiling: now.Add(30 * time.Minute), Digest: &studio.AwayDigestState{Every: "4h"}}, time.Time{}},
 		{"overdue", studio.AwayState{Since: since, Digest: &studio.AwayDigestState{Every: "1h"}}, time.Time{}},
 	} {

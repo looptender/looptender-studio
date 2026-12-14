@@ -64,7 +64,7 @@ func awayNextDigest(a *AwayState, now time.Time) time.Time {
 	}
 	next := from.Add(every)
 	for _, end := range []time.Time{a.Until, a.Ceiling} {
-		if !end.IsZero() && next.After(end) {
+		if !end.IsZero() && !next.Before(end) {
 			return time.Time{}
 		}
 	}
