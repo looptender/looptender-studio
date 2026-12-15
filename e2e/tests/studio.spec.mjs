@@ -4244,10 +4244,37 @@ for (const enlarged of [false, true]) {
     expect(await title.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(2);
     await expect(page.getByRole("heading", { name: `Stop ${name}` })).toBeVisible();
     expect(await reviewOverflow(page)).toBeLessThanOrEqual(0);
+    const id = page.locator("#review-subtitle");
+    await expect(id).toHaveText("Loop name: example-api");
+    await expect(id).toBeInViewport({ ratio: 1 });
     await noViolations(page);
     await shoot(page, testInfo, `review-stop-390x330-name${enlarged ? "-200" : ""}`);
   });
 }
+
+test("names that differ only in the middle are cut alike, and the loop's own name shows beside the cut title @layout", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 330 });
+  await open(page, request, "work?loop=k-api");
+  const shown = [];
+  for (const middle of ["alpha", "beta"]) {
+    const name = `Example Notes with a much longer project name than usual for ${middle}, with a much longer project name than usual · Coordinator 2 (Codex)`;
+    const button = page.locator('.work-detail button[data-action="stop"]');
+    await button.evaluate((b, value) => {
+      b.dataset.loop = value;
+    }, name);
+    await button.click();
+    await expect(page.locator("#review-confirm")).toBeFocused();
+    const id = page.locator("#review-subtitle");
+    await expect(id).toHaveText("Loop name: example-api");
+    await expect(id).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("#review-details li").first()).toHaveText(`Stop ${name}`);
+    shown.push(await page.locator("#review-title").textContent());
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#review")).not.toHaveAttribute("open", "");
+  }
+  expect(shown[0]).toContain("…");
+  expect(shown[0]).toBe(shown[1]);
+});
 
 test("a lane action review closed at its end opens again at its title", async ({ page, request }) => {
   await open(page, request, "work?loop=k-api&lane=docs-page");
@@ -4812,4 +4839,32 @@ test("the work table fits beside the side panel at 1180 px", async ({ page, requ
     return box.scrollWidth - box.clientWidth;
   });
   expect(room).toBeLessThanOrEqual(0);
+});
+
+test("every line under an account name starts at the name's left edge, including Ask's count @layout", async ({ page, request }, testInfo) => {
+  await open(page, request, "accounts");
+  const labels = await page.locator("table.accounts tbody tr[data-account]").evaluateAll((rows) => rows.map((row) => row.dataset.account));
+  expect(labels.length).toBeGreaterThan(1);
+  await page.route(/\/api\/v2\/$/, (route) =>
+    route.fulfill({ json: { schemaVersion: 2, changes: "controls", person: true, presence: false, form: "f", ask: { state: "ready", route: "Haiku 5.5 · Example B" } } }),
+  );
+  await page.route(/\/api\/v2\/ask$/, (route) =>
+    route.fulfill({ json: { state: "ready", byAccount: labels.map((label, i) => ({ label, questions: i + 1 })), today: 3, perDay: 60 } }),
+  );
+  await page.reload();
+  await expect(page.locator(".ask-use")).toHaveCount(labels.length);
+  const misplaced = await page.locator("table.accounts tbody tr[data-account] th").evaluateAll((cells) =>
+    cells.flatMap((cell) => {
+      const name = cell.querySelector(".account-label").getBoundingClientRect();
+      const lines = [...cell.querySelectorAll(".account-ident > *, .ask-use")].filter((e) => e.getBoundingClientRect().top >= name.bottom - 1 && e.getBoundingClientRect().width > 0);
+      return lines.filter((e) => Math.abs(e.getBoundingClientRect().left - name.left) > 1).map((e) => `${cell.closest("tr").dataset.account}: ${e.className} at ${Math.round(e.getBoundingClientRect().left)}, name at ${Math.round(name.left)}`);
+    }),
+  );
+  expect(misplaced).toEqual([]);
+  expect(await page.locator(".ask-use").count()).toBe(labels.length);
+  await expect(page.locator(".ask-use").first()).toHaveText("Ask · 1 question today");
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    await shootPart(page.locator("table.accounts").first(), testInfo, `accounts-ask-lines-${colorScheme}`);
+  }
 });

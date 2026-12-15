@@ -1060,7 +1060,7 @@ function showReviewSubtitle(parts, name) {
 
 function clearHoldReview(hold) {
   review.dialog.classList.toggle("review-hold", hold);
-  review.dialog.classList.remove("review-tight");
+  review.dialog.classList.remove("review-tight", "review-cut");
   reviewParts().title.removeAttribute("aria-label");
 }
 
@@ -1111,7 +1111,14 @@ function clipHoldName(action) {
   const tight = Boolean(last) && last.getBoundingClientRect().bottom > reviewBody().getBoundingClientRect().bottom;
   review.dialog.classList.toggle("review-tight", tight);
   const full = [];
-  if (cutMiddle(parts.title)) full.push(title);
+  if (cutMiddle(parts.title)) {
+    full.push(title);
+    if (review.scope === "loop" && parts.subtitle && (review.internalName || review.key)) {
+      parts.subtitle.textContent = review.internalName ? `Loop name: ${review.internalName}` : `Loop id: ${review.key}`;
+      parts.subtitle.hidden = false;
+      review.dialog.classList.add("review-cut");
+    }
+  }
   if (parts.subtitle && !parts.subtitle.hidden && (!parts.subtitle.clientHeight || parts.subtitle.scrollWidth > parts.subtitle.clientWidth + 2)) full.push(parts.subtitle.textContent);
   for (const text of full.reverse()) {
     const item = document.createElement("li");
@@ -2731,7 +2738,7 @@ function askDecorateAccounts() {
     if (!reply.ok) return;
     for (const old of document.querySelectorAll(".ask-use")) old.remove();
     for (const c of reply.data.byAccount || []) {
-      const row = document.querySelector(`tr[data-account="${CSS.escape(c.label || "")}"] th`);
+      const row = document.querySelector(`tr[data-account="${CSS.escape(c.label || "")}"] th .account-ident`);
       if (!row) continue;
       const use = document.createElement("span");
       use.className = "ask-use";

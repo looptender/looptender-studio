@@ -53,8 +53,6 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2]
-    env:
-      PW_TARGET: ""
     defaults:
       run:
         working-directory: e2e
@@ -84,7 +82,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          count() { npx playwright test --list $PW_TARGET "$@" | sed -n 's/^Total: \([0-9]*\) tests* in .*/\1/p'; }
+          count() { npx playwright test --list "$@" | sed -n 's/^Total: \([0-9]*\) tests* in .*/\1/p'; }
           all=$(count)
           one=$(count --shard=1/2)
           two=$(count --shard=2/2)
@@ -98,7 +96,7 @@ jobs:
             echo "::error::The shards hold $((one + two)) tests; the unsharded suite has $all."
             exit 1
           fi
-      - run: npx playwright test $PW_TARGET --shard=${{ matrix.shard }}/2
+      - run: npx playwright test --shard=${{ matrix.shard }}/2
         env:
           CI: "true"
           SCREENSHOT_DIR: screenshots

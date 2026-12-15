@@ -70,6 +70,10 @@ Playwright starts its own `studio-dev` and never uses a server that is already r
 
 Set `SCREENSHOT_DIR` to also save screenshots there. Node is used only for these tests.
 
+A third project, `phone-wide-font`, runs the tests tagged `@layout` on the phone viewport with DejaVu Sans standing in for Studio's font. Studio ships no font file, so Linux draws its text in a much wider fallback font than macOS does, and a layout that fits on a Mac can overflow on CI. The fonts and their license are in `e2e/fonts`. Tests that depend on a font name it with `useFont(page, "wide")` or `useFont(page, "condensed")`; the helper adds only `font-src 'self'` to the page's content security policy.
+
+In CI the browser job runs as two shards, each with its own fixture server. With `fullyParallel` off, Playwright gives each shard whole groups of one file in one project. In practice one shard runs the desktop tests and the other the phone tests, and the phone-wide-font project goes to one of them. Adding shards does not help until `studio.spec.mjs` is split into several files or `fullyParallel` is turned on with a fixture server per worker. Before running, each shard lists the suite and fails if its own shard is empty, or if the shards do not add up to the whole suite.
+
 ## No comments
 
 Code carries no comments: not in Go, JavaScript, CSS, HTML templates, YAML or `.gitignore`. Names and structure explain the code; explanations go in `docs/` or the pull request. Only what a tool needs is allowed: Go directives such as `//go:embed` and `//go:build`, and a shebang. `tools/commentcheck` enforces this in CI and in `go test ./...`. The Go checks in CI (`gofmt`, `go vet`) do not ask for doc comments; no linter that does is configured.
