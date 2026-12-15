@@ -23,13 +23,13 @@ func TestWorkListsCoordinatorsAndTheirLanes(t *testing.T) {
 		`aria-current="page"`, ">Work<", "6 coordinators · 12 lanes (3 earlier) · 5 needs you", ">Retired <b>1</b>",
 		`Example API<span class="visually-hidden"> ·</span> <span class="name-part">Coordinator</span>`, "docs-page", "usage-reading", ">review<", "Error · auth", "No handoff",
 		`class="chip info">complete`, `class="chip attn">waiting`, `class="chip">missing`, "wakes 59/200",
-		"A dash means no reading.", "Dimmed: nothing for 24h, or never active and not live.", `data-work-new-open`, "New lane…", `id="work-new-dialog"`, `data-work-coord-open`, "New coordinator…", `id="work-coord-dialog"`, "It does not start a coordinator.", "More options",
+		"A dash means no reading.", "Dimmed: nothing for 24h, or never active and not live.", `data-work-new-open`, "New lane…", `id="work-new-dialog"`, `data-work-coord-open`, "New coordinator…", `id="work-coord-dialog"`, "It does not start a coordinator.", "<em>Create setup</em>, which leaves it switched off", "choose <em>Start background supervision</em>", "<code>looptender lanes enable</code>", "answer its questions and type", "More options",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("work list lacks %q", want)
 		}
 	}
-	for _, absent := range []string{"example-archive", "Resume…", "data-action", "loop-detail"} {
+	for _, absent := range []string{"example-archive", "Resume…", "data-action", "loop-detail", "supervises the thread from then on", "four questions"} {
 		if strings.Contains(body, absent) {
 			t.Errorf("work list shows %q", absent)
 		}

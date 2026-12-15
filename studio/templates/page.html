@@ -205,10 +205,10 @@
 </div>
 <p class="work-new-lead">A coordinator is a supervised conversation that plans the work for one project and hands tasks to lanes. Studio cannot start one yet. Start one in either of these ways:</p>
 <ol class="work-coord-ways">
-<li><strong>From a BB thread.</strong> Open the thread that will coordinate and choose <em>Add to Looptender</em>; Looptender supervises the thread from then on. Name the thread <span class="mono">Project · Coordinator (Provider)</span> so its project and provider read at a glance.</li>
-<li><strong>From a terminal.</strong> In the project's folder, run <code>looptender init</code>, answer its four questions and type the loop's name to create it. It is created turned off until you enable it.</li>
+<li><strong>From a BB thread.</strong> Open the thread that will coordinate, choose <em>Add to Looptender</em> and pick <em>A coordinator</em>; the form proposes the name <span class="mono">Project · Coordinator (Provider)</span>. <em>Preview setup</em>, then <em>Create setup</em>, which leaves it switched off. When its checks pass, choose <em>Start background supervision</em>.</li>
+<li><strong>From a terminal.</strong> In the project's folder, run <code>looptender init</code>, answer its questions and type the loop's name to create it. It is created switched off until you start it.</li>
 </ol>
-<p class="work-new-hint">Once it is running it appears here on Work, and New lane can hand it tasks.</p>
+<p class="work-new-hint">Once it is running it appears here on Work. New lane can hand it tasks only after a person turns lanes on for it with <code>looptender lanes enable</code>.</p>
 <div class="dialog-actions"><button type="button" class="btn primary" data-work-coord-close>Done</button></div>
 </dialog>
 <dialog id="work-checkpoint-dialog" class="work-checkpoint-dialog" aria-labelledby="wc-dialog-title">

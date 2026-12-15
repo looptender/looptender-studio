@@ -1988,6 +1988,11 @@ for (const scheme of ["light", "dark"]) {
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText("Add to Looptender");
     await expect(dialog).toContainText("looptender init");
+    await expect(dialog).toContainText("Start background supervision");
+    await expect(dialog).toContainText("Create setup, which leaves it switched off");
+    await expect(dialog).toContainText("looptender lanes enable");
+    await expect(dialog).not.toContainText("from then on");
+    await expect(dialog).not.toContainText("four questions");
     await noViolations(page);
     await shoot(page, testInfo, `${scheme}-work-new-coordinator`);
     await shootPart(dialog, testInfo, `${scheme}-work-new-coordinator`);
