@@ -4190,6 +4190,42 @@ test("the pause all review fits at 390x330 with text at 200% in a condensed font
   await expect(page.locator("#review-lines > li").first()).toContainText("2 loops are left out, not paused (1 mid-check, 1 unreadable).");
 });
 
+const longConfirmLabels = {
+  "the longest fixed label": "Confirm stronger route on this device",
+  "a sign-in label": "Start provider sign-in",
+  "a label with the longest loop name core sends": `Approve and create ${longLoopName.slice(0, 120)}`,
+};
+for (const [kind, label] of Object.entries(longConfirmLabels)) {
+  test(`${kind} keeps Cancel next to confirm and both inside the review at 320x568 with text at 200% in a wide font @layout`, async ({ page, request }) => {
+    await useFont(page, "wide");
+    await page.setViewportSize({ width: 320, height: 568 });
+    await open(page, request, "work?loop=k-api");
+    await enlargeText(page, "#review");
+    await page.locator('.work-detail button[data-action="stop"]').click();
+    const confirm = page.locator("#review-confirm");
+    await expect(confirm).toBeFocused();
+    await confirm.evaluate((button, text) => {
+      button.textContent = text;
+    }, label);
+    const dialog = await page.locator("#review").boundingBox();
+    const boxes = [];
+    for (const id of ["#review-cancel", "#review-confirm"]) {
+      const box = await page.locator(id).boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(dialog.x - 0.5);
+      expect(box.x + box.width).toBeLessThanOrEqual(dialog.x + dialog.width + 0.5);
+      await expect(page.locator(id)).toBeInViewport({ ratio: 1 });
+      boxes.push(box);
+    }
+    const [cancel, ok] = boxes;
+    const beside = Math.abs(cancel.y - ok.y) < 1 && ok.x - (cancel.x + cancel.width) >= 0 && ok.x - (cancel.x + cancel.width) <= 9;
+    const above = cancel.y + cancel.height <= ok.y && ok.y - (cancel.y + cancel.height) <= 9;
+    expect(beside || above).toBe(true);
+    expect(await page.locator("#review .dialog-actions").evaluate((row) => row.scrollWidth - row.clientWidth)).toBeLessThanOrEqual(0);
+    if (!label.includes(longLoopName.slice(0, 20))) expect(await confirm.evaluate((button) => button.scrollHeight - button.clientHeight)).toBeLessThanOrEqual(1);
+    await expect(confirm).toHaveAccessibleName(label);
+  });
+}
+
 for (const enlarged of [false, true]) {
   test(`a cut stop title keeps the end that tells loops apart at 390x330${enlarged ? " with text at 200%" : ""} @layout`, async ({ page, request }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 330 });
@@ -4777,4 +4813,3 @@ test("the work table fits beside the side panel at 1180 px", async ({ page, requ
   });
   expect(room).toBeLessThanOrEqual(0);
 });
-
