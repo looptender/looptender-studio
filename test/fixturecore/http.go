@@ -67,6 +67,8 @@ func (c *Core) API() http.Handler {
 			respond(w)(c.Approvals(r.Context(), r.URL.Query().Get("identifiers") == "1"))
 		case "away":
 			respond(w)(c.Away(r.Context(), r.URL.Query().Get("identifiers") == "1"))
+		case "work/new/coordinator/options":
+			respond(w)(c.WorkNewCoordinatorOptions(r.Context()))
 		case "work/new/options":
 			respond(w)(c.WorkNewOptions(r.Context(), r.URL.Query().Get("parent")))
 		default:
@@ -141,6 +143,7 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isAccountRefresh := len(parts) == 2 && parts[0] == "accounts" && parts[1] == "refresh"
 	isAccountCheck := len(parts) == 2 && parts[0] == "accounts" && parts[1] == "check"
 	isAccountReauth := len(parts) == 3 && parts[0] == "accounts" && parts[1] == "reauth" && (parts[2] == "status" || parts[2] == "cancel")
+	isWorkNewCoordinator := len(parts) == 4 && parts[0] == "work" && parts[1] == "new" && parts[2] == "coordinator" && (parts[3] == "prepare" || parts[3] == "confirm")
 	isWorkNew := len(parts) == 3 && parts[0] == "work" && parts[1] == "new" && (parts[2] == "prepare" || parts[2] == "confirm")
 	isWorkLane := len(parts) == 5 && parts[0] == "work" && parts[2] == "lanes" && (parts[4] == "prepare" || parts[4] == "confirm")
 	isWorkCheckpoint := len(parts) == 6 && parts[0] == "work" && parts[2] == "lanes" && parts[4] == "checkpoint" && (parts[5] == "prepare" || parts[5] == "confirm")
@@ -150,7 +153,7 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isApprovals := len(parts) == 2 && parts[0] == "approvals" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isImports := len(parts) == 2 && parts[0] == "memory-imports" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isAway := len(parts) == 2 && parts[0] == "away" && (parts[1] == "prepare" || parts[1] == "confirm")
-	if !isAway && !isLoop && !isAccounts && !isAccountRefresh && !isAccountCheck && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
+	if !isWorkNewCoordinator && !isAway && !isLoop && !isAccounts && !isAccountRefresh && !isAccountCheck && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
@@ -169,6 +172,8 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	limit := int64(4096)
 	if isWorkNew && parts[2] == "prepare" {
 		limit = 72 << 10
+	} else if isWorkNewCoordinator && parts[3] == "prepare" {
+		limit = 16 << 10
 	} else if isWorkLane {
 		limit = 36 << 10
 	} else if isWorkCheckpoint {
@@ -193,6 +198,14 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 			return
 		}
 		respond(w)(c.ConfirmWorkAction(r.Context(), session, parts[1], parts[3], body, form))
+		return
+	}
+	if isWorkNewCoordinator {
+		if parts[3] == "prepare" {
+			respond(w)(c.PrepareWorkNewCoordinator(r.Context(), session, body, form))
+			return
+		}
+		respond(w)(c.ConfirmWorkNewCoordinator(r.Context(), session, body, form))
 		return
 	}
 	if isWorkNew {
@@ -340,6 +353,12 @@ func (c *Core) Controls() http.Handler {
 			c.LongNames()
 		case "routes-written-empty":
 			c.EmptyWrittenStandardRoutes()
+		case "coordinator-hold":
+			c.SetCoordinatorHold(r.URL.Query().Get("reason"))
+		case "coordinator-outcome":
+			c.SetCoordinatorOutcome(r.URL.Query().Get("value"))
+		case "coordinator-telegram":
+			c.SetCoordinatorTelegram(r.URL.Query().Get("value") != "false")
 		case "new-thread-cap":
 			c.UseNewThreadCap()
 		case "switching":

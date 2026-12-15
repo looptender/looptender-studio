@@ -1,0 +1,386 @@
+package fixturecore
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/looptender/looptender-studio/studio"
+)
+
+const (
+	workNewCoordinatorAction     = "launch_coordinator"
+	workNewCoordinatorPerDay     = 6
+	workNewCoordinatorSliceLimit = 200
+	workNewCoordinatorGoalLimit  = 300
+)
+
+type pendingWorkNewCoordinator struct {
+	project string
+	name    string
+	loop    string
+	route   string
+	lanes   bool
+	peers   []string
+}
+
+type fixtureCoordinatorProject struct {
+	project studio.WorkNewCoordinatorProject
+	refusal string
+}
+
+var fixtureCoordinatorGitRefusal = "The project's own Git settings %s. A coordinator launch runs no filter, hook or external driver and never fetches, so it does not start from this repository; start it from a terminal instead."
+
+func fixtureCoordinatorProjects() []fixtureCoordinatorProject {
+	return []fixtureCoordinatorProject{
+		{project: studio.WorkNewCoordinatorProject{Path: "/workspace/example-api", Slug: "example-api", Agreement: "confirmed", Preset: "standard", Coordinators: []string{"Example API · Coordinator"}}},
+		{project: studio.WorkNewCoordinatorProject{Path: "/workspace/example-site", Slug: "example-site", Agreement: "unset", Coordinators: []string{}}},
+		{project: studio.WorkNewCoordinatorProject{Path: "/workspace/example-docs", Slug: "example-docs", Agreement: "changed outside a person's review", Preset: "local", Coordinators: []string{}}},
+	}
+}
+
+var fixtureCoordinatorFolders = map[string]string{
+	"/workspace/example-app":        "",
+	"/workspace/example-submodules": "The project has submodules. A coordinator launch runs no Git in another repository, so it does not start from this one; start it from a terminal instead.",
+	"/workspace/example-worktrees":  fmt.Sprintf(fixtureCoordinatorGitRefusal, "keep separate settings for each worktree, which this launch cannot check"),
+	"/workspace/example-filter":     fmt.Sprintf(fixtureCoordinatorGitRefusal, "define a filter driver"),
+	"/workspace/example-hooks":      fmt.Sprintf(fixtureCoordinatorGitRefusal, "set a hooks folder"),
+	"/workspace/example-partial":    fmt.Sprintf(fixtureCoordinatorGitRefusal, "mark it as a partial clone, so checking out its base could need a fetch"),
+	"/workspace/example-alternates": "The project borrows objects from another repository, so what a launch checks out could differ from what the review shows; start the coordinator from a terminal instead.",
+	"/workspace/example-dirty":      "The project's checkout has uncommitted changes to tracked files. Commit or stash them first.",
+	"/workspace/example-again":      "/home/example/.config/looptender/coordinators/example-again-coordinator already exists, perhaps from an earlier launch; finish or remove it first.",
+}
+
+var fixtureCoordinatorRoutes = []studio.WorkNewCoordinatorRoute{
+	{ID: "claude-opus-high", Model: "claude-opus-5-5", Effort: "high", Account: "claude-a"},
+	{ID: "claude-sonnet", Model: "claude-sonnet-5-5", Effort: "medium", Account: "claude-b"},
+}
+
+func (c *Core) SetCoordinatorHold(reason string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.coordinatorHold = reason
+}
+
+func (c *Core) coordinatorHoldText() string {
+	switch c.coordinatorHold {
+	case "busy":
+		return "Another coordinator launch is running on this device."
+	case "cap":
+		return fmt.Sprintf("%d coordinators were launched in the last 24 hours, the most a day.", workNewCoordinatorPerDay)
+	case "record":
+		return "The record of coordinator launches cannot be used, so none can start."
+	}
+	if c.coordinatorToday >= workNewCoordinatorPerDay {
+		return fmt.Sprintf("%d coordinators were launched in the last 24 hours, the most a day.", c.coordinatorToday)
+	}
+	return ""
+}
+
+func (c *Core) coordinatorPeers() []studio.WorkNewCoordinatorPeer {
+	peers := []studio.WorkNewCoordinatorPeer{}
+	for _, l := range c.loops {
+		if l.Archived || l.State == "off" || l.State == "stopped" {
+			continue
+		}
+		if strings.Contains(l.Name, "Coordinator") {
+			peers = append(peers, studio.WorkNewCoordinatorPeer{Key: l.Key, Name: l.Name})
+		}
+	}
+	return peers
+}
+
+func (c *Core) WorkNewCoordinatorOptions(_ context.Context) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.person || c.changes == "off" || c.changes == "remote" {
+		return nil, &Refusal{Status: http.StatusForbidden, Text: workNewRefusal}
+	}
+	out := studio.WorkNewCoordinatorOptions{
+		SchemaVersion: studio.SchemaVersion,
+		Projects:      []studio.WorkNewCoordinatorProject{},
+		Routes:        slices.Clone(fixtureCoordinatorRoutes),
+		Peers:         c.coordinatorPeers(),
+		Report:        "off",
+		Presets:       []string{"standard", "local"},
+		Launches:      studio.WorkNewCoordinatorCaps{Today: c.coordinatorToday, MaxPerDay: workNewCoordinatorPerDay},
+		Hold:          c.coordinatorHoldText(),
+	}
+	if c.coordinatorHold == "cap" {
+		out.Launches.Today = workNewCoordinatorPerDay
+	}
+	for _, p := range fixtureCoordinatorProjects() {
+		out.Projects = append(out.Projects, p.project)
+	}
+	if c.coordinatorTelegram {
+		out.Telegram, out.Report = true, "telegram"
+	}
+	return json.Marshal(out)
+}
+
+func workNewCoordinatorReply(r studio.WorkNewCoordinatorReply) (json.RawMessage, error) {
+	r.SchemaVersion = studio.SchemaVersion
+	return json.Marshal(r)
+}
+
+func workNewCoordinatorRefused(field, text string) (json.RawMessage, error) {
+	return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "refused", Text: text, Field: field}})
+}
+
+func fixtureCoordinatorOneLine(s string, limit int) (string, bool) {
+	s = strings.TrimSpace(s)
+	return s, !strings.ContainsAny(s, "\r\n") && len(s) <= limit
+}
+
+func (c *Core) PrepareWorkNewCoordinator(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.person || c.changes == "off" || c.changes == "remote" {
+		return nil, &Refusal{Status: http.StatusForbidden, Text: workNewRefusal}
+	}
+	if form != c.form {
+		return nil, &Refusal{Status: http.StatusForbidden, Text: "The form value does not belong to this session."}
+	}
+	var req studio.WorkNewCoordinatorPrepareRequest
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.DisallowUnknownFields()
+	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF {
+		return nil, &Refusal{Status: http.StatusBadRequest, Text: "The body is not a coordinator launch request."}
+	}
+	if hold := c.coordinatorHoldText(); hold != "" {
+		return workNewCoordinatorRefused("", hold)
+	}
+	project := filepath.Clean(strings.TrimSpace(req.Project))
+	if !filepath.IsAbs(project) {
+		return workNewCoordinatorRefused("project", "Give the project folder as a full path.")
+	}
+	var known *studio.WorkNewCoordinatorProject
+	for _, p := range fixtureCoordinatorProjects() {
+		if p.project.Path == project {
+			known = &p.project
+		}
+	}
+	if known == nil {
+		refusal, ok := fixtureCoordinatorFolders[project]
+		if !ok {
+			return workNewCoordinatorRefused("project", "The project folder cannot be found.")
+		}
+		if refusal != "" {
+			return workNewCoordinatorRefused("project", refusal)
+		}
+	}
+	route := strings.TrimSpace(req.Route)
+	if route == "" {
+		route = fixtureCoordinatorRoutes[0].ID
+	}
+	routeIdx := slices.IndexFunc(fixtureCoordinatorRoutes, func(r studio.WorkNewCoordinatorRoute) bool { return r.ID == route })
+	if routeIdx < 0 {
+		return workNewCoordinatorRefused("route", fmt.Sprintf("Route %s is not in the standard route list.", route))
+	}
+	goal, ok := fixtureCoordinatorOneLine(req.Goal, workNewCoordinatorGoalLimit)
+	if !ok {
+		return workNewCoordinatorRefused("agreement", fmt.Sprintf("The goal must be one line of at most %d bytes.", workNewCoordinatorGoalLimit))
+	}
+	preset := req.Agreement
+	slug := filepath.Base(project)
+	if known != nil {
+		slug = known.Slug
+		switch known.Agreement {
+		case "confirmed":
+			if (preset != "" && preset != known.Preset) || goal != "" {
+				return workNewCoordinatorRefused("agreement", "The project already has a working agreement; a person changes it with looptender project agreement set.")
+			}
+			preset = known.Preset
+		case "unset":
+		default:
+			return workNewCoordinatorRefused("agreement", fmt.Sprintf("The project's working agreement is %s; a person confirms it with looptender project agreement set first.", known.Agreement))
+		}
+	}
+	if preset == "" {
+		preset = "standard"
+	}
+	if preset != "standard" && preset != "local" {
+		return workNewCoordinatorRefused("agreement", "Choose Standard or Local only. Hands-off is not offered until the presence check exists.")
+	}
+	slice, ok := fixtureCoordinatorOneLine(req.Slice, workNewCoordinatorSliceLimit)
+	if !ok {
+		return workNewCoordinatorRefused("slice", fmt.Sprintf("The slice must be one line of at most %d bytes.", workNewCoordinatorSliceLimit))
+	}
+	name := "Example " + strings.TrimPrefix(slug, "example-") + " · Coordinator (Claude Code)"
+	if known != nil && len(known.Coordinators) > 0 {
+		if slice == "" {
+			return workNewCoordinatorRefused("slice", fmt.Sprintf("This project already has %s. Say in one line which slice of the work the new coordinator takes.", strings.Join(known.Coordinators, ", ")))
+		}
+		name = "Example " + strings.TrimPrefix(slug, "example-") + " · Coordinator 2 (Claude Code)"
+	}
+	peers := c.coordinatorPeers()
+	var talks []string
+	for _, key := range req.TalksTo {
+		i := slices.IndexFunc(peers, func(p studio.WorkNewCoordinatorPeer) bool { return p.Key == key })
+		if i < 0 {
+			return workNewCoordinatorRefused("talksTo", "One of the coordinators to talk to is no longer running here; read the choices again.")
+		}
+		if !slices.Contains(talks, peers[i].Name) {
+			talks = append(talks, peers[i].Name)
+		}
+	}
+	report := req.Report
+	switch report {
+	case "", "off":
+		report = "off"
+	case "telegram":
+		if !c.coordinatorTelegram {
+			return workNewCoordinatorRefused("report", "Telegram is not set up on this device; choose no reports, or pair Telegram first.")
+		}
+	default:
+		return workNewCoordinatorRefused("report", "Reports go to Telegram or nowhere.")
+	}
+	if len(req.Toolchains) > 0 {
+		for _, t := range req.Toolchains {
+			if t != "node" {
+				return workNewCoordinatorRefused("toolchains", fmt.Sprintf("Only toolchains found in the project's root files are offered. Adding %s would give the coordinator more than its standard permissions, which needs the presence check that does not exist yet.", t))
+			}
+		}
+	}
+	loop := slug + "-coordinator"
+	now := c.now().UTC().Truncate(time.Second)
+	expires := now.Add(2 * time.Minute)
+	baseAt := now.Add(-3 * time.Hour)
+	home := "/home/example/.config/looptender/coordinators/" + loop
+	rt := fixtureCoordinatorRoutes[routeIdx]
+	writable := []string{home + "/worktree", "/home/example/.config/looptender/cortex/projects/" + slug, home + "/setup/briefs"}
+	c.nextForm++
+	token := "review-" + strconv.Itoa(c.nextForm)
+	c.coordinatorForms[token] = pendingCoordinatorForm{expires: expires, plan: pendingWorkNewCoordinator{project: project, name: name, loop: loop, route: rt.ID, lanes: req.Lanes, peers: talks}}
+	lanes := "Lanes: off."
+	if req.Lanes {
+		lanes = "Lanes: on, on the same route; at most 2 running, 6 a day."
+	}
+	talksLine := "Talks to: no other coordinator."
+	if len(talks) > 0 {
+		talksLine = "Talks to: " + strings.Join(talks, ", ") + " (messages, both ways)."
+	}
+	reportLine := "Reports: off."
+	if report == "telegram" {
+		reportLine = "Reports: to the Telegram chat paired on this device, from its first turn."
+	}
+	agreementLabel := map[string]string{"standard": "Standard", "local": "Local only"}[preset]
+	memory := "Cortex memory for " + slug + " (new, 5 files), the working agreement " + agreementLabel
+	if known != nil {
+		memory = "Cortex memory for " + slug + " (the files it lacks; none is overwritten), the working agreement " + agreementLabel
+		if known.Agreement == "confirmed" {
+			memory += " (existing)"
+		}
+	}
+	line := func(s string) []studio.TextPart { return []studio.TextPart{{T: s}} }
+	lines := [][]studio.TextPart{
+		line(fmt.Sprintf("Creates %s, and the loop %s (%s): at most 120 wakes, deadline 7 days.", memory, name, loop)),
+		line(fmt.Sprintf("Creates one detached worktree of %s at main (commit 4f2a9c1, %s), with no fetch: %s/worktree.", project, baseAt.Format("2006-01-02 15:04 UTC"), home)),
+		line(fmt.Sprintf("Starts one headless Claude Code session on route %s (%s, %s), handed to this device's service manager so it outlives Studio.", rt.ID, rt.Model, rt.Effort)),
+		line(lanes),
+		line("Can run: looptender, git, gh, node, npm. Permission mode: accept edits. Can write: " + strings.Join(writable, ", ") + ", and its lanes' handoff and report files."),
+		line("Cannot: skip permission checks, or edit files outside those folders with its edit tools. The commands above run as you, with your access."),
+		line(talksLine),
+		line(reportLine),
+		line(fmt.Sprintf("Launches: %d of %d in the last 24 hours, this one included. An unknown outcome holds the loop for you and is never retried.", c.coordinatorToday+1, workNewCoordinatorPerDay)),
+	}
+	if slice != "" {
+		lines = append(lines, line("Slice: "+slice))
+	}
+	first := "Looptender supervises this conversation.\n\nYou are the coordinator for " + slug + ". Read the project's Cortex memory and working agreement first. Run looptender status, and start no lanes or project work until it shows this loop supervised.\nWork in the detached worktree at " + home + "/worktree. Never commit to or push the default branch."
+	if goal != "" {
+		first += "\nGoal: " + goal
+	}
+	if slice != "" {
+		first += "\nYour slice: " + slice
+	}
+	if talks == nil {
+		talks = []string{}
+	}
+	return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Preview: &studio.WorkNewCoordinatorPreview{
+		Action:       workNewCoordinatorAction,
+		Title:        fmt.Sprintf("Start %s?", name),
+		Lines:        lines,
+		FirstMessage: first,
+		Confirm:      "Start on this device",
+		Form:         token,
+		ExpiresAt:    expires,
+		Loop:         loop,
+		Name:         name,
+		Project:      project,
+		Route:        rt.ID,
+		Base:         "main",
+		BaseCommit:   "4f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39",
+		BaseAt:       baseAt,
+		Worktree:     home + "/worktree",
+		Commands:     []string{"looptender", "git", "gh", "node", "npm"},
+		CommandPaths: []string{"/usr/local/bin/looptender", "/usr/bin/git", "/usr/local/bin/gh", "/usr/local/bin/node", "/usr/local/bin/npm"},
+		Writable:     writable,
+		Agreement:    preset,
+		Report:       report,
+		TalksTo:      talks,
+		Lanes:        req.Lanes,
+		Launches:     studio.WorkNewCoordinatorCaps{Today: c.coordinatorToday, MaxPerDay: workNewCoordinatorPerDay},
+	}})
+}
+
+type pendingCoordinatorForm struct {
+	expires time.Time
+	plan    pendingWorkNewCoordinator
+}
+
+func (c *Core) ConfirmWorkNewCoordinator(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
+	c.mu.Lock()
+	if !c.person || c.changes == "off" || c.changes == "remote" {
+		c.mu.Unlock()
+		return nil, &Refusal{Status: http.StatusForbidden, Text: workNewRefusal}
+	}
+	var req studio.WorkNewCoordinatorConfirmRequest
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.DisallowUnknownFields()
+	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF || (req.Action != "" && req.Action != workNewCoordinatorAction) {
+		c.mu.Unlock()
+		return nil, &Refusal{Status: http.StatusBadRequest, Text: "The body is not a coordinator launch confirmation."}
+	}
+	p, ok := c.coordinatorForms[form]
+	delete(c.coordinatorForms, form)
+	if !ok || c.now().After(p.expires) {
+		c.mu.Unlock()
+		return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "review_again", Retry: true, Text: "This review is no longer valid. Review the launch again; nothing was started."}})
+	}
+	if hold := c.coordinatorHoldText(); hold != "" {
+		c.mu.Unlock()
+		return workNewCoordinatorRefused("", hold)
+	}
+	c.coordinatorToday++
+	plan := p.plan
+	outcome := c.coordinatorOutcome
+	c.mu.Unlock()
+	switch outcome {
+	case "uncertain":
+		return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "uncertain", Loop: plan.loop, Text: "The start of " + plan.name + " could not be confirmed. The loop is held for you, nothing is retried, and the launch counts against today's cap."}})
+	case "failed":
+		return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "failed", Loop: plan.loop, Text: "Setting up the loop failed (the configuration could not be written). Nothing was started; the steps done so far are kept, and the launch counts against today's cap."}})
+	}
+	return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "done", Loop: plan.loop, Text: "Started " + plan.name + ". Its supervisor runs under this device's service manager; its first turn is starting."}})
+}
+
+func (c *Core) SetCoordinatorOutcome(outcome string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.coordinatorOutcome = outcome
+}
+
+func (c *Core) SetCoordinatorTelegram(on bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.coordinatorTelegram = on
+}

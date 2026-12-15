@@ -198,17 +198,102 @@
 </div>
 </dialog>
 <dialog id="work-coord-dialog" class="work-new-dialog work-coord-dialog" aria-labelledby="work-coord-title">
+<form id="work-coord-form" class="work-new-form" novalidate>
 <div class="work-new-head">
 <h2 id="work-coord-title" tabindex="-1">New coordinator</h2>
 <button type="button" class="icon-btn" data-work-coord-close aria-label="Close New coordinator">{{template "icon" "close"}}</button>
 </div>
-<p class="work-new-lead">A coordinator is a supervised conversation that plans the work for one project and hands tasks to lanes. Studio cannot start one yet. Start one in either of these ways:</p>
+<p class="work-new-lead">A coordinator plans the work for one project and hands tasks to lanes. Studio starts it as a headless Claude Code session under Looptender's supervision, after you review exactly what it gets.</p>
+<div id="work-coord-hold" class="work-coord-hold" role="status" hidden><p id="work-coord-hold-text"></p><p id="work-coord-hold-advice" class="work-coord-advice"></p></div>
+<div class="work-new-field">
+<label for="work-coord-project-pick">Project</label>
+<select id="work-coord-project-pick" aria-describedby="work-coord-project-hint work-coord-project-error"></select>
+<input id="work-coord-project" name="project" type="text" placeholder="/full/path/to/the/project" autocomplete="off" spellcheck="false" aria-label="Project folder" aria-describedby="work-coord-project-hint work-coord-project-error" hidden>
+<p class="work-new-hint" id="work-coord-project-hint"></p>
+<p class="work-new-field-error" id="work-coord-project-error" data-field-error="project" aria-live="polite"></p>
+</div>
+<div class="work-new-field" id="work-coord-slice-wrap" hidden>
+<label for="work-coord-slice">Its share of the work</label>
+<input id="work-coord-slice" name="slice" type="text" maxlength="200" placeholder="One line, e.g. the docs site only" autocomplete="off" aria-describedby="work-coord-slice-hint work-coord-slice-error">
+<p class="work-new-hint" id="work-coord-slice-hint"></p>
+<p class="work-new-field-error" id="work-coord-slice-error" data-field-error="slice" aria-live="polite"></p>
+</div>
+<div class="work-new-field">
+<label for="work-coord-route">Route</label>
+<select id="work-coord-route" name="route" aria-describedby="work-coord-route-hint work-coord-route-error"></select>
+<p class="work-new-hint" id="work-coord-route-hint"></p>
+<p class="work-new-field-error" id="work-coord-route-error" data-field-error="route" aria-live="polite"></p>
+</div>
+<fieldset class="work-new-field work-coord-choices" id="work-coord-agreement-set" aria-describedby="work-coord-agreement-hint work-coord-agreement-error">
+<legend>Working agreement</legend>
+<label class="work-coord-choice"><input type="radio" name="agreement" value="standard" checked><span><strong>Standard</strong> <span class="work-coord-note">own branch, pushes at most every 4 hours, you merge</span></span></label>
+<label class="work-coord-choice"><input type="radio" name="agreement" value="local"><span><strong>Local only</strong> <span class="work-coord-note">pushes only when you ask; network to the model provider only</span></span></label>
+<p class="work-new-hint" id="work-coord-agreement-hint"></p>
+<p class="work-new-field-error" id="work-coord-agreement-error" data-field-error="agreement" aria-live="polite"></p>
+</fieldset>
+<div class="work-new-field" id="work-coord-goal-wrap">
+<label for="work-coord-goal">Goal <span class="work-new-opt">optional</span></label>
+<input id="work-coord-goal" name="goal" type="text" maxlength="300" placeholder="What done looks like, in one line" autocomplete="off">
+</div>
+<fieldset class="work-new-field work-coord-choices" aria-describedby="work-coord-toolchains-error">
+<legend>Lanes</legend>
+<label class="work-coord-choice"><input type="checkbox" id="work-coord-lanes" name="lanes" checked><span>Turn lanes on: same route, at most 2 running and 6 a day</span></label>
+<p class="work-new-field-error" id="work-coord-toolchains-error" data-field-error="toolchains" aria-live="polite"></p>
+</fieldset>
+<fieldset class="work-new-field work-coord-choices" id="work-coord-peers-set" aria-describedby="work-coord-talksTo-hint work-coord-talksTo-error">
+<legend>Talks to</legend>
+<div id="work-coord-peers" class="work-coord-peers"></div>
+<p class="work-new-hint" id="work-coord-talksTo-hint">Messages both ways. A message never wakes a coordinator or overrides its controls.</p>
+<p class="work-new-field-error" id="work-coord-talksTo-error" data-field-error="talksTo" aria-live="polite"></p>
+</fieldset>
+<div class="work-new-field">
+<label for="work-coord-report">Reports</label>
+<select id="work-coord-report" name="report" aria-describedby="work-coord-report-hint work-coord-report-error">
+<option value="off">Off</option>
+<option value="telegram">Telegram</option>
+</select>
+<p class="work-new-hint" id="work-coord-report-hint"></p>
+<p class="work-new-field-error" id="work-coord-report-error" data-field-error="report" aria-live="polite"></p>
+</div>
+<p class="work-new-hint" id="work-coord-launches"></p>
+<div id="work-coord-problem" class="work-coord-problem" role="alert" hidden><p id="work-coord-error" class="review-result"></p><p id="work-coord-advice" class="work-coord-advice"></p></div>
+<div class="dialog-actions">
+<button type="button" class="btn" data-work-coord-close>Cancel</button>
+<button type="submit" class="btn primary" id="work-coord-prepare">Review…</button>
+</div>
+</form>
+<div id="work-coord-review" class="work-new-review" hidden>
+<div class="work-new-head">
+<h2 id="work-coord-review-title" tabindex="-1">Review coordinator launch</h2>
+<button type="button" class="icon-btn" data-work-coord-close aria-label="Close review">{{template "icon" "close"}}</button>
+</div>
+<ul id="work-coord-review-lines" class="review-lines"></ul>
+<details class="work-new-more" id="work-coord-commands">
+<summary>Commands it may run</summary>
+<dl id="work-coord-command-list" class="work-new-facts"></dl>
+</details>
+<details class="work-new-more" id="work-coord-first">
+<summary id="work-coord-first-summary">First message</summary>
+<pre id="work-coord-first-text" class="work-coord-first-text" tabindex="0"></pre>
+</details>
+<div id="work-coord-review-problem" class="work-coord-problem" role="status"><p id="work-coord-review-result" class="review-result"></p><p id="work-coord-review-advice" class="work-coord-advice"></p></div>
+<div class="dialog-actions">
+<button type="button" class="btn" id="work-coord-back">Back</button>
+<button type="button" class="btn primary" id="work-coord-confirm">Start on this device</button>
+</div>
+</div>
+<div id="work-coord-elsewhere" hidden>
+<div class="work-new-head">
+<h2 id="work-coord-elsewhere-title" tabindex="-1">New coordinator</h2>
+<button type="button" class="icon-btn" data-work-coord-close aria-label="Close New coordinator">{{template "icon" "close"}}</button>
+</div>
+<p id="work-coord-elsewhere-text" class="work-new-lead"></p>
 <ol class="work-coord-ways">
-<li><strong>From a BB thread.</strong> Open the thread that will coordinate, choose <em>Add to Looptender</em> and pick <em>A coordinator</em>; the form proposes the name <span class="mono">Project · Coordinator (Provider)</span>. <em>Preview setup</em>, then <em>Create setup</em>, which leaves it switched off. When its checks pass, choose <em>Start background supervision</em>.</li>
-<li><strong>From a terminal.</strong> In the project's folder, run <code>looptender init</code>, answer its questions and type the loop's name to create it. It is created switched off until you start it.</li>
+<li><strong>From a terminal.</strong> In the project's folder, run <code>looptender init</code>, answer its questions and type the loop's name to create it, then <code>looptender start</code>.</li>
+<li><strong>From a BB thread.</strong> Open the thread that will coordinate, choose <em>Add to Looptender</em> and pick <em>A coordinator</em>.</li>
 </ol>
-<p class="work-new-hint">Once it is running it appears here on Work. New lane can hand it tasks only after a person turns lanes on for it with <code>looptender lanes enable</code>.</p>
 <div class="dialog-actions"><button type="button" class="btn primary" data-work-coord-close>Done</button></div>
+</div>
 </dialog>
 <dialog id="work-checkpoint-dialog" class="work-checkpoint-dialog" aria-labelledby="wc-dialog-title">
 <form id="wc-form" class="work-new-form">

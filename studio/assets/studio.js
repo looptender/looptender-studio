@@ -3204,13 +3204,6 @@ async function openWorkNewDialog(requestedParent = "") {
   workNewEl("work-new-brief").focus();
 }
 
-function openWorkCoordDialog() {
-  const dialog = workNewEl("work-coord-dialog");
-  if (!dialog) return;
-  if (!dialog.open) dialog.showModal();
-  workNewEl("work-coord-title").focus();
-}
-
 function workNewPayloadFromForm() {
   const parent = (workNewEl("work-new-parent").value || "").trim();
   const repoPick = workNewEl("work-new-repo-pick");
@@ -3491,12 +3484,444 @@ function workNewInit() {
     await workNewPrepare(workNewPayloadFromForm());
   });
   workNewEl("work-new-confirm").addEventListener("click", workNewConfirm);
-  for (const button of document.querySelectorAll("[data-work-coord-close]")) {
-    button.addEventListener("click", () => workNewEl("work-coord-dialog").close());
-  }
 }
 
 document.addEventListener("DOMContentLoaded", workNewInit);
+
+const workCoord = { options: null, preview: null, lastPayload: null, mode: "confirm", seq: 0 };
+const workCoordOther = workNewOther;
+const workCoordFields = ["project", "route", "agreement", "slice", "talksTo", "report", "toolchains"];
+const workCoordStart = "looptender init";
+
+const workCoordAdviceRules = [
+  [/submodule/i, `Start this coordinator from a terminal with ${workCoordStart} in the project's folder, or choose a checkout without submodules; Studio never runs Git inside another repository.`],
+  [/separate settings for each worktree/i, `If no worktree of this project needs settings of its own, turn them off with git config --unset extensions.worktreeConfig and review again; otherwise start the coordinator from a terminal with ${workCoordStart}.`],
+  [/partial clone/i, `Choose a full clone of the project, one made without --filter, or start the coordinator from a terminal with ${workCoordStart}.`],
+  [/borrows objects|grafts/i, `Choose a standalone clone of the project, one made without --shared or --reference, or start the coordinator from a terminal with ${workCoordStart}.`],
+  [/own Git settings/i, `If the project does not need that setting, remove it from the project's .git/config and review again; otherwise start the coordinator from a terminal with ${workCoordStart}.`],
+  [/uncommitted changes/i, "Commit or stash the changes in the project's checkout, then review again."],
+  [/another coordinator launch is running/i, "Wait for that launch to finish, then open New coordinator again."],
+  [/the most a day/i, "Wait until the oldest of those launches is more than 24 hours old, then open New coordinator again."],
+  [/record of coordinator launches/i, "Check the coordinator-launches folder in Looptender's state folder: it must be a real folder, not a link, with a readable launches.json. No coordinator starts from Studio until it is."],
+  [/already exists, perhaps from an earlier launch/i, "Look in that folder: if an earlier launch left it half set up and nothing in it is needed, remove it, then review again."],
+  [/working agreement is /i, "Confirm the project's working agreement in a terminal with looptender project agreement set, then review again."],
+  [/already has a working agreement/i, "Keep the project's agreement as it is here; to change it, run looptender project agreement set in a terminal first."],
+  [/slice of the work/i, "Say in one line what this coordinator takes on, so two coordinators do not do the same work."],
+  [/telegram is not set up/i, "Choose no reports, or pair Telegram on this device and open New coordinator again."],
+  [/no longer running here/i, "Close New coordinator and open it again to read the coordinators running now."],
+  [/not found on this device's PATH/i, "Install it, or put it on the PATH Looptender's service runs with, then review again."],
+  [/presence check/i, "Leave that toolchain out: Studio offers only the toolchains whose files are in the project's root."],
+  [/no commit yet/i, "Make a first commit in the project, then review again."],
+  [/choose the top folder/i, "Choose the checkout's top folder named above."],
+  [/cannot be found|full path/i, "Type the full path of the project's top folder, or choose a known project."],
+];
+
+const workCoordFieldAdvice = {
+  route: "Choose another route, or turn on a headless Claude Code route under Routes.",
+  agreement: "Choose Standard or Local only, keep the goal to one line, and review again.",
+  slice: "Keep the share of the work to one line of at most 200 characters.",
+  talksTo: "Close New coordinator and open it again to read the coordinators running now.",
+  report: "Choose no reports, or pair Telegram on this device first.",
+  toolchains: "Leave out the toolchains the project's root does not name.",
+};
+
+function workCoordAdvice(result) {
+  if (!result) return "";
+  switch (result.outcome) {
+    case "uncertain":
+      return "Open Work and look at the new loop before anything else: it is held for you and nothing is retried. Do not start it again from here.";
+    case "failed":
+      return "Fix what the message names. The setup folder this attempt left must be removed before the project can be launched again from Studio.";
+    case "review_again":
+      return "Review again to see what changed.";
+  }
+  const text = result.text || "";
+  for (const [pattern, advice] of workCoordAdviceRules) {
+    if (pattern.test(text)) return advice;
+  }
+  return workCoordFieldAdvice[result.field] || `Fix what the message names and review again, or start the coordinator from a terminal with ${workCoordStart}.`;
+}
+
+function workCoordShowStep(step) {
+  workNewEl("work-coord-form").hidden = step !== "form";
+  workNewEl("work-coord-review").hidden = step !== "review";
+  workNewEl("work-coord-elsewhere").hidden = step !== "elsewhere";
+}
+
+function workCoordFieldInputs(field) {
+  switch (field) {
+    case "project":
+      return [workNewEl("work-coord-project-pick"), workNewEl("work-coord-project")];
+    case "agreement":
+      return [...document.querySelectorAll("#work-coord-form input[name=agreement]"), workNewEl("work-coord-goal")];
+    case "talksTo":
+      return [...document.querySelectorAll("#work-coord-peers input")];
+    case "toolchains":
+      return [workNewEl("work-coord-lanes")];
+    default:
+      return [workNewEl(`work-coord-${field}`)];
+  }
+}
+
+function workCoordSetProblem(box, textEl, adviceEl, result) {
+  if (!result) {
+    box.hidden = true;
+    textEl.textContent = "";
+    adviceEl.textContent = "";
+    delete textEl.dataset.outcome;
+    return;
+  }
+  workNewSetError(textEl, result);
+  adviceEl.textContent = workCoordAdvice(result);
+  box.hidden = false;
+}
+
+function workCoordClear() {
+  for (const field of workCoordFields) {
+    const note = workNewEl(`work-coord-${field}-error`);
+    if (note) note.textContent = "";
+    for (const input of workCoordFieldInputs(field)) input?.removeAttribute("aria-invalid");
+  }
+  workCoordSetProblem(workNewEl("work-coord-problem"), workNewEl("work-coord-error"), workNewEl("work-coord-advice"), null);
+}
+
+function workCoordShowResult(result) {
+  workCoordClear();
+  const note = result && result.field ? workNewEl(`work-coord-${result.field}-error`) : null;
+  if (note) {
+    note.textContent = `${formatResultText(result)} ${workCoordAdvice(result)}`;
+    const inputs = workCoordFieldInputs(result.field).filter((input) => input && !input.hidden && !input.closest("[hidden]"));
+    for (const input of inputs) input.setAttribute("aria-invalid", "true");
+    inputs[0]?.focus();
+    return;
+  }
+  workCoordSetProblem(workNewEl("work-coord-problem"), workNewEl("work-coord-error"), workNewEl("work-coord-advice"), result);
+}
+
+function workCoordProjects() {
+  return workCoord.options ? workCoord.options.projects : [];
+}
+
+function workCoordCurrentProject() {
+  const pick = workNewEl("work-coord-project-pick");
+  if (pick.value === workCoordOther) return null;
+  return workCoordProjects().find((p) => p.path === pick.value) || null;
+}
+
+function workCoordAgreementName(preset) {
+  return preset === "local" ? "Local only" : preset === "standard" ? "Standard" : preset || "unknown";
+}
+
+function workCoordRenderProject() {
+  const pick = workNewEl("work-coord-project-pick");
+  const input = workNewEl("work-coord-project");
+  const hint = workNewEl("work-coord-project-hint");
+  const project = workCoordCurrentProject();
+  const other = pick.value === workCoordOther;
+  input.hidden = !other;
+  const sliceWrap = workNewEl("work-coord-slice-wrap");
+  const agreementHint = workNewEl("work-coord-agreement-hint");
+  const radios = [...document.querySelectorAll("#work-coord-form input[name=agreement]")];
+  const goal = workNewEl("work-coord-goal");
+  const goalWrap = workNewEl("work-coord-goal-wrap");
+  let locked = false;
+  if (!project) {
+    hint.textContent = other ? "The top folder of a Git checkout with at least one commit. Studio adds it to Cortex if it is new." : "";
+    sliceWrap.hidden = true;
+    agreementHint.textContent = "";
+  } else {
+    const parts = [project.path];
+    parts.push(project.coordinators.length ? `coordinator: ${project.coordinators.join(", ")}` : "no coordinator yet");
+    hint.textContent = parts.join(" · ");
+    sliceWrap.hidden = project.coordinators.length === 0;
+    workNewEl("work-coord-slice-hint").textContent = project.coordinators.length
+      ? `${project.coordinators.join(", ")} already coordinates this project. The new one is a second coordinator for the share you name.`
+      : "";
+    if (project.agreement === "confirmed") {
+      locked = true;
+      for (const radio of radios) radio.checked = radio.value === project.preset;
+      agreementHint.textContent = `This project's agreement is ${workCoordAgreementName(project.preset)}, confirmed by a person. To change it, run looptender project agreement set in a terminal.`;
+    } else if (project.agreement === "unset") {
+      agreementHint.textContent = "This project has no agreement yet; the one you choose is recorded as answered by you from Studio.";
+    } else {
+      agreementHint.textContent = `This project's agreement is ${project.agreement}. Confirm it in a terminal with looptender project agreement set before starting a coordinator here.`;
+    }
+  }
+  for (const radio of radios) radio.disabled = locked;
+  goal.disabled = locked;
+  goalWrap.hidden = locked;
+  if (locked) goal.value = "";
+}
+
+function workCoordRenderOptions() {
+  const opts = workCoord.options;
+  const pick = workNewEl("work-coord-project-pick");
+  workNewFillSelect(
+    pick,
+    workCoordProjects().map((p) => ({ value: p.path, label: p.slug })),
+    "Another folder…",
+  );
+  if (pick.options.length) pick.selectedIndex = 0;
+  const route = workNewEl("work-coord-route");
+  route.replaceChildren(
+    ...opts.routes.map((r) => {
+      const option = document.createElement("option");
+      option.value = r.id;
+      option.textContent = [r.id, [r.model, r.effort].filter(Boolean).join(" · "), r.account].filter(Boolean).join(" — ");
+      return option;
+    }),
+  );
+  workNewEl("work-coord-route-hint").textContent = opts.routes.length
+    ? "Headless Claude Code routes from the standard route list. Lanes use the same route."
+    : "No headless Claude Code route is turned on. Turn one on under Routes, then open New coordinator again.";
+  const peers = workNewEl("work-coord-peers");
+  peers.replaceChildren(
+    ...opts.peers.map((peer) => {
+      const label = document.createElement("label");
+      label.className = "work-coord-choice";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = peer.key;
+      box.checked = true;
+      const span = document.createElement("span");
+      span.textContent = peer.name;
+      label.append(box, span);
+      return label;
+    }),
+  );
+  workNewEl("work-coord-peers-set").hidden = opts.peers.length === 0;
+  const report = workNewEl("work-coord-report");
+  report.querySelector("option[value=telegram]").disabled = !opts.telegram;
+  report.value = opts.report === "telegram" && opts.telegram ? "telegram" : "off";
+  workNewEl("work-coord-report-hint").textContent = opts.telegram
+    ? "Reports go to the Telegram chat paired on this device, from the first turn."
+    : "Telegram is not paired on this device, so reports are off.";
+  workNewEl("work-coord-launches").textContent = `${opts.launches.today} of ${opts.launches.maxPerDay} coordinator launches in the last 24 hours on this device.`;
+  const hold = workNewEl("work-coord-hold");
+  hold.hidden = !opts.hold;
+  workNewEl("work-coord-hold-text").textContent = opts.hold || "";
+  workNewEl("work-coord-hold-advice").textContent = opts.hold ? workCoordAdvice({ outcome: "refused", text: opts.hold }) : "";
+  workNewEl("work-coord-prepare").disabled = Boolean(opts.hold) || opts.routes.length === 0;
+  workCoordRenderProject();
+}
+
+async function workCoordLoadOptions() {
+  const seq = ++workCoord.seq;
+  workCoord.options = null;
+  try {
+    const response = await fetch(new URL("work/new/coordinator/options", api), {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (seq !== workCoord.seq) return null;
+    if (!response.ok) return (await readReply(response)).result;
+    const doc = await response.json();
+    if (!doc || !Array.isArray(doc.projects) || !Array.isArray(doc.routes) || !Array.isArray(doc.peers)) {
+      return { outcome: "error", text: "Looptender gave no coordinator options." };
+    }
+    workCoord.options = doc;
+    return null;
+  } catch {
+    return { outcome: "error", text: "Looptender did not answer." };
+  }
+}
+
+function workCoordShowElsewhere(result) {
+  const text = result && result.text ? `${formatResultText(result)} ` : "";
+  workNewEl("work-coord-elsewhere-text").textContent = `${text}Studio cannot start a coordinator from this session. Start one in either of these ways:`;
+  workCoordShowStep("elsewhere");
+  workNewEl("work-coord-elsewhere-title").focus();
+}
+
+async function openWorkCoordDialog() {
+  const dialog = workNewEl("work-coord-dialog");
+  if (!dialog) return;
+  workCoord.preview = null;
+  workCoord.mode = "confirm";
+  workCoordClear();
+  workCoordShowStep("form");
+  if (!dialog.open) dialog.showModal();
+  workNewEl("work-coord-prepare").disabled = true;
+  const problem = await workCoordLoadOptions();
+  if (problem) {
+    workCoordShowElsewhere(problem);
+    return;
+  }
+  if (!workCoord.options) return;
+  workCoordRenderOptions();
+  workNewEl("work-coord-title").focus();
+}
+
+function workCoordPayload() {
+  const pick = workNewEl("work-coord-project-pick");
+  const project = pick.value === workCoordOther ? (workNewEl("work-coord-project").value || "").trim() : pick.value;
+  const known = workCoordCurrentProject();
+  const locked = Boolean(known && known.agreement === "confirmed");
+  const checked = document.querySelector("#work-coord-form input[name=agreement]:checked");
+  const payload = {
+    project,
+    route: workNewEl("work-coord-route").value || "",
+    agreement: locked ? "" : checked ? checked.value : "standard",
+    goal: locked ? "" : (workNewEl("work-coord-goal").value || "").trim(),
+    lanes: workNewEl("work-coord-lanes").checked,
+    talksTo: [...document.querySelectorAll("#work-coord-peers input:checked")].map((box) => box.value),
+    report: workNewEl("work-coord-report").value || "off",
+    slice: workNewEl("work-coord-slice-wrap").hidden ? "" : (workNewEl("work-coord-slice").value || "").trim(),
+  };
+  return payload;
+}
+
+function workCoordCheckLocally(payload) {
+  if (!payload.project) return { outcome: "refused", field: "project", text: "Choose a project, or type the full path of its top folder." };
+  if (!payload.route) return { outcome: "refused", field: "route", text: "No route is chosen." };
+  if (!workNewEl("work-coord-slice-wrap").hidden && !payload.slice) {
+    return { outcome: "refused", field: "slice", text: "This project already has a coordinator. Say in one line which slice of the work the new coordinator takes." };
+  }
+  return null;
+}
+
+function workCoordRenderPreview(preview) {
+  workCoord.preview = preview;
+  workCoord.mode = "confirm";
+  workNewEl("work-coord-review-title").textContent = preview.title || "Review coordinator launch";
+  workNewEl("work-coord-review-lines").replaceChildren(
+    ...(preview.lines || []).map((line) => {
+      const li = document.createElement("li");
+      li.textContent = line.map(formatPart).join("");
+      return li;
+    }),
+  );
+  const commands = workNewEl("work-coord-command-list");
+  commands.replaceChildren(
+    ...(preview.commands || []).map((name, i) => {
+      const wrap = document.createElement("div");
+      const dt = document.createElement("dt");
+      dt.textContent = name;
+      const dd = document.createElement("dd");
+      dd.className = "mono";
+      dd.textContent = (preview.commandPaths || [])[i] || "";
+      wrap.append(dt, dd);
+      return wrap;
+    }),
+  );
+  const first = preview.firstMessage || "";
+  workNewEl("work-coord-first-summary").textContent = `First message (${first.length.toLocaleString()} characters)`;
+  workNewEl("work-coord-first-text").textContent = first;
+  workNewEl("work-coord-first").open = false;
+  workNewEl("work-coord-commands").open = false;
+  workCoordSetProblem(workNewEl("work-coord-review-problem"), workNewEl("work-coord-review-result"), workNewEl("work-coord-review-advice"), null);
+  const confirm = workNewEl("work-coord-confirm");
+  confirm.textContent = preview.confirm || "Start on this device";
+  confirm.hidden = false;
+  confirm.disabled = false;
+  workCoordShowStep("review");
+  workNewEl("work-coord-review-title").focus();
+}
+
+async function workCoordPrepare(payload) {
+  const button = workNewEl("work-coord-prepare");
+  workCoordClear();
+  const local = workCoordCheckLocally(payload);
+  if (local) {
+    workCoordShowStep("form");
+    workCoordShowResult(local);
+    return;
+  }
+  button.disabled = true;
+  try {
+    const infoResponse = await fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (!infoResponse.ok) {
+      workCoordShowResult((await readReply(infoResponse)).result);
+      return;
+    }
+    const info = await infoResponse.json();
+    if (info.changes === "remote" || info.changes === "off" || !info.person || !info.form) {
+      workCoordShowElsewhere({ outcome: "refused", text: info.nonPersonReason || "Starting a coordinator needs a person's own local Studio session on this device." });
+      return;
+    }
+    workCoord.lastPayload = payload;
+    const reply = await post("work/new/coordinator/prepare", payload, info.form);
+    if (reply.preview) {
+      workCoordRenderPreview(reply.preview);
+      return;
+    }
+    workCoordShowStep("form");
+    workCoordShowResult(reply.result || reply);
+  } catch {
+    workCoordShowStep("form");
+    workCoordShowResult({ outcome: "error", text: "Looptender did not answer." });
+  } finally {
+    button.disabled = Boolean(workCoord.options && workCoord.options.hold);
+  }
+}
+
+async function workCoordConfirm() {
+  const confirm = workNewEl("work-coord-confirm");
+  const show = (result) =>
+    workCoordSetProblem(workNewEl("work-coord-review-problem"), workNewEl("work-coord-review-result"), workNewEl("work-coord-review-advice"), result);
+  if (workCoord.mode === "prepare" || !workCoord.preview) {
+    if (workCoord.lastPayload) await workCoordPrepare(workCoord.lastPayload);
+    return;
+  }
+  confirm.disabled = true;
+  try {
+    const reply = await post("work/new/coordinator/confirm", { action: "launch_coordinator" }, workCoord.preview.form);
+    workCoord.preview = null;
+    const result = reply.result || { outcome: "error", text: "Looptender gave no result." };
+    if (finished.has(result.outcome)) {
+      workNewEl("work-coord-form").reset();
+      workNewEl("work-coord-dialog").close();
+      showMessage(result.text);
+      await refreshBoard();
+      return;
+    }
+    show(result);
+    if (result.retry || result.outcome === "review_again") {
+      workCoord.mode = "prepare";
+      confirm.textContent = "Review again";
+      confirm.disabled = false;
+    } else {
+      confirm.hidden = true;
+    }
+  } catch {
+    show({ outcome: "uncertain", text: "Looptender did not answer, so whether the coordinator started is unknown." });
+    confirm.hidden = true;
+  }
+}
+
+function workCoordInit() {
+  const dialog = workNewEl("work-coord-dialog");
+  if (!dialog || !workNewEl("work-coord-form")) return;
+  for (const button of document.querySelectorAll("[data-work-coord-close]")) {
+    button.addEventListener("click", () => dialog.close());
+  }
+  workNewEl("work-coord-project-pick").addEventListener("change", (event) => {
+    workCoordClear();
+    workCoordRenderProject();
+    if (event.target.value === workCoordOther) workNewEl("work-coord-project").focus();
+  });
+  workNewEl("work-coord-back").addEventListener("click", () => {
+    workCoord.preview = null;
+    workCoordShowStep("form");
+    workNewEl("work-coord-prepare").focus();
+  });
+  for (const field of workCoordFields) {
+    for (const input of workCoordFieldInputs(field)) {
+      input?.addEventListener("input", () => {
+        const note = workNewEl(`work-coord-${field}-error`);
+        if (note) note.textContent = "";
+        input.removeAttribute("aria-invalid");
+      });
+    }
+  }
+  workNewEl("work-coord-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await workCoordPrepare(workCoordPayload());
+  });
+  workNewEl("work-coord-confirm").addEventListener("click", workCoordConfirm);
+}
+
+document.addEventListener("DOMContentLoaded", workCoordInit);
 
 const workChat = {
   loop: "",

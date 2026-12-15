@@ -114,6 +114,11 @@ type Core struct {
 	approvalForms       map[string]pendingApproval
 	revisions           map[string]int
 	pending             map[string]pending
+	coordinatorForms    map[string]pendingCoordinatorForm
+	coordinatorHold     string
+	coordinatorToday    int
+	coordinatorOutcome  string
+	coordinatorTelegram bool
 	subscribers         map[chan json.RawMessage]struct{}
 }
 
@@ -174,6 +179,8 @@ func (c *Core) seed() {
 	c.defaultLoginOutside = false
 	c.accountsRevision = 0
 	c.form = "form-session-1"
+	c.coordinatorForms = map[string]pendingCoordinatorForm{}
+	c.coordinatorHold, c.coordinatorToday, c.coordinatorOutcome, c.coordinatorTelegram = "", 2, "", false
 	c.revisions = map[string]int{}
 	c.moveRoutes = map[string]string{}
 	c.moveBlocked = map[string]string{}
