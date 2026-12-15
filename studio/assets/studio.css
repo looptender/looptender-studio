@@ -3363,6 +3363,12 @@ body[data-mode="remote"] .ld-route-pin button {
   color: var(--muted);
 }
 
+.work-new-hint code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--fg);
+}
+
 .work-new-hint:empty,
 .work-new-field-error:empty {
   display: none;
