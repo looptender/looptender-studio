@@ -4156,8 +4156,11 @@ async function checkAccountSignIn(button) {
         const label = labelOf(n.account);
         return n.text.startsWith(`${label}:`) ? n.text : `${label}: ${n.text}`;
       });
-      const count = ids.length > 1 ? `Checked ${ids.length - unserved.length} of ${ids.length} entries. ` : "";
-      showMessage(count + named.join(" "));
+      if (ids.length === 1) {
+        say(unserved[0].text);
+      } else {
+        showMessage(`Checked ${ids.length - unserved.length} of ${ids.length} entries. ${named.join(" ")}`);
+      }
     } else if (!notDone.length && ids.length > 1) {
       say(`Checked ${ids.length} entries.`);
     }
