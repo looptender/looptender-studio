@@ -835,13 +835,13 @@ async function prepare() {
         reply.preview.details || [],
         reply.preview.caveats,
       );
-      clipHoldName(reply.preview.action);
       if (parts.presence) {
         const note = String(review.presenceNote || "").trim();
         parts.presence.textContent = note;
         parts.presence.hidden = !note;
       }
       parts.confirm.textContent = reply.preview.confirm || "Confirm";
+      clipHoldName(reply.preview.action);
       parts.confirm.disabled = false;
       if (review.scope === "proposal" && review.focusCancel) {
         const cancel = document.getElementById("review-cancel");
@@ -1068,18 +1068,34 @@ function cutMiddle(element) {
   const full = element.textContent;
   const fits = () => element.scrollHeight <= element.clientHeight + 2;
   if (fits()) return false;
+  const show = (head, tail) => {
+    element.textContent = `${head.trimEnd()} … ${tail.trimStart()}`.trim();
+    return fits();
+  };
+  const words = full.split(/(?<=\s)/);
+  for (const least of [2, 1]) {
+    for (let keep = words.length - 1; keep >= 2 * least; keep--) {
+      for (let tail = Math.ceil(keep / 2); tail <= keep - least; tail++) {
+        const head = words.slice(0, keep - tail).join("");
+        const end = words.slice(words.length - tail).join("");
+        if (/[\p{L}\p{N}]/u.test(head.slice(head.trimEnd().lastIndexOf(" ") + 1)) && show(head, end)) {
+          element.setAttribute("aria-label", full);
+          return true;
+        }
+      }
+    }
+  }
   const letters = Array.from(full);
   let low = 0;
   let high = letters.length - 1;
   while (low < high) {
     const keep = Math.ceil((low + high) / 2);
     const tail = Math.ceil(keep / 2);
-    element.textContent = `${letters.slice(0, keep - tail).join("")}…${letters.slice(-tail).join("")}`;
-    if (fits()) low = keep;
+    if (show(letters.slice(0, keep - tail).join(""), letters.slice(-tail).join(""))) low = keep;
     else high = keep - 1;
   }
   const tail = Math.ceil(low / 2);
-  element.textContent = `${letters.slice(0, low - tail).join("")}…${tail ? letters.slice(-tail).join("") : ""}`;
+  show(letters.slice(0, low - tail).join(""), tail ? letters.slice(-tail).join("") : "");
   element.setAttribute("aria-label", full);
   return true;
 }
@@ -1090,6 +1106,7 @@ function clipHoldName(action) {
   if (!hold) return;
   const parts = reviewParts();
   const title = parts.title.textContent;
+  updateReviewCue();
   const last = parts.lines.lastElementChild;
   const tight = Boolean(last) && last.getBoundingClientRect().bottom > reviewBody().getBoundingClientRect().bottom;
   review.dialog.classList.toggle("review-tight", tight);

@@ -4125,8 +4125,13 @@ for (const action of ["stop", "pause"]) {
       });
       expect(rowsInView).toBeGreaterThanOrEqual(2);
       const more = page.locator("#review-more");
-      await expect(more).toHaveText("More below");
-      await expect(more).toBeInViewport({ ratio: 1 });
+      if (await page.locator("#review-body").evaluate((b) => b.scrollHeight - b.clientHeight > 2)) {
+        await expect(more).toHaveText("More below");
+        await expect(more).toBeInViewport({ ratio: 1 });
+      } else {
+        await expect(more).toBeHidden();
+        for (const line of ["first", "last"]) expect(await shownInReview(page, `#review-lines > li:${line}-child`)).toBe(true);
+      }
       if (!all) await expect(page.locator("#review-details")).toContainText("Loop name: example-api");
       if (all) {
         const countInView = await page.locator("#review-lines > li").first().evaluate((line) => {
