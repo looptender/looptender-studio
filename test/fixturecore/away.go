@@ -120,6 +120,11 @@ type AwaySummary struct {
 	Questions []AwayQuestion `json:"questions,omitempty"`
 
 	LevelChanges []AwayLevelChange `json:"levelChanges,omitempty"`
+
+	ForwardsFailed  int       `json:"forwardsFailed,omitempty"`
+	ForwardFailedAt time.Time `json:"forwardFailedAt,omitzero"`
+	ForwardsFolded  int       `json:"forwardsFolded,omitempty"`
+	FoldedToDigest  bool      `json:"foldedToDigest,omitempty"`
 }
 
 type AwayLevel struct {
@@ -447,7 +452,7 @@ var awayFixtureExtras = []string{"answer-coordinators", "deploy-on-merge", "publ
 
 func awayFixtureKind(state string) string {
 	switch state {
-	case "back-lowered", "back-extended":
+	case "back-lowered", "back-extended", "back-telegram":
 		return "back"
 	}
 	return strings.TrimSuffix(state, "-unread")
@@ -482,7 +487,7 @@ func (c *Core) SetAway(state string) error {
 		}
 		c.awaySummary = fixtureAwaySummary(kind, c.away, now)
 		c.awayDigests = []AwayDigest{{At: since.Add(2 * time.Hour), N: 1, NeedsYou: 1, Decided: 1, Held: 1}, {At: since.Add(4 * time.Hour), N: 2, NeedsYou: 1, Decided: 1, Held: 2, Accepted: true}}
-	case "back", "back-routine", "back-lowered", "back-extended", "clear", "clear-unread":
+	case "back", "back-routine", "back-lowered", "back-extended", "back-telegram", "clear", "clear-unread":
 		since := now.Add(-8 * time.Hour)
 		c.away = &studio.AwayState{Active: false, ID: awayFixtureID, Level: "quiet", Scope: []string{"project:example-api"}, Since: since, Ceiling: now.Add(16 * time.Hour), EndedAt: now, EndedBy: "person",
 			Digest: &studio.AwayDigestState{Every: "2h", Sent: 2, LastAt: since.Add(4 * time.Hour)}}
@@ -495,6 +500,10 @@ func (c *Core) SetAway(state string) error {
 		c.awaySummary = fixtureAwaySummary(awayFixtureKind(state), c.away, now)
 		if state == "back-lowered" {
 			c.awaySummary.LevelChanges = []AwayLevelChange{{At: since.Add(3 * time.Hour), From: "routine", To: "quiet", By: "agent"}}
+		}
+		if state == "back-telegram" {
+			c.awaySummary.ForwardsFailed, c.awaySummary.ForwardFailedAt = 2, since.Add(5*time.Hour)
+			c.awaySummary.ForwardsFolded, c.awaySummary.FoldedToDigest = 3, true
 		}
 		if state == "clear-unread" {
 			c.awaySummary.Unread = []string{"example-api: run log", "the loop registry"}

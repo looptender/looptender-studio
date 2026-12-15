@@ -39,7 +39,7 @@ func awayStep(t *testing.T, c *Core, body, form string) studio.ChangeReply {
 
 func TestAwayDocsMatchTheContractInEveryState(t *testing.T) {
 	c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
-	for _, state := range []string{"none", "away", "back", "away-routine", "away-extended", "back-routine", "back-lowered", "back-extended", "clear", "clear-unread", "quiet-only", "unreadable"} {
+	for _, state := range []string{"none", "away", "back", "away-routine", "away-extended", "back-routine", "back-lowered", "back-extended", "back-telegram", "clear", "clear-unread", "quiet-only", "unreadable"} {
 		if err := c.SetAway(state); err != nil {
 			t.Fatal(err)
 		}

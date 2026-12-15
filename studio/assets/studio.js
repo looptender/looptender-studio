@@ -8875,6 +8875,20 @@ function awayDecisionNote(c) {
   return parts.join("; ");
 }
 
+function awayTelegramRows(s) {
+  const rows = [];
+  const failed = s.forwardsFailed || 0;
+  const folded = s.forwardsFolded || 0;
+  if (failed > 0) {
+    const last = awayClock(s.forwardFailedAt);
+    rows.push({ main: `Telegram did not accept ${failed} notice${failed === 1 ? "" : "s"}`, meta: [last && `last at ${last}`, "not sent again"].filter(Boolean).join(" · ") });
+  }
+  if (folded > 0) {
+    rows.push({ main: `${folded} notice${folded === 1 ? "" : "s"} over the Telegram limit`, meta: s.foldedToDigest ? "counted in the next digest instead" : "counted in this summary instead" });
+  }
+  return rows;
+}
+
 function awayMissingModel(state, digests) {
   const st = state || {};
   const m = { counts: [], sections: awayDigestSections(digests) };
@@ -8951,6 +8965,8 @@ function awaySummaryModel(s, state, digests) {
       rows: s.sends.map((r) => ({ main: r.loop, meta: r.cap ? `${r.sent} sent while away · ${r.used} of ${r.cap} used` : `${r.sent} sent while away · ${r.used} used` })),
     });
   }
+  const telegram = awayTelegramRows(s);
+  if (telegram.length) m.sections.push({ id: "away-telegram", title: "Telegram", rows: telegram });
   m.sections.push(...awayDigestSections(digests));
   const has = new Set(m.sections.map((x) => x.id));
   const tile = (label, value, target, cls, note) => ({ label, value: String(value), target: value > 0 && has.has(target) ? target : "", cls, note });
