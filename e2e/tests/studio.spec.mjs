@@ -5076,16 +5076,18 @@ for (const scheme of ["light", "dark"]) {
     await expect(live).toBeVisible();
     await expect(live.locator(".live-text")).toHaveText("Not updating");
     await expect(live).toHaveAttribute("title", /^Last read \d+s ago\. Reconnecting; if this stays, check that Looptender is running, then reload the page\.$/);
-    await expect(live.locator(".live-detail")).toHaveText(/^\. Last read \d+s ago\. Reconnecting; if this stays, check that Looptender is running, then reload the page\.$/);
+    await expect(live.locator(".live-detail")).toHaveText(". Reconnecting; if this stays, check that Looptender is running, then reload the page.");
     await expect(live.locator(".live-detail")).toHaveClass(/visually-hidden/);
     await expect(live.getByRole("button", { name: "Reload" })).toBeVisible();
     const box = await live.locator(".live-text").boundingBox();
     expect(box.height).toBeLessThan(24);
     await noViolations(page);
     await shootView(page, testInfo, `not-updating-${scheme}`);
-    await page.unroute("**/events*");
+    await page.evaluate(() => { window.beforeReload = true; });
     await live.getByRole("button", { name: "Reload" }).click();
-    await page.waitForLoadState("load");
+    await expect.poll(() => page.evaluate(() => window.beforeReload)).toBeUndefined();
+    await expect(live).toHaveAttribute("data-state", "off");
+    await page.unroute("**/events*");
     await expect(live).toHaveAttribute("data-state", "live", { timeout: 20000 });
     await expect(live).toHaveText("");
     await expect(live).toBeHidden();
@@ -5102,6 +5104,7 @@ test("a page whose updates stop arriving says so, and clears when they return", 
   await expect(live).toHaveAttribute("data-state", "stalled");
   await expect(live.locator(".live-text")).toHaveText("Not updating · 1m");
   await expect(live).toHaveAttribute("title", "Last read 1m ago. Updates have stopped; reload the page.");
+  await expect(live.locator(".live-detail")).toHaveText(". Updates have stopped; reload the page.");
   await expect(live).toHaveText("", { timeout: 25000 });
   await expect(live).toHaveAttribute("data-state", "live");
 });
@@ -5117,4 +5120,22 @@ test("the loop's installed-build notice still compares the full builds", async (
   await request.post("/fixture/build?value=v0.5.0");
   await page.goto(studio + "?loop=k-api");
   await expect(freshness).toContainText("Current build");
+});
+
+test("the not-updating line and its Reload stay inside the sidebar with a wide font and a two-digit age @layout", async ({ page, request }, testInfo) => {
+  test.skip(isPhone(testInfo) || testInfo.project.name === "phone-wide-font", "the sidebar is the desktop layout");
+  await request.post("/fixture/reset");
+  await useFont(page, "wide");
+  await page.clock.install();
+  await page.route("**/events*", (route) => route.abort());
+  await page.goto(studio);
+  const live = page.locator("[data-live-state]");
+  await expect(live).toHaveAttribute("data-state", "off");
+  await page.clock.fastForward("59:00");
+  await expect(live.locator(".live-text")).toHaveText("Not updating · 59m");
+  const side = await page.locator("nav.side").boundingBox();
+  for (const part of [live.locator(".live-text"), live.getByRole("button", { name: "Reload" })]) {
+    const box = await part.boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(side.x + side.width);
+  }
 });

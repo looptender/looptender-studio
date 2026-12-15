@@ -321,7 +321,12 @@ body {
   align-items: center;
   gap: 6px;
   font: 500 12px/1.35 var(--sans);
+  flex-wrap: wrap;
+  row-gap: 4px;
   color: var(--fg);
+}
+
+.live-text {
   white-space: nowrap;
 }
 

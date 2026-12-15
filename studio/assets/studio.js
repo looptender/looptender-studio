@@ -248,8 +248,8 @@ function renderLive() {
   if (state === "off" || state === "stalled") {
     short = since >= 60000 ? `Not updating · ${liveAge(since)}` : "Not updating";
     detail = state === "off"
-      ? `Last read ${liveAge(since)} ago. Reconnecting; if this stays, check that Looptender is running, then reload the page.`
-      : `Last read ${liveAge(since)} ago. Updates have stopped; reload the page.`;
+      ? "Reconnecting; if this stays, check that Looptender is running, then reload the page."
+      : "Updates have stopped; reload the page.";
   }
   for (const live of document.querySelectorAll("[data-live-state]")) {
     live.dataset.state = state;
@@ -258,7 +258,8 @@ function renderLive() {
       live.removeAttribute("title");
       continue;
     }
-    live.title = detail;
+    const title = `Last read ${liveAge(since)} ago. ${detail}`;
+    if (live.title !== title) live.title = title;
     let text = live.querySelector(".live-text");
     if (!text) {
       const mark = document.createElement("span");
@@ -271,8 +272,8 @@ function renderLive() {
       const reload = document.createElement("button");
       reload.type = "button";
       reload.className = "btn quiet small live-reload";
-      reload.dataset.liveReload = "";
       reload.textContent = "Reload";
+      reload.addEventListener("click", () => location.reload());
       live.replaceChildren(mark, text, more, reload);
     }
     if (text.textContent !== short) text.textContent = short;
@@ -1989,10 +1990,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const copySessionID = event.target.closest("button[data-copy-session-id]");
     if (copySessionID) {
       copySessionIdentifier(copySessionID);
-      return;
-    }
-    if (event.target.closest("button[data-live-reload]")) {
-      location.reload();
       return;
     }
     const copyTextButton = event.target.closest("button[data-copy-text]");
