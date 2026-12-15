@@ -910,8 +910,35 @@ type WorkNewPreview struct {
 type WorkNewResult struct {
 	Outcome string    `json:"outcome"`
 	Text    string    `json:"text"`
+	Field   string    `json:"field,omitempty"`
 	Retry   bool      `json:"retry,omitempty"`
 	Lane    *WorkLane `json:"lane,omitempty"`
+}
+
+type WorkNewRepository struct {
+	Path           string   `json:"path"`
+	Name           string   `json:"name"`
+	DefaultBase    string   `json:"defaultBase"`
+	Current        string   `json:"current,omitempty"`
+	Bases          []string `json:"bases"`
+	BasesTruncated bool     `json:"basesTruncated,omitempty"`
+	Unreadable     string   `json:"unreadable,omitempty"`
+}
+
+type WorkNewLaneCaps struct {
+	Enabled   bool `json:"enabled"`
+	Running   int  `json:"running"`
+	MaxActive int  `json:"maxActive"`
+	Today     int  `json:"today"`
+	MaxPerDay int  `json:"maxPerDay"`
+}
+
+type WorkNewOptions struct {
+	SchemaVersion int                 `json:"schemaVersion"`
+	Parent        string              `json:"parent"`
+	Repositories  []WorkNewRepository `json:"repositories"`
+	Lanes         *WorkNewLaneCaps    `json:"lanes,omitempty"`
+	Hold          string              `json:"hold,omitempty"`
 }
 
 type WorkNewReply struct {

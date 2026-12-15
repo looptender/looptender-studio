@@ -1927,7 +1927,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const newLaneButton = event.target.closest("button[data-work-new-open]");
     if (newLaneButton) {
-      openWorkNewDialog();
+      openWorkNewDialog(newLaneButton.dataset.parent || "");
+      return;
+    }
+    const newCoordButton = event.target.closest("button[data-work-coord-open]");
+    if (newCoordButton) {
+      openWorkCoordDialog();
       return;
     }
     const copyName = event.target.closest("button[data-copy-loop-name]");
@@ -2231,10 +2236,12 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   document.addEventListener("keydown", (event) => {
     const workDialog = document.getElementById("work-new-dialog");
+    const coordDialog = document.getElementById("work-coord-dialog");
     if (
       event.key === "Escape" &&
       !review.dialog.open &&
       !(workDialog && workDialog.open) &&
+      !(coordDialog && coordDialog.open) &&
       !document.querySelector(":popover-open") &&
       closeOverlay()
     ) {
@@ -2825,7 +2832,15 @@ const workNew = {
   preview: null,
   lastPayload: null,
   mode: "confirm",
+  parents: new Map(),
+  options: null,
+  optionsFor: "",
+  optionsSeq: 0,
+  branchTouched: false,
 };
+
+const workNewOther = "\u0000other";
+const workNewFields = ["parent", "repo", "base", "branch", "id", "brief", "route"];
 
 function workNewEl(id) {
   return document.getElementById(id);
@@ -2851,6 +2866,61 @@ function workNewSetError(el, result) {
   el.textContent = formatResultText(result);
 }
 
+function workNewFieldInputs(field) {
+  switch (field) {
+    case "repo":
+      return [workNewEl("work-new-repo-pick"), workNewEl("work-new-repo")];
+    case "base":
+      return [workNewEl("work-new-base-pick"), workNewEl("work-new-base")];
+    case "route":
+      return [workNewEl("work-new-route-mode"), workNewEl("work-new-route-custom")];
+    default:
+      return [workNewEl(`work-new-${field}`)];
+  }
+}
+
+function workNewClearFieldErrors() {
+  for (const field of workNewFields) {
+    const note = workNewEl(`work-new-${field}-error`);
+    if (note) note.textContent = "";
+    for (const input of workNewFieldInputs(field)) input?.removeAttribute("aria-invalid");
+  }
+}
+
+function workNewShowFieldError(field, text) {
+  const note = workNewEl(`work-new-${field}-error`);
+  if (!note) return false;
+  if (field === "id" || field === "route") workNewEl("work-new-more").open = true;
+  note.textContent = text;
+  const inputs = workNewFieldInputs(field).filter((input) => input && !input.hidden);
+  for (const input of inputs) input.setAttribute("aria-invalid", "true");
+  inputs[0]?.focus();
+  return true;
+}
+
+function workNewShowResult(result) {
+  const errorEl = workNewEl("work-new-error");
+  workNewClearFieldErrors();
+  workNewSetError(errorEl, null);
+  if (result && result.field && workNewShowFieldError(result.field, formatResultText(result))) return;
+  workNewSetError(errorEl, result);
+}
+
+function workNewProject(entry) {
+  if (entry.group && entry.group !== "Other loops") return entry.group;
+  return entry.loop.project || "";
+}
+
+function workNewParentLabel(entry, dir) {
+  const l = entry.loop;
+  const project = workNewProject(entry);
+  let name = dir ? cardTitle(entry) : entry.title;
+  const provider = l.providerName || l.provider || "";
+  if (project && !name.startsWith(`${project} · `)) name = `${project} · ${name}`;
+  if (provider && !/\([^()]+\)$/.test(name)) name = `${name} (${provider})`;
+  return name;
+}
+
 async function workNewPopulateParents() {
   const select = workNewEl("work-new-parent");
   if (!select) return;
@@ -2870,27 +2940,27 @@ async function workNewPopulateParents() {
         .filter((entry) => !entry.retired)
         .map((entry) => {
           const l = entry.loop;
-          const hint = [l.model || l.providerName || l.provider, l.phrase || l.state].filter(Boolean).join(" · ");
-          const name = dir ? cardTitle(entry) : entry.title;
-          const label = [name, entry.detail, hint].filter(Boolean).join(" · ");
-          return { key: l.key, label, group: dir ? entry.group : "", name: entry.name };
+          const name = workNewParentLabel(entry, dir);
+          const state = l.phrase || l.state || "";
+          return { key: l.key, name, label: [name, state].filter(Boolean).join(" · "), group: dir ? entry.group : "", loopName: entry.name };
         });
     }
   } catch {}
   if (options.length === 0) {
-    options = [...document.querySelectorAll("#board .work-table tr.coord[data-key]")].map((row) => ({
-      key: row.dataset.key,
-      label: row.querySelector("a.loop-link")?.textContent || row.dataset.key,
-    }));
+    options = [...document.querySelectorAll("#board .work-table tr.coord[data-key]")].map((row) => {
+      const name = row.querySelector("a.loop-link")?.textContent?.trim() || row.dataset.key;
+      return { key: row.dataset.key, name, label: name };
+    });
   }
   const current = select.value;
   const nodes = [];
   const groups = new Map();
+  workNew.parents = new Map(options.map((o) => [o.key, o]));
   for (const item of options) {
     const opt = document.createElement("option");
     opt.value = item.key;
     opt.textContent = item.label;
-    if (item.name) opt.title = `Loop name: ${item.name}`;
+    if (item.loopName) opt.title = `Loop name: ${item.loopName}`;
     if (!item.group) {
       nodes.push(opt);
       continue;
@@ -2910,7 +2980,151 @@ async function workNewPopulateParents() {
   }
 }
 
-async function openWorkNewDialog() {
+function workNewPreferredParent(requested) {
+  if (requested && workNew.parents.has(requested)) return requested;
+  const selected = document.querySelector("#board .work-table tr.coord.selected[data-key]");
+  if (selected && workNew.parents.has(selected.dataset.key)) return selected.dataset.key;
+  const fromURL = new URL(location.href).searchParams.get("loop");
+  if (fromURL && workNew.parents.has(fromURL)) return fromURL;
+  return "";
+}
+
+function workNewUpdateLead() {
+  const target = workNewEl("work-new-lead-parent");
+  if (!target) return;
+  const parent = workNew.parents.get(workNewEl("work-new-parent").value);
+  target.textContent = parent ? parent.name : "a coordinator";
+}
+
+function workNewFillSelect(select, items, otherLabel) {
+  const nodes = items.map((item) => {
+    const opt = document.createElement("option");
+    opt.value = item.value;
+    opt.textContent = item.label;
+    return opt;
+  });
+  const other = document.createElement("option");
+  other.value = workNewOther;
+  other.textContent = otherLabel;
+  nodes.push(other);
+  select.replaceChildren(...nodes);
+}
+
+function workNewToggleOther(select, input) {
+  const other = select.value === workNewOther;
+  input.hidden = !other;
+  return other;
+}
+
+function workNewCurrentRepo() {
+  if (!workNew.options) return null;
+  const pick = workNewEl("work-new-repo-pick").value;
+  return workNew.options.repositories.find((repo) => repo.path === pick) || null;
+}
+
+function workNewRenderBases() {
+  const pick = workNewEl("work-new-base-pick");
+  const input = workNewEl("work-new-base");
+  const repo = workNewCurrentRepo();
+  if (!repo) {
+    pick.hidden = true;
+    pick.replaceChildren();
+    input.hidden = false;
+    if (!input.value) input.value = "origin/main";
+    return;
+  }
+  const bases = repo.bases && repo.bases.length ? repo.bases : [repo.defaultBase || "origin/main"];
+  workNewFillSelect(
+    pick,
+    bases.map((ref) => ({ value: ref, label: ref === repo.defaultBase ? `${ref} (default)` : ref })),
+    "Another branch or ref…",
+  );
+  pick.hidden = false;
+  pick.value = repo.defaultBase && bases.includes(repo.defaultBase) ? repo.defaultBase : bases[0];
+  input.value = "";
+  workNewToggleOther(pick, input);
+}
+
+function workNewRenderRepoHint() {
+  const hint = workNewEl("work-new-repo-hint");
+  const repo = workNewCurrentRepo();
+  if (!repo) {
+    hint.textContent = "";
+    return;
+  }
+  const parts = [repo.path];
+  if (repo.current) parts.push(`on ${repo.current}`);
+  if (repo.unreadable) parts.push(repo.unreadable);
+  hint.textContent = parts.join(" · ");
+}
+
+function workNewRenderRepos() {
+  const pick = workNewEl("work-new-repo-pick");
+  const input = workNewEl("work-new-repo");
+  const repos = workNew.options ? workNew.options.repositories : [];
+  if (!repos.length) {
+    pick.hidden = true;
+    pick.replaceChildren();
+    input.hidden = false;
+    workNewRenderRepoHint();
+    workNewRenderBases();
+    return;
+  }
+  workNewFillSelect(
+    pick,
+    repos.map((repo) => ({ value: repo.path, label: repo.name || repo.path })),
+    "Another path…",
+  );
+  pick.hidden = false;
+  pick.value = repos[0].path;
+  input.value = "";
+  input.hidden = true;
+  workNewRenderRepoHint();
+  workNewRenderBases();
+}
+
+async function workNewLoadOptions(parent) {
+  const seq = ++workNew.optionsSeq;
+  workNew.options = null;
+  workNew.optionsFor = parent;
+  workNewRenderRepos();
+  if (!parent) return;
+  try {
+    const url = new URL("work/new/options", api);
+    url.searchParams.set("parent", parent);
+    const response = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (seq !== workNew.optionsSeq) return;
+    if (response.ok) {
+      const doc = await response.json();
+      if (doc && Array.isArray(doc.repositories)) workNew.options = doc;
+    }
+  } catch {}
+  if (seq !== workNew.optionsSeq) return;
+  workNewRenderRepos();
+}
+
+function workNewSuggestBranch() {
+  const brief = workNewEl("work-new-brief").value || "";
+  const words = brief
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9\s-]/g, " ")
+    .split(/[\s-]+/)
+    .filter(Boolean)
+    .slice(0, 5);
+  const slug = words.join("-").slice(0, 40).replace(/-+$/, "");
+  if (slug) return `lane/${slug}`;
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+  return `lane/task-${stamp}`;
+}
+
+function workNewRefreshBranch() {
+  if (workNew.branchTouched) return;
+  const branch = workNewEl("work-new-branch");
+  branch.value = (workNewEl("work-new-brief").value || "").trim() ? workNewSuggestBranch() : "";
+}
+
+async function openWorkNewDialog(requestedParent = "") {
   if (document.body.dataset.mode === "remote" || document.body.dataset.person === "false") return;
   const dialog = workNewEl("work-new-dialog");
   if (!dialog) return;
@@ -2919,18 +3133,44 @@ async function openWorkNewDialog() {
   workNew.mode = "confirm";
   workNewSetError(workNewEl("work-new-error"), null);
   workNewSetError(workNewEl("work-new-review-result"), null);
+  workNewClearFieldErrors();
   workNewShowStep("form");
   await workNewPopulateParents();
+  const parentSelect = workNewEl("work-new-parent");
+  const preferred = workNewPreferredParent(requestedParent);
+  if (preferred) parentSelect.value = preferred;
+  workNewUpdateLead();
+  if (parentSelect.value !== workNew.optionsFor || !workNew.options) {
+    await workNewLoadOptions(parentSelect.value);
+  }
   if (!dialog.open) dialog.showModal();
-  const parent = workNewEl("work-new-parent");
-  if (parent) parent.focus();
+  workNewEl("work-new-brief").focus();
+}
+
+function openWorkCoordDialog() {
+  const dialog = workNewEl("work-coord-dialog");
+  if (!dialog) return;
+  if (!dialog.open) dialog.showModal();
+  workNewEl("work-coord-title").focus();
 }
 
 function workNewPayloadFromForm() {
   const parent = (workNewEl("work-new-parent").value || "").trim();
-  const repo = (workNewEl("work-new-repo").value || "").trim();
-  const branch = (workNewEl("work-new-branch").value || "").trim();
-  const base = (workNewEl("work-new-base").value || "").trim();
+  const repoPick = workNewEl("work-new-repo-pick");
+  const repo =
+    !repoPick.hidden && repoPick.value !== workNewOther
+      ? repoPick.value
+      : (workNewEl("work-new-repo").value || "").trim();
+  const basePick = workNewEl("work-new-base-pick");
+  const base =
+    !basePick.hidden && basePick.value !== workNewOther
+      ? basePick.value
+      : (workNewEl("work-new-base").value || "").trim();
+  const branchInput = workNewEl("work-new-branch");
+  if (!branchInput.value.trim() && (workNewEl("work-new-brief").value || "").trim()) {
+    branchInput.value = workNewSuggestBranch();
+  }
+  const branch = branchInput.value.trim();
   const id = (workNewEl("work-new-id").value || "").trim();
   const routeMode = workNewEl("work-new-route-mode").value;
   const route =
@@ -2943,6 +3183,13 @@ function workNewPayloadFromForm() {
   if (id) payload.id = id;
   if (route) payload.route = route;
   return payload;
+}
+
+function workNewCheckLocally(payload) {
+  if (!payload.brief.trim()) return { field: "brief", text: "Describe the task for the lane." };
+  if (!payload.parent) return { field: "parent", text: "Choose the coordinator this lane belongs to." };
+  if (!payload.repo) return { field: "repo", text: "Choose a repository, or type the path of one this coordinator tracks." };
+  return null;
 }
 
 function workNewRenderFacts(preview) {
@@ -3026,7 +3273,14 @@ async function workNewPrepare(payload) {
   const errorEl = workNewEl("work-new-error");
   const submitButton = workNewEl("work-new-prepare");
   workNewSetError(errorEl, null);
+  workNewClearFieldErrors();
   workNewSetError(workNewEl("work-new-review-result"), null);
+  const local = workNewCheckLocally(payload);
+  if (local) {
+    workNewShowStep("form");
+    workNewShowFieldError(local.field, local.text);
+    return;
+  }
   submitButton.disabled = true;
   try {
     const infoResponse = await fetch(api, {
@@ -3053,8 +3307,8 @@ async function workNewPrepare(payload) {
       workNewRenderPreview(reply.preview);
       return;
     }
-    workNewSetError(errorEl, reply.result || reply);
     workNewShowStep("form");
+    workNewShowResult(reply.result || reply);
   } catch {
     workNewSetError(errorEl, { outcome: "error", text: "Looptender did not answer." });
     workNewShowStep("form");
@@ -3096,6 +3350,9 @@ async function workNewConfirm() {
     if (finished.has(result.outcome)) {
       workNewEl("work-new-form").reset();
       workNewEl("work-new-route-custom-wrap").hidden = true;
+      workNewEl("work-new-more").open = false;
+      workNew.branchTouched = false;
+      workNew.optionsFor = "";
       workNewEl("work-new-dialog").close();
       showMessage(result.text);
       await refreshBoard();
@@ -3132,6 +3389,33 @@ function workNewInit() {
     workNewSetError(workNewEl("work-new-review-result"), null);
     workNewShowStep("form");
   });
+  workNewEl("work-new-parent").addEventListener("change", async (event) => {
+    workNewUpdateLead();
+    workNewClearFieldErrors();
+    await workNewLoadOptions(event.target.value);
+  });
+  workNewEl("work-new-repo-pick").addEventListener("change", (event) => {
+    const other = workNewToggleOther(event.target, workNewEl("work-new-repo"));
+    workNewRenderRepoHint();
+    workNewRenderBases();
+    if (other) workNewEl("work-new-repo").focus();
+  });
+  workNewEl("work-new-base-pick").addEventListener("change", (event) => {
+    if (workNewToggleOther(event.target, workNewEl("work-new-base"))) workNewEl("work-new-base").focus();
+  });
+  workNewEl("work-new-brief").addEventListener("input", workNewRefreshBranch);
+  workNewEl("work-new-branch").addEventListener("input", (event) => {
+    workNew.branchTouched = event.target.value.trim() !== "";
+  });
+  for (const field of workNewFields) {
+    for (const input of workNewFieldInputs(field)) {
+      input?.addEventListener("input", () => {
+        const note = workNewEl(`work-new-${field}-error`);
+        if (note) note.textContent = "";
+        input.removeAttribute("aria-invalid");
+      });
+    }
+  }
   workNewEl("work-new-route-mode").addEventListener("change", (event) => {
     const custom = event.target.value === "custom";
     const wrap = workNewEl("work-new-route-custom-wrap");
@@ -3150,6 +3434,9 @@ function workNewInit() {
     await workNewPrepare(workNewPayloadFromForm());
   });
   workNewEl("work-new-confirm").addEventListener("click", workNewConfirm);
+  for (const button of document.querySelectorAll("[data-work-coord-close]")) {
+    button.addEventListener("click", () => workNewEl("work-coord-dialog").close());
+  }
 }
 
 document.addEventListener("DOMContentLoaded", workNewInit);

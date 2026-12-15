@@ -3,7 +3,7 @@
 <header class="page-head">
 <div><h1>Work</h1>{{with .Work}}{{if .Counts}}<p class="page-sub">{{.Counts}}</p>{{end}}{{end}}</div>
 <div class="head-tools">
-{{with .Work}}{{if .Supported}}<button type="button" class="btn primary quiet work-new-open" id="work-new-open" data-work-new-open>New lane…</button>{{end}}{{end}}
+{{with .Work}}{{if .Supported}}<button type="button" class="btn quiet work-coord-open" id="work-coord-open" data-work-coord-open aria-haspopup="dialog">New coordinator…</button><button type="button" class="btn primary quiet work-new-open" id="work-new-open" data-work-new-open>New lane…</button>{{end}}{{end}}
 {{template "ask-button"}}
 </div>
 </header>
