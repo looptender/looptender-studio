@@ -1960,6 +1960,24 @@ for (const scheme of ["light", "dark"]) {
     await expect(page.locator('tr.lane[data-lane="lane-fix-the-broken-links-in"]')).toBeVisible();
   });
 
+  test(`work new lane sends a typed path when Another path is chosen in ${scheme}`, async ({ page, request }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request, "work?loop=k-api");
+    const detail = page.getByRole("dialog", { name: "Example API · Coordinator" });
+    if (await detail.isVisible()) await page.keyboard.press("Escape");
+    await page.locator("[data-work-new-open]").click();
+    await expect(page.locator("#work-new-dialog")).toBeVisible();
+    await page.locator("#work-new-repo-pick").selectOption({ label: "Another path…" });
+    const typed = page.locator("#work-new-repo");
+    await expect(typed).toBeVisible();
+    await typed.fill("/workspace/typed-repository");
+    await page.locator("#work-new-brief").fill("Fix the broken links in the docs index.");
+    const prepare = page.waitForRequest((req) => req.url().endsWith("/work/new/prepare") && req.method() === "POST");
+    await page.locator("#work-new-prepare").click();
+    const body = (await prepare).postDataJSON();
+    expect(body.repo).toBe("/workspace/typed-repository");
+  });
+
   test(`work new coordinator explains how to start one in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, request, "work");
