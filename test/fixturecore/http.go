@@ -362,6 +362,8 @@ func (c *Core) Controls() http.Handler {
 				return
 			}
 			c.AgeLogin(r.URL.Query().Get("value"), time.Duration(hours)*time.Hour)
+		case "build":
+			c.SetBuild(r.URL.Query().Get("value"), r.URL.Query().Get("installed"))
 		case "default-login-mark":
 			c.SetDefaultLoginMarked(r.URL.Query().Get("value"))
 		case "default-login":

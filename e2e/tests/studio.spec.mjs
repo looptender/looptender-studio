@@ -9,7 +9,16 @@ const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 async function open(page, request, path = "") {
   await request.post("/fixture/reset");
   await page.goto(studio + path);
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
+}
+
+async function shootView(page, testInfo, name) {
+  const file = `${testInfo.project.name}-${name}.png`;
+  await page.screenshot({ path: testInfo.outputPath(file) });
+  if (process.env.SCREENSHOT_DIR) {
+    mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true });
+    await page.screenshot({ path: join(process.env.SCREENSHOT_DIR, file) });
+  }
 }
 
 async function noViolations(page) {
@@ -815,7 +824,7 @@ test("a coordinator with a pending approval links from Work to To review", async
   await request.post("/fixture/reset");
   await request.post("/fixture/approvals?state=pending");
   await page.goto(studio + "work?loop=k-api");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   const link = page.locator(".work-detail .ld-review a");
   await expect(link).toHaveText("To review 1 →");
   await noViolations(page);
@@ -1921,7 +1930,7 @@ test("work new lane button is hidden in non-person local sessions", async ({ pag
   await request.post("/fixture/reset");
   await request.post("/fixture/person?value=false");
   await page.goto(studio + "work");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(page.locator("[data-work-new-open]")).toBeHidden();
 });
 
@@ -2073,7 +2082,7 @@ test("work lane remote Tailscale passkey step-up requires assertion for approve 
   await request.post("/fixture/reset");
   await request.post("/fixture/changes?value=remote");
   await page.goto(studio + "work?loop=k-api&lane=docs-page");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(page.locator("[data-mode-chip]:visible").first()).toHaveText("Remote");
 
   const section = page.locator("[data-work-transcript]");
@@ -2359,21 +2368,21 @@ test("accounts refresh and re-auth actions are hidden in non-person, controls-on
   await request.post("/fixture/reset");
   await request.post("/fixture/person?value=false");
   await page.goto(studio + "accounts");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(page.locator(".ghost-refresh").first()).toBeHidden();
   await expect(page.locator(".account-actions").first()).toBeHidden();
 
   await request.post("/fixture/reset");
   await request.post("/fixture/changes?value=controls");
   await page.goto(studio + "accounts");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(page.locator(".ghost-refresh").first()).toBeHidden();
   await expect(page.locator(".account-actions").first()).toBeHidden();
 
   await request.post("/fixture/reset");
   await request.post("/fixture/changes?value=remote");
   await page.goto(studio + "accounts");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(page.locator(".ghost-refresh").first()).toBeHidden();
   await expect(page.locator(".account-actions").first()).toBeHidden();
 });
@@ -2445,7 +2454,7 @@ test("S5 archive button is hidden in non-person, controls-only, and remote sessi
     await request.post("/fixture/reset");
     await request.post(setup);
     await page.goto(studio + "?loop=k-api");
-    await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+    await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
     await expect(page.locator(".loop-detail .ld-ignore-btn")).toBeHidden();
   }
 });
@@ -2522,7 +2531,7 @@ test("work lane checkpoint enforces remote passkey step-up with X-Looptender-For
   await request.post("/fixture/reset");
   await request.post("/fixture/changes?value=remote");
   await page.goto(studio + "work?loop=k-api&lane=usage-reading");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(page.locator("[data-mode-chip]:visible").first()).toHaveText("Remote");
 
   const seenHeaders = [];
@@ -3025,7 +3034,7 @@ test("S4 approvals in Needs you wires grant presence note, prompt-free withdraw/
   await request.post("/fixture/reset");
   await request.post("/fixture/approvals?state=pending");
   await page.goto(studio);
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
 
   const enrollRow = page.locator('li.need.approval[data-approval-subkind="enroll"]');
   const withdrawRow = page.locator('li.need.approval[data-approval-subkind="withdraw"]');
@@ -3066,7 +3075,7 @@ test("S4 approvals in Needs you wires grant presence note, prompt-free withdraw/
   await request.post("/fixture/approvals?state=pending");
   await request.post("/fixture/presence?value=false");
   await page.goto(studio);
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
 
   const enrollDisabled = page.locator('li.need.approval[data-approval-subkind="enroll"] button[data-approval-action="approve"]');
   await expect(enrollDisabled).toBeDisabled();
@@ -3083,7 +3092,7 @@ test("S4 approvals in Needs you wires grant presence note, prompt-free withdraw/
     await request.post("/fixture/approvals?state=pending");
     await request.post(setup);
     await page.goto(studio);
-    await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+    await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
     await expect(page.locator('li.need.approval')).toHaveCount(3);
     await expect(page.locator('button[data-approval-action]')).toHaveCount(0);
   }
@@ -3184,7 +3193,7 @@ test("a move core refuses shows the reason and records nothing", async ({ page, 
   await expect(detail.locator("[data-move-waiting]")).toHaveCount(0);
 
   await page.goto(studio + "?loop=k-held");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(page.locator(".loop-detail [data-loop-move]")).toHaveCount(0);
   await expect(page.locator(".loop-detail .ld-move-pick")).toHaveCount(0);
 });
@@ -3255,13 +3264,13 @@ test("move to another provider shows an unreadable provider and core's refusal, 
   await expect(box.getByRole("button", { name: "Review move…" })).toHaveCount(0);
 
   await page.goto(studio + "?loop=k-api");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(page.locator(".loop-detail .ld-move-pick").first()).toBeAttached();
   await expect(page.locator(".loop-detail .ld-move-provider")).toHaveCount(0);
 
   await request.post("/fixture/person?value=false");
   await page.goto(studio + "?loop=k-docs");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(page.locator(".loop-detail .ld-move-provider")).toHaveCount(0);
 });
 
@@ -3381,7 +3390,7 @@ test("the move list is not rendered in remote and controls-only sessions, with t
     await request.post("/fixture/reset");
     await request.post(setup);
     await page.goto(studio + "?loop=k-docs");
-    await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+    await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
     await expect(page.locator(ready)).toHaveCount(1);
     await expect(page.locator(".loop-detail .ld-move-pick")).toHaveCount(0);
     await expect(page.locator(".loop-detail button[data-action=\"move\"]")).toHaveCount(0);
@@ -3508,7 +3517,7 @@ test("the open control is absent from the document for a non-person session", as
   await request.post("/fixture/reset");
   await request.post("/fixture/person?value=false");
   await page.goto(studio + "?loop=k-batch");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   const detail = page.locator(".loop-detail");
   await expect(detail.locator("[data-session-turn]")).toHaveText("Turn running");
   await expect(detail.locator(".ld-open-pick")).toHaveCount(0);
@@ -3539,7 +3548,7 @@ test("with changes off the session is shown read-only and says why", async ({ pa
   await request.post("/fixture/reset");
   await request.post("/fixture/changes?value=off");
   await page.goto(studio + "work?loop=k-paused");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   const detail = page.locator(".loop-detail");
   await expect(detail.locator("[data-session-turn]")).toHaveText("No turn running");
   await expect(detail.locator("[data-session-person-open]")).toContainText("Open by you");
@@ -3602,7 +3611,7 @@ test("a first run says how to start a loop", async ({ page, request }, testInfo)
   await request.post("/fixture/reset");
   await request.post("/fixture/empty");
   await page.goto(studio);
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   const firstRun = page.locator("#first-run");
   await expect(firstRun).toContainText("No loops yet.");
   await expect(firstRun).toContainText("looptender init");
@@ -4508,7 +4517,7 @@ test("an empty default route order is one state, and loops say they wait", async
   await request.post("/fixture/reset");
   await request.post("/fixture/routes-empty");
   await page.goto(studio + "routes");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(page.locator("[data-routes-standard-chip]")).toHaveText("Empty");
   await expect(page.locator("[data-routes-followers]")).toHaveText(/^\d+ loops? following · Linked to account order · nothing to order yet$/);
   await expect(page.locator("[data-routes-standard-body]")).toHaveText("No routes yet.");
@@ -4531,7 +4540,7 @@ test("at-limit notes open, and each kind keeps its chip on the live Routes page"
   await page.keyboard.press("Escape");
 
   await page.goto(studio + "routes");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   const card = page.locator('[data-route-loop="k-api"] [data-at-limit]');
   await expect(card.locator(".chip")).toHaveClass(/\bgood\b/);
   await card.locator("button.note").click();
@@ -4554,7 +4563,7 @@ test("a person adds a route to an empty default route order and to a loop's own 
   await request.post("/fixture/reset");
   await request.post("/fixture/routes-empty");
   await page.goto(studio + "routes");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(page.locator('[data-route-add-reason="follows_standard"]')).toHaveCount(0);
   const bbWhy = page.locator('[data-route-loop="k-docs"] [data-route-add-reason="conversation_loop"]');
   await expect(bbWhy.locator(".routes-add-reason-text")).toHaveText("Add route · BB thread: use the router");
@@ -4647,7 +4656,7 @@ test("a person adds a route to an empty default route order and to a loop's own 
 test("adding a route pre-fills the limit label used on that account, and shows a refusal and a review again", async ({ page, request }, testInfo) => {
   await request.post("/fixture/reset");
   await page.goto(studio + "routes");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await page.locator('[data-route-add-open="standard"]').click();
   const form = page.locator('[data-route-add-form="standard"]');
   await form.locator('select[name="account"]').selectOption("acct-2");
@@ -4688,7 +4697,7 @@ test("adding a route pre-fills the limit label used on that account, and shows a
 test("a default route order written with no routes is Empty on the live Routes page", async ({ page, request }) => {
   await request.post("/fixture/reset");
   await page.goto(studio + "routes");
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(page.locator("[data-routes-standard-chip]")).toHaveText("Configured");
   await request.post("/fixture/routes-written-empty");
   await page.reload();
@@ -4766,7 +4775,7 @@ test("the More row closes when focus leaves it and on a tap outside it", async (
   await more.tap();
   await expect(more).toHaveAttribute("aria-expanded", "true");
   await expect(more).toBeFocused();
-  await page.locator(".phone-tools .read").dispatchEvent("click");
+  await page.locator(".phone-top").dispatchEvent("click");
   await expect(more).toHaveAttribute("aria-expanded", "false");
   await expect(more).toBeFocused();
   await expect(page.locator('.side-nav a[href="skills"]')).toBeHidden();
@@ -4947,7 +4956,7 @@ for (const [kind, found] of [
     await expect(line.locator("[data-login-result]")).toHaveText(said);
 
     await page.reload();
-    await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+    await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
     await expect(line.locator("[data-login-result]")).toHaveText(said);
 
     const second = await context.newPage();
@@ -4975,7 +4984,7 @@ test("Check all with one success and one failure keeps a line naming the failure
   await expect(page.locator('#board tr[data-account="claude-b"] [data-account-login]')).toContainText("checked 2h ago");
   await expect(failed.locator("[data-login-result]")).toHaveText(said);
   await page.reload();
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(failed.locator(".login-line-text")).toHaveText("claude-d: sign-in checked just now.");
   await expect(failed.locator("[data-login-result]")).toHaveText(said);
   await noViolations(page);
@@ -5016,4 +5025,117 @@ test("a sign-in check from a session that cannot make changes runs nothing", asy
   await line.getByRole("button", { name: "Check sign-in" }).click();
   await expect(line.locator("[data-login-result]")).toHaveText("Only a person's local Studio session can check a sign-in.");
   await expect(line.locator(".login-line-text")).toContainText("last checked 3d ago");
+});
+
+for (const scheme of ["light", "dark"]) {
+  test(`the footer shows the short version, Settings carries the full build, and a current page shows no status in ${scheme}`, async ({ page, request, context }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await request.post("/fixture/reset");
+    await request.post("/fixture/build?value=v0.5.0%2Bmain.0123456789ab");
+    await page.goto(studio);
+    const live = page.locator("[data-live-state]");
+    await expect(live).toHaveCount(1);
+    await expect(live).toHaveAttribute("data-state", "live");
+    await expect(live).toHaveText("");
+    await expect(live).toBeHidden();
+    await expect(page.locator(".side-foot")).not.toContainText(/\blive\b/i);
+    await expect(page.locator(".phone-top")).not.toContainText(/\blive\b/i);
+    await expect(page.locator(".phone-top")).not.toContainText("read ");
+    const build = page.locator(".side-foot .build");
+    if (isPhone(testInfo)) {
+      await expect(build).toBeHidden();
+    } else {
+      await expect(build).toHaveText("v0.5.0 · preview");
+      await expect(build).toHaveAttribute("title", "Build v0.5.0+main.0123456789ab");
+      await expect(page.locator(".side-foot")).not.toContainText("read ");
+    }
+    await shootView(page, testInfo, `footer-${scheme}`);
+
+    await page.goto(studio + "settings");
+    const about = page.locator("[data-settings-about]");
+    await expect(about.locator("[data-about-version]")).toHaveText("v0.5.0 · preview");
+    await expect(about.locator("[data-about-build]")).toHaveText("v0.5.0+main.0123456789ab");
+    await about.getByRole("button", { name: "Copy build" }).click();
+    await expect(page.locator("#toast")).toHaveText("Build copied.");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("v0.5.0+main.0123456789ab");
+    await noViolations(page);
+    await about.scrollIntoViewIfNeeded();
+    await shootView(page, testInfo, `about-${scheme}`);
+  });
+
+  test(`a page that is not receiving updates says so where everyone hears it in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await request.post("/fixture/reset");
+    await page.route("**/events*", (route) => route.abort());
+    await page.goto(studio);
+    const live = page.locator("[data-live-state]");
+    await expect(live).toHaveAttribute("data-state", "off");
+    await expect(live).toHaveAttribute("role", "status");
+    await expect(live).toHaveAttribute("aria-live", "polite");
+    await expect(live).toBeVisible();
+    await expect(live.locator(".live-text")).toHaveText("Not updating");
+    await expect(live).toHaveAttribute("title", /^Last read \d+s ago\. Reconnecting; if this stays, check that Looptender is running, then reload the page\.$/);
+    await expect(live.locator(".live-detail")).toHaveText(". Reconnecting; if this stays, check that Looptender is running, then reload the page.");
+    await expect(live.locator(".live-detail")).toHaveClass(/visually-hidden/);
+    await expect(live.getByRole("button", { name: "Reload" })).toBeVisible();
+    const box = await live.locator(".live-text").boundingBox();
+    expect(box.height).toBeLessThan(24);
+    await noViolations(page);
+    await shootView(page, testInfo, `not-updating-${scheme}`);
+    await page.evaluate(() => { window.beforeReload = true; });
+    await live.getByRole("button", { name: "Reload" }).click();
+    await expect.poll(() => page.evaluate(() => window.beforeReload)).toBeUndefined();
+    await expect(live).toHaveAttribute("data-state", "off");
+    await page.unroute("**/events*");
+    await expect(live).toHaveAttribute("data-state", "live", { timeout: 20000 });
+    await expect(live).toHaveText("");
+    await expect(live).toBeHidden();
+  });
+}
+
+test("a page whose updates stop arriving says so, and clears when they return", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await page.clock.install();
+  await page.goto(studio);
+  const live = page.locator("[data-live-state]");
+  await expect(live).toHaveAttribute("data-state", "live");
+  await page.clock.fastForward("01:00");
+  await expect(live).toHaveAttribute("data-state", "stalled");
+  await expect(live.locator(".live-text")).toHaveText("Not updating · 1m");
+  await expect(live).toHaveAttribute("title", "Last read 1m ago. Updates have stopped; reload the page.");
+  await expect(live.locator(".live-detail")).toHaveText(". Updates have stopped; reload the page.");
+  await expect(live).toHaveText("", { timeout: 25000 });
+  await expect(live).toHaveAttribute("data-state", "live");
+});
+
+test("the loop's installed-build notice still compares the full builds", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/build?value=v0.5.0%2Bmain.0123456789ab&installed=v0.5.0%2Bmain.fedcba987654");
+  await page.goto(studio + "?loop=k-api");
+  const freshness = page.locator(".loop-detail [data-loop-freshness]");
+  await expect(freshness).toContainText("Restart needed");
+  await expect(freshness).toContainText("running v0.5.0+main.0123456789ab · installed v0.5.0+main.fedcba987654");
+  await expect(freshness).toContainText("The installed build differs from the running one.");
+  await request.post("/fixture/build?value=v0.5.0");
+  await page.goto(studio + "?loop=k-api");
+  await expect(freshness).toContainText("Current build");
+});
+
+test("the not-updating line and its Reload stay inside the sidebar with a wide font and a two-digit age @layout", async ({ page, request }, testInfo) => {
+  test.skip(isPhone(testInfo) || testInfo.project.name === "phone-wide-font", "the sidebar is the desktop layout");
+  await request.post("/fixture/reset");
+  await useFont(page, "wide");
+  await page.clock.install();
+  await page.route("**/events*", (route) => route.abort());
+  await page.goto(studio);
+  const live = page.locator("[data-live-state]");
+  await expect(live).toHaveAttribute("data-state", "off");
+  await page.clock.fastForward("59:00");
+  await expect(live.locator(".live-text")).toHaveText("Not updating · 59m");
+  const side = await page.locator("nav.side").boundingBox();
+  for (const part of [live.locator(".live-text"), live.getByRole("button", { name: "Reload" })]) {
+    const box = await part.boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(side.x + side.width);
+  }
 });

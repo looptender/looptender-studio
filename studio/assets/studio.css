@@ -236,8 +236,7 @@ body {
     padding: 14px 0 0;
   }
 
-  .side-foot .build,
-  .side-foot .read {
+  .side-foot .build {
     display: none;
   }
 
@@ -318,25 +317,60 @@ body {
 }
 
 .live {
-  font: 500 11px/1 var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 12px/1.35 var(--sans);
+  flex-wrap: wrap;
+  row-gap: 4px;
+  color: var(--fg);
 }
 
-.live::before {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 6px;
+.live-text {
+  white-space: nowrap;
+}
+
+.live:empty {
+  display: none;
+}
+
+.live-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--warn);
   border-radius: 50%;
-  background: var(--border-ui);
-  vertical-align: 1px;
 }
 
-.live[data-state="live"]::before {
-  background: var(--accent-ink);
+.live-reload {
+  margin-inline-start: 4px;
+}
+
+@media (max-width: 960px) {
+  .side-foot .live:not(:empty) {
+    position: fixed;
+    z-index: 30;
+    left: 80px;
+    bottom: 16px;
+    padding: 6px 6px 6px 10px;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+  }
+}
+
+@media (max-width: 760px) {
+  .side-foot .live:not(:empty) {
+    left: 50%;
+    translate: -50% 0;
+    bottom: calc(var(--phone-tab-bar, calc(64px + env(safe-area-inset-bottom))) + 8px);
+  }
+}
+
+.about-build {
+  user-select: all;
+  overflow-wrap: anywhere;
 }
 
 .phone-top {
@@ -2659,8 +2693,15 @@ dialog h2 {
   }
 
   .side .brand,
-  .side-foot {
+  .side-foot > :not(.live) {
     display: none;
+  }
+
+  .side-foot {
+    position: absolute;
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
 
   .side-nav {
@@ -7572,10 +7613,6 @@ body[data-mode="remote"] #away-start {
 }
 
 @media (max-width: 480px) {
-  .phone-tools:has(.away-indicator) .read {
-    display: none;
-  }
-
   .phone-tools:has(.away-indicator),
   .phone-tools .away-indicator {
     min-width: 0;
