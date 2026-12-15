@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
@@ -2427,8 +2427,11 @@ for (const scheme of ["light", "dark"]) {
     await expect(dialog.locator("#review-title")).toContainText("Pause all loops");
     await noViolations(page);
     await dialog.locator("#review-confirm").click();
+    await expect(dialog.locator("#review-result")).toContainText("2 loops were left out and not paused");
+    await expect(dialog).toBeVisible();
+    await noViolations(page);
+    await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
-    await expect(page.locator("#toast")).toContainText("Paused");
     await shoot(page, testInfo, `${scheme}-overview-s5`);
   });
 }
@@ -4022,6 +4025,261 @@ async function shownInReview(page, selector) {
 async function reviewOverflow(page) {
   return page.locator("#review-body").evaluate((b) => Math.max(b.scrollWidth - b.clientWidth, b.parentElement.scrollWidth - b.parentElement.clientWidth));
 }
+
+const longLoopName = `Example ${"very-long-coordinator-name-".repeat(6)}end`;
+for (const action of ["stop", "pause"]) {
+  for (const long of [false, true]) {
+    test(`the ${action} review shows its limits and button without scrolling at 390x330${long ? " with a long loop name" : ""} @layout`, async ({ page, request }, testInfo) => {
+      await page.setViewportSize({ width: 390, height: 330 });
+      await open(page, request, "work?loop=k-api");
+      const button = page.locator(`.work-detail button[data-action="${action}"]`);
+      if (long) {
+        await button.evaluate((b, name) => {
+          b.dataset.loop = name;
+        }, longLoopName);
+      }
+      await button.click();
+      const dialog = page.locator("#review");
+      const confirm = dialog.locator("#review-confirm");
+      await expect(confirm).toHaveText(action === "stop" ? "Stop" : "Pause");
+      await expect(confirm).toBeFocused();
+      const body = dialog.locator("#review-body");
+      const lines = dialog.locator("#review-lines > li");
+      await expect(lines).toHaveCount(2);
+      await expect(lines.first()).toContainText(action === "stop" ? "This review cannot confirm that the session stopped." : "Nothing is sent until you resume it.");
+      await expect(lines.last()).toContainText(action === "stop" ? "will keep running, and 4 queued messages may run." : "its lanes keep going.");
+      expect(await body.evaluate((b) => b.scrollTop)).toBe(0);
+      for (const line of ["#review-lines > li:first-child", "#review-lines > li:last-child"]) expect(await shownInReview(page, line)).toBe(true);
+      for (const shown of [dialog.locator("#review-title"), confirm, dialog.locator("#review-cancel")]) await expect(shown).toBeInViewport({ ratio: 1 });
+      const name = long ? longLoopName : "Example API · Coordinator";
+      const title = dialog.locator("#review-title");
+      await expect(dialog.getByRole("heading", { name: new RegExp(name.replace(/[.·]/g, ".")) })).toBeVisible();
+      if (long) {
+        expect(await title.textContent()).toMatch(/^(Stop|Pause) Example .*….*name-end$/);
+        expect(await title.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(2);
+      } else {
+        await expect(title).toContainText(name);
+      }
+      const details = dialog.locator("#review-details");
+      await expect(details).not.toHaveAttribute("open", "");
+      if (!long) {
+        expect(await body.evaluate((b) => b.scrollHeight - b.clientHeight)).toBeLessThanOrEqual(0);
+        await expect(dialog.locator("#review-more")).toBeHidden();
+      }
+      await noViolations(page);
+      await shoot(page, testInfo, `review-${action}-390x330${long ? "-long" : ""}`);
+      await details.locator("summary").click();
+      await expect(details).toContainText("Now: Supervising.");
+      await expect(details).toContainText("This review expires at");
+      if (long) await expect(details.locator("li").first()).toContainText(longLoopName);
+      else await expect(details).not.toContainText(name);
+    });
+  }
+}
+
+const testFonts = {
+  wide: [["DejaVuSans.ttf", "100 599"], ["DejaVuSans-Bold.ttf", "600 900"]],
+  condensed: [["DejaVuSansCondensed.ttf", "100 900"]],
+};
+
+async function useFont(page, font) {
+  const files = new Map(testFonts[font].map(([file]) => [file, readFileSync(join(import.meta.dirname, "..", "fonts", file))]));
+  const faces = testFonts[font].map(([file, weight]) => `@font-face { font-family: "Manrope"; font-weight: ${weight}; src: url("/__test-font/${file}"); }`).join("\n");
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/__test-font/")) return route.fulfill({ body: files.get(path.slice("/__test-font/".length)), contentType: "font/ttf" });
+    if (request.resourceType() === "document") {
+      const response = await route.fetch();
+      const headers = response.headers();
+      headers["content-security-policy"] = `${headers["content-security-policy"]}; font-src 'self'`;
+      return route.fulfill({ response, headers });
+    }
+    if (path.endsWith("/tokens.css")) {
+      const response = await route.fetch();
+      return route.fulfill({ response, body: `${await response.text()}\n${faces}\n` });
+    }
+    return route.fallback();
+  });
+}
+
+test.beforeEach(async ({ page }, testInfo) => {
+  if (testInfo.project.use.wideFont) await useFont(page, "wide");
+});
+
+async function openHoldReview(page, request, { action, all, width, height, enlarged }) {
+  await page.setViewportSize({ width, height });
+  await open(page, request, all ? "" : "work?loop=k-api");
+  if (enlarged) await enlargeText(page, "#review");
+  await page.locator(all ? `.bulk-actions [data-action="${action}"][data-key="all"]` : `.work-detail button[data-action="${action}"]`).click();
+  await expect(page.locator("#review-confirm")).toBeFocused();
+  await expect(page.locator("#review-lines > li")).toHaveCount(2);
+  expect(await page.locator("#review-body").evaluate((b) => b.scrollTop)).toBe(0);
+  for (const shown of ["#review-title", "#review-cancel", "#review-confirm"]) await expect(page.locator(shown)).toBeInViewport({ ratio: 1 });
+  expect(await reviewOverflow(page)).toBeLessThanOrEqual(0);
+}
+
+for (const action of ["stop", "pause"]) {
+  for (const all of [false, true]) {
+    const what = `${action}${all ? " all" : ""}`;
+    if (all) {
+      test(`the ${what} review shows its limits and buttons without scrolling at 390x330 @layout`, async ({ page, request }, testInfo) => {
+        await openHoldReview(page, request, { action, all, width: 390, height: 330 });
+        for (const line of ["first", "last"]) expect(await shownInReview(page, `#review-lines > li:${line}-child`)).toBe(true);
+        expect(await page.locator("#review-body").evaluate((b) => b.scrollHeight - b.clientHeight)).toBeLessThanOrEqual(0);
+        await expect(page.locator("#review-lines > li").first()).toContainText(`2 loops are left out, not ${action === "stop" ? "stopped" : "paused"} (1 mid-check, 1 unreadable).`);
+        await expect(page.locator("#review-details")).toContainText("loops:");
+        for (const name of ["example-notes", "example-docs"]) await expect(page.locator("#review-details")).toContainText(`${name} will not be`);
+        await noViolations(page);
+        await shoot(page, testInfo, `review-${action}-all-390x330`);
+        await page.locator("#review-confirm").click();
+        const said = page.locator("#review").getByText(`2 loops were left out and not ${action === "stop" ? "stopped" : "paused"} (1 mid-check, 1 unreadable).`);
+        await expect(said).toBeInViewport();
+      });
+    }
+
+    const tooLong = all && action === "stop";
+    test(`the ${what} review shows ${tooLong ? "its first limit and says there is more" : "both limits"} without scrolling at 390x844 with text at 200% @layout`, async ({ page, request }) => {
+      await openHoldReview(page, request, { action, all, width: 390, height: 844, enlarged: true });
+      if (tooLong) await expect(page.locator("#review-more")).toBeInViewport({ ratio: 1 });
+      for (const line of tooLong ? ["first"] : ["first", "last"]) expect(await shownInReview(page, `#review-lines > li:${line}-child`)).toBe(true);
+    });
+
+    test(`the ${what} review starts its limits in view at 390x330 with text at 200% in a wide font and scrolls to the rest @layout`, async ({ page, request }, testInfo) => {
+      await useFont(page, "wide");
+      await openHoldReview(page, request, { action, all, width: 390, height: 330, enlarged: true });
+      const rowsInView = await page.locator("#review-lines").evaluate((list) => {
+        const range = document.createRange();
+        range.selectNodeContents(list);
+        const fold = document.getElementById("review-body").getBoundingClientRect().bottom;
+        return new Set([...range.getClientRects()].filter((r) => r.height < 80 && r.bottom <= fold + 1).map((r) => Math.round(r.top))).size;
+      });
+      expect(rowsInView).toBeGreaterThanOrEqual(2);
+      const more = page.locator("#review-more");
+      await expect(more).toHaveText("More below");
+      await expect(more).toBeInViewport({ ratio: 1 });
+      if (!all) await expect(page.locator("#review-details")).toContainText("Loop name: example-api");
+      if (all) {
+        const countInView = await page.locator("#review-lines > li").first().evaluate((line) => {
+          const text = line.firstChild.nodeType === Node.TEXT_NODE ? line.firstChild : line.querySelector("*").firstChild;
+          const range = document.createRange();
+          range.setStart(text, 0);
+          range.setEnd(text, text.data.indexOf(" ("));
+          return range.toString() + (range.getBoundingClientRect().bottom <= document.getElementById("review-body").getBoundingClientRect().bottom + 1 ? " in view" : " cut off");
+        });
+        expect(countInView).toBe(`2 loops are left out, not ${action === "stop" ? "stopped" : "paused"} in view`);
+      }
+      await shoot(page, testInfo, `review-${action}${all ? "-all" : ""}-390x330-200`);
+      for (let i = 0; i < 20 && !(await shownInReview(page, "#review-details summary")); i++) {
+        await page.keyboard.press("ArrowDown");
+        await page.waitForTimeout(40);
+      }
+      await expect(page.locator("#review-details summary")).toBeInViewport();
+      await expect(page.locator("#review-confirm")).toBeFocused();
+      await noViolations(page);
+    });
+  }
+}
+
+test("the pause all review fits at 390x330 with text at 200% in a condensed font, so it shows no cue @layout", async ({ page, request }) => {
+  await useFont(page, "condensed");
+  await openHoldReview(page, request, { action: "pause", all: true, width: 390, height: 330, enlarged: true });
+  expect(await page.locator("#review-body").evaluate((b) => b.scrollHeight - b.clientHeight)).toBeLessThanOrEqual(0);
+  await expect(page.locator("#review-more")).toBeHidden();
+  for (const line of ["first", "last"]) expect(await shownInReview(page, `#review-lines > li:${line}-child`)).toBe(true);
+  await expect(page.locator("#review-lines > li").first()).toContainText("2 loops are left out, not paused (1 mid-check, 1 unreadable).");
+});
+
+const longConfirmLabels = {
+  "the longest fixed label": "Confirm stronger route on this device",
+  "a sign-in label": "Start provider sign-in",
+  "a label with the longest loop name core sends": `Approve and create ${longLoopName.slice(0, 120)}`,
+};
+for (const [kind, label] of Object.entries(longConfirmLabels)) {
+  test(`${kind} keeps Cancel next to confirm and both inside the review at 320x568 with text at 200% in a wide font @layout`, async ({ page, request }) => {
+    await useFont(page, "wide");
+    await page.setViewportSize({ width: 320, height: 568 });
+    await open(page, request, "work?loop=k-api");
+    await enlargeText(page, "#review");
+    await page.locator('.work-detail button[data-action="stop"]').click();
+    const confirm = page.locator("#review-confirm");
+    await expect(confirm).toBeFocused();
+    await confirm.evaluate((button, text) => {
+      button.textContent = text;
+    }, label);
+    const dialog = await page.locator("#review").boundingBox();
+    const boxes = [];
+    for (const id of ["#review-cancel", "#review-confirm"]) {
+      const box = await page.locator(id).boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(dialog.x - 0.5);
+      expect(box.x + box.width).toBeLessThanOrEqual(dialog.x + dialog.width + 0.5);
+      await expect(page.locator(id)).toBeInViewport({ ratio: 1 });
+      boxes.push(box);
+    }
+    const [cancel, ok] = boxes;
+    const beside = Math.abs(cancel.y - ok.y) < 1 && ok.x - (cancel.x + cancel.width) >= 0 && ok.x - (cancel.x + cancel.width) <= 9;
+    const above = cancel.y + cancel.height <= ok.y && ok.y - (cancel.y + cancel.height) <= 9;
+    expect(beside || above).toBe(true);
+    expect(await page.locator("#review .dialog-actions").evaluate((row) => row.scrollWidth - row.clientWidth)).toBeLessThanOrEqual(0);
+    if (!label.includes(longLoopName.slice(0, 20))) expect(await confirm.evaluate((button) => button.scrollHeight - button.clientHeight)).toBeLessThanOrEqual(1);
+    await expect(confirm).toHaveAccessibleName(label);
+  });
+}
+
+for (const enlarged of [false, true]) {
+  test(`a cut stop title keeps the end that tells loops apart at 390x330${enlarged ? " with text at 200%" : ""} @layout`, async ({ page, request }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 330 });
+    await open(page, request, "work?loop=k-api");
+    if (enlarged) await enlargeText(page, "#review");
+    const name = `Example Notes ${enlarged ? "" : "with a much longer project name than usual, ".repeat(2)}· Coordinator 2 (Codex)`;
+    const button = page.locator('.work-detail button[data-action="stop"]');
+    await button.evaluate((b, value) => {
+      b.dataset.loop = value;
+    }, name);
+    await button.click();
+    await expect(page.locator("#review-confirm")).toBeFocused();
+    const title = page.locator("#review-title");
+    await expect(title).toBeInViewport({ ratio: 1 });
+    expect(await title.textContent()).toMatch(/^Stop Example.*2 \(Codex\)$/);
+    expect(await title.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(2);
+    await expect(page.getByRole("heading", { name: `Stop ${name}` })).toBeVisible();
+    expect(await reviewOverflow(page)).toBeLessThanOrEqual(0);
+    await noViolations(page);
+    await shoot(page, testInfo, `review-stop-390x330-name${enlarged ? "-200" : ""}`);
+  });
+}
+
+test("a lane action review closed at its end opens again at its title", async ({ page, request }) => {
+  await open(page, request, "work?loop=k-api&lane=docs-page");
+  const approve = page.locator('[data-wt-pending-card="perm-1"]').getByRole("button", { name: "Approve…" });
+  const dialog = page.locator("#review");
+  const body = dialog.locator("#review-body");
+  await approve.click();
+  await expect(dialog.locator("#review-confirm")).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 256 });
+  await enlargeText(page, "#review");
+  await body.evaluate((b) => b.scrollTo(0, b.scrollHeight));
+  expect(await body.evaluate((b) => b.scrollTop)).toBeGreaterThan(40);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await approve.click();
+  await expect(dialog.locator("#review-lines")).toContainText("Option:");
+  await expect(dialog.locator("#review-confirm")).toBeEnabled();
+  expect(await body.evaluate((b) => b.scrollTop)).toBe(0);
+});
+
+test("a lane action review after a cut stop review keeps none of its title rules", async ({ page, request }) => {
+  await open(page, request, "work?loop=k-api&lane=docs-page");
+  const dialog = page.locator("#review");
+  await dialog.evaluate((d) => {
+    d.classList.add("review-hold", "review-tight");
+    d.querySelector("#review-title").setAttribute("aria-label", "Stop example-loop");
+  });
+  await page.locator('[data-wt-pending-card="perm-1"]').getByRole("button", { name: "Approve…" }).click();
+  await expect(dialog.locator("#review-lines")).toContainText("Option:");
+  await expect(dialog).not.toHaveClass(/review-(hold|tight)/);
+  await expect(dialog.locator("#review-title")).not.toHaveAttribute("aria-label");
+});
 
 test("a tall review closed at its end opens again at its title", async ({ page, request }) => {
   await openTallReview(page, request, { width: 320, height: 256, enlarged: true });

@@ -786,6 +786,7 @@ async function prepare() {
   showReviewSubtitle(parts, review.scope === "loop" ? review.internalName : "");
   parts.result.textContent = "";
   delete parts.result.dataset.outcome;
+  clearHoldReview(review.action === "pause" || review.action === "stop");
   if (parts.presence) {
     parts.presence.textContent = "";
     parts.presence.hidden = true;
@@ -840,6 +841,7 @@ async function prepare() {
         parts.presence.hidden = !note;
       }
       parts.confirm.textContent = reply.preview.confirm || "Confirm";
+      clipHoldName(reply.preview.action);
       parts.confirm.disabled = false;
       if (review.scope === "proposal" && review.focusCancel) {
         const cancel = document.getElementById("review-cancel");
@@ -1054,6 +1056,69 @@ function showReviewSubtitle(parts, name) {
   if (!parts.subtitle) return;
   parts.subtitle.textContent = name ? `Loop name: ${name}` : "";
   parts.subtitle.hidden = !name;
+}
+
+function clearHoldReview(hold) {
+  review.dialog.classList.toggle("review-hold", hold);
+  review.dialog.classList.remove("review-tight");
+  reviewParts().title.removeAttribute("aria-label");
+}
+
+function cutMiddle(element) {
+  const full = element.textContent;
+  const fits = () => element.scrollHeight <= element.clientHeight + 2;
+  if (fits()) return false;
+  const show = (head, tail) => {
+    element.textContent = `${head.trimEnd()} … ${tail.trimStart()}`.trim();
+    return fits();
+  };
+  const words = full.split(/(?<=\s)/);
+  for (const least of [2, 1]) {
+    for (let keep = words.length - 1; keep >= 2 * least; keep--) {
+      for (let tail = Math.ceil(keep / 2); tail <= keep - least; tail++) {
+        const head = words.slice(0, keep - tail).join("");
+        const end = words.slice(words.length - tail).join("");
+        if (/[\p{L}\p{N}]/u.test(head.slice(head.trimEnd().lastIndexOf(" ") + 1)) && show(head, end)) {
+          element.setAttribute("aria-label", full);
+          return true;
+        }
+      }
+    }
+  }
+  const letters = Array.from(full);
+  let low = 0;
+  let high = letters.length - 1;
+  while (low < high) {
+    const keep = Math.ceil((low + high) / 2);
+    const tail = Math.ceil(keep / 2);
+    if (show(letters.slice(0, keep - tail).join(""), letters.slice(-tail).join(""))) low = keep;
+    else high = keep - 1;
+  }
+  const tail = Math.ceil(low / 2);
+  show(letters.slice(0, low - tail).join(""), tail ? letters.slice(-tail).join("") : "");
+  element.setAttribute("aria-label", full);
+  return true;
+}
+
+function clipHoldName(action) {
+  const hold = action === "pause" || action === "stop";
+  clearHoldReview(hold);
+  if (!hold) return;
+  const parts = reviewParts();
+  const title = parts.title.textContent;
+  updateReviewCue();
+  const last = parts.lines.lastElementChild;
+  const tight = Boolean(last) && last.getBoundingClientRect().bottom > reviewBody().getBoundingClientRect().bottom;
+  review.dialog.classList.toggle("review-tight", tight);
+  const full = [];
+  if (cutMiddle(parts.title)) full.push(title);
+  if (parts.subtitle && !parts.subtitle.hidden && (!parts.subtitle.clientHeight || parts.subtitle.scrollWidth > parts.subtitle.clientWidth + 2)) full.push(parts.subtitle.textContent);
+  for (const text of full.reverse()) {
+    const item = document.createElement("li");
+    item.textContent = text;
+    parts.detailsLines.prepend(item);
+    parts.details.hidden = false;
+  }
 }
 
 function withLoopTitle(text) {
@@ -3732,6 +3797,7 @@ function openWorkActionReview(loop, lane, payload) {
 async function workActionPrepare() {
   const parts = reviewParts();
   clearReauthBox();
+  clearHoldReview(false);
   review.preview = null;
   review.workReply = null;
   review.mode = "confirm";
