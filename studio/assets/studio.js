@@ -8881,10 +8881,10 @@ function awayTelegramRows(s) {
   const folded = s.forwardsFolded || 0;
   if (failed > 0) {
     const last = awayClock(s.forwardFailedAt);
-    rows.push({ main: `Telegram did not accept ${failed} notice${failed === 1 ? "" : "s"}`, meta: [last && `last at ${last}`, "not sent again"].filter(Boolean).join(" · ") });
+    rows.push({ main: `Telegram did not confirm ${failed} notice${failed === 1 ? "" : "s"}`, meta: [last && `last at ${last}`, "not sent again"].filter(Boolean).join(" · ") });
   }
   if (folded > 0) {
-    rows.push({ main: `${folded} notice${folded === 1 ? "" : "s"} over the Telegram limit`, meta: s.foldedToDigest ? "counted in the next digest instead" : "counted in this summary instead" });
+    rows.push({ main: `${folded} notice${folded === 1 ? "" : "s"} over the Telegram limit`, meta: "held back · counted with the held notices" });
   }
   return rows;
 }

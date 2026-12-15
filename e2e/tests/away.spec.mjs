@@ -747,7 +747,7 @@ for (const scheme of ["light", "dark"]) {
 }
 
 for (const scheme of ["light", "dark"]) {
-  test(`away: the summary counts Telegram notices that were not accepted or went over the limit (${scheme})`, async ({ page, request }, testInfo) => {
+  test(`away: the summary counts Telegram notices that were not confirmed or went over the limit (${scheme})`, async ({ page, request }, testInfo) => {
     await open(page, request, scheme, "away");
     await request.post("/fixture/away?state=back-telegram");
     const summary = page.locator("#away-summary");
@@ -755,28 +755,28 @@ for (const scheme of ["light", "dark"]) {
     const rows = summary.locator("#away-telegram .away-row-item");
     await expect(summary.locator("#away-telegram h3")).toHaveText("Telegram");
     await expect(rows).toHaveCount(2);
-    await expect(rows.nth(0).locator(".away-row-main")).toHaveText("Telegram did not accept 2 notices");
+    await expect(rows.nth(0).locator(".away-row-main")).toHaveText("Telegram did not confirm 2 notices");
     await expect(rows.nth(0).locator(".away-row-meta")).toHaveText(/^last at (\w{3} )?\d{2}:\d{2} · not sent again$/);
     await expect(rows.nth(1).locator(".away-row-main")).toHaveText("3 notices over the Telegram limit");
-    await expect(rows.nth(1).locator(".away-row-meta")).toHaveText("counted in the next digest instead");
+    await expect(rows.nth(1).locator(".away-row-meta")).toHaveText("held back · counted with the held notices");
     await noViolations(page, "#away-summary");
     await summary.locator("#away-telegram").scrollIntoViewIfNeeded();
     await shoot(page, testInfo, `away-telegram-${scheme}`);
   });
 }
 
-test("away: Telegram counts say one notice, where folded notices went, and nothing when there are none", async ({ page, request }) => {
+test("away: Telegram counts say one notice and nothing when there are none", async ({ page, request }) => {
   await open(page, request, "light", "back");
   const said = await page.evaluate(() => [
     awayTelegramRows({}),
     awayTelegramRows({ forwardsFailed: 0, forwardsFolded: 0 }),
     awayTelegramRows({ forwardsFailed: 1 }),
-    awayTelegramRows({ forwardsFolded: 1, foldedToDigest: false }),
+    awayTelegramRows({ forwardsFolded: 1 }),
   ]);
   expect(said[0]).toEqual([]);
   expect(said[1]).toEqual([]);
-  expect(said[2]).toEqual([{ main: "Telegram did not accept 1 notice", meta: "not sent again" }]);
-  expect(said[3]).toEqual([{ main: "1 notice over the Telegram limit", meta: "counted in this summary instead" }]);
+  expect(said[2]).toEqual([{ main: "Telegram did not confirm 1 notice", meta: "not sent again" }]);
+  expect(said[3]).toEqual([{ main: "1 notice over the Telegram limit", meta: "held back · counted with the held notices" }]);
   await page.evaluate(() => openAwaySummary());
   await expect(page.locator("#away-summary #away-needs")).toBeVisible();
   await expect(page.locator("#away-summary #away-telegram")).toHaveCount(0);

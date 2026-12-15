@@ -124,7 +124,6 @@ type AwaySummary struct {
 	ForwardsFailed  int       `json:"forwardsFailed,omitempty"`
 	ForwardFailedAt time.Time `json:"forwardFailedAt,omitzero"`
 	ForwardsFolded  int       `json:"forwardsFolded,omitempty"`
-	FoldedToDigest  bool      `json:"foldedToDigest,omitempty"`
 }
 
 type AwayLevel struct {
@@ -503,7 +502,7 @@ func (c *Core) SetAway(state string) error {
 		}
 		if state == "back-telegram" {
 			c.awaySummary.ForwardsFailed, c.awaySummary.ForwardFailedAt = 2, since.Add(5*time.Hour)
-			c.awaySummary.ForwardsFolded, c.awaySummary.FoldedToDigest = 3, true
+			c.awaySummary.ForwardsFolded = 3
 		}
 		if state == "clear-unread" {
 			c.awaySummary.Unread = []string{"example-api: run log", "the loop registry"}

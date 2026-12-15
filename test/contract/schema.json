@@ -7073,11 +7073,7 @@
         "forwardsFolded": {
           "type": "integer",
           "minimum": 1,
-          "description": "Telegram notices over the per-absence or per-minute limit that were counted instead of sent. Left out when there are none."
-        },
-        "foldedToDigest": {
-          "type": "boolean",
-          "description": "True when forwardsFolded were counted in the next digest; otherwise they were counted in the return summary."
+          "description": "Telegram notices over the per-absence or per-minute limit that were held back instead of sent; they are counted with the held notices, which go out in the next digest or at the return. Left out when there are none."
         }
       },
       "additionalProperties": false,
