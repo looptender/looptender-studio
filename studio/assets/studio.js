@@ -3488,7 +3488,7 @@ function workNewInit() {
 
 document.addEventListener("DOMContentLoaded", workNewInit);
 
-const workCoord = { options: null, preview: null, lastPayload: null, mode: "confirm", seq: 0, session: 0, request: 0, pending: false, sliceAsked: false };
+const workCoord = { options: null, preview: null, lastPayload: null, mode: "confirm", seq: 0, session: 0, request: 0, pending: false, sliceAsked: false, check: "" };
 
 function workCoordCurrent(session, request) {
   const dialog = workNewEl("work-coord-dialog");
@@ -3538,7 +3538,7 @@ function workCoordAdvice(result) {
   if (!result) return "";
   switch (result.outcome) {
     case "uncertain":
-      return "Whether it started is unknown. Do what the message says first, then check this loop on Work. Do not start it again from here.";
+      return `Whether it started is unknown. Do what the message says first, then check this loop on Work or with ${workCoord.check || "looptender status"}. Do not start it again, from here or anywhere else, until you know.`;
     case "failed":
       return "Fix what the message names before trying again; this launch still counts against today's cap.";
     case "review_again":
@@ -3929,6 +3929,58 @@ function workCoordFinish(result) {
   done.focus();
 }
 
+const workCoordOutcomes = new Set(["done", "refused", "review_again", "failed", "uncertain"]);
+const workCoordResultFields = new Set(["project", "route", "agreement", "goal", "toolchains", "talksTo", "report", "slice"]);
+const workCoordConfirmWait = 180000;
+
+function workCoordValidReply(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  if (data.schemaVersion !== 2 || Object.keys(data).some((k) => k !== "schemaVersion" && k !== "result")) return null;
+  const r = data.result;
+  if (!r || typeof r !== "object" || Array.isArray(r)) return null;
+  if (Object.keys(r).some((k) => !["outcome", "text", "field", "retry", "loop"].includes(k))) return null;
+  if (!workCoordOutcomes.has(r.outcome) || typeof r.text !== "string" || !r.text.trim()) return null;
+  if ("field" in r && !workCoordResultFields.has(r.field)) return null;
+  if ("retry" in r && typeof r.retry !== "boolean") return null;
+  if ("loop" in r && typeof r.loop !== "string") return null;
+  return r;
+}
+
+function workCoordUnknown(why) {
+  return { outcome: "uncertain", text: `Looptender's answer to Start could not be read (${why}), so it is unknown whether the coordinator started.` };
+}
+
+async function workCoordSendConfirm(form) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), workCoordConfirmWait);
+  try {
+    let response;
+    try {
+      response = await fetch(new URL("work/new/coordinator/confirm", api), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-Keepgoing-Form": form },
+        body: JSON.stringify({ action: "launch_coordinator" }),
+        signal: abort.signal,
+      });
+    } catch {
+      return workCoordUnknown(abort.signal.aborted ? "no answer within 3 minutes" : "no answer");
+    }
+    let raw;
+    try {
+      raw = await response.text();
+    } catch {
+      return workCoordUnknown(`HTTP ${response.status}, the answer was cut off`);
+    }
+    if (response.status !== 200) return workCoordUnknown(`HTTP ${response.status}`);
+    const result = workCoordValidReply(parseReplyBody(raw.trim()));
+    if (!result) return workCoordUnknown(raw.trim() ? "HTTP 200, not a coordinator result" : "HTTP 200, empty");
+    return result;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function workCoordConfirm() {
   if (workCoord.pending || workCoord.mode === "closed") return;
   if (workCoord.mode === "prepare" || !workCoord.preview) {
@@ -3936,6 +3988,10 @@ async function workCoordConfirm() {
     return;
   }
   const form = workCoord.preview.form;
+  const worktree = workCoord.preview.worktree || "";
+  workCoord.check = worktree.endsWith("/worktree")
+    ? `looptender status -c '${worktree.slice(0, -"/worktree".length)}/setup/looptender.yaml'`
+    : "looptender status";
   const session = workCoord.session;
   const request = ++workCoord.request;
   workCoord.preview = null;
@@ -3945,8 +4001,7 @@ async function workCoordConfirm() {
   for (const button of document.querySelectorAll("[data-work-coord-close]")) button.disabled = true;
   let result;
   try {
-    const reply = await post("work/new/coordinator/confirm", { action: "launch_coordinator" }, form);
-    result = reply.result || { outcome: "uncertain", text: "Looptender gave no result, so whether the coordinator started is unknown." };
+    result = await workCoordSendConfirm(form);
   } catch {
     result = { outcome: "uncertain", text: "Looptender did not answer, so whether the coordinator started is unknown." };
   } finally {

@@ -216,7 +216,7 @@ test("a lost confirm response claims no hold and offers only Close", async ({ pa
   await reviewApp(page);
   await page.route("**/work/new/coordinator/confirm", (route) => route.abort());
   await page.locator("#work-coord-confirm").click();
-  await expect(page.locator("#work-coord-review-result")).toContainText("whether the coordinator started is unknown");
+  await expect(page.locator("#work-coord-review-result")).toContainText("unknown whether the coordinator started");
   await expect(page.locator("#work-coord-review-problem")).not.toContainText("held for you");
   await expect(page.locator("#work-coord-done")).toBeVisible();
   await expect(page.locator("#work-coord-back")).toBeHidden();
@@ -341,3 +341,57 @@ test("a launch lock that cannot be taken says where to look", async ({ page, req
   await expect(page.locator("#work-coord-review-result")).toContainText("The coordinator launch lock cannot be taken");
   await expect(page.locator("#work-coord-review-advice")).toContainText("coordinator-launches folder in Looptender's state folder");
 });
+
+const done = (extra = {}) => JSON.stringify({ schemaVersion: 2, result: { outcome: "done", text: "Started.", loop: "example-app-coordinator", ...extra } });
+const unreadable = [
+  ["an empty 200", { status: 200, body: "" }],
+  ["an empty 502", { status: 502, body: "" }],
+  ["a 502 carrying a done result", { status: 502, body: done() }],
+  ["a 500 carrying a done result", { status: 500, body: done() }],
+  ["a 201 carrying a done result", { status: 201, body: done() }],
+  ["a 403 in plain text", { status: 403, body: "refused: not a person's session" }],
+  ["a 404 page", { status: 404, body: "<html>not found</html>" }],
+  ["a body that is not JSON", { status: 200, body: "<html>proxy</html>" }],
+  ["an unknown outcome", { status: 200, body: JSON.stringify({ schemaVersion: 2, result: { outcome: "started", text: "Started." } }) }],
+  ["a result without text", { status: 200, body: JSON.stringify({ schemaVersion: 2, result: { outcome: "done" } }) }],
+  ["a result with an unknown field", { status: 200, body: done({ started: true }) }],
+  ["an unknown refusal field", { status: 200, body: JSON.stringify({ schemaVersion: 2, result: { outcome: "refused", text: "No.", field: "name" } }) }],
+  ["another schema version", { status: 200, body: JSON.stringify({ schemaVersion: 3, result: { outcome: "done", text: "Started." } }) }],
+  ["no result at all", { status: 200, body: JSON.stringify({ schemaVersion: 2 }) }],
+  ["a preview instead of a result", { status: 200, body: JSON.stringify({ schemaVersion: 2, preview: {}, result: { outcome: "done", text: "Started." } }) }],
+  ["a network error", { abort: true }],
+  ["no answer for three minutes", { hang: true }],
+];
+
+for (const [name, answer] of unreadable) {
+  test(`a confirm answered with ${name} after the core started it is treated as unknown`, async ({ page, request }) => {
+    if (answer.hang) await page.clock.install();
+    await open(page, request, "light");
+    await openDialog(page);
+    await reviewApp(page);
+    let real = "";
+    await page.route("**/work/new/coordinator/confirm", async (route) => {
+      const response = await route.fetch();
+      real = (await response.json()).result.outcome;
+      if (answer.hang) return;
+      if (answer.abort) return route.abort();
+      await route.fulfill({ status: answer.status, body: answer.body });
+    });
+    await page.locator("#work-coord-confirm").click();
+    if (answer.hang) {
+      await expect.poll(() => real).toBe("done");
+      await page.clock.runFor(181000);
+    }
+    await expect(page.locator("#work-coord-review-result")).toContainText("unknown whether the coordinator started");
+    expect(real).toBe("done");
+    const panel = page.locator("#work-coord-review-problem");
+    await expect(page.locator("#work-coord-review-advice")).toContainText("Whether it started is unknown");
+    await expect(page.locator("#work-coord-review-advice")).toContainText("looptender status -c '/home/example/.config/looptender/coordinators/example-app-coordinator/setup/looptender.yaml'");
+    await expect(panel).not.toContainText("review again");
+    await expect(panel).not.toContainText("looptender init");
+    await expect(panel).not.toContainText("held for you");
+    await expect(page.locator("#work-coord-done")).toBeVisible();
+    await expect(page.locator("#work-coord-confirm")).toBeHidden();
+    await expect(page.locator("#work-coord-back")).toBeHidden();
+  });
+}
