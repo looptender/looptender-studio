@@ -240,18 +240,44 @@ function liveAge(ms) {
 function renderLive() {
   const since = Date.now() - liveness.lastBoard;
   let state = liveness.state;
-  let text = "";
   if (state === "live" && since >= liveness.stallAfter) {
     state = "stalled";
   }
-  if (state === "off") {
-    text = `Not updating · last read ${liveAge(since)} ago. Reconnecting; if this stays, check that Looptender is running, then reload the page.`;
-  } else if (state === "stalled") {
-    text = `Not updating · last read ${liveAge(since)} ago. Updates have stopped; reload the page.`;
+  let short = "";
+  let detail = "";
+  if (state === "off" || state === "stalled") {
+    short = since >= 60000 ? `Not updating · ${liveAge(since)}` : "Not updating";
+    detail = state === "off"
+      ? `Last read ${liveAge(since)} ago. Reconnecting; if this stays, check that Looptender is running, then reload the page.`
+      : `Last read ${liveAge(since)} ago. Updates have stopped; reload the page.`;
   }
   for (const live of document.querySelectorAll("[data-live-state]")) {
     live.dataset.state = state;
-    if (live.textContent !== text) live.textContent = text;
+    if (!short) {
+      if (live.firstChild) live.replaceChildren();
+      live.removeAttribute("title");
+      continue;
+    }
+    live.title = detail;
+    let text = live.querySelector(".live-text");
+    if (!text) {
+      const mark = document.createElement("span");
+      mark.className = "live-mark";
+      mark.setAttribute("aria-hidden", "true");
+      text = document.createElement("span");
+      text.className = "live-text";
+      const more = document.createElement("span");
+      more.className = "visually-hidden live-detail";
+      const reload = document.createElement("button");
+      reload.type = "button";
+      reload.className = "btn quiet small live-reload";
+      reload.dataset.liveReload = "";
+      reload.textContent = "Reload";
+      live.replaceChildren(mark, text, more, reload);
+    }
+    if (text.textContent !== short) text.textContent = short;
+    const more = live.querySelector(".live-detail");
+    if (more.textContent !== `. ${detail}`) more.textContent = `. ${detail}`;
   }
 }
 
@@ -1963,6 +1989,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const copySessionID = event.target.closest("button[data-copy-session-id]");
     if (copySessionID) {
       copySessionIdentifier(copySessionID);
+      return;
+    }
+    if (event.target.closest("button[data-live-reload]")) {
+      location.reload();
       return;
     }
     const copyTextButton = event.target.closest("button[data-copy-text]");
