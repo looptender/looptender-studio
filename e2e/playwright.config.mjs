@@ -32,5 +32,10 @@ export default defineConfig({
       name: "phone",
       use: { ...devices["Pixel 7"], viewport: { width: 390, height: 844 } },
     },
+    {
+      name: "phone-wide-font",
+      grep: /@layout/,
+      use: { ...devices["Pixel 7"], viewport: { width: 390, height: 844 }, wideFont: true },
+    },
   ],
 });

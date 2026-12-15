@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
@@ -4029,7 +4029,7 @@ async function reviewOverflow(page) {
 const longLoopName = `Example ${"very-long-coordinator-name-".repeat(6)}end`;
 for (const action of ["stop", "pause"]) {
   for (const long of [false, true]) {
-    test(`the ${action} review shows its limits and button without scrolling at 390x330${long ? " with a long loop name" : ""}`, async ({ page, request }, testInfo) => {
+    test(`the ${action} review shows its limits and button without scrolling at 390x330${long ? " with a long loop name" : ""} @layout`, async ({ page, request }, testInfo) => {
       await page.setViewportSize({ width: 390, height: 330 });
       await open(page, request, "work?loop=k-api");
       const button = page.locator(`.work-detail button[data-action="${action}"]`);
@@ -4077,6 +4077,36 @@ for (const action of ["stop", "pause"]) {
   }
 }
 
+const testFonts = {
+  wide: [["DejaVuSans.ttf", "100 599"], ["DejaVuSans-Bold.ttf", "600 900"]],
+  condensed: [["DejaVuSansCondensed.ttf", "100 900"]],
+};
+
+async function useFont(page, font) {
+  const files = new Map(testFonts[font].map(([file]) => [file, readFileSync(join(import.meta.dirname, "..", "fonts", file))]));
+  const faces = testFonts[font].map(([file, weight]) => `@font-face { font-family: "Manrope"; font-weight: ${weight}; src: url("/__test-font/${file}"); }`).join("\n");
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/__test-font/")) return route.fulfill({ body: files.get(path.slice("/__test-font/".length)), contentType: "font/ttf" });
+    if (request.resourceType() === "document") {
+      const response = await route.fetch();
+      const headers = response.headers();
+      headers["content-security-policy"] = `${headers["content-security-policy"]}; font-src 'self'`;
+      return route.fulfill({ response, headers });
+    }
+    if (path.endsWith("/tokens.css")) {
+      const response = await route.fetch();
+      return route.fulfill({ response, body: `${await response.text()}\n${faces}\n` });
+    }
+    return route.fallback();
+  });
+}
+
+test.beforeEach(async ({ page }, testInfo) => {
+  if (testInfo.project.use.wideFont) await useFont(page, "wide");
+});
+
 async function openHoldReview(page, request, { action, all, width, height, enlarged }) {
   await page.setViewportSize({ width, height });
   await open(page, request, all ? "" : "work?loop=k-api");
@@ -4093,7 +4123,7 @@ for (const action of ["stop", "pause"]) {
   for (const all of [false, true]) {
     const what = `${action}${all ? " all" : ""}`;
     if (all) {
-      test(`the ${what} review shows its limits and buttons without scrolling at 390x330`, async ({ page, request }, testInfo) => {
+      test(`the ${what} review shows its limits and buttons without scrolling at 390x330 @layout`, async ({ page, request }, testInfo) => {
         await openHoldReview(page, request, { action, all, width: 390, height: 330 });
         for (const line of ["first", "last"]) expect(await shownInReview(page, `#review-lines > li:${line}-child`)).toBe(true);
         expect(await page.locator("#review-body").evaluate((b) => b.scrollHeight - b.clientHeight)).toBeLessThanOrEqual(0);
@@ -4109,13 +4139,14 @@ for (const action of ["stop", "pause"]) {
     }
 
     const tooLong = all && action === "stop";
-    test(`the ${what} review shows ${tooLong ? "its first limit and says there is more" : "both limits"} without scrolling at 390x844 with text at 200%`, async ({ page, request }) => {
+    test(`the ${what} review shows ${tooLong ? "its first limit and says there is more" : "both limits"} without scrolling at 390x844 with text at 200% @layout`, async ({ page, request }) => {
       await openHoldReview(page, request, { action, all, width: 390, height: 844, enlarged: true });
       if (tooLong) await expect(page.locator("#review-more")).toBeInViewport({ ratio: 1 });
       for (const line of tooLong ? ["first"] : ["first", "last"]) expect(await shownInReview(page, `#review-lines > li:${line}-child`)).toBe(true);
     });
 
-    test(`the ${what} review starts its limits in view at 390x330 with text at 200% and scrolls to the rest`, async ({ page, request }, testInfo) => {
+    test(`the ${what} review starts its limits in view at 390x330 with text at 200% in a wide font and scrolls to the rest @layout`, async ({ page, request }, testInfo) => {
+      await useFont(page, "wide");
       await openHoldReview(page, request, { action, all, width: 390, height: 330, enlarged: true });
       const rowsInView = await page.locator("#review-lines").evaluate((list) => {
         const range = document.createRange();
@@ -4125,13 +4156,8 @@ for (const action of ["stop", "pause"]) {
       });
       expect(rowsInView).toBeGreaterThanOrEqual(2);
       const more = page.locator("#review-more");
-      if (await page.locator("#review-body").evaluate((b) => b.scrollHeight - b.clientHeight > 2)) {
-        await expect(more).toHaveText("More below");
-        await expect(more).toBeInViewport({ ratio: 1 });
-      } else {
-        await expect(more).toBeHidden();
-        for (const line of ["first", "last"]) expect(await shownInReview(page, `#review-lines > li:${line}-child`)).toBe(true);
-      }
+      await expect(more).toHaveText("More below");
+      await expect(more).toBeInViewport({ ratio: 1 });
       if (!all) await expect(page.locator("#review-details")).toContainText("Loop name: example-api");
       if (all) {
         const countInView = await page.locator("#review-lines > li").first().evaluate((line) => {
@@ -4155,8 +4181,17 @@ for (const action of ["stop", "pause"]) {
   }
 }
 
+test("the pause all review fits at 390x330 with text at 200% in a condensed font, so it shows no cue @layout", async ({ page, request }) => {
+  await useFont(page, "condensed");
+  await openHoldReview(page, request, { action: "pause", all: true, width: 390, height: 330, enlarged: true });
+  expect(await page.locator("#review-body").evaluate((b) => b.scrollHeight - b.clientHeight)).toBeLessThanOrEqual(0);
+  await expect(page.locator("#review-more")).toBeHidden();
+  for (const line of ["first", "last"]) expect(await shownInReview(page, `#review-lines > li:${line}-child`)).toBe(true);
+  await expect(page.locator("#review-lines > li").first()).toContainText("2 loops are left out, not paused (1 mid-check, 1 unreadable).");
+});
+
 for (const enlarged of [false, true]) {
-  test(`a cut stop title keeps the end that tells loops apart at 390x330${enlarged ? " with text at 200%" : ""}`, async ({ page, request }, testInfo) => {
+  test(`a cut stop title keeps the end that tells loops apart at 390x330${enlarged ? " with text at 200%" : ""} @layout`, async ({ page, request }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 330 });
     await open(page, request, "work?loop=k-api");
     if (enlarged) await enlargeText(page, "#review");
@@ -4742,3 +4777,4 @@ test("the work table fits beside the side panel at 1180 px", async ({ page, requ
   });
   expect(room).toBeLessThanOrEqual(0);
 });
+
