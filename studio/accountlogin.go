@@ -69,6 +69,9 @@ func loginShared(l *AccountLogin) string {
 }
 
 func buildLoginLines(g *AccountGroupView, byID map[string]Account, now time.Time) {
+	if g.Provider != "claude-code" {
+		return
+	}
 	var unchecked []string
 	for _, v := range g.Accounts {
 		a, ok := byID[v.ID]

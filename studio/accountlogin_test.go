@@ -89,6 +89,11 @@ func TestTwoUncheckedEntriesMayShareOneLoginAndThePageDoesNotGuess(t *testing.T)
 	if lines := loginLines(claude("a1", "Claude 1"), Account{ID: "c1", Label: "Codex 1", Provider: "codex", ProviderName: "Codex"}); len(lines) != 0 {
 		t.Fatalf("entries of different providers were counted together: %+v", lines)
 	}
+	codex := Account{ID: "c1", Label: "Codex 1", Provider: "codex", ProviderName: "Codex", Use: "in_use"}
+	codex2 := Account{ID: "c2", Label: "Codex 2", Provider: "codex", ProviderName: "Codex"}
+	if lines := loginLines(codex, codex2); len(lines) != 0 {
+		t.Fatalf("a provider whose check records no login got lines it could never clear: %+v", lines)
+	}
 }
 
 func TestTheRowSaysWhichLoginItHasAndThatItsUsageIsShared(t *testing.T) {

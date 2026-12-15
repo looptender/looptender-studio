@@ -4931,7 +4931,7 @@ test("a sign-in check that finds no login says so in place and records nothing",
   await page.reload();
   const line = page.locator('[data-login-line="entry-acct-1"]');
   await line.getByRole("button", { name: "Check sign-in" }).click();
-  await expect(line.locator("[data-login-result]")).toContainText("claude-a: The provider reports no login for this entry. Nothing was recorded.");
+  await expect(line.locator("[data-login-result]")).toContainText("claude-a: the provider reports no login for this entry. Nothing was recorded.");
   await expect(line.locator(".login-line-text")).toHaveText("Not confirmed which account the default login is. It was never checked.");
   await expect(line.getByRole("button", { name: "Check sign-in" })).toBeEnabled();
   await expect(page.locator('#board tr[data-account="claude-a"] [data-account-login]')).toHaveCount(0);

@@ -77,7 +77,7 @@ func (c *Core) ShareLogin(ids []string) {
 
 func (c *Core) FailLogin(id string) {
 	c.mu.Lock()
-	c.loginFails[id] = "The provider reports no login for this entry. Nothing was recorded."
+	c.loginFails[id] = "the provider reports no login for this entry. Nothing was recorded."
 	c.mu.Unlock()
 }
 
