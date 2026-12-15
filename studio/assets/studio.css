@@ -3401,6 +3401,7 @@ body[data-mode="remote"] .ld-route-pin button {
 
 .ask-use {
   display: block;
+  flex-basis: 100%;
   color: var(--muted);
   font-size: 12px;
   font-weight: 400;
@@ -6989,7 +6990,7 @@ table.accounts tbody tr:hover .ghost-refresh,
   }
 }
 
-.review-tight .review-subtitle {
+.review-tight:not(.review-cut) .review-subtitle {
   display: none;
 }
 
