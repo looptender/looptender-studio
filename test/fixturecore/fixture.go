@@ -48,6 +48,7 @@ type pending struct {
 
 type Core struct {
 	mu                  sync.Mutex
+	build               string
 	moveRoutes          map[string]string
 	moveBlocked         map[string]string
 	opened              []string
@@ -159,6 +160,7 @@ func (c *Core) seed() {
 	c.mu.Lock()
 	now := c.now().UTC().Truncate(time.Second)
 	c.person = true
+	c.build = Build
 	c.changes = "all"
 	c.away, c.awaySummary, c.awayDigests, c.awayEndClear, c.awayNoSummary, c.awayQuietOnly = nil, nil, nil, false, false, false
 	c.awayForms = map[string]pendingAway{}
@@ -393,7 +395,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		SchemaVersion: studio.SchemaVersion,
 		ReadAt:        c.now().UTC().Truncate(time.Second),
 		Complete:      true,
-		Build:         Build,
+		Build:         c.build,
 		Host:          &hostCopy,
 		NeedsYou:      needs,
 		Loops:         slices.Clone(c.loops),
@@ -428,7 +430,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 func (c *Core) Info(_ context.Context, _ string) (json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return json.Marshal(studio.Info{SchemaVersion: studio.SchemaVersion, Build: Build, Changes: c.changes, Person: c.person, Presence: c.person && c.presence, Form: c.form})
+	return json.Marshal(studio.Info{SchemaVersion: studio.SchemaVersion, Build: c.build, Changes: c.changes, Person: c.person, Presence: c.person && c.presence, Form: c.form})
 }
 
 func (c *Core) Snapshot(_ context.Context) (json.RawMessage, error) {
@@ -1692,6 +1694,22 @@ func (c *Core) SetDefaultLoginHeld(at *time.Time) {
 		}
 	}
 	c.mu.Unlock()
+}
+
+func (c *Core) SetBuild(build, installed string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.build = build
+	for i := range c.loops {
+		if c.loops[i].BuildFreshness == nil {
+			continue
+		}
+		f := &studio.BuildFreshness{State: "fresh", Text: "Current build", Running: build, Installed: build}
+		if installed != "" && installed != build {
+			f = &studio.BuildFreshness{State: "stale", Text: "Restart needed", Detail: "The installed build differs from the running one.", Running: build, Installed: installed}
+		}
+		c.loops[i].BuildFreshness = f
+	}
 }
 
 func (c *Core) SetDefaultLoginMarked(id string) {

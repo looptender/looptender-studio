@@ -236,8 +236,7 @@ body {
     padding: 14px 0 0;
   }
 
-  .side-foot .build,
-  .side-foot .read {
+  .side-foot .build {
     display: none;
   }
 
@@ -318,25 +317,40 @@ body {
 }
 
 .live {
-  font: 500 11px/1 var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--warn);
 }
 
-.live::before {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background: var(--border-ui);
-  vertical-align: 1px;
+.live:empty {
+  display: none;
 }
 
-.live[data-state="live"]::before {
-  background: var(--accent-ink);
+@media (max-width: 960px) {
+  .side-foot .live:not(:empty) {
+    position: fixed;
+    z-index: 30;
+    inset-inline: 80px 16px;
+    bottom: 16px;
+    max-width: 44rem;
+    padding: 10px 12px;
+    background: var(--warn-soft);
+    border: 1px solid var(--warn-line);
+    border-radius: 8px;
+    font-family: var(--sans, inherit);
+  }
+}
+
+@media (max-width: 760px) {
+  .side-foot .live:not(:empty) {
+    inset-inline: 12px;
+    bottom: calc(var(--phone-tab-bar, calc(64px + env(safe-area-inset-bottom))) + 8px);
+  }
+}
+
+.about-build {
+  user-select: all;
+  overflow-wrap: anywhere;
 }
 
 .phone-top {
@@ -2659,8 +2673,15 @@ dialog h2 {
   }
 
   .side .brand,
-  .side-foot {
+  .side-foot > :not(.live) {
     display: none;
+  }
+
+  .side-foot {
+    position: absolute;
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
 
   .side-nav {
@@ -7572,10 +7593,6 @@ body[data-mode="remote"] #away-start {
 }
 
 @media (max-width: 480px) {
-  .phone-tools:has(.away-indicator) .read {
-    display: none;
-  }
-
   .phone-tools:has(.away-indicator),
   .phone-tools .away-indicator {
     min-width: 0;

@@ -78,9 +78,6 @@ function applyMeta(meta) {
     badge.querySelector("[data-badge-count]").textContent = value;
     badge.hidden = value === "0" || !value;
   }
-  for (const read of document.querySelectorAll("[data-read]")) {
-    read.textContent = `read ${meta.dataset.read} ago`;
-  }
 }
 
 function swapBoard(html, force = false) {
@@ -231,12 +228,40 @@ async function refreshBoard() {
   if (seq === boardVersion.seq) swapBoard(html);
 }
 
-function setLive(state, text) {
+const liveness = { state: "connecting", lastBoard: Date.now(), stallAfter: 45000 };
+
+function liveAge(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  return `${Math.floor(s / 3600)}h`;
+}
+
+function renderLive() {
+  const since = Date.now() - liveness.lastBoard;
+  let state = liveness.state;
+  let text = "";
+  if (state === "live" && since >= liveness.stallAfter) {
+    state = "stalled";
+  }
+  if (state === "off") {
+    text = `Not updating · last read ${liveAge(since)} ago. Reconnecting; if this stays, check that Looptender is running, then reload the page.`;
+  } else if (state === "stalled") {
+    text = `Not updating · last read ${liveAge(since)} ago. Updates have stopped; reload the page.`;
+  }
   for (const live of document.querySelectorAll("[data-live-state]")) {
     live.dataset.state = state;
-    live.textContent = text;
+    if (live.textContent !== text) live.textContent = text;
   }
 }
+
+function setLive(state) {
+  if (state === "live") liveness.lastBoard = Date.now();
+  liveness.state = state;
+  renderLive();
+}
+
+setInterval(renderLive, 5000);
 
 const shownPage = { at: "" };
 
@@ -301,16 +326,16 @@ function connect() {
   reconnect.source = source;
   source.addEventListener("open", () => {
     reconnect.delay = 1000;
-    setLive("live", "live");
+    setLive("live");
   });
   source.addEventListener("board", (event) => {
     boardVersion.seq++;
-    setLive("live", "live");
+    setLive("live");
     swapBoard(event.data);
   });
   source.addEventListener("error", () => {
     if (reconnect.source !== source) return;
-    setLive("off", "reconnecting");
+    setLive("off");
     if (source.readyState === EventSource.CLOSED) {
       setTimeout(() => {
         if (reconnect.source === source) connect();
@@ -1938,6 +1963,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const copySessionID = event.target.closest("button[data-copy-session-id]");
     if (copySessionID) {
       copySessionIdentifier(copySessionID);
+      return;
+    }
+    const copyTextButton = event.target.closest("button[data-copy-text]");
+    if (copyTextButton) {
+      copyPlainText(copyTextButton);
       return;
     }
     const copyCommand = event.target.closest("button[data-copy-command]");
@@ -3993,6 +4023,20 @@ async function copySignInLink(url, button) {
     showMessage("Sign-in link copied.");
   } else {
     showMessage("Could not copy sign-in link.");
+  }
+}
+
+async function copyPlainText(button) {
+  const text = button.dataset.copyText || "";
+  if (!text) return;
+  if (await copyText(text)) {
+    button.firstChild.textContent = "Copied";
+    setTimeout(() => {
+      if (button.isConnected) button.firstChild.textContent = "Copy";
+    }, 2000);
+    showMessage(button.dataset.copyDone || "Copied.");
+  } else {
+    showMessage("Could not copy.");
   }
 }
 

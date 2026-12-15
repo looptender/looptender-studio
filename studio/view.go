@@ -413,6 +413,8 @@ type Board struct {
 	Away            *AwayView
 	Error           string
 	Build           string
+	BuildShort      string
+	BuildPreview    bool
 	ReadAge         string
 	Partial         *Note
 	HostNotice      *HostNoticeView
@@ -468,6 +470,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	if !snap.Complete {
 		b.Partial = notes.note("Part of this read did not complete; some rows may be missing or old.")
 	}
+	b.BuildShort, b.BuildPreview = shortBuild(snap.Build)
 	b.HostNotice = buildHostNoticeView(snap.Host)
 	b.Away = buildAwayView(snap.Away, now)
 	accounts := map[string]Account{}

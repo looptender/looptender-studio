@@ -18,7 +18,7 @@ async function open(page, request, scheme, away = "none", at = today(15)) {
   await request.post(`/fixture/away?state=${away}`);
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
   await page.goto(studio);
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
 }
 
 async function noViolations(page, include) {
@@ -456,7 +456,7 @@ async function showIdentifiers(page) {
   await page.locator("[data-ident-toggle]").click();
   await expect(page.locator("[data-ident-toggle]")).toHaveAttribute("aria-checked", "true");
   await page.goto(studio);
-  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
 }
 
 for (const scheme of ["light", "dark"]) {

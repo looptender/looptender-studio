@@ -31,5 +31,12 @@
 <div class="settings-ident-controls" data-ident-controls></div>
 </section>
 </div>
+{{if .Board.Build}}<section class="settings-section" aria-labelledby="h-about" data-settings-about>
+<div class="section-head"><h2 id="h-about">About</h2></div>
+<dl class="settings-facts settings-about">
+<div><dt>Version</dt><dd data-about-version>{{.Board.BuildShort}}{{if .Board.BuildPreview}} · preview{{end}}</dd></div>
+<div><dt>Build</dt><dd><code class="about-build" data-about-build>{{.Board.Build}}</code> <button type="button" class="btn quiet small" data-copy-text="{{.Board.Build}}" data-copy-done="Build copied.">Copy<span class="visually-hidden"> build</span></button></dd></div>
+</dl>
+</section>{{end}}
 </div>
 {{end}}
