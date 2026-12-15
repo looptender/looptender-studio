@@ -137,6 +137,7 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isLoop := len(parts) == 3 && parts[0] == "loops" && (parts[2] == "prepare" || parts[2] == "confirm")
 	isAccounts := len(parts) == 2 && parts[0] == "accounts" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isAccountRefresh := len(parts) == 2 && parts[0] == "accounts" && parts[1] == "refresh"
+	isAccountCheck := len(parts) == 2 && parts[0] == "accounts" && parts[1] == "check"
 	isAccountReauth := len(parts) == 3 && parts[0] == "accounts" && parts[1] == "reauth" && (parts[2] == "status" || parts[2] == "cancel")
 	isWorkNew := len(parts) == 3 && parts[0] == "work" && parts[1] == "new" && (parts[2] == "prepare" || parts[2] == "confirm")
 	isWorkLane := len(parts) == 5 && parts[0] == "work" && parts[2] == "lanes" && (parts[4] == "prepare" || parts[4] == "confirm")
@@ -147,7 +148,7 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isApprovals := len(parts) == 2 && parts[0] == "approvals" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isImports := len(parts) == 2 && parts[0] == "memory-imports" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isAway := len(parts) == 2 && parts[0] == "away" && (parts[1] == "prepare" || parts[1] == "confirm")
-	if !isAway && !isLoop && !isAccounts && !isAccountRefresh && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
+	if !isAway && !isLoop && !isAccounts && !isAccountRefresh && !isAccountCheck && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
@@ -202,6 +203,10 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	}
 	if isAccountRefresh {
 		respond(w)(c.RefreshAccount(r.Context(), session, body, form))
+		return
+	}
+	if isAccountCheck {
+		respond(w)(c.CheckAccount(r.Context(), session, body, form))
 		return
 	}
 	if isAccountReauth {
@@ -346,6 +351,17 @@ func (c *Core) Controls() http.Handler {
 			}
 		case "changes":
 			c.SetChanges(r.URL.Query().Get("value"))
+		case "login-share":
+			c.ShareLogin(strings.Split(r.URL.Query().Get("value"), ","))
+		case "login-fail":
+			c.FailLogin(r.URL.Query().Get("value"), r.URL.Query().Get("kind"))
+		case "login-age":
+			hours, err := strconv.Atoi(r.URL.Query().Get("hours"))
+			if err != nil {
+				http.Error(w, "hours must be a whole number", http.StatusBadRequest)
+				return
+			}
+			c.AgeLogin(r.URL.Query().Get("value"), time.Duration(hours)*time.Hour)
 		case "default-login-mark":
 			c.SetDefaultLoginMarked(r.URL.Query().Get("value"))
 		case "default-login":

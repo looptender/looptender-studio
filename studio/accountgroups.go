@@ -17,6 +17,7 @@ type AccountGroupView struct {
 	Switching     *Switching
 	Covers        string
 	NoReadingText string
+	LoginLines    []LoginLineView
 }
 
 func (g AccountGroupView) HasHead() bool { return len(g.Accounts) > 0 || g.Switching != nil }

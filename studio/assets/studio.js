@@ -1955,6 +1955,11 @@ document.addEventListener("DOMContentLoaded", () => {
       refreshAccountQuota(refreshBtn);
       return;
     }
+    const checkBtn = event.target.closest("button[data-account-check]");
+    if (checkBtn) {
+      checkAccountSignIn(checkBtn);
+      return;
+    }
     const accountButton = event.target.closest("button[data-account-action]");
     if (accountButton) {
       const action = accountButton.dataset.accountAction;
@@ -4071,6 +4076,84 @@ async function refreshAccountQuota(button) {
       button.disabled = false;
       delete button.dataset.refreshing;
       button.removeAttribute("aria-busy");
+    }
+  }
+}
+
+function showLoginResult(key, text) {
+  const line = document.querySelector(`[data-login-line="${CSS.escape(key)}"]`);
+  const slot = line && line.querySelector("[data-login-result]");
+  if (slot) {
+    slot.textContent = text;
+    return true;
+  }
+  return false;
+}
+
+async function checkAccountSignIn(button) {
+  if (button.disabled) return;
+  const line = button.closest("[data-login-line]");
+  const key = line ? line.dataset.loginLine : "";
+  const ids = (button.dataset.accountCheck || "").split(",").filter(Boolean);
+  if (!ids.length) return;
+  const say = (text) => {
+    if (!showLoginResult(key, text)) showMessage(text);
+  };
+  if (document.body.dataset.mode === "remote") {
+    say("Only a person's local Studio session can check a sign-in.");
+    return;
+  }
+  const label = button.textContent;
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  button.textContent = "Checking…";
+  const notDone = [];
+  showLoginResult(key, "");
+  try {
+    const infoResponse = await fetch(api, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!infoResponse.ok) {
+      const errReply = await readReply(infoResponse);
+      say(formatResultText(errReply.result || errReply));
+      return;
+    }
+    const info = await infoResponse.json();
+    if (!info.form || info.changes === "off" || info.changes === "remote" || !info.person) {
+      say("Only a person's local Studio session can check a sign-in.");
+      return;
+    }
+    for (const [i, account] of ids.entries()) {
+      if (ids.length > 1) say(`Checking ${i + 1} of ${ids.length}…`);
+      let result;
+      try {
+        const reply = await post("accounts/check", { account }, info.form);
+        result = reply.result || (reply.outcome ? reply : null);
+      } catch {
+        result = null;
+      }
+      if (!result || !finished.has(result.outcome)) {
+        notDone.push(formatResultText(result || { outcome: "error", text: "Looptender did not answer." }));
+      }
+    }
+    await refreshBoard();
+    const served = [key, ...ids.map((id) => `check-${id}`)].some((k) => {
+      const slot = k && document.querySelector(`[data-login-line="${CSS.escape(k)}"] [data-login-result]`);
+      return Boolean(slot && slot.textContent.trim());
+    });
+    if (notDone.length && !served) {
+      say(notDone.join(" "));
+    } else if (ids.length > 1) {
+      say(`Checked ${ids.length} entries.`);
+    }
+  } catch {
+    say("Looptender did not answer.");
+  } finally {
+    if (button.isConnected) {
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+      button.textContent = label;
     }
   }
 }

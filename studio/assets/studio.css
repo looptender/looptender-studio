@@ -4167,6 +4167,46 @@ h3.with-note {
   margin: 0;
 }
 
+.account-login-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.account-login-line.is-warn .login-line-text {
+  color: var(--fg);
+}
+
+.login-check {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.login-check-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.login-result:empty {
+  display: none;
+}
+
+.login-result {
+  flex-basis: 100%;
+}
+
+.account-login {
+  display: block;
+  flex-basis: 100%;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
 .account-group-fixed {
   font: 500 12px/1 var(--mono);
   color: var(--fg);

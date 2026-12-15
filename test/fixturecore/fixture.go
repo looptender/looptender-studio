@@ -103,6 +103,10 @@ type Core struct {
 	awayDigests         []AwayDigest
 	awayForms           map[string]pendingAway
 	clockShift          atomic.Int64
+	logins              map[string]fixtureLogin
+	loginAnswers        map[string]string
+	loginFails          map[string]string
+	loginAttempts       map[string]fixtureAttempt
 	awayEndClear        bool
 	awayNoSummary       bool
 	awayQuietOnly       bool
@@ -146,6 +150,9 @@ func (c *Core) ResetAt(at time.Time) {
 func (c *Core) Reset() {
 	c.clockShift.Store(0)
 	c.seed()
+	c.mu.Lock()
+	c.seedLogins()
+	c.mu.Unlock()
 }
 
 func (c *Core) seed() {
@@ -377,6 +384,7 @@ func (c *Core) seed() {
 }
 
 func (c *Core) snapshotLocked() studio.Snapshot {
+	c.attachLogins()
 	hostCopy := c.host
 	hostCopy.Notices = slices.Clone(c.host.Notices)
 	needs := slices.Clone(c.needs)
