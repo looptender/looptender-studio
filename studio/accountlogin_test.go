@@ -146,7 +146,19 @@ func TestAFailedOrInconclusiveCheckIsShownFromTheCoreForTenMinutes(t *testing.T)
 	c, d := claude("c1", "Claude 3"), claude("d1", "Claude 4")
 	c.SignInCheck = &SignInCheck{Outcome: "failed", Text: "the provider reports no login for this entry. Nothing was recorded.", At: testNow.Add(-time.Minute)}
 	lines = loginLines(c, d)
-	if len(lines) != 1 || lines[0].Result != "Claude 3: the provider reports no login for this entry. Nothing was recorded." {
+	if len(lines) != 2 || lines[0].Key != "check-c1" || lines[0].Text != "Claude 3: sign-in checked 1m ago." || lines[0].Result != "the provider reports no login for this entry. Nothing was recorded." || lines[0].Check != "c1" || lines[1].Key != "all-claude-code" || lines[1].Result != "" {
 		t.Fatalf("Check all did not say what it found: %+v", lines)
+	}
+	ok := checkedAgo(claude("d1", "Claude 4"), time.Minute, "checked")
+	if lines := loginLines(c, ok); len(lines) != 1 || lines[0].Key != "check-c1" {
+		t.Fatalf("with fewer than two entries unchecked, the failure lost its line: %+v", lines)
+	}
+	c.Login = &AccountLogin{State: "checked", CheckedAt: testNow.Add(-3 * time.Hour)}
+	if lines := loginLines(c, ok); len(lines) != 1 || lines[0].Key != "check-c1" {
+		t.Fatalf("a checked entry's later failure lost its line: %+v", lines)
+	}
+	c.SignInCheck.At = testNow.Add(-10 * time.Minute)
+	if lines := loginLines(c, ok); len(lines) != 0 {
+		t.Fatalf("an old failure is still shown: %+v", lines)
 	}
 }

@@ -87,7 +87,8 @@ func buildLoginLines(g *AccountGroupView, byID map[string]Account, now time.Time
 	if g.Provider != "claude-code" {
 		return
 	}
-	var unchecked, problems []string
+	var unchecked []string
+	var others []LoginLineView
 	for _, v := range g.Accounts {
 		a, ok := byID[v.ID]
 		if !ok || v.ID == "" {
@@ -96,11 +97,18 @@ func buildLoginLines(g *AccountGroupView, byID map[string]Account, now time.Time
 		problem := recentProblem(a, now)
 		if a.Login == nil {
 			unchecked = append(unchecked, a.ID)
-			if problem != nil {
-				problems = append(problems, a.Label+": "+problem.Text)
-			}
 		}
 		if a.Use != "in_use" && !a.DefaultLogin {
+			if problem != nil {
+				others = append(others, LoginLineView{
+					Key:    "check-" + a.ID,
+					Text:   a.Label + ": sign-in checked " + checkedWhen(now, problem.At) + ".",
+					Check:  a.ID,
+					Label:  "Check sign-in",
+					Tone:   "warn",
+					Result: problem.Text,
+				})
+			}
 			continue
 		}
 		base := "Not confirmed which login " + a.Label + " uses."
@@ -125,14 +133,14 @@ func buildLoginLines(g *AccountGroupView, byID map[string]Account, now time.Time
 		}
 		g.LoginLines = append(g.LoginLines, line)
 	}
+	g.LoginLines = append(g.LoginLines, others...)
 	if len(unchecked) >= 2 {
 		g.LoginLines = append(g.LoginLines, LoginLineView{
-			Key:    "all-" + g.Provider,
-			Text:   strconv.Itoa(len(unchecked)) + " entries not checked: they may share one login and one allowance.",
-			Check:  strings.Join(unchecked, ","),
-			Label:  "Check all",
-			Tone:   "warn",
-			Result: strings.Join(problems, " "),
+			Key:   "all-" + g.Provider,
+			Text:  strconv.Itoa(len(unchecked)) + " entries not checked: they may share one login and one allowance.",
+			Check: strings.Join(unchecked, ","),
+			Label: "Check all",
+			Tone:  "warn",
 		})
 	}
 }

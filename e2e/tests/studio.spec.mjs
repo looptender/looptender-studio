@@ -4957,6 +4957,30 @@ for (const [kind, found] of [
   });
 }
 
+test("Check all with one success and one failure keeps a line naming the failure, also after a reload", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  await request.post("/fixture/login-fail?value=acct-7");
+  await page.reload();
+  await page.locator('[data-login-line="all-claude-code"]').getByRole("button", { name: "Check all" }).click();
+  const failed = page.locator('[data-login-line="check-acct-7"]');
+  const said = "the provider reports no login for this entry. Nothing was recorded.";
+  await expect(failed.locator(".login-line-text")).toHaveText("claude-d: sign-in checked just now.");
+  await expect(failed.locator("[data-login-result]")).toHaveText(said);
+  await expect(failed.getByRole("button", { name: "Check sign-in" })).toBeVisible();
+  await expect(page.locator('[data-login-line="all-claude-code"]')).toHaveCount(0);
+  await expect(page.locator('#board tr[data-account="claude-c"] [data-account-login]')).toContainText("no other entry has this login");
+  await expect(page.locator('#board tr[data-account="claude-d"] [data-account-login]')).toHaveCount(0);
+
+  await request.post("/fixture/login-age?value=acct-2&hours=2");
+  await expect(page.locator('#board tr[data-account="claude-b"] [data-account-login]')).toContainText("checked 2h ago");
+  await expect(failed.locator("[data-login-result]")).toHaveText(said);
+  await page.reload();
+  await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+  await expect(failed.locator(".login-line-text")).toHaveText("claude-d: sign-in checked just now.");
+  await expect(failed.locator("[data-login-result]")).toHaveText(said);
+  await noViolations(page);
+});
+
 test("a sign-in check from a session that cannot make changes runs nothing", async ({ page, request }) => {
   await open(page, request, "accounts");
   await request.post("/fixture/login-age?value=acct-1&hours=72");

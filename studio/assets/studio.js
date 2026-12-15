@@ -4138,8 +4138,11 @@ async function checkAccountSignIn(button) {
       }
     }
     await refreshBoard();
-    const shown = key && document.querySelector(`[data-login-line="${CSS.escape(key)}"] [data-login-result]`);
-    if (notDone.length && !(shown && shown.textContent.trim())) {
+    const served = [key, ...ids.map((id) => `check-${id}`)].some((k) => {
+      const slot = k && document.querySelector(`[data-login-line="${CSS.escape(k)}"] [data-login-result]`);
+      return Boolean(slot && slot.textContent.trim());
+    });
+    if (notDone.length && !served) {
       say(notDone.join(" "));
     } else if (ids.length > 1) {
       say(`Checked ${ids.length} entries.`);
