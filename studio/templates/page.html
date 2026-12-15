@@ -207,9 +207,10 @@
 <div id="work-coord-hold" class="work-coord-hold" role="status" hidden><p id="work-coord-hold-text"></p><p id="work-coord-hold-advice" class="work-coord-advice"></p></div>
 <div class="work-new-field">
 <label for="work-coord-project-pick">Project</label>
-<select id="work-coord-project-pick" aria-describedby="work-coord-project-hint work-coord-project-error"></select>
+<select id="work-coord-project-pick" aria-describedby="work-coord-project-hint work-coord-clone-hint work-coord-project-error"></select>
 <input id="work-coord-project" name="project" type="text" placeholder="/full/path/to/the/project" autocomplete="off" spellcheck="false" aria-label="Project folder" aria-describedby="work-coord-project-hint work-coord-project-error" hidden>
 <p class="work-new-hint" id="work-coord-project-hint"></p>
+<p class="work-new-hint" id="work-coord-clone-hint">Not on this device? Clone it with <code>gh repo clone OWNER/NAME</code>, then choose it with Another folder…</p>
 <p class="work-new-field-error" id="work-coord-project-error" data-field-error="project" aria-live="polite"></p>
 </div>
 <div class="work-new-field" id="work-coord-slice-wrap" hidden>

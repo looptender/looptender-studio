@@ -45,6 +45,8 @@ for (const scheme of ["light", "dark"]) {
     await openDialog(page);
     await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
     await expect(page.locator("#work-coord-project-hint")).toHaveText("/workspace/example-site · no coordinator yet");
+    await expect(page.locator("#work-coord-clone-hint")).toBeVisible();
+    await expect(page.locator("#work-coord-clone-hint")).toHaveText("Not on this device? Clone it with gh repo clone OWNER/NAME, then choose it with Another folder…");
     await expect(page.locator("#work-coord-slice-wrap")).toBeHidden();
     await expect(page.locator("#work-coord-route")).toHaveValue("claude-opus-high");
     await expect(page.locator("#work-coord-launches")).toHaveText("2 of 6 coordinator launches in the last 24 hours on this device.");
