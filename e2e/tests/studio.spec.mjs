@@ -4981,6 +4981,31 @@ test("Check all with one success and one failure keeps a line naming the failure
   await noViolations(page);
 });
 
+test("Check all names a check that got no answer even when another entry's failure is served", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  await request.post("/fixture/login-fail?value=acct-7");
+  await page.reload();
+  await page.route("**/accounts/check", (route) =>
+    route.request().postData().includes("acct-6") ? route.abort() : route.continue(),
+  );
+  await page.locator('[data-login-line="all-claude-code"]').getByRole("button", { name: "Check all" }).click();
+  await expect(page.locator('[data-login-line="check-acct-7"] [data-login-result]')).toHaveText("the provider reports no login for this entry. Nothing was recorded.");
+  await expect(page.locator("#toast")).toHaveText("Checked 1 of 2 entries. claude-c: Looptender did not answer.");
+});
+
+test("a single sign-in check that gets no answer says so in its own line", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  await request.post("/fixture/default-login-mark?value=acct-1");
+  await request.post("/fixture/login-age?value=acct-1&hours=-1");
+  await page.reload();
+  await page.route("**/accounts/check", (route) => route.abort());
+  const line = page.locator('[data-login-line="entry-acct-1"]');
+  await line.getByRole("button", { name: "Check sign-in" }).click();
+  await expect(line.locator("[data-login-result]")).toHaveText("Looptender did not answer.");
+  await expect(line.locator(".login-line-text")).toHaveText("Not confirmed which account the default login is. It was never checked.");
+  await expect(line.getByRole("button", { name: "Check sign-in" })).toBeEnabled();
+});
+
 test("a sign-in check from a session that cannot make changes runs nothing", async ({ page, request }) => {
   await open(page, request, "accounts");
   await request.post("/fixture/login-age?value=acct-1&hours=72");

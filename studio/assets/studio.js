@@ -4134,17 +4134,34 @@ async function checkAccountSignIn(button) {
         result = null;
       }
       if (!result || !finished.has(result.outcome)) {
-        notDone.push(formatResultText(result || { outcome: "error", text: "Looptender did not answer." }));
+        notDone.push({
+          account,
+          text: formatResultText(result || { outcome: "error", text: "Looptender did not answer." }),
+        });
       }
     }
     await refreshBoard();
-    const served = [key, ...ids.map((id) => `check-${id}`)].some((k) => {
-      const slot = k && document.querySelector(`[data-login-line="${CSS.escape(k)}"] [data-login-result]`);
-      return Boolean(slot && slot.textContent.trim());
-    });
-    if (notDone.length && !served) {
-      say(notDone.join(" "));
-    } else if (ids.length > 1) {
+    const served = (account) =>
+      [`check-${account}`, `entry-${account}`].some((k) => {
+        const slot = document.querySelector(`[data-login-line="${CSS.escape(k)}"] [data-login-result]`);
+        return Boolean(slot && slot.textContent.trim());
+      });
+    const unserved = notDone.filter((n) => !served(n.account));
+    const labelOf = (account) => {
+      const row = document.querySelector(`tr[data-account-id="${CSS.escape(account)}"]`);
+      return (row && row.dataset.account) || account;
+    };
+    if (unserved.length) {
+      const named = unserved.map((n) => {
+        const label = labelOf(n.account);
+        return n.text.startsWith(`${label}:`) ? n.text : `${label}: ${n.text}`;
+      });
+      if (ids.length === 1) {
+        say(unserved[0].text);
+      } else {
+        showMessage(`Checked ${ids.length - unserved.length} of ${ids.length} entries. ${named.join(" ")}`);
+      }
+    } else if (!notDone.length && ids.length > 1) {
       say(`Checked ${ids.length} entries.`);
     }
   } catch {
