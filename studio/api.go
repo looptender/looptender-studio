@@ -345,6 +345,15 @@ type Account struct {
 	DefaultLoginHeldUnsaved bool            `json:"defaultLoginHeldUnsaved,omitempty"`
 	Updates                 *AccountUpdates `json:"updates,omitempty"`
 	Stale                   bool            `json:"stale,omitempty"`
+	Login                   *AccountLogin   `json:"login,omitempty"`
+}
+
+type AccountLogin struct {
+	State       string     `json:"state"`
+	Text        string     `json:"text"`
+	SameAs      []string   `json:"sameAs,omitempty"`
+	CheckedAt   time.Time  `json:"checkedAt"`
+	ChangedFrom *time.Time `json:"changedFrom,omitempty"`
 }
 
 type AccountUpdates struct {

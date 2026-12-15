@@ -4868,3 +4868,83 @@ test("every line under an account name starts at the name's left edge, including
     await shootPart(page.locator("table.accounts").first(), testInfo, `accounts-ask-lines-${colorScheme}`);
   }
 });
+
+for (const scheme of ["light", "dark"]) {
+  test(`the default login line checks the sign-in on one click and shows the result in place in ${scheme} @layout`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request, "accounts");
+    await request.post("/fixture/default-login-mark?value=acct-1");
+    await request.post("/fixture/login-age?value=acct-1&hours=-1");
+    await page.reload();
+    const line = page.locator('[data-login-line="entry-acct-1"]');
+    await expect(line.locator(".login-line-text")).toHaveText("Not confirmed which account the default login is. It was never checked.");
+    await expect(line.locator(".login-check-hint")).toHaveText("reads the sign-in, changes nothing");
+    await expect(line.locator(".login-check-hint")).toBeVisible();
+    const button = line.getByRole("button", { name: "Check sign-in" });
+    await expect(button).toBeVisible();
+    const box = await line.boundingBox();
+    const viewport = page.viewportSize();
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    await noViolations(page);
+    await shootPart(page.locator('[data-account-group="claude-code"] .account-group-head'), testInfo, `default-login-check-before-${scheme}`);
+
+    await button.click();
+    await expect(page.locator("#review")).toBeHidden();
+    await expect(line.locator(".login-line-text")).toHaveText("Checked claude-a just now: no other entry has this login.");
+    await expect(line.getByRole("button")).toHaveCount(0);
+    await expect(page.locator('#board tr[data-account="claude-a"] [data-account-login]')).toContainText("no other entry has this login");
+    await noViolations(page);
+    await shootPart(page.locator('[data-account-group="claude-code"] .account-group-head'), testInfo, `default-login-check-after-${scheme}`);
+  });
+}
+
+test("Check all checks each unchecked entry once and marks the entries that share a login", async ({ page, request }, testInfo) => {
+  await open(page, request, "accounts");
+  await request.post("/fixture/login-share?value=acct-6,acct-7");
+  await page.reload();
+  const line = page.locator('[data-login-line="all-claude-code"]');
+  await expect(line.locator(".login-line-text")).toHaveText("2 entries not checked: they may share one login and one allowance.");
+  await expect(page.locator('#board tr[data-account="claude-c"] [data-account-login]')).toHaveCount(0);
+  await expect(page.locator('#board tr[data-account="claude-c"] [data-usage-shared]')).toHaveCount(0);
+  await line.getByRole("button", { name: "Check all" }).click();
+  await expect(page.locator("#review")).toBeHidden();
+  await expect(page.locator("#toast")).toHaveText("Checked 2 entries.");
+  await expect(line).toHaveCount(0);
+  const c = page.locator('#board tr[data-account="claude-c"]');
+  const d = page.locator('#board tr[data-account="claude-d"]');
+  await expect(c.locator("[data-account-login]")).toContainText("Same login as claude-d");
+  await expect(c.locator("[data-usage-shared]")).toHaveText("usage shared with claude-d");
+  await expect(d.locator("[data-account-login]")).toContainText("Same login as claude-c");
+  await expect(d.locator("[data-usage-shared]")).toHaveText("usage shared with claude-c");
+  const name = await c.locator(".account-label").boundingBox();
+  const login = await c.locator("[data-account-login]").boundingBox();
+  expect(Math.abs(login.x - name.x)).toBeLessThanOrEqual(1);
+  await noViolations(page);
+  await shoot(page, testInfo, "accounts-check-all-same-login");
+});
+
+test("a sign-in check that finds no login says so in place and records nothing", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  await request.post("/fixture/default-login-mark?value=acct-1");
+  await request.post("/fixture/login-age?value=acct-1&hours=-1");
+  await request.post("/fixture/login-fail?value=acct-1");
+  await page.reload();
+  const line = page.locator('[data-login-line="entry-acct-1"]');
+  await line.getByRole("button", { name: "Check sign-in" }).click();
+  await expect(line.locator("[data-login-result]")).toContainText("claude-a: The provider reports no login for this entry. Nothing was recorded.");
+  await expect(line.locator(".login-line-text")).toHaveText("Not confirmed which account the default login is. It was never checked.");
+  await expect(line.getByRole("button", { name: "Check sign-in" })).toBeEnabled();
+  await expect(page.locator('#board tr[data-account="claude-a"] [data-account-login]')).toHaveCount(0);
+});
+
+test("a sign-in check from a session that cannot make changes runs nothing", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  await request.post("/fixture/login-age?value=acct-1&hours=72");
+  await request.post("/fixture/changes?value=remote");
+  await page.reload();
+  const line = page.locator('[data-login-line="entry-acct-1"]');
+  await expect(line.locator(".login-line-text")).toHaveText("Not confirmed which login claude-a uses. It was last checked 3d ago.");
+  await line.getByRole("button", { name: "Check sign-in" }).click();
+  await expect(line.locator("[data-login-result]")).toHaveText("Only a person's local Studio session can check a sign-in.");
+  await expect(line.locator(".login-line-text")).toContainText("last checked 3d ago");
+});

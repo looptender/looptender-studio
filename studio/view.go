@@ -115,6 +115,9 @@ type AccountView struct {
 	NeedsReauth    bool
 	DefaultLogin   bool
 	DefaultHeld    string
+	Login          string
+	LoginState     string
+	Shared         string
 	Windows        []Cell
 	Resets         Cell
 	Burn           Cell
@@ -522,6 +525,15 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	}
 	b.RouteOrder = buildRouteOrder(snap, b.Accounts, notes)
 	b.AccountGroups = buildAccountGroups(snap.Accounts, b.Accounts, notes)
+	byID := map[string]Account{}
+	for _, a := range snap.Accounts.Items {
+		if a.ID != "" {
+			byID[a.ID] = a
+		}
+	}
+	for i := range b.AccountGroups {
+		buildLoginLines(&b.AccountGroups[i], byID, now)
+	}
 	workByLoop := map[string][]WorkLane{}
 	if snap.Work != nil {
 		for _, item := range snap.Work.Items {
@@ -980,6 +992,9 @@ func buildAccount(a Account, now time.Time, notes *noteSet) AccountView {
 		if a.DefaultLoginHeldUnsaved {
 			v.DefaultHeld += " Not saved yet: a router restart would forget it."
 		}
+	}
+	if a.Login != nil {
+		v.Login, v.LoginState, v.Shared = loginRowText(a.Login, now), a.Login.State, loginShared(a.Login)
 	}
 	v.NeedsReauth = a.ID != "" && a.CanReauth && (a.FailedRefreshAt != nil || a.FailedRefreshText != "" || a.Freshness == "stale" || a.Freshness == "expired" || (a.Updates != nil && a.Updates.Action == "reauth"))
 	v.NeedsReview = a.ID != "" && a.Updates != nil && a.Updates.Action == "review_selection"
