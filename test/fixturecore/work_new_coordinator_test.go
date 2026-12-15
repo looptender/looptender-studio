@@ -125,6 +125,17 @@ func TestWorkNewCoordinatorOptionsPrepareConfirm(t *testing.T) {
 	c.SetCoordinatorHold("")
 	forget()
 	ready := prepare(`{"project":"/workspace/example-app"}`)
+	c.SetCoordinatorHold("busy")
+	busyText := "Another coordinator launch is running on this device. Nothing was started."
+	if rep := prepare(`{"project":"/workspace/example-app"}`); rep.Result == nil || rep.Result.Text != busyText {
+		t.Errorf("busy prepare: %+v", rep.Result)
+	}
+	if _, res := post("/work/new/coordinator/confirm", `{"action":"launch_coordinator"}`, ready.Preview.Form); res.Result == nil || res.Result.Outcome != "refused" || res.Result.Text != busyText {
+		t.Errorf("busy confirm: %+v", res.Result)
+	}
+	c.SetCoordinatorHold("")
+	forget()
+	ready = prepare(`{"project":"/workspace/example-app"}`)
 	c.SetCoordinatorHold("lock")
 	if opts := options(); opts.Hold != "" {
 		t.Errorf("lock shows in options: %q", opts.Hold)

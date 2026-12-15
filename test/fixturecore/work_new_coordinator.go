@@ -140,10 +140,7 @@ func workNewCoordinatorRefused(field, text string) (json.RawMessage, error) {
 func (c *Core) coordinatorAdmission(confirm bool) string {
 	switch c.coordinatorHold {
 	case "busy":
-		if confirm {
-			return "Another coordinator launch is running on this device."
-		}
-		return "another coordinator launch is running on this device"
+		return "Another coordinator launch is running on this device."
 	case "lock":
 		if confirm {
 			return "The coordinator launch lock cannot be taken: open /home/example/.local/state/looptender/coordinator-launches/launch.lock: permission denied."
