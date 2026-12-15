@@ -113,52 +113,65 @@
 {{end}}
 {{if and (eq .View "work") .Work .Work.Supported}}
 <dialog id="work-new-dialog" class="work-new-dialog" aria-labelledby="work-new-title">
-<form id="work-new-form" class="work-new-form">
+<form id="work-new-form" class="work-new-form" novalidate>
 <div class="work-new-head">
 <h2 id="work-new-title">New lane</h2>
 <button type="button" class="icon-btn" id="work-new-close" aria-label="Close New lane">{{template "icon" "close"}}</button>
 </div>
-<p class="work-new-lead">Start one bounded headless lane on this device. Nothing runs until you review and confirm.</p>
+<p class="work-new-lead" id="work-new-lead">A lane is one bounded task that <strong id="work-new-lead-parent">a coordinator</strong> hands to a helper conversation. It does not start a coordinator.</p>
+<div class="work-new-field">
+<label for="work-new-brief">Task</label>
+<textarea id="work-new-brief" name="brief" rows="4" required aria-describedby="work-new-brief-error" placeholder="What should the lane do, which files, and which checks to run"></textarea>
+<p class="work-new-field-error" id="work-new-brief-error" data-field-error="brief" aria-live="polite"></p>
+</div>
 <div class="work-new-field">
 <label for="work-new-parent">Coordinator</label>
-<select id="work-new-parent" name="parent" required></select>
+<select id="work-new-parent" name="parent" required aria-describedby="work-new-parent-error"></select>
+<p class="work-new-field-error" id="work-new-parent-error" data-field-error="parent" aria-live="polite"></p>
 </div>
 <div class="work-new-field">
-<label for="work-new-repo">Tracked repository</label>
-<input id="work-new-repo" name="repo" type="text" required placeholder="/path/to/repository" autocomplete="off">
+<label for="work-new-repo-pick">Repository</label>
+<select id="work-new-repo-pick" name="repoPick" aria-describedby="work-new-repo-hint work-new-repo-error"></select>
+<input id="work-new-repo" name="repo" type="text" placeholder="/path/to/repository" autocomplete="off" spellcheck="false" aria-label="Repository path" aria-describedby="work-new-repo-hint work-new-repo-error" hidden>
+<p class="work-new-hint mono" id="work-new-repo-hint"></p>
+<p class="work-new-field-error" id="work-new-repo-error" data-field-error="repo" aria-live="polite"></p>
 </div>
 <div class="work-new-row">
+<div class="work-new-field">
+<label for="work-new-base-pick">Start from</label>
+<select id="work-new-base-pick" name="basePick" aria-describedby="work-new-base-error"></select>
+<input id="work-new-base" name="base" type="text" placeholder="origin/main" autocomplete="off" spellcheck="false" aria-label="Branch to start from" aria-describedby="work-new-base-error" hidden>
+<p class="work-new-field-error" id="work-new-base-error" data-field-error="base" aria-live="polite"></p>
+</div>
 <div class="work-new-field">
 <label for="work-new-branch">New branch</label>
-<input id="work-new-branch" name="branch" type="text" required placeholder="cb/lane-task" autocomplete="off">
-</div>
-<div class="work-new-field">
-<label for="work-new-base">Base ref</label>
-<input id="work-new-base" name="base" type="text" value="origin/main" placeholder="origin/main" autocomplete="off">
+<input id="work-new-branch" name="branch" type="text" autocomplete="off" spellcheck="false" placeholder="lane/task" aria-describedby="work-new-branch-error">
+<p class="work-new-field-error" id="work-new-branch-error" data-field-error="branch" aria-live="polite"></p>
 </div>
 </div>
+<details class="work-new-more" id="work-new-more">
+<summary>More options</summary>
 <div class="work-new-row">
 <div class="work-new-field">
-<label for="work-new-route-mode">Route</label>
-<select id="work-new-route-mode" name="routeMode">
-<option value="">Standard route order (default)</option>
-<option value="primary">Coordinator primary route</option>
-<option value="custom">Named route…</option>
-</select>
+<label for="work-new-id">Lane ID</label>
+<input id="work-new-id" name="id" type="text" placeholder="From the branch" autocomplete="off" spellcheck="false" aria-describedby="work-new-id-error">
+<p class="work-new-field-error" id="work-new-id-error" data-field-error="id" aria-live="polite"></p>
 </div>
 <div class="work-new-field">
-<label for="work-new-id">Lane ID <span class="work-new-opt">(optional)</span></label>
-<input id="work-new-id" name="id" type="text" placeholder="Derived from branch" pattern="[a-z0-9][a-z0-9-]{0,39}" autocomplete="off">
+<label for="work-new-route-mode">Route</label>
+<select id="work-new-route-mode" name="routeMode" aria-describedby="work-new-route-error">
+<option value="">Standard route order</option>
+<option value="primary">Coordinator's own route</option>
+<option value="custom">Named route…</option>
+</select>
+<p class="work-new-field-error" id="work-new-route-error" data-field-error="route" aria-live="polite"></p>
 </div>
 </div>
 <div class="work-new-field" id="work-new-route-custom-wrap" hidden>
 <label for="work-new-route-custom">Route name</label>
-<input id="work-new-route-custom" name="routeCustom" type="text" placeholder="e.g. claude-opus-high" autocomplete="off">
+<input id="work-new-route-custom" name="routeCustom" type="text" placeholder="e.g. claude-opus-high" autocomplete="off" spellcheck="false">
 </div>
-<div class="work-new-field">
-<label for="work-new-brief">Task brief</label>
-<textarea id="work-new-brief" name="brief" rows="4" required placeholder="Describe the bounded task, target files, and checks to run…"></textarea>
-</div>
+</details>
 <p id="work-new-error" class="review-result" role="alert"></p>
 <div class="dialog-actions">
 <button type="button" class="btn" id="work-new-cancel">Cancel</button>
@@ -183,6 +196,19 @@
 <button type="button" class="btn primary" id="work-new-confirm">Confirm on this device</button>
 </div>
 </div>
+</dialog>
+<dialog id="work-coord-dialog" class="work-new-dialog work-coord-dialog" aria-labelledby="work-coord-title">
+<div class="work-new-head">
+<h2 id="work-coord-title" tabindex="-1">New coordinator</h2>
+<button type="button" class="icon-btn" data-work-coord-close aria-label="Close New coordinator">{{template "icon" "close"}}</button>
+</div>
+<p class="work-new-lead">A coordinator is a supervised conversation that plans the work for one project and hands tasks to lanes. Studio cannot start one yet. Start one in either of these ways:</p>
+<ol class="work-coord-ways">
+<li><strong>From a BB thread.</strong> Open the thread that will coordinate, choose <em>Add to Looptender</em> and pick <em>A coordinator</em>; the form proposes the name <span class="mono">Project · Coordinator (Provider)</span>. <em>Preview setup</em>, then <em>Create setup</em>, which leaves it switched off. When its checks pass, choose <em>Start background supervision</em>.</li>
+<li><strong>From a terminal.</strong> In the project's folder, run <code>looptender init</code>, answer its questions and type the loop's name to create it. It is created switched off until you start it.</li>
+</ol>
+<p class="work-new-hint">Once it is running it appears here on Work. New lane can hand it tasks only after a person turns lanes on for it with <code>looptender lanes enable</code>.</p>
+<div class="dialog-actions"><button type="button" class="btn primary" data-work-coord-close>Done</button></div>
 </dialog>
 <dialog id="work-checkpoint-dialog" class="work-checkpoint-dialog" aria-labelledby="wc-dialog-title">
 <form id="wc-form" class="work-new-form">

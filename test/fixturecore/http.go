@@ -67,6 +67,8 @@ func (c *Core) API() http.Handler {
 			respond(w)(c.Approvals(r.Context(), r.URL.Query().Get("identifiers") == "1"))
 		case "away":
 			respond(w)(c.Away(r.Context(), r.URL.Query().Get("identifiers") == "1"))
+		case "work/new/options":
+			respond(w)(c.WorkNewOptions(r.Context(), r.URL.Query().Get("parent")))
 		default:
 			if parts := strings.Split(path, "/"); len(parts) >= 4 && parts[0] == "work" && parts[2] == "lanes" {
 				switch {

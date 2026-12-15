@@ -53,6 +53,61 @@ func workNewRefused(text string, retry bool) (json.RawMessage, error) {
 	})
 }
 
+func workNewRefusedAt(field, text string) (json.RawMessage, error) {
+	return workNewReply(studio.WorkNewReply{
+		Result: &studio.WorkNewResult{Outcome: "refused", Text: text, Field: field},
+	})
+}
+
+func fixtureRepositories(loop studio.Loop) []studio.WorkNewRepository {
+	name := loop.InternalName
+	if name == "" {
+		name = loop.Key
+	}
+	main := studio.WorkNewRepository{
+		Path:        "/workspace/" + name,
+		Name:        name,
+		DefaultBase: "origin/main",
+		Current:     "main",
+		Bases:       []string{"origin/main", "origin/release-2030", "main", "lane/docs-page"},
+	}
+	repos := []studio.WorkNewRepository{main}
+	if loop.Key == "k-api" {
+		repos = append(repos, studio.WorkNewRepository{
+			Path:        "/workspace/example-api-site",
+			Name:        "example-api-site",
+			DefaultBase: "origin/trunk",
+			Bases:       []string{"origin/trunk", "trunk"},
+		})
+	}
+	return repos
+}
+
+func (c *Core) WorkNewOptions(_ context.Context, parent string) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.person || c.changes == "off" || c.changes == "remote" {
+		return nil, &Refusal{Status: http.StatusForbidden, Text: workNewRefusal}
+	}
+	idx := c.loopIndex(parent)
+	if idx < 0 {
+		return nil, &Refusal{Status: http.StatusNotFound, Text: "This coordinator is not registered on this device."}
+	}
+	loop := c.loops[idx]
+	running := 0
+	for _, existing := range c.lanes[loop.Key] {
+		if existing.lane.State == "running" || existing.lane.State == "unknown" {
+			running++
+		}
+	}
+	return json.Marshal(studio.WorkNewOptions{
+		SchemaVersion: studio.SchemaVersion,
+		Parent:        loop.Key,
+		Repositories:  fixtureRepositories(loop),
+		Lanes:         &studio.WorkNewLaneCaps{Enabled: true, Running: running, MaxActive: 3, Today: len(c.lanes[loop.Key]), MaxPerDay: 12},
+	})
+}
+
 func workNewReviewAgain(text string) (json.RawMessage, error) {
 	return workNewReply(studio.WorkNewReply{
 		Result: &studio.WorkNewResult{Outcome: "review_again", Text: text, Retry: true},
@@ -168,54 +223,63 @@ func (c *Core) PrepareWorkNew(_ context.Context, _ string, body json.RawMessage,
 	}
 	idx := c.loopIndex(req.Parent)
 	if idx < 0 {
-		return workNewRefused("The chosen parent loop is not registered. Nothing was started.", false)
+		return workNewRefusedAt("parent", "This coordinator is not registered on this device. Choose another. Nothing was started.")
 	}
 	loop := c.loops[idx]
 	switch {
 	case loop.Archived:
-		return workNewRefused("The parent loop is archived. Nothing was started.", false)
+		return workNewRefusedAt("parent", "The parent loop is archived. Nothing was started.")
 	case loop.State == "paused":
-		return workNewRefused("The parent loop is paused. Resume it first; nothing was started.", false)
+		return workNewRefusedAt("parent", "The parent loop is paused. Resume it first; nothing was started.")
 	case loop.State == "waiting_for_you":
-		return workNewRefused("The parent loop is waiting for a person. Resolve its hold first; nothing was started.", false)
+		return workNewRefusedAt("parent", "The parent loop is waiting for a person. Resolve its hold first; nothing was started.")
 	case loop.State == "waiting_on_limit":
-		return workNewRefused("The parent loop is waiting on a rate limit. Nothing was started.", false)
+		return workNewRefusedAt("parent", "The parent loop is waiting on a rate limit. Nothing was started.")
 	case loop.State == "off" || loop.State == "stopped":
-		return workNewRefused("The parent loop is disabled. Nothing was started.", false)
+		return workNewRefusedAt("parent", "The parent loop is disabled. Nothing was started.")
 	}
 	repo := strings.TrimSpace(req.Repo)
-	if !filepath.IsAbs(repo) {
-		return workNewRefused("The chosen repository must be one tracked by the parent loop. Cross-project launches are refused.", false)
+	var chosen *studio.WorkNewRepository
+	if filepath.IsAbs(repo) {
+		for _, known := range fixtureRepositories(loop) {
+			if known.Path == filepath.Clean(repo) {
+				chosen = &known
+				break
+			}
+		}
+	}
+	if chosen == nil {
+		return workNewRefusedAt("repo", "Choose one of this coordinator's own repositories. A lane cannot work in another project's repository. Nothing was started.")
 	}
 	base := strings.TrimSpace(req.Base)
 	if base == "" {
-		base = "origin/main"
+		base = chosen.DefaultBase
 	}
 	if !validWorkRef(base) {
-		return workNewRefused("The base ref is invalid. Nothing was started.", false)
+		return workNewRefusedAt("base", "Choose the branch to start from, such as origin/main. Nothing was started.")
 	}
 	branch := strings.TrimSpace(req.Branch)
 	if !validWorkRef(branch) {
-		return workNewRefused("A valid new branch name is required. Nothing was started.", false)
+		return workNewRefusedAt("branch", "Name the new branch with letters, digits, '-', '_', '.' and '/' only, such as lane/fix-docs-links. It is published in the lane's record. Nothing was started.")
 	}
 	id := strings.TrimSpace(req.ID)
 	if id == "" {
 		id = deriveLaneID(branch)
 	}
 	if !workNewLaneIDPattern.MatchString(id) {
-		return workNewRefused("Lane ID must be 1-40 lowercase letters, digits or dashes.", false)
+		return workNewRefusedAt("id", "A lane ID is 1 to 40 lowercase letters, digits or dashes, such as fix-docs-links.")
 	}
 	if len(req.Brief) > workNewMaxBrief || strings.TrimSpace(req.Brief) == "" {
-		return workNewRefused(fmt.Sprintf("A non-empty brief of at most %d bytes is required.", workNewMaxBrief), false)
+		return workNewRefusedAt("brief", fmt.Sprintf("Describe the task for the lane, in at most %d KiB.", workNewMaxBrief>>10))
 	}
 	for _, existing := range c.lanes[loop.Key] {
 		if existing.lane.ID == id {
-			return workNewRefused(fmt.Sprintf("Lane %q already exists on this loop. Choose another ID.", id), false)
+			return workNewRefusedAt("id", fmt.Sprintf("This coordinator already has a lane called %q. Choose another lane ID or branch name.", id))
 		}
 	}
 	routeID, routeSource, model, effort, stronger, strongerWarning, errText := fixtureResolveRoute(loop, req.Route)
 	if errText != "" {
-		return workNewRefused(errText, false)
+		return workNewRefusedAt("route", errText)
 	}
 	running := 0
 	for _, existing := range c.lanes[loop.Key] {

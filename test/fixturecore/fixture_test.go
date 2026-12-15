@@ -1283,3 +1283,70 @@ func TestRouteAddReviewNamesARouteWithNoModel(t *testing.T) {
 		t.Fatalf("order before = %+v", lines)
 	}
 }
+
+func TestWorkNewOptionsAndFieldRefusals(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+	srv := httptest.NewServer(c.API())
+	defer srv.Close()
+	get := func(path string) (*http.Response, []byte) {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp, raw
+	}
+	prepare := func(body string) studio.WorkNewReply {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/work/new/prepare", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Keepgoing-Form", "form-session-1")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		valid(t, "workNewReply")(raw, nil)
+		var rep studio.WorkNewReply
+		if err := json.Unmarshal(raw, &rep); err != nil {
+			t.Fatal(err)
+		}
+		return rep
+	}
+
+	resp, raw := get("/work/new/options?parent=k-api")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("options: %d %s", resp.StatusCode, raw)
+	}
+	valid(t, "workNewOptions")(raw, nil)
+	var opts studio.WorkNewOptions
+	if err := json.Unmarshal(raw, &opts); err != nil || len(opts.Repositories) != 2 || opts.Repositories[0].Path != "/workspace/example-api" {
+		t.Fatalf("options: %v %s", err, raw)
+	}
+	if resp, _ := get("/work/new/options?parent=k-missing"); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown parent = %d", resp.StatusCode)
+	}
+
+	rep := prepare(`{"kind":"lane","parent":"k-api","repo":"/workspace/example-api-site","branch":"lane/site","brief":"Fix the site."}`)
+	if rep.Preview == nil || rep.Preview.Base != "origin/trunk" {
+		t.Fatalf("default base from repository: %+v", rep)
+	}
+	for field, body := range map[string]string{
+		"repo":   `{"kind":"lane","parent":"k-api","repo":"/workspace/elsewhere","branch":"lane/x","brief":"x"}`,
+		"base":   `{"kind":"lane","parent":"k-api","repo":"/workspace/example-api","base":"bad..ref","branch":"lane/x","brief":"x"}`,
+		"branch": `{"kind":"lane","parent":"k-api","repo":"/workspace/example-api","branch":"has space","brief":"x"}`,
+		"brief":  `{"kind":"lane","parent":"k-api","repo":"/workspace/example-api","branch":"lane/x","brief":" "}`,
+		"parent": `{"kind":"lane","parent":"k-paused","repo":"/workspace/example-paused","branch":"lane/x","brief":"x"}`,
+	} {
+		rep := prepare(body)
+		if rep.Result == nil || rep.Result.Outcome != "refused" || rep.Result.Field != field {
+			t.Fatalf("%s: %+v", field, rep.Result)
+		}
+	}
+
+	c.SetPerson(false)
+	if resp, _ := get("/work/new/options?parent=k-api"); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-person options = %d", resp.StatusCode)
+	}
+}

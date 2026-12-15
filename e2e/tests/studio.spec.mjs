@@ -1221,6 +1221,7 @@ test("a remote session shows Remote, hides Ask and sends actions to the passkey 
   await open(page, request, "work");
   await expect(page.locator("[data-mode-chip]:visible")).toHaveText("Remote");
   await expect(page.locator("[data-work-new-open]")).toBeHidden();
+  await expect(page.locator("[data-work-coord-open]")).toBeHidden();
   await noViolations(page);
 
   await open(page, request, "?loop=k-site");
@@ -1867,22 +1868,41 @@ for (const scheme of ["light", "dark"]) {
 
     const dialog = page.locator("#work-new-dialog");
     await expect(dialog).toBeVisible();
+    await expect(page.locator("#work-new-brief")).toBeFocused();
+    await expect(page.locator("#work-new-more")).not.toHaveAttribute("open", "");
     await noViolations(page);
 
     await page.locator("#work-new-parent").selectOption("k-paused");
-    await page.locator("#work-new-repo").fill("/workspace/example-paused");
-    await page.locator("#work-new-branch").fill("cb/held-check");
     await page.locator("#work-new-brief").fill("Check held refusal.");
+    await expect(page.locator("#work-new-branch")).toHaveValue("lane/check-held-refusal");
     await page.locator("#work-new-prepare").click();
-    await expect(page.locator("#work-new-error")).toContainText("paused");
+    await expect(page.locator("#work-new-parent-error")).toContainText("paused");
+    await expect(page.locator("#work-new-parent")).toHaveAttribute("aria-invalid", "true");
     await expect(page.locator("#work-new-brief")).toHaveValue("Check held refusal.");
 
     await page.locator("#work-new-parent").selectOption("k-api");
-    await page.locator("#work-new-repo").fill("/workspace/example-api");
-    await page.locator("#work-new-branch").fill("cb/docs-polish");
-    await page.locator("#work-new-id").fill("docs-polish");
-    await page.locator("#work-new-route-mode").selectOption("");
+    await expect(page.locator("#work-new-lead")).toContainText("Example API · Coordinator (Claude Code) hands to a helper conversation");
+    await expect(page.locator("#work-new-parent option[value=k-api]")).toHaveText("Example API · Coordinator (Claude Code) · Supervising");
+    await expect(page.locator("#work-new-repo-pick")).toHaveValue("/workspace/example-api");
+    await expect(page.locator("#work-new-repo-hint")).toHaveText("/workspace/example-api · on main");
+    await expect(page.locator("#work-new-base-pick")).toHaveValue("origin/main");
+    await page.locator("#work-new-repo-pick").selectOption("/workspace/example-api-site");
+    await expect(page.locator("#work-new-base-pick")).toHaveValue("origin/trunk");
+    await page.locator("#work-new-repo-pick").selectOption("/workspace/example-api");
+
+    await page.locator("#work-new-branch").fill("has space");
     await page.locator("#work-new-brief").fill("Polish the API docs and run go test.");
+    await expect(page.locator("#work-new-branch")).toHaveValue("has space");
+    await page.locator("#work-new-prepare").click();
+    await expect(page.locator("#work-new-branch-error")).toContainText("such as lane/fix-docs-links");
+    await expect(page.locator("#work-new-branch")).toHaveAttribute("aria-invalid", "true");
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-work-new-field-error`);
+    await shootPart(page.locator("#work-new-dialog"), testInfo, `${scheme}-work-new-field-error`);
+
+    await page.locator("#work-new-branch").fill("cb/docs-polish");
+    await page.locator("#work-new-more summary").click();
+    await page.locator("#work-new-id").fill("docs-polish");
     await page.locator("#work-new-prepare").click();
 
     await expect(page.locator("#work-new-review")).toBeVisible();
@@ -1898,12 +1918,13 @@ for (const scheme of ["light", "dark"]) {
 
     await openBtn.click();
     await page.locator("#work-new-parent").selectOption("k-docs");
-    await page.locator("#work-new-repo").fill("/workspace/example-docs");
+    await expect(page.locator("#work-new-repo-pick")).toHaveValue("/workspace/example-docs");
+    await page.locator("#work-new-brief").fill("Audit docs architecture on a stronger model.");
     await page.locator("#work-new-branch").fill("cb/opus-review");
+    await page.locator("#work-new-more summary").click();
     await page.locator("#work-new-id").fill("opus-review");
     await page.locator("#work-new-route-mode").selectOption("custom");
     await page.locator("#work-new-route-custom").fill("claude-opus-high");
-    await page.locator("#work-new-brief").fill("Audit docs architecture on a stronger model.");
     await page.locator("#work-new-prepare").click();
 
     await expect(page.locator("#work-new-review")).toBeVisible();
@@ -1924,6 +1945,69 @@ for (const scheme of ["light", "dark"]) {
     await expect(page.locator("#toast")).toHaveText("Started lane opus-review under example-docs.");
     await expect(page.locator('tr.lane[data-lane="opus-review"]')).toBeVisible();
   });
+
+  test(`work new lane confirms after typing only a task brief in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request, "work?loop=k-api");
+    const detail = page.getByRole("dialog", { name: "Example API · Coordinator" });
+    if (await detail.isVisible()) await page.keyboard.press("Escape");
+    await page.locator("[data-work-new-open]").click();
+    const dialog = page.locator("#work-new-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(page.locator("#work-new-parent")).toHaveValue("k-api");
+    await expect(page.locator("#work-new-repo-pick")).toHaveValue("/workspace/example-api");
+    await page.locator("#work-new-brief").fill("Fix the broken links in the docs index.");
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-work-new-dialog`);
+    await shootPart(page.locator("#work-new-dialog"), testInfo, `${scheme}-work-new-dialog`);
+    await page.locator("#work-new-prepare").click();
+    await expect(page.locator("#work-new-review")).toBeVisible();
+    await expect(page.locator("#work-new-review-facts")).toContainText("lane/fix-the-broken-links-in ← origin/main");
+    await page.locator("#work-new-confirm").click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#toast")).toHaveText("Started lane lane-fix-the-broken-links-in under Example API · Coordinator.");
+    await expect(page.locator('tr.lane[data-lane="lane-fix-the-broken-links-in"]')).toBeVisible();
+  });
+
+  test(`work new lane sends a typed path when Another path is chosen in ${scheme}`, async ({ page, request }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request, "work?loop=k-api");
+    const detail = page.getByRole("dialog", { name: "Example API · Coordinator" });
+    if (await detail.isVisible()) await page.keyboard.press("Escape");
+    await page.locator("[data-work-new-open]").click();
+    await expect(page.locator("#work-new-dialog")).toBeVisible();
+    await page.locator("#work-new-repo-pick").selectOption({ label: "Another path…" });
+    const typed = page.locator("#work-new-repo");
+    await expect(typed).toBeVisible();
+    await typed.fill("/workspace/typed-repository");
+    await page.locator("#work-new-brief").fill("Fix the broken links in the docs index.");
+    const prepare = page.waitForRequest((req) => req.url().endsWith("/work/new/prepare") && req.method() === "POST");
+    await page.locator("#work-new-prepare").click();
+    const body = (await prepare).postDataJSON();
+    expect(body.repo).toBe("/workspace/typed-repository");
+  });
+
+  test(`work new coordinator explains how to start one in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request, "work");
+    const button = page.locator("[data-work-coord-open]");
+    await expect(button).toBeVisible();
+    await button.click();
+    const dialog = page.locator("#work-coord-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Add to Looptender");
+    await expect(dialog).toContainText("looptender init");
+    await expect(dialog).toContainText("Start background supervision");
+    await expect(dialog).toContainText("Create setup, which leaves it switched off");
+    await expect(dialog).toContainText("looptender lanes enable");
+    await expect(dialog).not.toContainText("from then on");
+    await expect(dialog).not.toContainText("four questions");
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-work-new-coordinator`);
+    await shootPart(dialog, testInfo, `${scheme}-work-new-coordinator`);
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(dialog).toBeHidden();
+  });
 }
 
 test("work new lane button is hidden in non-person local sessions", async ({ page, request }) => {
@@ -1932,6 +2016,7 @@ test("work new lane button is hidden in non-person local sessions", async ({ pag
   await page.goto(studio + "work");
   await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(page.locator("[data-work-new-open]")).toBeHidden();
+  await expect(page.locator("[data-work-coord-open]")).toBeHidden();
 });
 
 test("work lane streams transcript, expands tool and raw drawers, and avoids duplicate seqs", async ({ page, request }) => {
