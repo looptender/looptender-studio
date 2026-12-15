@@ -119,6 +119,8 @@ type Core struct {
 	coordinatorToday    int
 	coordinatorOutcome  string
 	coordinatorTelegram bool
+	coordinatorChanged  bool
+	coordinatorHomes    map[string]bool
 	subscribers         map[chan json.RawMessage]struct{}
 }
 
@@ -180,7 +182,8 @@ func (c *Core) seed() {
 	c.accountsRevision = 0
 	c.form = "form-session-1"
 	c.coordinatorForms = map[string]pendingCoordinatorForm{}
-	c.coordinatorHold, c.coordinatorToday, c.coordinatorOutcome, c.coordinatorTelegram = "", 2, "", false
+	c.coordinatorHomes = map[string]bool{}
+	c.coordinatorHold, c.coordinatorToday, c.coordinatorOutcome, c.coordinatorTelegram, c.coordinatorChanged = "", 2, "", false, false
 	c.revisions = map[string]int{}
 	c.moveRoutes = map[string]string{}
 	c.moveBlocked = map[string]string{}

@@ -233,7 +233,8 @@
 </fieldset>
 <div class="work-new-field" id="work-coord-goal-wrap">
 <label for="work-coord-goal">Goal <span class="work-new-opt">optional</span></label>
-<input id="work-coord-goal" name="goal" type="text" maxlength="300" placeholder="What done looks like, in one line" autocomplete="off">
+<input id="work-coord-goal" name="goal" type="text" maxlength="300" placeholder="What done looks like, in one line" autocomplete="off" aria-describedby="work-coord-goal-error">
+<p class="work-new-field-error" id="work-coord-goal-error" data-field-error="goal" aria-live="polite"></p>
 </div>
 <fieldset class="work-new-field work-coord-choices" aria-describedby="work-coord-toolchains-error">
 <legend>Lanes</legend>
@@ -280,6 +281,7 @@
 <div class="dialog-actions">
 <button type="button" class="btn" id="work-coord-back">Back</button>
 <button type="button" class="btn primary" id="work-coord-confirm">Start on this device</button>
+<button type="button" class="btn primary" id="work-coord-done" data-work-coord-close hidden>Close</button>
 </div>
 </div>
 <div id="work-coord-elsewhere" hidden>

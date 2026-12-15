@@ -78,6 +78,8 @@ func (c *Core) coordinatorHoldText() string {
 		return fmt.Sprintf("%d coordinators were launched in the last 24 hours, the most a day.", workNewCoordinatorPerDay)
 	case "record":
 		return "The record of coordinator launches cannot be used, so none can start."
+	case "lock":
+		return ""
 	}
 	if c.coordinatorToday >= workNewCoordinatorPerDay {
 		return fmt.Sprintf("%d coordinators were launched in the last 24 hours, the most a day.", c.coordinatorToday)
@@ -132,12 +134,46 @@ func workNewCoordinatorReply(r studio.WorkNewCoordinatorReply) (json.RawMessage,
 }
 
 func workNewCoordinatorRefused(field, text string) (json.RawMessage, error) {
-	return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "refused", Text: text, Field: field}})
+	return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "refused", Text: text + " Nothing was started.", Field: field}})
 }
 
-func fixtureCoordinatorOneLine(s string, limit int) (string, bool) {
+func (c *Core) coordinatorAdmission(confirm bool) string {
+	switch c.coordinatorHold {
+	case "busy":
+		if confirm {
+			return "Another coordinator launch is running on this device."
+		}
+		return "another coordinator launch is running on this device"
+	case "lock":
+		if confirm {
+			return "The coordinator launch lock cannot be taken: open /home/example/.local/state/looptender/coordinator-launches/launch.lock: permission denied."
+		}
+		return ""
+	case "cap":
+		return fmt.Sprintf("%d coordinators were launched in the last 24 hours, the most a day.", workNewCoordinatorPerDay)
+	case "record":
+		if confirm {
+			return "The record of coordinator launches cannot be read, so no launch is counted or started."
+		}
+		return "The record of coordinator launches cannot be used, so no launch is counted or started."
+	}
+	if c.coordinatorToday >= workNewCoordinatorPerDay {
+		return fmt.Sprintf("%d coordinators were launched in the last 24 hours, the most a day.", c.coordinatorToday)
+	}
+	return ""
+}
+
+func fixtureCoordinatorOneLine(field, label, s string, limit int) (string, json.RawMessage, error) {
 	s = strings.TrimSpace(s)
-	return s, !strings.ContainsAny(s, "\r\n") && len(s) <= limit
+	if strings.ContainsAny(s, "\r\n") {
+		raw, err := workNewCoordinatorRefused(field, label+" must be one line of text.")
+		return "", raw, err
+	}
+	if len(s) > limit {
+		raw, err := workNewCoordinatorRefused(field, fmt.Sprintf("%s must be at most %d bytes.", label, limit))
+		return "", raw, err
+	}
+	return s, nil, nil
 }
 
 func (c *Core) PrepareWorkNewCoordinator(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
@@ -155,7 +191,7 @@ func (c *Core) PrepareWorkNewCoordinator(_ context.Context, _ string, body json.
 	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF {
 		return nil, &Refusal{Status: http.StatusBadRequest, Text: "The body is not a coordinator launch request."}
 	}
-	if hold := c.coordinatorHoldText(); hold != "" {
+	if hold := c.coordinatorAdmission(false); hold != "" {
 		return workNewCoordinatorRefused("", hold)
 	}
 	project := filepath.Clean(strings.TrimSpace(req.Project))
@@ -185,9 +221,9 @@ func (c *Core) PrepareWorkNewCoordinator(_ context.Context, _ string, body json.
 	if routeIdx < 0 {
 		return workNewCoordinatorRefused("route", fmt.Sprintf("Route %s is not in the standard route list.", route))
 	}
-	goal, ok := fixtureCoordinatorOneLine(req.Goal, workNewCoordinatorGoalLimit)
-	if !ok {
-		return workNewCoordinatorRefused("agreement", fmt.Sprintf("The goal must be one line of at most %d bytes.", workNewCoordinatorGoalLimit))
+	goal, refused, err := fixtureCoordinatorOneLine("goal", "The goal", req.Goal, workNewCoordinatorGoalLimit)
+	if refused != nil || err != nil {
+		return refused, err
 	}
 	preset := req.Agreement
 	slug := filepath.Base(project)
@@ -210,9 +246,9 @@ func (c *Core) PrepareWorkNewCoordinator(_ context.Context, _ string, body json.
 	if preset != "standard" && preset != "local" {
 		return workNewCoordinatorRefused("agreement", "Choose Standard or Local only. Hands-off is not offered until the presence check exists.")
 	}
-	slice, ok := fixtureCoordinatorOneLine(req.Slice, workNewCoordinatorSliceLimit)
-	if !ok {
-		return workNewCoordinatorRefused("slice", fmt.Sprintf("The slice must be one line of at most %d bytes.", workNewCoordinatorSliceLimit))
+	slice, refused, err := fixtureCoordinatorOneLine("slice", "The slice", req.Slice, workNewCoordinatorSliceLimit)
+	if refused != nil || err != nil {
+		return refused, err
 	}
 	name := "Example " + strings.TrimPrefix(slug, "example-") + " · Coordinator (Claude Code)"
 	if known != nil && len(known.Coordinators) > 0 {
@@ -251,6 +287,12 @@ func (c *Core) PrepareWorkNewCoordinator(_ context.Context, _ string, body json.
 		}
 	}
 	loop := slug + "-coordinator"
+	if known != nil && len(known.Coordinators) > 0 {
+		loop = slug + "-coordinator-2"
+	}
+	if c.coordinatorHomes[loop] {
+		return workNewCoordinatorRefused("project", "/home/example/.config/looptender/coordinators/"+loop+" already exists, perhaps from an earlier launch; finish or remove it first.")
+	}
 	now := c.now().UTC().Truncate(time.Second)
 	expires := now.Add(2 * time.Minute)
 	baseAt := now.Add(-3 * time.Hour)
@@ -356,27 +398,40 @@ func (c *Core) ConfirmWorkNewCoordinator(_ context.Context, _ string, body json.
 		c.mu.Unlock()
 		return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "review_again", Retry: true, Text: "This review is no longer valid. Review the launch again; nothing was started."}})
 	}
-	if hold := c.coordinatorHoldText(); hold != "" {
+	if hold := c.coordinatorAdmission(true); hold != "" {
 		c.mu.Unlock()
 		return workNewCoordinatorRefused("", hold)
 	}
+	if c.coordinatorChanged {
+		c.mu.Unlock()
+		return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "review_again", Retry: true, Text: "Something shown in the review has changed since it was read. Review the launch again; nothing was started."}})
+	}
 	c.coordinatorToday++
 	plan := p.plan
+	c.coordinatorHomes[plan.loop] = true
 	outcome := c.coordinatorOutcome
 	c.mu.Unlock()
 	switch outcome {
 	case "uncertain":
 		return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "uncertain", Loop: plan.loop, Text: "The start of " + plan.name + " could not be confirmed. The loop is held for you, nothing is retried, and the launch counts against today's cap."}})
+	case "uncertain-unheld":
+		return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "uncertain", Loop: plan.loop, Text: "The start of " + plan.name + " could not be confirmed, and the hold could not be written, so the loop is not held. Stop it with looptender stop -c '/home/example/.config/looptender/coordinators/" + plan.loop + "/setup/looptender.yaml' before anything else. Nothing is retried, and the launch counts against today's cap."}})
 	case "failed":
-		return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "failed", Loop: plan.loop, Text: "Setting up the loop failed (the configuration could not be written). Nothing was started; the steps done so far are kept, and the launch counts against today's cap."}})
+		return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "failed", Loop: plan.loop, Text: "Preparing the Cortex memory failed (open /home/example/.config/looptender/cortex/projects/registry.json: permission denied). Nothing was started; the steps done so far are kept, and the launch counts against today's cap."}})
 	}
-	return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "done", Loop: plan.loop, Text: "Started " + plan.name + ". Its supervisor runs under this device's service manager; its first turn is starting."}})
+	return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Result: &studio.WorkNewCoordinatorResult{Outcome: "done", Loop: plan.loop, Text: "The service manager took " + plan.name + "'s supervisor and it acknowledged starting. Its first turn is not confirmed yet; the loop's page shows it."}})
 }
 
 func (c *Core) SetCoordinatorOutcome(outcome string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.coordinatorOutcome = outcome
+}
+
+func (c *Core) SetCoordinatorChanged(changed bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.coordinatorChanged = changed
 }
 
 func (c *Core) SetCoordinatorTelegram(on bool) {

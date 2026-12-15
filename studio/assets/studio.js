@@ -3488,38 +3488,47 @@ function workNewInit() {
 
 document.addEventListener("DOMContentLoaded", workNewInit);
 
-const workCoord = { options: null, preview: null, lastPayload: null, mode: "confirm", seq: 0 };
+const workCoord = { options: null, preview: null, lastPayload: null, mode: "confirm", seq: 0, session: 0, request: 0, pending: false, sliceAsked: false };
+
+function workCoordCurrent(session, request) {
+  const dialog = workNewEl("work-coord-dialog");
+  return Boolean(dialog && dialog.open) && session === workCoord.session && request === workCoord.request;
+}
 const workCoordOther = workNewOther;
-const workCoordFields = ["project", "route", "agreement", "slice", "talksTo", "report", "toolchains"];
+const workCoordFields = ["project", "route", "agreement", "goal", "slice", "talksTo", "report", "toolchains"];
+const workCoordLimits = { goal: 300, slice: 200 };
 const workCoordStart = "looptender init";
 
 const workCoordAdviceRules = [
-  [/submodule/i, `Start this coordinator from a terminal with ${workCoordStart} in the project's folder, or choose a checkout without submodules; Studio never runs Git inside another repository.`],
-  [/separate settings for each worktree/i, `If no worktree of this project needs settings of its own, turn them off with git config --unset extensions.worktreeConfig and review again; otherwise start the coordinator from a terminal with ${workCoordStart}.`],
-  [/partial clone/i, `Choose a full clone of the project, one made without --filter, or start the coordinator from a terminal with ${workCoordStart}.`],
-  [/borrows objects|grafts/i, `Choose a standalone clone of the project, one made without --shared or --reference, or start the coordinator from a terminal with ${workCoordStart}.`],
-  [/own Git settings/i, `If the project does not need that setting, remove it from the project's .git/config and review again; otherwise start the coordinator from a terminal with ${workCoordStart}.`],
-  [/uncommitted changes/i, "Commit or stash the changes in the project's checkout, then review again."],
-  [/another coordinator launch is running/i, "Wait for that launch to finish, then open New coordinator again."],
-  [/the most a day/i, "Wait until the oldest of those launches is more than 24 hours old, then open New coordinator again."],
-  [/record of coordinator launches/i, "Check the coordinator-launches folder in Looptender's state folder: it must be a real folder, not a link, with a readable launches.json. No coordinator starts from Studio until it is."],
-  [/already exists, perhaps from an earlier launch/i, "Look in that folder: if an earlier launch left it half set up and nothing in it is needed, remove it, then review again."],
-  [/working agreement is /i, "Confirm the project's working agreement in a terminal with looptender project agreement set, then review again."],
-  [/already has a working agreement/i, "Keep the project's agreement as it is here; to change it, run looptender project agreement set in a terminal first."],
-  [/slice of the work/i, "Say in one line what this coordinator takes on, so two coordinators do not do the same work."],
-  [/telegram is not set up/i, "Choose no reports, or pair Telegram on this device and open New coordinator again."],
-  [/no longer running here/i, "Close New coordinator and open it again to read the coordinators running now."],
-  [/not found on this device's PATH/i, "Install it, or put it on the PATH Looptender's service runs with, then review again."],
-  [/presence check/i, "Leave that toolchain out: Studio offers only the toolchains whose files are in the project's root."],
-  [/no commit yet/i, "Make a first commit in the project, then review again."],
-  [/choose the top folder/i, "Choose the checkout's top folder named above."],
-  [/cannot be found|full path/i, "Type the full path of the project's top folder, or choose a known project."],
+  [["project"], /submodule/i, `Start this coordinator from a terminal with ${workCoordStart} in the project's folder, or choose a checkout without submodules; Studio never runs Git inside another repository.`],
+  [["project"], /separate settings for each worktree/i, `If no worktree of this project needs settings of its own, turn them off with git config --unset extensions.worktreeConfig and review again; otherwise start the coordinator from a terminal with ${workCoordStart}.`],
+  [["project"], /partial clone/i, `Choose a full clone of the project, one made without --filter, or start the coordinator from a terminal with ${workCoordStart}.`],
+  [["project"], /borrows objects|grafts/i, `Choose a standalone clone of the project, one made without --shared or --reference, or start the coordinator from a terminal with ${workCoordStart}.`],
+  [["project"], /own Git settings/i, `If the project does not need that setting, remove it from the project's .git/config and review again; otherwise start the coordinator from a terminal with ${workCoordStart}.`],
+  [["project"], /uncommitted changes/i, "Commit or stash the changes in the project's checkout, then review again."],
+  [null, /another coordinator launch is running/i, "Wait for that launch to finish, then open New coordinator again."],
+  [null, /the most a day/i, "Wait until the oldest of those launches is more than 24 hours old, then open New coordinator again."],
+  [null, /record of coordinator launches|launch lock cannot be taken/i, "Check the coordinator-launches folder in Looptender's state folder: it must be a real folder, not a link, with a readable launches.json. No coordinator starts from Studio until it is."],
+  [["project"], /already exists, perhaps from an earlier launch/i, "Look in that folder: if an earlier launch left it half set up and nothing in it is needed, remove it, then review again."],
+  [["agreement"], /working agreement is /i, "Confirm the project's working agreement in a terminal with looptender project agreement set, then review again."],
+  [["agreement"], /already has a working agreement/i, "Keep the project's agreement as it is here; to change it, run looptender project agreement set in a terminal first."],
+  [["slice"], /slice of the work/i, "Say in one line what this coordinator takes on, so two coordinators do not do the same work."],
+  [["goal", "slice"], /^The (goal|slice) must be/i, "Keep it to one line; letters outside English can take more than one byte each."],
+  [["report"], /telegram is not set up/i, "Choose no reports, or pair Telegram on this device and open New coordinator again."],
+  [["talksTo"], /no longer running here/i, "Close New coordinator and open it again to read the coordinators running now."],
+  [["route", "toolchains"], /not found on this device's PATH/i, "Install it, or put it on the PATH Looptender's service runs with, then review again."],
+  [["toolchains"], /presence check/i, "Leave that toolchain out: Studio offers only the toolchains whose files are in the project's root."],
+  [["project"], /no commit yet/i, "Make a first commit in the project, then review again."],
+  [["project"], /choose the top folder/i, "Choose the checkout's top folder named above."],
+  [["route"], /account folder cannot be found/i, "The route's account folder is missing: check that account under Accounts, or choose another route."],
+  [["project"], /cannot be found|full path/i, "Type the full path of the project's top folder, or choose a known project."],
 ];
 
 const workCoordFieldAdvice = {
   route: "Choose another route, or turn on a headless Claude Code route under Routes.",
-  agreement: "Choose Standard or Local only, keep the goal to one line, and review again.",
-  slice: "Keep the share of the work to one line of at most 200 characters.",
+  agreement: "Choose Standard or Local only and review again.",
+  goal: "Keep the goal to one line of at most 300 bytes.",
+  slice: "Keep the share of the work to one line of at most 200 bytes.",
   talksTo: "Close New coordinator and open it again to read the coordinators running now.",
   report: "Choose no reports, or pair Telegram on this device first.",
   toolchains: "Leave out the toolchains the project's root does not name.",
@@ -3529,15 +3538,15 @@ function workCoordAdvice(result) {
   if (!result) return "";
   switch (result.outcome) {
     case "uncertain":
-      return "Open Work and look at the new loop before anything else: it is held for you and nothing is retried. Do not start it again from here.";
+      return "Whether it started is unknown. Do what the message says first, then check this loop on Work. Do not start it again from here.";
     case "failed":
-      return "Fix what the message names. The setup folder this attempt left must be removed before the project can be launched again from Studio.";
+      return "Fix what the message names before trying again; this launch still counts against today's cap.";
     case "review_again":
       return "Review again to see what changed.";
   }
   const text = result.text || "";
-  for (const [pattern, advice] of workCoordAdviceRules) {
-    if (pattern.test(text)) return advice;
+  for (const [fields, pattern, advice] of workCoordAdviceRules) {
+    if ((!fields || fields.includes(result.field || "")) && pattern.test(text)) return advice;
   }
   return workCoordFieldAdvice[result.field] || `Fix what the message names and review again, or start the coordinator from a terminal with ${workCoordStart}.`;
 }
@@ -3553,7 +3562,7 @@ function workCoordFieldInputs(field) {
     case "project":
       return [workNewEl("work-coord-project-pick"), workNewEl("work-coord-project")];
     case "agreement":
-      return [...document.querySelectorAll("#work-coord-form input[name=agreement]"), workNewEl("work-coord-goal")];
+      return [...document.querySelectorAll("#work-coord-form input[name=agreement]")];
     case "talksTo":
       return [...document.querySelectorAll("#work-coord-peers input")];
     case "toolchains":
@@ -3587,6 +3596,8 @@ function workCoordClear() {
 
 function workCoordShowResult(result) {
   workCoordClear();
+  if (result && result.field === "slice") workCoordAskSlice();
+  if (result && result.field === "goal") workNewEl("work-coord-goal-wrap").hidden = false;
   const note = result && result.field ? workNewEl(`work-coord-${result.field}-error`) : null;
   if (note) {
     note.textContent = `${formatResultText(result)} ${workCoordAdvice(result)}`;
@@ -3596,6 +3607,18 @@ function workCoordShowResult(result) {
     return;
   }
   workCoordSetProblem(workNewEl("work-coord-problem"), workNewEl("work-coord-error"), workNewEl("work-coord-advice"), result);
+}
+
+function workCoordAskSlice() {
+  workCoord.sliceAsked = true;
+  const wrap = workNewEl("work-coord-slice-wrap");
+  wrap.hidden = false;
+  const hint = workNewEl("work-coord-slice-hint");
+  if (!hint.textContent) hint.textContent = "This project already has a coordinator. The new one is a second coordinator for the share you name.";
+}
+
+function workCoordBytes(text) {
+  return new TextEncoder().encode(text).length;
 }
 
 function workCoordProjects() {
@@ -3627,13 +3650,13 @@ function workCoordRenderProject() {
   let locked = false;
   if (!project) {
     hint.textContent = other ? "The top folder of a Git checkout with at least one commit. Studio adds it to Cortex if it is new." : "";
-    sliceWrap.hidden = true;
+    sliceWrap.hidden = !workCoord.sliceAsked;
     agreementHint.textContent = "";
   } else {
     const parts = [project.path];
     parts.push(project.coordinators.length ? `coordinator: ${project.coordinators.join(", ")}` : "no coordinator yet");
     hint.textContent = parts.join(" · ");
-    sliceWrap.hidden = project.coordinators.length === 0;
+    sliceWrap.hidden = project.coordinators.length === 0 && !workCoord.sliceAsked;
     workNewEl("work-coord-slice-hint").textContent = project.coordinators.length
       ? `${project.coordinators.join(", ")} already coordinates this project. The new one is a second coordinator for the share you name.`
       : "";
@@ -3738,6 +3761,15 @@ async function openWorkCoordDialog() {
   if (!dialog) return;
   workCoord.preview = null;
   workCoord.mode = "confirm";
+  workCoord.session++;
+  workCoord.request++;
+  workCoord.pending = false;
+  workCoord.sliceAsked = false;
+  workCoord.lastPayload = null;
+  workCoord.options = null;
+  workNewEl("work-coord-project-pick").replaceChildren();
+  workNewEl("work-coord-route").replaceChildren();
+  workNewEl("work-coord-peers").replaceChildren();
   workCoordClear();
   workCoordShowStep("form");
   if (!dialog.open) dialog.showModal();
@@ -3777,6 +3809,11 @@ function workCoordCheckLocally(payload) {
   if (!workNewEl("work-coord-slice-wrap").hidden && !payload.slice) {
     return { outcome: "refused", field: "slice", text: "This project already has a coordinator. Say in one line which slice of the work the new coordinator takes." };
   }
+  for (const [field, label] of [["goal", "The goal"], ["slice", "The slice"]]) {
+    if (workCoordBytes(payload[field]) > workCoordLimits[field]) {
+      return { outcome: "refused", field, text: `${label} must be at most ${workCoordLimits[field]} bytes.` };
+    }
+  }
   return null;
 }
 
@@ -3814,12 +3851,18 @@ function workCoordRenderPreview(preview) {
   confirm.textContent = preview.confirm || "Start on this device";
   confirm.hidden = false;
   confirm.disabled = false;
+  workNewEl("work-coord-back").hidden = false;
+  workNewEl("work-coord-back").disabled = false;
+  workNewEl("work-coord-done").hidden = true;
   workCoordShowStep("review");
   workNewEl("work-coord-review-title").focus();
 }
 
 async function workCoordPrepare(payload) {
   const button = workNewEl("work-coord-prepare");
+  const session = workCoord.session;
+  const request = ++workCoord.request;
+  workCoord.preview = null;
   workCoordClear();
   const local = workCoordCheckLocally(payload);
   if (local) {
@@ -3830,17 +3873,23 @@ async function workCoordPrepare(payload) {
   button.disabled = true;
   try {
     const infoResponse = await fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (!workCoordCurrent(session, request)) return;
     if (!infoResponse.ok) {
-      workCoordShowResult((await readReply(infoResponse)).result);
+      const problem = (await readReply(infoResponse)).result;
+      if (!workCoordCurrent(session, request)) return;
+      workCoordShowStep("form");
+      workCoordShowResult(problem);
       return;
     }
     const info = await infoResponse.json();
+    if (!workCoordCurrent(session, request)) return;
     if (info.changes === "remote" || info.changes === "off" || !info.person || !info.form) {
       workCoordShowElsewhere({ outcome: "refused", text: info.nonPersonReason || "Starting a coordinator needs a person's own local Studio session on this device." });
       return;
     }
     workCoord.lastPayload = payload;
     const reply = await post("work/new/coordinator/prepare", payload, info.form);
+    if (!workCoordCurrent(session, request)) return;
     if (reply.preview) {
       workCoordRenderPreview(reply.preview);
       return;
@@ -3848,59 +3897,99 @@ async function workCoordPrepare(payload) {
     workCoordShowStep("form");
     workCoordShowResult(reply.result || reply);
   } catch {
+    if (!workCoordCurrent(session, request)) return;
     workCoordShowStep("form");
     workCoordShowResult({ outcome: "error", text: "Looptender did not answer." });
   } finally {
-    button.disabled = Boolean(workCoord.options && workCoord.options.hold);
+    if (session === workCoord.session && request === workCoord.request) {
+      button.disabled = Boolean(workCoord.options && workCoord.options.hold);
+    }
   }
 }
 
-async function workCoordConfirm() {
+function workCoordFinish(result) {
+  workCoordSetProblem(workNewEl("work-coord-review-problem"), workNewEl("work-coord-review-result"), workNewEl("work-coord-review-advice"), result);
   const confirm = workNewEl("work-coord-confirm");
-  const show = (result) =>
-    workCoordSetProblem(workNewEl("work-coord-review-problem"), workNewEl("work-coord-review-result"), workNewEl("work-coord-review-advice"), result);
+  const back = workNewEl("work-coord-back");
+  const done = workNewEl("work-coord-done");
+  if (result.outcome === "review_again") {
+    workCoord.mode = "prepare";
+    confirm.textContent = "Review again";
+    confirm.hidden = false;
+    confirm.disabled = false;
+    back.hidden = false;
+    back.disabled = false;
+    done.hidden = true;
+    return;
+  }
+  workCoord.mode = "closed";
+  confirm.hidden = true;
+  back.hidden = true;
+  done.hidden = false;
+  done.focus();
+}
+
+async function workCoordConfirm() {
+  if (workCoord.pending || workCoord.mode === "closed") return;
   if (workCoord.mode === "prepare" || !workCoord.preview) {
     if (workCoord.lastPayload) await workCoordPrepare(workCoord.lastPayload);
     return;
   }
-  confirm.disabled = true;
+  const form = workCoord.preview.form;
+  const session = workCoord.session;
+  const request = ++workCoord.request;
+  workCoord.preview = null;
+  workCoord.pending = true;
+  workNewEl("work-coord-confirm").disabled = true;
+  workNewEl("work-coord-back").disabled = true;
+  for (const button of document.querySelectorAll("[data-work-coord-close]")) button.disabled = true;
+  let result;
   try {
-    const reply = await post("work/new/coordinator/confirm", { action: "launch_coordinator" }, workCoord.preview.form);
-    workCoord.preview = null;
-    const result = reply.result || { outcome: "error", text: "Looptender gave no result." };
-    if (finished.has(result.outcome)) {
-      workNewEl("work-coord-form").reset();
-      workNewEl("work-coord-dialog").close();
-      showMessage(result.text);
-      await refreshBoard();
-      return;
-    }
-    show(result);
-    if (result.retry || result.outcome === "review_again") {
-      workCoord.mode = "prepare";
-      confirm.textContent = "Review again";
-      confirm.disabled = false;
-    } else {
-      confirm.hidden = true;
-    }
+    const reply = await post("work/new/coordinator/confirm", { action: "launch_coordinator" }, form);
+    result = reply.result || { outcome: "uncertain", text: "Looptender gave no result, so whether the coordinator started is unknown." };
   } catch {
-    show({ outcome: "uncertain", text: "Looptender did not answer, so whether the coordinator started is unknown." });
-    confirm.hidden = true;
+    result = { outcome: "uncertain", text: "Looptender did not answer, so whether the coordinator started is unknown." };
+  } finally {
+    workCoord.pending = false;
+    for (const button of document.querySelectorAll("[data-work-coord-close]")) button.disabled = false;
   }
+  if (!workCoordCurrent(session, request)) {
+    if (!finished.has(result.outcome)) showMessage(`${formatResultText(result)} ${workCoordAdvice(result)}`);
+    return;
+  }
+  if (finished.has(result.outcome)) {
+    workNewEl("work-coord-form").reset();
+    workNewEl("work-coord-dialog").close();
+    showMessage(result.text);
+    await refreshBoard();
+    return;
+  }
+  workCoordFinish(result);
 }
 
 function workCoordInit() {
   const dialog = workNewEl("work-coord-dialog");
   if (!dialog || !workNewEl("work-coord-form")) return;
   for (const button of document.querySelectorAll("[data-work-coord-close]")) {
-    button.addEventListener("click", () => dialog.close());
+    button.addEventListener("click", () => {
+      if (!workCoord.pending) dialog.close();
+    });
   }
+  dialog.addEventListener("cancel", (event) => {
+    if (workCoord.pending) event.preventDefault();
+  });
+  dialog.addEventListener("close", () => {
+    workCoord.session++;
+    workCoord.request++;
+  });
   workNewEl("work-coord-project-pick").addEventListener("change", (event) => {
+    workCoord.sliceAsked = false;
     workCoordClear();
     workCoordRenderProject();
     if (event.target.value === workCoordOther) workNewEl("work-coord-project").focus();
   });
   workNewEl("work-coord-back").addEventListener("click", () => {
+    if (workCoord.pending || workCoord.mode === "closed") return;
     workCoord.preview = null;
     workCoordShowStep("form");
     workNewEl("work-coord-prepare").focus();
@@ -3916,6 +4005,7 @@ function workCoordInit() {
   }
   workNewEl("work-coord-form").addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (workCoord.pending || workCoord.mode === "closed") return;
     await workCoordPrepare(workCoordPayload());
   });
   workNewEl("work-coord-confirm").addEventListener("click", workCoordConfirm);

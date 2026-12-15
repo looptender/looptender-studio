@@ -60,6 +60,11 @@ func TestWorkNewCoordinatorOptionsPrepareConfirm(t *testing.T) {
 		return rep
 	}
 
+	forget := func() {
+		c.mu.Lock()
+		c.coordinatorHomes = map[string]bool{}
+		c.mu.Unlock()
+	}
 	opts := options()
 	if len(opts.Projects) != 3 || len(opts.Routes) != 2 || opts.Hold != "" || opts.Launches.MaxPerDay != 6 {
 		t.Fatalf("options: %+v", opts)
@@ -69,7 +74,7 @@ func TestWorkNewCoordinatorOptionsPrepareConfirm(t *testing.T) {
 		t.Fatalf("preview: %+v %+v", rep.Preview, rep.Result)
 	}
 	code, done := post("/work/new/coordinator/confirm", `{"action":"launch_coordinator"}`, rep.Preview.Form)
-	if code != http.StatusOK || done.Result == nil || done.Result.Outcome != "done" || done.Result.Loop != rep.Preview.Loop {
+	if code != http.StatusOK || done.Result == nil || done.Result.Outcome != "done" || done.Result.Loop != rep.Preview.Loop || !strings.Contains(done.Result.Text, "Its first turn is not confirmed yet") {
 		t.Fatalf("confirm: %d %+v", code, done.Result)
 	}
 	if code, again := post("/work/new/coordinator/confirm", `{"action":"launch_coordinator"}`, rep.Preview.Form); code != http.StatusOK || again.Result == nil || again.Result.Outcome != "review_again" {
@@ -77,6 +82,9 @@ func TestWorkNewCoordinatorOptionsPrepareConfirm(t *testing.T) {
 	}
 	if opts := options(); opts.Launches.Today != 3 {
 		t.Fatalf("launch not counted: %+v", opts.Launches)
+	}
+	if again := prepare(`{"project":"/workspace/example-site","route":"claude-sonnet","agreement":"local"}`); again.Result == nil || again.Result.Field != "project" || !strings.Contains(again.Result.Text, "already exists, perhaps from an earlier launch") {
+		t.Fatalf("second launch of the same loop: %+v", again.Result)
 	}
 
 	for want, body := range map[string]string{
@@ -104,28 +112,60 @@ func TestWorkNewCoordinatorOptionsPrepareConfirm(t *testing.T) {
 		}
 	}
 
-	for reason, text := range map[string]string{"busy": "Another coordinator launch", "cap": "the most a day", "record": "cannot be used"} {
+	for reason, text := range map[string]string{"busy": "nother coordinator launch is running on this device", "cap": "the most a day.", "record": "cannot be used, so no launch is counted"} {
 		c.SetCoordinatorHold(reason)
-		if opts := options(); !strings.Contains(opts.Hold, text) {
-			t.Errorf("%s hold: %q", reason, opts.Hold)
+		if opts := options(); opts.Hold == "" {
+			t.Errorf("%s hold missing", reason)
 		}
 		rep := prepare(`{"project":"/workspace/example-app"}`)
-		if rep.Result == nil || rep.Result.Outcome != "refused" || !strings.Contains(rep.Result.Text, text) {
+		if rep.Result == nil || rep.Result.Outcome != "refused" || !strings.Contains(rep.Result.Text, text) || !strings.HasSuffix(rep.Result.Text, " Nothing was started.") {
 			t.Errorf("%s prepare: %+v", reason, rep.Result)
 		}
 	}
 	c.SetCoordinatorHold("")
+	forget()
+	ready := prepare(`{"project":"/workspace/example-app"}`)
+	c.SetCoordinatorHold("lock")
+	if opts := options(); opts.Hold != "" {
+		t.Errorf("lock shows in options: %q", opts.Hold)
+	}
+	if _, res := post("/work/new/coordinator/confirm", `{"action":"launch_coordinator"}`, ready.Preview.Form); res.Result == nil || res.Result.Outcome != "refused" || !strings.HasPrefix(res.Result.Text, "The coordinator launch lock cannot be taken: ") {
+		t.Errorf("lock confirm: %+v", res.Result)
+	}
+	c.SetCoordinatorHold("")
+	c.SetCoordinatorChanged(true)
+	forget()
+	changed := prepare(`{"project":"/workspace/example-app"}`)
+	if _, res := post("/work/new/coordinator/confirm", `{"action":"launch_coordinator"}`, changed.Preview.Form); res.Result == nil || res.Result.Outcome != "review_again" || !res.Result.Retry {
+		t.Errorf("changed confirm: %+v", res.Result)
+	}
+	c.SetCoordinatorChanged(false)
+	for field, body := range map[string]string{
+		"goal":  `{"project":"/workspace/example-app","goal":"` + strings.Repeat("例", 101) + `"}`,
+		"slice": `{"project":"/workspace/example-api","slice":"` + strings.Repeat("例", 67) + `"}`,
+	} {
+		rep := prepare(body)
+		if rep.Result == nil || rep.Result.Field != field || !strings.Contains(rep.Result.Text, "bytes. Nothing was started.") {
+			t.Errorf("%s bytes: %+v", field, rep.Result)
+		}
+	}
 
-	for _, outcome := range []string{"uncertain", "failed"} {
+	for outcome, want := range map[string]string{"uncertain": "uncertain", "uncertain-unheld": "uncertain", "failed": "failed"} {
 		c.SetCoordinatorOutcome(outcome)
+		forget()
 		rep := prepare(`{"project":"/workspace/example-app"}`)
 		if rep.Preview == nil {
 			t.Fatalf("%s: %+v", outcome, rep.Result)
 		}
-		if _, res := post("/work/new/coordinator/confirm", `{"action":"launch_coordinator"}`, rep.Preview.Form); res.Result == nil || res.Result.Outcome != outcome {
+		_, res := post("/work/new/coordinator/confirm", `{"action":"launch_coordinator"}`, rep.Preview.Form)
+		if res.Result == nil || res.Result.Outcome != want {
 			t.Fatalf("%s: %+v", outcome, res.Result)
 		}
+		if outcome == "uncertain-unheld" && !strings.Contains(res.Result.Text, "so the loop is not held. Stop it with looptender stop -c ") {
+			t.Fatalf("unheld text: %q", res.Result.Text)
+		}
 	}
+	c.SetCoordinatorOutcome("")
 
 	if code, _ := post("/work/new/coordinator/prepare", `{"project":"/workspace/example-app","extra":true}`, "form-session-1"); code != http.StatusBadRequest {
 		t.Fatalf("unknown field = %d", code)

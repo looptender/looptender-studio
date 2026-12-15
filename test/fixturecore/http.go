@@ -357,6 +357,8 @@ func (c *Core) Controls() http.Handler {
 			c.SetCoordinatorHold(r.URL.Query().Get("reason"))
 		case "coordinator-outcome":
 			c.SetCoordinatorOutcome(r.URL.Query().Get("value"))
+		case "coordinator-changed":
+			c.SetCoordinatorChanged(r.URL.Query().Get("value") != "false")
 		case "coordinator-telegram":
 			c.SetCoordinatorTelegram(r.URL.Query().Get("value") != "false")
 		case "new-thread-cap":

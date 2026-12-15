@@ -68,7 +68,7 @@ for (const scheme of ["light", "dark"]) {
 
     await page.locator("#work-coord-confirm").click();
     await expect(page.locator("#work-coord-dialog")).toBeHidden();
-    await expect(page.locator("#toast")).toContainText("Started Example site · Coordinator (Claude Code).");
+    await expect(page.locator("#toast")).toContainText("The service manager took Example site · Coordinator (Claude Code)'s supervisor and it acknowledged starting. Its first turn is not confirmed yet");
   });
 }
 
@@ -158,8 +158,8 @@ test("a hold that starts after the review is refused at start with advice", asyn
 });
 
 for (const [outcome, text, advice] of [
-  ["uncertain", "could not be confirmed", "it is held for you and nothing is retried"],
-  ["failed", "Nothing was started", "must be removed before the project can be launched again"],
+  ["uncertain", "could not be confirmed. The loop is held for you", "Whether it started is unknown"],
+  ["failed", "Preparing the Cortex memory failed", "Fix what the message names before trying again"],
 ]) {
   test(`a ${outcome} start says what to do and offers no retry`, async ({ page, request }, testInfo) => {
     await open(page, request, "light", [`/fixture/coordinator-outcome?value=${outcome}`]);
@@ -183,4 +183,161 @@ test("a session that cannot start a coordinator is shown the other ways", async 
   await expect(page.locator("#work-coord-form")).toBeHidden();
   await expect(page.locator("#work-coord-elsewhere")).toContainText("looptender init");
   await noViolations(page);
+});
+
+async function reviewApp(page) {
+  await typeFolder(page, "/workspace/example-app");
+  await page.locator("#work-coord-prepare").click();
+  await expect(page.locator("#work-coord-review")).toBeVisible();
+}
+
+function countConfirms(page) {
+  const seen = { confirms: 0 };
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().endsWith("/work/new/coordinator/confirm")) seen.confirms++;
+  });
+  return seen;
+}
+
+test("a start whose hold could not be written shows core's stop command and claims no hold", async ({ page, request }) => {
+  await open(page, request, "light", ["/fixture/coordinator-outcome?value=uncertain-unheld"]);
+  await openDialog(page);
+  await reviewApp(page);
+  await page.locator("#work-coord-confirm").click();
+  const panel = page.locator("#work-coord-review-problem");
+  await expect(page.locator("#work-coord-review-result")).toContainText("so the loop is not held. Stop it with looptender stop -c '/home/example/.config/looptender/coordinators/example-app-coordinator/setup/looptender.yaml' before anything else.");
+  await expect(panel).not.toContainText("held for you");
+  await expect(page.locator("#work-coord-review-advice")).toContainText("Do what the message says first");
+});
+
+test("a lost confirm response claims no hold and offers only Close", async ({ page, request }) => {
+  await open(page, request, "light");
+  await openDialog(page);
+  await reviewApp(page);
+  await page.route("**/work/new/coordinator/confirm", (route) => route.abort());
+  await page.locator("#work-coord-confirm").click();
+  await expect(page.locator("#work-coord-review-result")).toContainText("whether the coordinator started is unknown");
+  await expect(page.locator("#work-coord-review-problem")).not.toContainText("held for you");
+  await expect(page.locator("#work-coord-done")).toBeVisible();
+  await expect(page.locator("#work-coord-back")).toBeHidden();
+  await expect(page.locator("#work-coord-confirm")).toBeHidden();
+});
+
+test("after an uncertain start no path presses Start again", async ({ page, request }) => {
+  await open(page, request, "light", ["/fixture/coordinator-outcome?value=uncertain"]);
+  const seen = countConfirms(page);
+  await openDialog(page);
+  await reviewApp(page);
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route("**/work/new/coordinator/confirm", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.locator("#work-coord-confirm").click();
+  await expect(page.locator("#work-coord-back")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#work-coord-dialog")).toBeVisible();
+  release();
+  await expect(page.locator("#work-coord-review-result")).toContainText("could not be confirmed");
+  await expect(page.locator("#work-coord-back")).toBeHidden();
+  await expect(page.locator("#work-coord-confirm")).toBeHidden();
+  await expect(page.locator("#work-coord-done")).toBeVisible();
+  await page.evaluate(() => {
+    document.getElementById("work-coord-back").click();
+    document.getElementById("work-coord-confirm").click();
+    document.getElementById("work-coord-form").requestSubmit();
+  });
+  await expect(page.locator("#work-coord-review")).toBeVisible();
+  await page.locator("#work-coord-done").click();
+  await expect(page.locator("#work-coord-dialog")).toBeHidden();
+  await page.reload();
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
+  await openDialog(page);
+  await typeFolder(page, "/workspace/example-app");
+  await page.locator("#work-coord-prepare").click();
+  await expect(page.locator("#work-coord-project-error")).toContainText("already exists, perhaps from an earlier launch");
+  expect(seen.confirms).toBe(1);
+});
+
+test("a typed folder of a project with a coordinator reveals the share of the work", async ({ page, request }) => {
+  await open(page, request, "light");
+  await openDialog(page);
+  await typeFolder(page, "/workspace/example-api");
+  await expect(page.locator("#work-coord-slice-wrap")).toBeHidden();
+  await page.locator("#work-coord-prepare").click();
+  await expect(page.locator("#work-coord-slice-wrap")).toBeVisible();
+  await expect(page.locator("#work-coord-slice-error")).toContainText("which slice of the work");
+  await expect(page.locator("#work-coord-slice")).toBeFocused();
+  await page.locator("#work-coord-slice").fill("The public docs site only.");
+  await page.locator("#work-coord-prepare").click();
+  await expect(page.locator("#work-coord-review-lines")).toContainText("Slice: The public docs site only.");
+});
+
+test("a goal over 300 bytes is marked on the goal", async ({ page, request }) => {
+  await open(page, request, "light");
+  await openDialog(page);
+  await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+  await page.locator("#work-coord-goal").fill("例".repeat(101));
+  await page.locator("#work-coord-prepare").click();
+  await expect(page.locator("#work-coord-goal-error")).toContainText("The goal must be at most 300 bytes.");
+  await expect(page.locator("#work-coord-goal")).toHaveAttribute("aria-invalid", "true");
+  await page.locator("#work-coord-goal").fill("Short goal.");
+  await page.route("**/work/new/coordinator/prepare", (route) =>
+    route.fulfill({ json: { schemaVersion: 2, result: { outcome: "refused", field: "goal", text: "The goal must be one line of text. Nothing was started." } } }),
+  );
+  await page.locator("#work-coord-prepare").click();
+  await expect(page.locator("#work-coord-goal-error")).toContainText("The goal must be one line of text.");
+  await expect(page.locator("#work-coord-goal")).toHaveAttribute("aria-invalid", "true");
+});
+
+test("a review that answers after the dialog was reopened is dropped", async ({ page, request }) => {
+  await open(page, request, "light");
+  await openDialog(page);
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  let first = true;
+  await page.route("**/work/new/coordinator/prepare", async (route) => {
+    if (first) {
+      first = false;
+      await held;
+    }
+    await route.continue();
+  });
+  await typeFolder(page, "/workspace/example-app");
+  await page.locator("#work-coord-prepare").click();
+  await page.locator("#work-coord-form .work-new-head [data-work-coord-close]").click();
+  await expect(page.locator("#work-coord-dialog")).toBeHidden();
+  await openDialog(page);
+  await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+  const answered = page.waitForResponse((res) => res.url().endsWith("/work/new/coordinator/prepare"));
+  release();
+  await answered;
+  await page.waitForTimeout(200);
+  await expect(page.locator("#work-coord-form")).toBeVisible();
+  await expect(page.locator("#work-coord-review")).toBeHidden();
+  await expect(page.locator("#work-coord-project-pick")).toHaveValue("/workspace/example-site");
+});
+
+test("advice follows the field the core names", async ({ page, request }) => {
+  await open(page, request, "light");
+  await openDialog(page);
+  await page.route("**/work/new/coordinator/prepare", (route) =>
+    route.fulfill({ json: { schemaVersion: 2, result: { outcome: "refused", field: "route", text: "The route's account folder cannot be found. Nothing was started." } } }),
+  );
+  await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+  await page.locator("#work-coord-prepare").click();
+  const note = page.locator("#work-coord-route-error");
+  await expect(note).toContainText("check that account under Accounts");
+  await expect(note).not.toContainText("Type the full path");
+});
+
+test("a launch lock that cannot be taken says where to look", async ({ page, request }) => {
+  await open(page, request, "light");
+  await openDialog(page);
+  await reviewApp(page);
+  await request.post("/fixture/coordinator-hold?reason=lock");
+  await page.locator("#work-coord-confirm").click();
+  await expect(page.locator("#work-coord-review-result")).toContainText("The coordinator launch lock cannot be taken");
+  await expect(page.locator("#work-coord-review-advice")).toContainText("coordinator-launches folder in Looptender's state folder");
 });
