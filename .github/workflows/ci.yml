@@ -53,6 +53,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2]
+    env:
+      PW_TARGET: ""
     defaults:
       run:
         working-directory: e2e
@@ -78,7 +80,25 @@ jobs:
         run: npx playwright install --with-deps chromium
       - if: steps.browsers.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
-      - run: npx playwright test --shard=${{ matrix.shard }}/2
+      - name: Check that each shard has tests and the shards add up to the whole suite
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          count() { npx playwright test --list $PW_TARGET "$@" | sed -n 's/^Total: \([0-9]*\) tests* in .*/\1/p'; }
+          all=$(count)
+          one=$(count --shard=1/2)
+          two=$(count --shard=2/2)
+          own=$(count --shard="$SHARD"/2)
+          echo "Unsharded: $all tests. Shard 1/2: $one. Shard 2/2: $two. This job runs shard $SHARD/2: $own."
+          if [ -z "$all" ] || [ -z "$own" ] || [ "$own" -eq 0 ]; then
+            echo "::error::Shard $SHARD/2 has no tests to run."
+            exit 1
+          fi
+          if [ $((one + two)) -ne "$all" ]; then
+            echo "::error::The shards hold $((one + two)) tests; the unsharded suite has $all."
+            exit 1
+          fi
+      - run: npx playwright test $PW_TARGET --shard=${{ matrix.shard }}/2
         env:
           CI: "true"
           SCREENSHOT_DIR: screenshots
