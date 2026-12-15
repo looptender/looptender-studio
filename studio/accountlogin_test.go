@@ -123,3 +123,30 @@ func TestTheRowSaysWhichLoginItHasAndThatItsUsageIsShared(t *testing.T) {
 		t.Errorf("an unchecked entry claimed a login: %+v", v)
 	}
 }
+
+func TestAFailedOrInconclusiveCheckIsShownFromTheCoreForTenMinutes(t *testing.T) {
+	a := claude("a1", "Claude 1")
+	a.DefaultLogin = true
+	a.SignInCheck = &SignInCheck{Outcome: "failed", Text: "the provider reports no login for this entry. Nothing was recorded.", At: testNow.Add(-2 * time.Minute)}
+	lines := loginLines(a)
+	if len(lines) != 1 || lines[0].Text != "Not confirmed which account the default login is. It was never checked." || lines[0].Result != "Checked Claude 1 2m ago: the provider reports no login for this entry. Nothing was recorded." || lines[0].Check != "a1" {
+		t.Fatalf("%+v", lines)
+	}
+	b := checkedAgo(claude("a1", "Claude 1"), 3*time.Hour, "checked")
+	b.Use = "in_use"
+	b.SignInCheck = &SignInCheck{Outcome: "uncertain", Text: "the provider did not say whether this entry is signed in. Nothing was recorded.", At: testNow.Add(-30 * time.Second)}
+	lines = loginLines(b)
+	if len(lines) != 1 || lines[0].Text != "Not confirmed which login Claude 1 uses. Its login was last recorded 3h ago." || lines[0].Result != "Checked Claude 1 just now: the provider did not say whether this entry is signed in. Nothing was recorded." {
+		t.Fatalf("a check that recorded nothing after an earlier success was hidden: %+v", lines)
+	}
+	b.SignInCheck.At = testNow.Add(-11 * time.Minute)
+	if lines := loginLines(b); len(lines) != 0 {
+		t.Fatalf("an old inconclusive check is still shown: %+v", lines)
+	}
+	c, d := claude("c1", "Claude 3"), claude("d1", "Claude 4")
+	c.SignInCheck = &SignInCheck{Outcome: "failed", Text: "the provider reports no login for this entry. Nothing was recorded.", At: testNow.Add(-time.Minute)}
+	lines = loginLines(c, d)
+	if len(lines) != 1 || lines[0].Result != "Claude 3: the provider reports no login for this entry. Nothing was recorded." {
+		t.Fatalf("Check all did not say what it found: %+v", lines)
+	}
+}

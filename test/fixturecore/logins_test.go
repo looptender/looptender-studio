@@ -63,9 +63,31 @@ func TestAccountCheckRecordsTheLoginAndFindsEntriesThatShareIt(t *testing.T) {
 	if !changed {
 		t.Fatal("the change from acct-1's earlier login was not reported")
 	}
-	c.FailLogin("acct-3")
+	c.FailLogin("acct-3", "")
 	if code, body := check("acct-3"); code != http.StatusOK || !strings.Contains(body, `"failed"`) || login("acct-3") != "" {
 		t.Fatalf("%d %s %q", code, body, login("acct-3"))
+	}
+	attempt := func(id string) string {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		snap := c.snapshotLocked()
+		for _, a := range snap.Accounts.Items {
+			if a.ID == id && a.SignInCheck != nil {
+				return a.SignInCheck.Outcome + " " + a.SignInCheck.Text
+			}
+		}
+		return ""
+	}
+	if got := attempt("acct-3"); got != "failed the provider reports no login for this entry. Nothing was recorded." {
+		t.Fatalf("the failed check is not served: %q", got)
+	}
+	c.clockShift.Add(int64(9 * time.Minute))
+	if attempt("acct-3") == "" {
+		t.Fatal("the failed check was dropped before ten minutes")
+	}
+	c.clockShift.Add(int64(2 * time.Minute))
+	if got := attempt("acct-3"); got != "" {
+		t.Fatalf("the failed check is still served after ten minutes: %q", got)
 	}
 	if code, _ := check("acct-missing"); code != http.StatusNotFound {
 		t.Fatalf("unknown account = %d", code)

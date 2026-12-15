@@ -346,6 +346,13 @@ type Account struct {
 	Updates                 *AccountUpdates `json:"updates,omitempty"`
 	Stale                   bool            `json:"stale,omitempty"`
 	Login                   *AccountLogin   `json:"login,omitempty"`
+	SignInCheck             *SignInCheck    `json:"signInCheck,omitempty"`
+}
+
+type SignInCheck struct {
+	Outcome string    `json:"outcome"`
+	Text    string    `json:"text"`
+	At      time.Time `json:"at"`
 }
 
 type AccountLogin struct {

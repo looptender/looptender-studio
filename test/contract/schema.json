@@ -1192,6 +1192,35 @@
         },
         "login": {
           "$ref": "#/$defs/accountLogin"
+        },
+        "signInCheck": {
+          "$ref": "#/$defs/signInCheck"
+        }
+      }
+    },
+    "signInCheck": {
+      "type": "object",
+      "required": [
+        "outcome",
+        "text",
+        "at"
+      ],
+      "description": "The entry's most recent account check, sent for ten minutes after it ran and only when it recorded no login: the provider reported no login (failed), or did not say whether, or which account (uncertain). A check that recorded a login is shown through login.checkedAt instead.",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "failed",
+            "uncertain"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "description": "What the check found, starting lower case, without the entry's label; nothing was recorded."
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
         }
       }
     },

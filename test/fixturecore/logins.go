@@ -11,6 +11,12 @@ import (
 	"github.com/looptender/looptender-studio/studio"
 )
 
+type fixtureAttempt struct {
+	outcome string
+	text    string
+	at      time.Time
+}
+
 type fixtureLogin struct {
 	fingerprint string
 	at          time.Time
@@ -22,6 +28,7 @@ func (c *Core) seedLogins() {
 	c.loginAnswers = map[string]string{}
 	c.loginFails = map[string]string{}
 	c.logins = map[string]fixtureLogin{}
+	c.loginAttempts = map[string]fixtureAttempt{}
 	for _, a := range c.accounts {
 		if a.ID != "" {
 			c.loginAnswers[a.ID] = "login-" + a.ID
@@ -36,8 +43,13 @@ func (c *Core) seedLogins() {
 }
 
 func (c *Core) attachLogins() {
+	now := c.now().UTC()
 	for i := range c.accounts {
 		a := &c.accounts[i]
+		a.SignInCheck = nil
+		if t, ok := c.loginAttempts[a.ID]; ok && now.Sub(t.at) < 10*time.Minute {
+			a.SignInCheck = &studio.SignInCheck{Outcome: t.outcome, Text: t.text, At: t.at}
+		}
 		l, ok := c.logins[a.ID]
 		if !ok || a.ID == "" {
 			a.Login = nil
@@ -75,10 +87,18 @@ func (c *Core) ShareLogin(ids []string) {
 	c.mu.Unlock()
 }
 
-func (c *Core) FailLogin(id string) {
+func (c *Core) FailLogin(id, kind string) {
 	c.mu.Lock()
-	c.loginFails[id] = "the provider reports no login for this entry. Nothing was recorded."
+	c.loginFails[id] = "failed"
+	if kind == "uncertain" {
+		c.loginFails[id] = "uncertain"
+	}
 	c.mu.Unlock()
+}
+
+var fixtureCheckTexts = map[string]string{
+	"failed":    "the provider reports no login for this entry. Nothing was recorded.",
+	"uncertain": "the provider did not say whether this entry is signed in. Nothing was recorded.",
 }
 
 func (c *Core) AgeLogin(id string, by time.Duration) {
@@ -113,11 +133,16 @@ func (c *Core) CheckAccount(_ context.Context, _ string, body json.RawMessage, f
 		return nil, &Refusal{Status: http.StatusNotFound, Text: "No such account."}
 	}
 	label := c.accounts[idx].Label
-	if text, ok := c.loginFails[req.Account]; ok {
-		c.mu.Unlock()
-		return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "failed", Text: label + ": " + text}})
-	}
 	now := c.now().UTC().Truncate(time.Second)
+	if outcome, ok := c.loginFails[req.Account]; ok {
+		text := fixtureCheckTexts[outcome]
+		c.loginAttempts[req.Account] = fixtureAttempt{outcome: outcome, text: text, at: now}
+		c.attachLogins()
+		c.mu.Unlock()
+		c.broadcast()
+		return reply(studio.ChangeReply{Result: &studio.Result{Outcome: outcome, Text: label + ": " + text}})
+	}
+	delete(c.loginAttempts, req.Account)
 	fp := c.loginAnswers[req.Account]
 	if fp == "" {
 		fp = "login-" + req.Account

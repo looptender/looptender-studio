@@ -106,6 +106,7 @@ type Core struct {
 	logins              map[string]fixtureLogin
 	loginAnswers        map[string]string
 	loginFails          map[string]string
+	loginAttempts       map[string]fixtureAttempt
 	awayEndClear        bool
 	awayNoSummary       bool
 	awayQuietOnly       bool
@@ -383,6 +384,7 @@ func (c *Core) seed() {
 }
 
 func (c *Core) snapshotLocked() studio.Snapshot {
+	c.attachLogins()
 	hostCopy := c.host
 	hostCopy.Notices = slices.Clone(c.host.Notices)
 	needs := slices.Clone(c.needs)

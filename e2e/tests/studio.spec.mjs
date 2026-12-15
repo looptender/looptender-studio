@@ -4923,19 +4923,39 @@ test("Check all checks each unchecked entry once and marks the entries that shar
   await shoot(page, testInfo, "accounts-check-all-same-login");
 });
 
-test("a sign-in check that finds no login says so in place and records nothing", async ({ page, request }) => {
-  await open(page, request, "accounts");
-  await request.post("/fixture/default-login-mark?value=acct-1");
-  await request.post("/fixture/login-age?value=acct-1&hours=-1");
-  await request.post("/fixture/login-fail?value=acct-1");
-  await page.reload();
-  const line = page.locator('[data-login-line="entry-acct-1"]');
-  await line.getByRole("button", { name: "Check sign-in" }).click();
-  await expect(line.locator("[data-login-result]")).toContainText("claude-a: the provider reports no login for this entry. Nothing was recorded.");
-  await expect(line.locator(".login-line-text")).toHaveText("Not confirmed which account the default login is. It was never checked.");
-  await expect(line.getByRole("button", { name: "Check sign-in" })).toBeEnabled();
-  await expect(page.locator('#board tr[data-account="claude-a"] [data-account-login]')).toHaveCount(0);
-});
+for (const [kind, found] of [
+  ["failed", "the provider reports no login for this entry. Nothing was recorded."],
+  ["uncertain", "the provider did not say whether this entry is signed in. Nothing was recorded."],
+]) {
+  test(`a ${kind} sign-in check is served by the core, so it outlasts a live refresh, a reload and a second window`, async ({ page, request, context }) => {
+    await open(page, request, "accounts");
+    await request.post("/fixture/default-login-mark?value=acct-1");
+    await request.post("/fixture/login-age?value=acct-1&hours=-1");
+    await request.post(`/fixture/login-fail?value=acct-1&kind=${kind}`);
+    await page.reload();
+    const line = page.locator('[data-login-line="entry-acct-1"]');
+    await expect(line.locator("[data-login-result]")).toHaveText("");
+    await line.getByRole("button", { name: "Check sign-in" }).click();
+    const said = `Checked claude-a just now: ${found}`;
+    await expect(line.locator("[data-login-result]")).toHaveText(said);
+    await expect(line.locator(".login-line-text")).toHaveText("Not confirmed which account the default login is. It was never checked.");
+    await expect(line.getByRole("button", { name: "Check sign-in" })).toBeEnabled();
+    await expect(page.locator('#board tr[data-account="claude-a"] [data-account-login]')).toHaveCount(0);
+
+    await request.post("/fixture/login-age?value=acct-2&hours=2");
+    await expect(page.locator('#board tr[data-account="claude-b"] [data-account-login]')).toContainText("checked 2h ago");
+    await expect(line.locator("[data-login-result]")).toHaveText(said);
+
+    await page.reload();
+    await expect(page.locator("[data-live-state]").first()).toHaveText("live");
+    await expect(line.locator("[data-login-result]")).toHaveText(said);
+
+    const second = await context.newPage();
+    await second.goto(studio + "accounts");
+    await expect(second.locator('[data-login-line="entry-acct-1"] [data-login-result]')).toHaveText(said);
+    await second.close();
+  });
+}
 
 test("a sign-in check from a session that cannot make changes runs nothing", async ({ page, request }) => {
   await open(page, request, "accounts");

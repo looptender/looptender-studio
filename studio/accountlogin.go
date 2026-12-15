@@ -12,11 +12,26 @@ const (
 )
 
 type LoginLineView struct {
-	Key   string
-	Text  string
-	Check string
-	Label string
-	Tone  string
+	Key    string
+	Text   string
+	Check  string
+	Label  string
+	Tone   string
+	Result string
+}
+
+func checkedWhen(now, at time.Time) string {
+	if now.Sub(at) < time.Minute {
+		return "just now"
+	}
+	return age(now, at) + " ago"
+}
+
+func recentProblem(a Account, now time.Time) *SignInCheck {
+	if a.SignInCheck == nil || now.Sub(a.SignInCheck.At) >= loginResultFor {
+		return nil
+	}
+	return a.SignInCheck
 }
 
 func loginRowText(l *AccountLogin, now time.Time) string {
@@ -72,14 +87,18 @@ func buildLoginLines(g *AccountGroupView, byID map[string]Account, now time.Time
 	if g.Provider != "claude-code" {
 		return
 	}
-	var unchecked []string
+	var unchecked, problems []string
 	for _, v := range g.Accounts {
 		a, ok := byID[v.ID]
 		if !ok || v.ID == "" {
 			continue
 		}
+		problem := recentProblem(a, now)
 		if a.Login == nil {
 			unchecked = append(unchecked, a.ID)
+			if problem != nil {
+				problems = append(problems, a.Label+": "+problem.Text)
+			}
 		}
 		if a.Use != "in_use" && !a.DefaultLogin {
 			continue
@@ -89,15 +108,16 @@ func buildLoginLines(g *AccountGroupView, byID map[string]Account, now time.Time
 			base = "Not confirmed which account the default login is."
 		}
 		line := LoginLineView{Key: "entry-" + a.ID, Check: a.ID, Label: "Check sign-in", Tone: "warn"}
+		if problem != nil {
+			line.Result = "Checked " + a.Label + " " + checkedWhen(now, problem.At) + ": " + problem.Text
+		}
 		switch {
 		case a.Login == nil:
 			line.Text = base + " It was never checked."
+		case problem != nil:
+			line.Text = base + " Its login was last recorded " + age(now, a.Login.CheckedAt) + " ago."
 		case now.Sub(a.Login.CheckedAt) < loginResultFor:
-			when := "just now"
-			if d := now.Sub(a.Login.CheckedAt); d >= time.Minute {
-				when = age(now, a.Login.CheckedAt) + " ago"
-			}
-			line = LoginLineView{Key: line.Key, Text: "Checked " + a.Label + " " + when + ": " + loginResultPhrase(a.Login) + "."}
+			line = LoginLineView{Key: line.Key, Text: "Checked " + a.Label + " " + checkedWhen(now, a.Login.CheckedAt) + ": " + loginResultPhrase(a.Login) + "."}
 		case now.Sub(a.Login.CheckedAt) >= loginStaleAt:
 			line.Text = base + " It was last checked " + age(now, a.Login.CheckedAt) + " ago."
 		default:
@@ -107,11 +127,12 @@ func buildLoginLines(g *AccountGroupView, byID map[string]Account, now time.Time
 	}
 	if len(unchecked) >= 2 {
 		g.LoginLines = append(g.LoginLines, LoginLineView{
-			Key:   "all-" + g.Provider,
-			Text:  strconv.Itoa(len(unchecked)) + " entries not checked: they may share one login and one allowance.",
-			Check: strings.Join(unchecked, ","),
-			Label: "Check all",
-			Tone:  "warn",
+			Key:    "all-" + g.Provider,
+			Text:   strconv.Itoa(len(unchecked)) + " entries not checked: they may share one login and one allowance.",
+			Check:  strings.Join(unchecked, ","),
+			Label:  "Check all",
+			Tone:   "warn",
+			Result: strings.Join(problems, " "),
 		})
 	}
 }

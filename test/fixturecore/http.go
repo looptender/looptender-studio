@@ -354,7 +354,7 @@ func (c *Core) Controls() http.Handler {
 		case "login-share":
 			c.ShareLogin(strings.Split(r.URL.Query().Get("value"), ","))
 		case "login-fail":
-			c.FailLogin(r.URL.Query().Get("value"))
+			c.FailLogin(r.URL.Query().Get("value"), r.URL.Query().Get("kind"))
 		case "login-age":
 			hours, err := strconv.Atoi(r.URL.Query().Get("hours"))
 			if err != nil {

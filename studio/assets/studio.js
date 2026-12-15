@@ -4108,6 +4108,7 @@ async function checkAccountSignIn(button) {
   button.setAttribute("aria-busy", "true");
   button.textContent = "Checking…";
   const notDone = [];
+  showLoginResult(key, "");
   try {
     const infoResponse = await fetch(api, {
       credentials: "same-origin",
@@ -4137,7 +4138,8 @@ async function checkAccountSignIn(button) {
       }
     }
     await refreshBoard();
-    if (notDone.length) {
+    const shown = key && document.querySelector(`[data-login-line="${CSS.escape(key)}"] [data-login-result]`);
+    if (notDone.length && !(shown && shown.textContent.trim())) {
       say(notDone.join(" "));
     } else if (ids.length > 1) {
       say(`Checked ${ids.length} entries.`);
