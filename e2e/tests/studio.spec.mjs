@@ -1986,28 +1986,6 @@ for (const scheme of ["light", "dark"]) {
     const body = (await prepare).postDataJSON();
     expect(body.repo).toBe("/workspace/typed-repository");
   });
-
-  test(`work new coordinator explains how to start one in ${scheme}`, async ({ page, request }, testInfo) => {
-    await page.emulateMedia({ colorScheme: scheme });
-    await open(page, request, "work");
-    const button = page.locator("[data-work-coord-open]");
-    await expect(button).toBeVisible();
-    await button.click();
-    const dialog = page.locator("#work-coord-dialog");
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("Add to Looptender");
-    await expect(dialog).toContainText("looptender init");
-    await expect(dialog).toContainText("Start background supervision");
-    await expect(dialog).toContainText("Create setup, which leaves it switched off");
-    await expect(dialog).toContainText("looptender lanes enable");
-    await expect(dialog).not.toContainText("from then on");
-    await expect(dialog).not.toContainText("four questions");
-    await noViolations(page);
-    await shoot(page, testInfo, `${scheme}-work-new-coordinator`);
-    await shootPart(dialog, testInfo, `${scheme}-work-new-coordinator`);
-    await dialog.getByRole("button", { name: "Done" }).click();
-    await expect(dialog).toBeHidden();
-  });
 }
 
 test("work new lane button is hidden in non-person local sessions", async ({ page, request }) => {

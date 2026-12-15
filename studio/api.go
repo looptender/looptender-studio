@@ -947,6 +947,99 @@ type WorkNewReply struct {
 	Result        *WorkNewResult  `json:"result,omitempty"`
 }
 
+type WorkNewCoordinatorRoute struct {
+	ID      string `json:"id"`
+	Model   string `json:"model,omitempty"`
+	Effort  string `json:"effort,omitempty"`
+	Account string `json:"account,omitempty"`
+}
+
+type WorkNewCoordinatorPeer struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+type WorkNewCoordinatorProject struct {
+	Path         string   `json:"path"`
+	Slug         string   `json:"slug"`
+	Agreement    string   `json:"agreement"`
+	Preset       string   `json:"preset,omitempty"`
+	Coordinators []string `json:"coordinators"`
+}
+
+type WorkNewCoordinatorCaps struct {
+	Today     int `json:"today"`
+	MaxPerDay int `json:"maxPerDay"`
+}
+
+type WorkNewCoordinatorOptions struct {
+	SchemaVersion int                         `json:"schemaVersion"`
+	Projects      []WorkNewCoordinatorProject `json:"projects"`
+	Routes        []WorkNewCoordinatorRoute   `json:"routes"`
+	Peers         []WorkNewCoordinatorPeer    `json:"peers"`
+	Telegram      bool                        `json:"telegram"`
+	Report        string                      `json:"report"`
+	Presets       []string                    `json:"presets"`
+	Launches      WorkNewCoordinatorCaps      `json:"launches"`
+	Hold          string                      `json:"hold,omitempty"`
+}
+
+type WorkNewCoordinatorPrepareRequest struct {
+	Project    string   `json:"project"`
+	Route      string   `json:"route"`
+	Agreement  string   `json:"agreement"`
+	Goal       string   `json:"goal"`
+	Lanes      bool     `json:"lanes"`
+	TalksTo    []string `json:"talksTo"`
+	Report     string   `json:"report"`
+	Toolchains []string `json:"toolchains"`
+	Slice      string   `json:"slice"`
+}
+
+type WorkNewCoordinatorConfirmRequest struct {
+	Action string `json:"action"`
+}
+
+type WorkNewCoordinatorPreview struct {
+	Action       string                 `json:"action"`
+	Title        string                 `json:"title"`
+	Lines        [][]TextPart           `json:"lines"`
+	FirstMessage string                 `json:"firstMessage"`
+	Confirm      string                 `json:"confirm"`
+	Form         string                 `json:"form"`
+	ExpiresAt    time.Time              `json:"expiresAt"`
+	Loop         string                 `json:"loop"`
+	Name         string                 `json:"name"`
+	Project      string                 `json:"project"`
+	Route        string                 `json:"route"`
+	Base         string                 `json:"base"`
+	BaseCommit   string                 `json:"baseCommit"`
+	BaseAt       time.Time              `json:"baseAt"`
+	Worktree     string                 `json:"worktree"`
+	Commands     []string               `json:"commands"`
+	CommandPaths []string               `json:"commandPaths"`
+	Writable     []string               `json:"writable"`
+	Agreement    string                 `json:"agreement"`
+	Report       string                 `json:"report"`
+	TalksTo      []string               `json:"talksTo"`
+	Lanes        bool                   `json:"lanes"`
+	Launches     WorkNewCoordinatorCaps `json:"launches"`
+}
+
+type WorkNewCoordinatorResult struct {
+	Outcome string `json:"outcome"`
+	Text    string `json:"text"`
+	Field   string `json:"field,omitempty"`
+	Retry   bool   `json:"retry,omitempty"`
+	Loop    string `json:"loop,omitempty"`
+}
+
+type WorkNewCoordinatorReply struct {
+	SchemaVersion int                        `json:"schemaVersion"`
+	Preview       *WorkNewCoordinatorPreview `json:"preview,omitempty"`
+	Result        *WorkNewCoordinatorResult  `json:"result,omitempty"`
+}
+
 type WorkPermissionOption struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
