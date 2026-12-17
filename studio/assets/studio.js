@@ -2893,6 +2893,8 @@ const workNew = {
   options: null,
   optionsFor: "",
   optionsSeq: 0,
+  optionsLoading: false,
+  preparing: false,
   branchTouched: false,
 };
 
@@ -2936,12 +2938,14 @@ function workNewFieldInputs(field) {
   }
 }
 
+function workNewClearFieldError(field) {
+  const note = workNewEl(`work-new-${field}-error`);
+  if (note) note.textContent = "";
+  for (const input of workNewFieldInputs(field)) input?.removeAttribute("aria-invalid");
+}
+
 function workNewClearFieldErrors() {
-  for (const field of workNewFields) {
-    const note = workNewEl(`work-new-${field}-error`);
-    if (note) note.textContent = "";
-    for (const input of workNewFieldInputs(field)) input?.removeAttribute("aria-invalid");
-  }
+  for (const field of workNewFields) workNewClearFieldError(field);
 }
 
 function workNewShowFieldError(field, text) {
@@ -2950,6 +2954,7 @@ function workNewShowFieldError(field, text) {
   if (field === "id" || field === "route") workNewEl("work-new-more").open = true;
   note.textContent = text;
   const inputs = workNewFieldInputs(field).filter((input) => input && !input.hidden);
+  if ((field === "repo" || field === "base") && inputs.length > 1) inputs.shift();
   for (const input of inputs) input.setAttribute("aria-invalid", "true");
   inputs[0]?.focus();
   return true;
@@ -3073,32 +3078,33 @@ function workNewToggleOther(select, input) {
   return other;
 }
 
-function workNewCurrentRepo() {
-  if (!workNew.options) return null;
-  const pick = workNewEl("work-new-repo-pick").value;
-  return workNew.options.repositories.find((repo) => repo.path === pick) || null;
+function workNewCurrentRepo(path = workNewEl("work-new-repo-pick").value) {
+  return workNew.options?.repositories.find((repo) => repo.path === path);
+}
+
+function workNewHasDefault(repo) {
+  return repo?.defaultBase && repo.bases?.includes(repo.defaultBase);
 }
 
 function workNewRenderBases() {
   const pick = workNewEl("work-new-base-pick");
   const input = workNewEl("work-new-base");
   const repo = workNewCurrentRepo();
-  if (!repo) {
+  const bases = repo?.bases || [];
+  workNewClearFieldError("base");
+  if (!bases.length) {
     pick.hidden = true;
     pick.replaceChildren();
     input.hidden = false;
-    if (!input.value) input.value = "origin/main";
     return;
   }
-  const bases = repo.bases && repo.bases.length ? repo.bases : [repo.defaultBase || "origin/main"];
   workNewFillSelect(
     pick,
     bases.map((ref) => ({ value: ref, label: ref === repo.defaultBase ? `${ref} (default)` : ref })),
     "Another branch or ref…",
   );
   pick.hidden = false;
-  pick.value = repo.defaultBase && bases.includes(repo.defaultBase) ? repo.defaultBase : bases[0];
-  input.value = "";
+  pick.value = workNewHasDefault(repo) ? repo.defaultBase : workNewOther;
   workNewToggleOther(pick, input);
 }
 
@@ -3133,31 +3139,44 @@ function workNewRenderRepos() {
     "Another path…",
   );
   pick.hidden = false;
-  pick.value = repos[0].path;
-  input.value = "";
-  input.hidden = true;
+  const typed = input.value || workNewEl("work-new-base").value;
+  pick.value = typed ? workNewOther : repos[0].path;
+  workNewToggleOther(pick, input);
   workNewRenderRepoHint();
   workNewRenderBases();
 }
 
+function workNewUpdatePrepare() {
+  workNewEl("work-new-prepare").disabled = workNew.optionsLoading || workNew.preparing;
+}
+
 async function workNewLoadOptions(parent) {
   const seq = ++workNew.optionsSeq;
+  if (parent !== workNew.optionsFor) {
+    workNewEl("work-new-repo").value = "";
+    workNewEl("work-new-base").value = "";
+  }
   workNew.options = null;
   workNew.optionsFor = parent;
+  workNew.optionsLoading = Boolean(parent);
+  workNewUpdatePrepare();
   workNewRenderRepos();
   if (!parent) return;
+  let doc;
   try {
     const url = new URL("work/new/options", api);
     url.searchParams.set("parent", parent);
     const response = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
     if (seq !== workNew.optionsSeq) return;
-    if (response.ok) {
-      const doc = await response.json();
-      if (doc && Array.isArray(doc.repositories)) workNew.options = doc;
-    }
+    if (response.ok) doc = await response.json();
   } catch {}
   if (seq !== workNew.optionsSeq) return;
-  workNewRenderRepos();
+  if (Array.isArray(doc?.repositories)) {
+    workNew.options = doc;
+    workNewRenderRepos();
+  }
+  workNew.optionsLoading = false;
+  workNewUpdatePrepare();
 }
 
 function workNewSuggestBranch() {
@@ -3210,12 +3229,12 @@ function workNewPayloadFromForm() {
   const repo =
     !repoPick.hidden && repoPick.value !== workNewOther
       ? repoPick.value
-      : (workNewEl("work-new-repo").value || "").trim();
+      : workNewEl("work-new-repo").value;
   const basePick = workNewEl("work-new-base-pick");
   const base =
     !basePick.hidden && basePick.value !== workNewOther
       ? basePick.value
-      : (workNewEl("work-new-base").value || "").trim();
+      : workNewEl("work-new-base").value;
   const branchInput = workNewEl("work-new-branch");
   if (!branchInput.value.trim() && (workNewEl("work-new-brief").value || "").trim()) {
     branchInput.value = workNewSuggestBranch();
@@ -3239,6 +3258,14 @@ function workNewCheckLocally(payload) {
   if (!payload.brief.trim()) return { field: "brief", text: "Describe the task for the lane." };
   if (!payload.parent) return { field: "parent", text: "Choose the coordinator this lane belongs to." };
   if (!payload.repo) return { field: "repo", text: "Choose a repository, or type the path of one this coordinator tracks." };
+  if (!workNewEl("work-new-repo").hidden && /[\r\n]/.test(payload.repo)) {
+    return { field: "repo", text: "Type the repository path on one line." };
+  }
+  if (/[\r\n]/.test(payload.base)) return { field: "base", text: "Type the branch or ref on one line." };
+  const repo = workNewCurrentRepo(payload.repo);
+  if (!payload.base && workNew.options?.repositories.length && !workNewHasDefault(repo)) {
+    return { field: "base", text: "No default is listed for this exact path. Choose or type a branch or ref." };
+  }
   return null;
 }
 
@@ -3320,8 +3347,8 @@ function workNewRenderPreview(preview) {
 }
 
 async function workNewPrepare(payload) {
+  if (workNew.optionsLoading || workNew.preparing) return;
   const errorEl = workNewEl("work-new-error");
-  const submitButton = workNewEl("work-new-prepare");
   workNewSetError(errorEl, null);
   workNewClearFieldErrors();
   workNewSetError(workNewEl("work-new-review-result"), null);
@@ -3331,7 +3358,8 @@ async function workNewPrepare(payload) {
     workNewShowFieldError(local.field, local.text);
     return;
   }
-  submitButton.disabled = true;
+  workNew.preparing = true;
+  workNewUpdatePrepare();
   try {
     const infoResponse = await fetch(api, {
       credentials: "same-origin",
@@ -3363,7 +3391,8 @@ async function workNewPrepare(payload) {
     workNewSetError(errorEl, { outcome: "error", text: "Looptender did not answer." });
     workNewShowStep("form");
   } finally {
-    submitButton.disabled = false;
+    workNew.preparing = false;
+    workNewUpdatePrepare();
   }
 }
 
@@ -3446,6 +3475,7 @@ function workNewInit() {
   });
   workNewEl("work-new-repo-pick").addEventListener("change", (event) => {
     const other = workNewToggleOther(event.target, workNewEl("work-new-repo"));
+    workNewEl("work-new-base").value = "";
     workNewRenderRepoHint();
     workNewRenderBases();
     if (other) workNewEl("work-new-repo").focus();
@@ -3453,17 +3483,20 @@ function workNewInit() {
   workNewEl("work-new-base-pick").addEventListener("change", (event) => {
     if (workNewToggleOther(event.target, workNewEl("work-new-base"))) workNewEl("work-new-base").focus();
   });
+  for (const id of ["work-new-repo", "work-new-base"]) {
+    workNewEl(id).addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      workNewEl("work-new-prepare").click();
+    });
+  }
   workNewEl("work-new-brief").addEventListener("input", workNewRefreshBranch);
   workNewEl("work-new-branch").addEventListener("input", (event) => {
     workNew.branchTouched = event.target.value.trim() !== "";
   });
   for (const field of workNewFields) {
     for (const input of workNewFieldInputs(field)) {
-      input?.addEventListener("input", () => {
-        const note = workNewEl(`work-new-${field}-error`);
-        if (note) note.textContent = "";
-        input.removeAttribute("aria-invalid");
-      });
+      input?.addEventListener("input", () => workNewClearFieldError(field));
     }
   }
   workNewEl("work-new-route-mode").addEventListener("change", (event) => {
@@ -3601,7 +3634,10 @@ function workCoordShowResult(result) {
   const note = result && result.field ? workNewEl(`work-coord-${result.field}-error`) : null;
   if (note) {
     note.textContent = `${formatResultText(result)} ${workCoordAdvice(result)}`;
-    const inputs = workCoordFieldInputs(result.field).filter((input) => input && !input.hidden && !input.closest("[hidden]"));
+    const fields = result.field === "project" && workNewEl("work-coord-project-pick").value === workCoordOther
+      ? [workNewEl("work-coord-project")]
+      : workCoordFieldInputs(result.field);
+    const inputs = fields.filter((input) => input && !input.hidden && !input.closest("[hidden]"));
     for (const input of inputs) input.setAttribute("aria-invalid", "true");
     inputs[0]?.focus();
     return;
@@ -3786,7 +3822,7 @@ async function openWorkCoordDialog() {
 
 function workCoordPayload() {
   const pick = workNewEl("work-coord-project-pick");
-  const project = pick.value === workCoordOther ? (workNewEl("work-coord-project").value || "").trim() : pick.value;
+  const project = pick.value === workCoordOther ? workNewEl("work-coord-project").value : pick.value;
   const known = workCoordCurrentProject();
   const locked = Boolean(known && known.agreement === "confirmed");
   const checked = document.querySelector("#work-coord-form input[name=agreement]:checked");
@@ -3805,6 +3841,9 @@ function workCoordPayload() {
 
 function workCoordCheckLocally(payload) {
   if (!payload.project) return { outcome: "refused", field: "project", text: "Choose a project, or type the full path of its top folder." };
+  if (workNewEl("work-coord-project-pick").value === workCoordOther && /^[\s\u0085]|[\s\u0085]$|[\r\n]/.test(payload.project)) {
+    return { outcome: "refused", field: "project", text: "The full path must be on one line with no leading or trailing whitespace." };
+  }
   if (!payload.route) return { outcome: "refused", field: "route", text: "No route is chosen." };
   if (!workNewEl("work-coord-slice-wrap").hidden && !payload.slice) {
     return { outcome: "refused", field: "slice", text: "This project already has a coordinator. Say in one line which slice of the work the new coordinator takes." };
@@ -4042,6 +4081,11 @@ function workCoordInit() {
     workCoordClear();
     workCoordRenderProject();
     if (event.target.value === workCoordOther) workNewEl("work-coord-project").focus();
+  });
+  workNewEl("work-coord-project").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    workNewEl("work-coord-prepare").click();
   });
   workNewEl("work-coord-back").addEventListener("click", () => {
     if (workCoord.pending || workCoord.mode === "closed") return;

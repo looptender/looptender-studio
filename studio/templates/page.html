@@ -132,7 +132,7 @@
 <div class="work-new-field">
 <label for="work-new-repo-pick">Repository</label>
 <select id="work-new-repo-pick" name="repoPick" aria-describedby="work-new-repo-hint work-new-repo-error"></select>
-<input id="work-new-repo" name="repo" type="text" placeholder="/path/to/repository" autocomplete="off" spellcheck="false" aria-label="Repository path" aria-describedby="work-new-repo-hint work-new-repo-error" hidden>
+<textarea id="work-new-repo" name="repo" rows="1" placeholder="/path/to/repository" autocomplete="off" spellcheck="false" aria-label="Repository path" aria-describedby="work-new-repo-hint work-new-repo-error" hidden></textarea>
 <p class="work-new-hint mono" id="work-new-repo-hint"></p>
 <p class="work-new-field-error" id="work-new-repo-error" data-field-error="repo" aria-live="polite"></p>
 </div>
@@ -140,7 +140,7 @@
 <div class="work-new-field">
 <label for="work-new-base-pick">Start from</label>
 <select id="work-new-base-pick" name="basePick" aria-describedby="work-new-base-error"></select>
-<input id="work-new-base" name="base" type="text" placeholder="origin/main" autocomplete="off" spellcheck="false" aria-label="Branch to start from" aria-describedby="work-new-base-error" hidden>
+<textarea id="work-new-base" name="base" rows="1" placeholder="Branch or ref" autocomplete="off" spellcheck="false" aria-label="Branch to start from" aria-describedby="work-new-base-error" hidden></textarea>
 <p class="work-new-field-error" id="work-new-base-error" data-field-error="base" aria-live="polite"></p>
 </div>
 <div class="work-new-field">
@@ -208,7 +208,7 @@
 <div class="work-new-field">
 <label for="work-coord-project-pick">Project</label>
 <select id="work-coord-project-pick" aria-describedby="work-coord-project-hint work-coord-clone-hint work-coord-project-error"></select>
-<input id="work-coord-project" name="project" type="text" placeholder="/full/path/to/the/project" autocomplete="off" spellcheck="false" aria-label="Project folder" aria-describedby="work-coord-project-hint work-coord-project-error" hidden>
+<textarea id="work-coord-project" name="project" rows="1" placeholder="/full/path/to/the/project" autocomplete="off" spellcheck="false" aria-label="Project folder" aria-describedby="work-coord-project-hint work-coord-project-error" hidden></textarea>
 <p class="work-new-hint" id="work-coord-project-hint"></p>
 <p class="work-new-hint" id="work-coord-clone-hint">Not on this device? Clone it with <code>gh repo clone OWNER/NAME</code>, then choose it with Another folder…</p>
 <p class="work-new-field-error" id="work-coord-project-error" data-field-error="project" aria-live="polite"></p>

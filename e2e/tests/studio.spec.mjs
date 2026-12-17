@@ -1980,13 +1980,197 @@ for (const scheme of ["light", "dark"]) {
     const typed = page.locator("#work-new-repo");
     await expect(typed).toBeVisible();
     await typed.fill("/workspace/typed-repository");
+    await page.locator("#work-new-base").fill("origin/release");
     await page.locator("#work-new-brief").fill("Fix the broken links in the docs index.");
     const prepare = page.waitForRequest((req) => req.url().endsWith("/work/new/prepare") && req.method() === "POST");
     await page.locator("#work-new-prepare").click();
     const body = (await prepare).postDataJSON();
-    expect(body.repo).toBe("/workspace/typed-repository");
+    expect(body).toMatchObject({ repo: "/workspace/typed-repository", base: "origin/release" });
   });
 }
+
+async function openLaneForPrepare(page, request) {
+  const bodies = [];
+  await page.route("**/work/new/prepare", (route) => {
+    bodies.push(route.request().postDataJSON());
+    return route.fulfill({ json: { schemaVersion: 2, result: { outcome: "refused", text: "Captured request " + bodies.length } } });
+  });
+  await open(page, request, "work?loop=k-api");
+  const detail = page.getByRole("dialog", { name: "Example API · Coordinator" });
+  if (await detail.isVisible()) await page.keyboard.press("Escape");
+  await page.locator("[data-work-new-open]").click();
+  await page.locator("#work-new-brief").fill("Check the docs index.");
+  return bodies;
+}
+
+test("work new lane preserves typed paths and refs without joining lines", async ({ page, request }) => {
+  const bodies = await openLaneForPrepare(page, request);
+  await page.locator("#work-new-repo-pick").selectOption({ label: "Another path…" });
+  const repo = page.locator("#work-new-repo");
+  const base = page.locator("#work-new-base");
+  await repo.fill("/workspace/example-\napi");
+  await page.locator("#work-new-prepare").click();
+  await expect(page.locator("#work-new-repo-error")).toContainText("one line");
+  await expect(repo).toBeFocused();
+  await repo.fill("/workspace/example-api ");
+  await base.fill("origin/ma\nin");
+  await page.locator("#work-new-prepare").click();
+  await expect(page.locator("#work-new-base-error")).toContainText("one line");
+  await expect(base).toBeFocused();
+  expect(bodies).toHaveLength(0);
+
+  await base.fill("origin/release\u00a0");
+  await base.press("Enter");
+  await expect(page.locator("#work-new-error")).toHaveText("Captured request 1");
+  expect(bodies[0]).toMatchObject({ repo: "/workspace/example-api ", base: "origin/release\u00a0" });
+  await repo.fill("/workspace/example-api\u00a0");
+  await base.fill("\u2003topic");
+  await repo.press("Enter");
+  await expect(page.locator("#work-new-error")).toHaveText("Captured request 2");
+  expect(bodies[1]).toMatchObject({ repo: "/workspace/example-api\u00a0", base: "\u2003topic" });
+});
+
+test("work new lane needs an explicit ref without a matching default", async ({ page, request }) => {
+  const path = "/workspace/example-api";
+  const unreadable = "The branch named by origin/HEAD could not be matched to a local ref.";
+  const exact = "origin/release\u00a0";
+  const repositories = [
+    { path, name: "example-api", defaultBase: "", bases: [], unreadable },
+    { path: "/workspace/site", name: "site", defaultBase: "", bases: ["origin/main", exact] },
+    { path: "/workspace/docs", name: "docs", defaultBase: exact, bases: ["origin/release", exact] },
+  ];
+  await page.route(/\/work\/new\/options\?parent=k-api$/, (route) =>
+    route.fulfill({ json: { schemaVersion: 2, parent: "k-api", repositories } }),
+  );
+  const bodies = await openLaneForPrepare(page, request);
+  const repo = page.locator("#work-new-repo-pick");
+  const pick = page.locator("#work-new-base-pick");
+  const base = page.locator("#work-new-base");
+  const prepare = page.locator("#work-new-prepare");
+  await expect(page.locator("#work-new-repo-hint")).toContainText(unreadable);
+  await expect(base).toHaveValue("");
+  await prepare.click();
+  await expect(page.locator("#work-new-base-error")).toContainText("Choose or type");
+  await expect(base).toBeFocused();
+  expect(bodies).toHaveLength(0);
+  await base.fill("origin/main");
+  await prepare.click();
+  await expect(page.locator("#work-new-error")).toHaveText("Captured request 1");
+  expect(bodies[0]).toMatchObject({ repo: path, base: "origin/main" });
+
+  await repo.selectOption("/workspace/site");
+  await expect(base).toHaveValue("");
+  await prepare.click();
+  await expect(page.locator("#work-new-base-error")).toContainText("Choose or type");
+  expect(bodies).toHaveLength(1);
+  await pick.selectOption(exact);
+  await prepare.click();
+  await expect(page.locator("#work-new-error")).toHaveText("Captured request 2");
+  expect(bodies[1]).toMatchObject({ repo: "/workspace/site", base: exact });
+
+  await repo.selectOption("/workspace/docs");
+  await expect(pick).toHaveValue(exact);
+  await pick.selectOption("origin/release");
+  await prepare.click();
+  await expect(page.locator("#work-new-error")).toHaveText("Captured request 3");
+  expect(bodies[2]).toMatchObject({ repo: "/workspace/docs", base: "origin/release" });
+  await pick.selectOption({ label: "Another branch or ref…" });
+  await base.fill("\u00a0");
+  await prepare.click();
+  await expect(page.locator("#work-new-error")).toHaveText("Captured request 4");
+  expect(bodies[3]).toMatchObject({ repo: "/workspace/docs", base: "\u00a0" });
+
+  await repo.selectOption({ label: "Another path…" });
+  await page.locator("#work-new-repo").fill(path);
+  await prepare.click();
+  await expect(page.locator("#work-new-base-error")).toContainText("Choose or type");
+  expect(bodies).toHaveLength(4);
+});
+
+for (const outcome of ["failure", "success"]) {
+  test("work new lane keeps a typed ref across a delayed options " + outcome, async ({ page, request }) => {
+    const path = "/workspace/example-docs";
+    const ref = "origin/release\u00a0";
+    const repositories = [
+      { path: "/workspace/other", name: "other", defaultBase: "origin/main", bases: ["origin/main"] },
+      { path, name: "example-docs", defaultBase: "main", bases: ["main", ref] },
+    ];
+    let release;
+    const ready = new Promise((resolve) => { release = resolve; });
+    await page.route(/\/work\/new\/options\?parent=k-docs$/, async (route) => {
+      await ready;
+      return route.fulfill(outcome === "success"
+        ? { json: { schemaVersion: 2, parent: "k-docs", repositories } }
+        : { status: 503, body: "Options unavailable" });
+    });
+    const bodies = await openLaneForPrepare(page, request);
+    const repo = page.locator("#work-new-repo");
+    const base = page.locator("#work-new-base");
+    const prepare = page.locator("#work-new-prepare");
+    try {
+      await page.locator("#work-new-parent").selectOption("k-docs");
+      await repo.fill(path);
+      await base.fill(ref);
+      await expect(prepare).toBeDisabled();
+      await base.press("Enter");
+    } finally {
+      release();
+    }
+    await expect(prepare).toBeEnabled();
+    await expect(repo).toBeVisible();
+    await expect(repo).toHaveValue(path);
+    await expect(base).toBeVisible();
+    await expect(base).toHaveValue(ref);
+    expect(bodies).toHaveLength(0);
+    await prepare.click();
+    await expect(page.locator("#work-new-error")).toHaveText("Captured request 1");
+    expect(bodies[0]).toMatchObject({ parent: "k-docs", repo: path, base: ref });
+    if (outcome === "failure") {
+      await base.fill("");
+      await prepare.click();
+      await expect(page.locator("#work-new-error")).toHaveText("Captured request 2");
+      expect(bodies[1]).not.toHaveProperty("base");
+    } else {
+      await page.locator("#work-new-repo-pick").selectOption(path);
+      await expect(page.locator("#work-new-base-pick")).toHaveValue("main");
+    }
+  });
+}
+
+test("work new lane requires a ref for an alternate spelling without rewriting it", async ({ page, request }) => {
+  const path = "/workspace/example-api";
+  const valid = "/workspace/site";
+  const repositories = [
+    { path, name: "example-api", defaultBase: "origin/main", bases: [], unreadable: "Its branches could not be read with git." },
+    { path: valid, name: "site", defaultBase: "origin/trunk", bases: ["origin/trunk"] },
+  ];
+  await page.route(/\/work\/new\/options\?parent=k-api$/, (route) =>
+    route.fulfill({ json: { schemaVersion: 2, parent: "k-api", repositories } }),
+  );
+  const bodies = await openLaneForPrepare(page, request);
+  await page.locator("#work-new-repo-pick").selectOption({ label: "Another path…" });
+  const repo = page.locator("#work-new-repo");
+  const base = page.locator("#work-new-base");
+  const prepare = page.locator("#work-new-prepare");
+  for (const typed of [path, path + "/./", path + "/"]) {
+    await repo.fill(typed);
+    await prepare.click();
+    await expect(page.locator("#work-new-base-error")).toContainText("Choose or type");
+    await expect(base).toBeFocused();
+    await expect(repo).toHaveValue(typed);
+    expect(bodies).toHaveLength(0);
+  }
+  await base.fill("origin/main");
+  await prepare.click();
+  await expect(page.locator("#work-new-error")).toHaveText("Captured request 1");
+  expect(bodies[0]).toMatchObject({ repo: path + "/", base: "origin/main" });
+  await repo.fill(valid);
+  await base.fill("");
+  await prepare.click();
+  await expect(page.locator("#work-new-error")).toHaveText("Captured request 2");
+  expect(bodies[1].repo).toBe(valid);
+  expect(bodies[1]).not.toHaveProperty("base");
+});
 
 test("work new lane button is hidden in non-person local sessions", async ({ page, request }) => {
   await request.post("/fixture/reset");

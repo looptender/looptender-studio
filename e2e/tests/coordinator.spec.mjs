@@ -74,6 +74,36 @@ for (const scheme of ["light", "dark"]) {
   });
 }
 
+test("a typed project path cannot silently select another checkout", async ({ page, request }) => {
+  await open(page, request, "light");
+  await openDialog(page);
+  const folder = page.getByRole("textbox", { name: "Project folder" });
+  const project = "/workspace/example-app";
+  await typeFolder(page, project);
+  await page.locator("#work-coord-form input[name=agreement][value=local]").check();
+  const requests = [];
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/v2/") || req.url().endsWith("/work/new/coordinator/prepare")) requests.push(req);
+  });
+  for (const path of [project + " ", "\t" + project, project + "\u00a0", project + "\u0085", project + "\ufeff", "/workspace/example-\napp"]) {
+    await folder.fill(path);
+    await page.locator("#work-coord-prepare").click();
+    await expect(folder).toHaveValue(path);
+    await expect(folder).toBeFocused();
+    await expect(folder).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#work-coord-project-error")).toContainText("one line with no leading or trailing whitespace");
+    await expect(page.locator("#work-coord-review")).toBeHidden();
+    expect(requests).toHaveLength(0);
+  }
+  await folder.fill(project);
+  await expect(page.locator("#work-coord-project-error")).toBeEmpty();
+  await expect(folder).not.toHaveAttribute("aria-invalid", "true");
+  await folder.press("Enter");
+  await expect(page.locator("#work-coord-review-lines")).toContainText(project);
+  expect(requests.map((req) => req.method())).toEqual(["GET", "POST"]);
+  expect(requests[1].postDataJSON()).toMatchObject({ project, agreement: "local" });
+});
+
 test("a known project keeps its agreement and needs a slice", async ({ page, request }) => {
   await open(page, request, "light");
   await openDialog(page);
