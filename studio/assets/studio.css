@@ -3347,6 +3347,13 @@ body[data-mode="remote"] .ld-route-pin button {
   min-height: 92px;
 }
 
+#work-new-repo,
+#work-new-base,
+#work-coord-project {
+  min-height: 36px;
+  white-space: pre;
+}
+
 .work-new-field [aria-invalid="true"] {
   border-color: var(--attn);
 }
