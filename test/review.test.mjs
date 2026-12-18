@@ -549,8 +549,45 @@ test("a different status attempt cannot replace the reviewed sign-in", async () 
   assert.deepEqual(cancellations(f), [[handle, attemptA, "session-a"]]);
 });
 
+const cancelledSignIn = {
+  connect: { ...waiting.connect, state: "cancelled", reason: "Cancelled by a person." },
+  result: { outcome: "done", text: "Cancelled provider sign-in for codex-a." },
+};
+
+for (const how of ["Cancel sign-in", "Close", "Escape"]) {
+  test(`${how} shows the appropriate sign-in cancellation message`, async () => {
+    const f = fixture();
+    await signIn(f);
+    f.replies.push(waiting, cancelledSignIn);
+    await f.save();
+    if (how === "Cancel sign-in") {
+      f.ui.reviewParts().reauth.children.at(-1).children.at(-1).fire("click");
+      await settle();
+      assert.equal(f.result.textContent, cancelledSignIn.result.text);
+    } else {
+      if (how === "Close") {
+        f.cancel();
+        f.dialog.fire("close");
+      } else f.escape();
+      await settle();
+      assert.equal(f.dialog.open, false);
+      assert.equal(f.effects.at(-1), "Sign-in cancelled.");
+    }
+    assert.deepEqual(cancellations(f), [[handle, attemptA, "session-a"]]);
+  });
+}
+
 for (const manual of [false, true]) {
   for (const [name, reply, expected] of [
+    ["blank text", { ...cancelledSignIn, result: { outcome: "done", text: "   " } }, "Sign-in cancelled."],
+    ["failed result", { ...cancelledSignIn, result: { ...cancelledSignIn.result, outcome: "failed" } }],
+    ["failed state", { ...cancelledSignIn, connect: { id: attemptA, state: "failed" } }],
+    ["unknown result", { ...cancelledSignIn, result: { ...cancelledSignIn.result, outcome: "unknown" } }],
+    ["wrong ticket with text", { ...cancelledSignIn, connect: { id: attemptB, state: "cancelled" } }],
+    ["completed with text", { ...cancelledSignIn, connect: { id: attemptA, state: "completed" } },
+      "Sign-in already completed."],
+    ["refused with text", { ...cancelledSignIn, result: { ...cancelledSignIn.result, outcome: "refused" } },
+      "The request to cancel sign-in was refused."],
     ["cancelled", { connect: { id: attemptA, state: "cancelled" } }, "Sign-in cancelled."],
     ["connected", { connect: { id: attemptA, state: "connected" } }, "Sign-in already completed."],
     ["refused", { result: refused }, "The request to cancel sign-in was refused."],

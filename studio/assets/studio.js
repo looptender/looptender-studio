@@ -687,7 +687,7 @@ function setReviewCancelText(text) {
   if (button) button.textContent = text;
 }
 
-async function requestReauthCancellation({ account, attemptId, form }) {
+async function requestReauthCancellation({ account, attemptId, form }, { manual = false } = {}) {
   const reply = await post("accounts/reauth/cancel", { account, attemptId }, form);
   const { connect, result } = reply;
   if (result?.outcome === "refused" || reply.outcome === "refused") {
@@ -699,7 +699,10 @@ async function requestReauthCancellation({ account, attemptId, form }) {
     }
     if (["cancelled", "canceled"].includes(connect.state) &&
       (!result || finished.has(result.outcome)) && (!reply.outcome || finished.has(reply.outcome))) {
-      return { outcome: "done", text: "Sign-in cancelled.", connect };
+      const text = manual && typeof result?.text === "string" && result.text.trim()
+        ? result.text
+        : "Sign-in cancelled.";
+      return { outcome: "done", text, connect };
     }
   }
   return { outcome: "uncertain", text: "The sign-in status is unknown. Check the account before trying again." };
@@ -5417,7 +5420,7 @@ async function cancelReauthAttempt(owner) {
   stopReauthPolling();
   const current = beginReviewAttempt();
   try {
-    const result = await requestReauthCancellation(owner);
+    const result = await requestReauthCancellation(owner, { manual: true });
     if (!current()) return;
     if (result.connect) renderReauthConnect(result.connect, owner);
     else clearReauthBox();
