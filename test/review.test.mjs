@@ -42,7 +42,7 @@ function fixture() {
   }
   let init;
   const ui = {
-    URL, setTimeout: noop, clearTimeout: noop, setInterval: noop, location: new URL("https://example.com/studio/"),
+    URL, TextEncoder, setTimeout: noop, clearTimeout: noop, setInterval: noop, location: new URL("https://example.com/studio/"),
     window: { addEventListener: noop },
     document: {
       baseURI: "https://example.com/studio/", body: { dataset: {} },
@@ -52,7 +52,7 @@ function fixture() {
     },
     fetch: async () => sessions.shift() ?? session,
   };
-  const { review, workChat, awayUI } = runInNewContext(source + "\n({ review, workChat, awayUI })", ui);
+  const { review, workChat, awayUI, validateRouteAddInput } = runInNewContext(source + "\n({ review, workChat, awayUI, validateRouteAddInput })", ui);
   for (const name of [
     "applyTheme", "detectMode", "setupNavMore", "setupScrollCues", "setupSheetModal",
     "setupReviewCue", "connect", "workChatSync", "workDiffSync", "workCheckpointSync",
@@ -92,7 +92,7 @@ function fixture() {
       review.reauthOwner?.form, title.textContent, result.textContent, result.dataset.outcome,
       confirm.textContent, confirm.disabled, confirm.hidden, ...effects, ...settled, calls.length];
   }
-  return { review, workChat, awayUI, get, ui, open, save, cancel, escape, dialog, confirm, remedy, result, calls, effects, replies, sessions, snapshot };
+  return { review, workChat, awayUI, validateRouteAddInput, get, ui, open, save, cancel, escape, dialog, confirm, remedy, result, calls, effects, replies, sessions, snapshot };
 }
 
 test("cancel then reopen the same standard add keeps the second ticket", async () => {
@@ -666,4 +666,95 @@ test("a new review of sign-in binds only the replacement attempt", async () => {
   submitted.resolve({ connect: { id: attemptB, accountId: catalogID, state: "waiting" } });
   await confirm;
   assert.deepEqual(cancellations(f), [[handle, attemptB, "session-b"]]);
+});
+
+test("add route validation matches core prepare rules and rejects legacy-admitted invalid inputs", () => {
+  const { validateRouteAddInput } = fixture();
+  const claude = { account: "acct-1", provider: "claude-code", enter: ["headless"] };
+  const codex = { account: "acct-3", provider: "codex", enter: ["headless"] };
+  const base = (over = {}) => ({
+    account: claude,
+    model: "claude-sonnet-5-5",
+    effort: "",
+    limit: "claude-pro-a",
+    at: "",
+    atBadInput: false,
+    loopKey: "",
+    maxAt: 5,
+    ...over,
+  });
+
+  const legacyPlain = /^[A-Za-z0-9._:-]+$/;
+  assert.equal(legacyPlain.test("-model"), true);
+  assert.equal(legacyPlain.test("m".repeat(129)), true);
+  assert.equal(legacyPlain.test("claude-sonnet-4-5@20250929"), false);
+
+  const rejected = [
+    ["missing account", { account: null }, "account"],
+    ["non-headless account", { account: { account: "acct-9", provider: "claude-code", enter: ["same_conversation"] } }, "account"],
+    ["account > 64 bytes", { account: { account: "a".repeat(65), provider: "claude-code", enter: ["headless"] } }, "account"],
+    ["empty model", { model: "   " }, "model"],
+    ["leading hyphen model", { model: "-model" }, "model"],
+    ["bare hyphen model", { model: "-" }, "model"],
+    ["model > 128 ASCII bytes", { model: "m".repeat(129) }, "model"],
+    ["model > 128 UTF-8 bytes", { model: "é".repeat(65) }, "model"],
+    ["model with slash", { model: "org/model" }, "model"],
+    ["model with space", { model: "claude sonnet" }, "model"],
+    ["model with tab", { model: "claude\tsonnet" }, "model"],
+    ["model with nbsp", { model: "claude\u00a0sonnet" }, "model"],
+    ["model with bell control", { model: "\x07model" }, "model"],
+    ["model with escape control", { model: "\x1bmodel" }, "model"],
+    ["model with zero-width space", { model: "claude\u200bsonnet" }, "model"],
+    ["model with bom", { model: "\ufeffclaude" }, "model"],
+    ["model with line separator", { model: "claude\u2028sonnet" }, "model"],
+    ["model with paragraph separator", { model: "claude\u2029sonnet" }, "model"],
+    ["codex with effort", { account: codex, effort: "high" }, "effort"],
+    ["loop own list with effort", { loopKey: "k-batch", effort: "high" }, "effort"],
+    ["leading hyphen effort", { effort: "-high" }, "effort"],
+    ["effort > 64 ASCII bytes", { effort: "e".repeat(65) }, "effort"],
+    ["effort > 64 UTF-8 bytes", { effort: "é".repeat(33) }, "effort"],
+    ["effort with slash", { effort: "high/max" }, "effort"],
+    ["effort with space", { effort: "very high" }, "effort"],
+    ["effort with zero-width space", { effort: "high\u200b" }, "effort"],
+    ["empty limit", { limit: "" }, "limit"],
+    ["limit > 128 bytes", { limit: "l".repeat(129) }, "limit"],
+    ["limit with slash", { limit: "pool/a" }, "limit"],
+    ["limit with space", { limit: "pool a" }, "limit"],
+    ["limit with at sign", { limit: "pool@a" }, "limit"],
+    ["limit with colon", { limit: "pool:a" }, "limit"],
+    ["limit with bom", { limit: "\ufeffpool-a" }, "limit"],
+    ["at zero", { at: "0" }, "at"],
+    ["at negative", { at: "-1" }, "at"],
+    ["at decimal", { at: "1.5" }, "at"],
+    ["at scientific notation", { at: "1e2" }, "at"],
+    ["at badInput", { at: "", atBadInput: true }, "at"],
+    ["at above maxAt", { at: "6", maxAt: 5 }, "at"],
+    ["at 2 on empty list", { at: "2", maxAt: 1 }, "at"],
+  ];
+
+  for (const [label, over, wantField] of rejected) {
+    const res = validateRouteAddInput(base(over));
+    assert.equal(res.field, wantField, `${label}: expected field ${wantField}, got ${JSON.stringify(res)}`);
+    assert.ok(res.problem.length > 0, `${label}: expected non-empty problem`);
+  }
+
+  const accepted = [
+    ["standard valid", {}],
+    ["model 128 ASCII bytes", { model: "m".repeat(128) }],
+    ["model 128 UTF-8 bytes", { model: "é".repeat(64) }],
+    ["model with @ and +", { model: "claude-sonnet-4-5@20250929+v1" }],
+    ["model with colon", { model: "provider:model-1" }],
+    ["effort 64 ASCII bytes", { effort: "e".repeat(64) }],
+    ["limit 128 bytes", { limit: "l".repeat(128) }],
+    ["limit starting with hyphen", { limit: "-pool_a.1" }],
+    ["codex empty effort", { account: codex, effort: "" }],
+    ["loop empty effort", { loopKey: "k-batch", effort: "", maxAt: 1, at: "1" }],
+    ["at maxAt boundary", { at: "5", maxAt: 5 }],
+    ["account 64 bytes", { account: { account: "a".repeat(64), provider: "claude-code", enter: ["headless"] } }],
+  ];
+
+  for (const [label, over] of accepted) {
+    const res = validateRouteAddInput(base(over));
+    assert.equal(res.problem, "", `${label}: expected valid, got ${JSON.stringify(res)}`);
+  }
 });

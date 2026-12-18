@@ -4842,7 +4842,7 @@ test("a person adds a route to an empty default route order and to a loop's own 
   await form.locator('select[name="account"]').selectOption("acct-2");
   await expect(form.locator('input[name="limit"]')).toHaveValue("");
   await form.locator('[data-route-add-review="standard"]').click();
-  await expect(form.locator(".routes-add-error")).toHaveText("Model: letters, digits, dots, dashes.");
+  await expect(form.locator(".routes-add-error")).toHaveText("Model: enter a plain name.");
   await expect(form.locator('input[name="model"]')).toHaveAttribute("aria-invalid", "true");
   await expect(form.locator('input[name="model"]')).toHaveAttribute("aria-describedby", await form.locator(".routes-add-error").getAttribute("id"));
   await expect(form.locator('input[name="model"]')).toBeFocused();
@@ -4939,6 +4939,104 @@ test("adding a route pre-fills the limit label used on that account, and shows a
   await page.locator("#review-confirm").click();
   await expect(dialog.locator("#review-result")).toContainText("Review again");
   await expect(page.locator("#review-confirm")).toHaveText("Review again");
+});
+
+test("add route form rejects invalid inputs before review via keyboard and pointer", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await page.goto(studio + "routes");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
+  let prepareCalls = 0;
+  await page.route("**/api/v2/routes/prepare", (route) => {
+    prepareCalls++;
+    return route.continue();
+  });
+
+  await page.locator('[data-route-add-open="standard"]').click();
+  const form = page.locator('[data-route-add-form="standard"]');
+  const err = form.locator(".routes-add-error");
+  const model = form.locator('input[name="model"]');
+  const effort = form.locator('input[name="effort"]');
+  const limit = form.locator('input[name="limit"]');
+  const at = form.locator('input[name="at"]');
+  const reviewBtn = form.locator('[data-route-add-review="standard"]');
+  const dialog = page.locator("#review");
+
+  await form.locator('select[name="account"]').selectOption("acct-2");
+  await expect(limit).toHaveValue("claude-pro-b");
+
+  await model.fill("-model");
+  await reviewBtn.click();
+  await expect(err).toHaveText("Model: cannot start with a hyphen.");
+  await expect(model).toHaveAttribute("aria-invalid", "true");
+  await expect(model).toBeFocused();
+  await expect(dialog).toBeHidden();
+  expect(prepareCalls).toBe(0);
+
+  await model.fill("m".repeat(129));
+  await model.press("Enter");
+  await expect(err).toHaveText("Model: at most 128 bytes.");
+  await expect(model).toHaveAttribute("aria-invalid", "true");
+  await expect(dialog).toBeHidden();
+  expect(prepareCalls).toBe(0);
+
+  await model.fill("org/model");
+  await reviewBtn.click();
+  await expect(err).toHaveText("Model: plain name without spaces, slashes, or control characters.");
+  await expect(model).toHaveAttribute("aria-invalid", "true");
+  expect(prepareCalls).toBe(0);
+
+  await model.fill("claude sonnet");
+  await model.press("Enter");
+  await expect(err).toHaveText("Model: plain name without spaces, slashes, or control characters.");
+  expect(prepareCalls).toBe(0);
+
+  await model.fill("claude-sonnet-4-5@20250929");
+  await effort.fill("-high");
+  await reviewBtn.click();
+  await expect(err).toHaveText("Effort: cannot start with a hyphen.");
+  await expect(effort).toHaveAttribute("aria-invalid", "true");
+  await expect(effort).toBeFocused();
+  expect(prepareCalls).toBe(0);
+
+  await effort.fill("e".repeat(65));
+  await effort.press("Enter");
+  await expect(err).toHaveText("Effort: at most 64 bytes.");
+  await expect(effort).toHaveAttribute("aria-invalid", "true");
+  expect(prepareCalls).toBe(0);
+
+  await effort.fill("e".repeat(64));
+  await limit.fill("bad@limit");
+  await reviewBtn.click();
+  await expect(err).toHaveText("Limit label: letters, digits, dots, underscores, or hyphens.");
+  await expect(limit).toHaveAttribute("aria-invalid", "true");
+  await expect(limit).toBeFocused();
+  expect(prepareCalls).toBe(0);
+
+  await limit.fill("l".repeat(129));
+  await limit.press("Enter");
+  await expect(err).toHaveText("Limit label: at most 128 bytes.");
+  await expect(limit).toHaveAttribute("aria-invalid", "true");
+  expect(prepareCalls).toBe(0);
+
+  await limit.fill("l".repeat(128));
+  await at.fill("6");
+  await reviewBtn.click();
+  await expect(err).toHaveText("At #: a whole number between 1 and 5.");
+  await expect(at).toHaveAttribute("aria-invalid", "true");
+  await expect(at).toBeFocused();
+  await expect(dialog).toBeHidden();
+  expect(prepareCalls).toBe(0);
+
+  await model.fill("m".repeat(128));
+  await at.fill("5");
+  await at.press("Enter");
+  await expect(err).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#review-confirm")).toHaveText("Add route");
+  expect(prepareCalls).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await page.unroute("**/api/v2/routes/prepare");
 });
 
 test("a default route order written with no routes is Empty on the live Routes page", async ({ page, request }) => {

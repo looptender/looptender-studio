@@ -1350,3 +1350,85 @@ func TestWorkNewOptionsAndFieldRefusals(t *testing.T) {
 		t.Fatalf("non-person options = %d", resp.StatusCode)
 	}
 }
+
+func TestPrepareRoutesAddValidationParity(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+	srv := httptest.NewServer(c.API())
+	defer srv.Close()
+	post := func(payload map[string]any) (int, studio.ChangeReply, string) {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/routes/prepare", strings.NewReader(string(b)))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Keepgoing-Form", "form-session-1")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		var rep studio.ChangeReply
+		_ = json.Unmarshal(raw, &rep)
+		return resp.StatusCode, rep, string(raw)
+	}
+
+	badRequests := []struct {
+		name string
+		body map[string]any
+	}{
+		{"account > 64 bytes", map[string]any{"action": "add", "account": strings.Repeat("a", 65), "model": "example-model", "limit": "pool-a", "behavior": "headless"}},
+		{"model > 128 bytes", map[string]any{"action": "add", "account": "acct-1", "model": strings.Repeat("m", 129), "limit": "pool-a", "behavior": "headless"}},
+		{"effort > 64 bytes", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "effort": strings.Repeat("e", 65), "limit": "pool-a", "behavior": "headless"}},
+		{"limit > 128 bytes", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "limit": strings.Repeat("l", 129), "behavior": "headless"}},
+		{"negative at", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "limit": "pool-a", "behavior": "headless", "at": -1}},
+	}
+	for _, tc := range badRequests {
+		code, _, raw := post(tc.body)
+		if code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400 (%s)", tc.name, code, raw)
+		}
+	}
+
+	refusedCases := []struct {
+		name string
+		body map[string]any
+	}{
+		{"leading hyphen model", map[string]any{"action": "add", "account": "acct-1", "model": "-model", "limit": "pool-a", "behavior": "headless"}},
+		{"slash in model", map[string]any{"action": "add", "account": "acct-1", "model": "org/model", "limit": "pool-a", "behavior": "headless"}},
+		{"space in model", map[string]any{"action": "add", "account": "acct-1", "model": "claude sonnet", "limit": "pool-a", "behavior": "headless"}},
+		{"control char in model", map[string]any{"action": "add", "account": "acct-1", "model": "\x07model", "limit": "pool-a", "behavior": "headless"}},
+		{"format char in model", map[string]any{"action": "add", "account": "acct-1", "model": "claude\u200bsonnet", "limit": "pool-a", "behavior": "headless"}},
+		{"leading hyphen effort", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "effort": "-high", "limit": "pool-a", "behavior": "headless"}},
+		{"slash in effort", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "effort": "a/b", "limit": "pool-a", "behavior": "headless"}},
+		{"control char in effort", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "effort": "high\u200b", "limit": "pool-a", "behavior": "headless"}},
+		{"codex with effort", map[string]any{"action": "add", "account": "acct-3", "model": "gpt-5.3-codex", "effort": "high", "limit": "pool-a", "behavior": "headless"}},
+		{"loop own list with effort", map[string]any{"action": "add", "loop": "k-batch", "account": "acct-1", "model": "example-model", "effort": "medium", "limit": "pool-a", "behavior": "headless"}},
+		{"limit invalid char @", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "limit": "bad@limit", "behavior": "headless"}},
+		{"limit invalid char :", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "limit": "bad:limit", "behavior": "headless"}},
+		{"at above len+1", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "limit": "pool-a", "behavior": "headless", "at": 6}},
+		{"loop at above len+1", map[string]any{"action": "add", "loop": "k-batch", "account": "acct-1", "model": "example-model", "limit": "pool-a", "behavior": "headless", "at": 2}},
+	}
+	for _, tc := range refusedCases {
+		code, rep, raw := post(tc.body)
+		if code != http.StatusOK || rep.Result == nil || rep.Result.Outcome != "refused" {
+			t.Errorf("%s: got %d %s, want refused", tc.name, code, raw)
+		}
+	}
+
+	validCases := []struct {
+		name string
+		body map[string]any
+	}{
+		{"128-byte model, 64-byte effort, 128-byte limit, at=5", map[string]any{"action": "add", "account": "acct-1", "model": strings.Repeat("m", 128), "effort": strings.Repeat("e", 64), "limit": strings.Repeat("l", 128), "behavior": "headless", "at": 5}},
+		{"model with @ and +, leading-hyphen limit", map[string]any{"action": "add", "account": "acct-1", "model": "claude-sonnet-4-5@20250929+v1", "limit": "-pool_a.1", "behavior": "headless", "at": 1}},
+		{"loop own list at=1", map[string]any{"action": "add", "loop": "k-batch", "account": "acct-3", "model": "gpt-5.3-codex", "limit": "codex-plus-a", "behavior": "headless", "at": 1}},
+	}
+	for _, tc := range validCases {
+		code, rep, raw := post(tc.body)
+		if code != http.StatusOK || rep.Preview == nil || rep.Preview.Form == "" {
+			t.Errorf("%s: got %d %s, want preview", tc.name, code, raw)
+		}
+	}
+}
