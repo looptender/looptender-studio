@@ -897,6 +897,21 @@ async function prepare() {
       showResult({ outcome: "refused", text: "This panel is read-only." });
       return;
     }
+    if (
+      review.scope === "accounts" &&
+      review.action === "remove" &&
+      ((info.changes && info.changes !== "all") || info.person === false)
+    ) {
+      showPreviewDetails("", [], []);
+      showResult({
+        outcome: "refused",
+        text:
+          info.changes === "remote"
+            ? "Removing an account requires a local person session."
+            : "Only a person's local Studio session with changes enabled can remove an account.",
+      });
+      return;
+    }
     const preparePath =
       review.scope === "proposal"
         ? review.preparePath
@@ -1591,6 +1606,13 @@ function moveToPayload(button) {
 
 function openAccountReview(action, payload, title) {
   if (document.body.dataset.mode === "remote") return;
+  if (
+    action === "remove" &&
+    (document.body.dataset.person === "false" ||
+      (document.body.dataset.changes && document.body.dataset.changes !== "all"))
+  ) {
+    return;
+  }
   review.scope = "accounts";
   review.key = "";
   review.action = action;
@@ -2136,6 +2158,12 @@ document.addEventListener("DOMContentLoaded", () => {
         const account = accountButton.dataset.accountId;
         const label = accountButton.dataset.accountLabel || account;
         openAccountReview(action, { account }, `Review selection for ${label}`);
+        return;
+      }
+      if (action === "remove") {
+        const account = accountButton.dataset.accountId;
+        const label = accountButton.dataset.accountLabel || account;
+        openAccountReview(action, { account }, `Remove ${label} from catalog`);
         return;
       }
       const fixTitles = {

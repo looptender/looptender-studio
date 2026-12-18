@@ -758,3 +758,139 @@ test("add route validation matches core prepare rules and rejects legacy-admitte
     assert.equal(res.problem, "", `${label}: expected valid, got ${JSON.stringify(res)}`);
   }
 });
+
+test("account remove renders summary, lines and caveats, handles retry and confirms with refresh", async () => {
+  const f = fixture();
+  const removePreview = {
+    preview: {
+      form: "remove-ticket-1",
+      key: "acct-1",
+      action: "remove",
+      title: "Remove claude-a from the catalog?",
+      summary: "Remove claude-a (Claude Code) from accounts.json on this device.",
+      lines: [
+        [{ t: "Removes only the catalog entry for claude-a from accounts.json." }],
+        [{ t: "Referenced by registered loops: example-api, example-docs." }],
+      ],
+      caveats: [1],
+      confirm: "Remove account",
+    },
+  };
+  f.replies.push(removePreview);
+  f.ui.openAccountReview("remove", { account: "acct-1" }, "Remove claude-a from catalog");
+  await settle();
+
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0][0], "accounts/prepare");
+  assert.equal(f.calls[0][1].action, "remove");
+  assert.equal(f.calls[0][1].account, "acct-1");
+  assert.equal(f.calls[0][2], "session");
+  const parts = f.ui.reviewParts();
+  assert.equal(parts.summary.textContent, removePreview.preview.summary);
+  assert.equal(parts.summary.hidden, false);
+  assert.equal(parts.lines.children.length, 2);
+  assert.equal(parts.lines.children[0].dataset.caveat, undefined);
+  assert.equal(parts.lines.children[1].dataset.caveat, "true");
+  assert.equal(f.confirm.textContent, "Remove account");
+  assert.equal(f.confirm.disabled, false);
+
+  f.replies.push({ outcome: "refused", text: "Account check in progress.", retry: true });
+  await f.save();
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls[1][0], "accounts/confirm");
+  assert.equal(f.calls[1][1].action, "remove");
+  assert.equal(f.calls[1][1].account, undefined);
+  assert.equal(f.calls[1][2], "remove-ticket-1");
+  assert.equal(f.result.dataset.outcome, "refused");
+  assert.equal(f.confirm.textContent, "Review again");
+  assert.equal(f.confirm.hidden, false);
+  assert.equal(f.confirm.disabled, false);
+
+  f.replies.push({ preview: { ...removePreview.preview, form: "remove-ticket-2" } });
+  await f.save();
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls[2][0], "accounts/prepare");
+  assert.equal(f.confirm.textContent, "Remove account");
+
+  f.replies.push({ outcome: "done", text: "Removed claude-a from the account catalog." });
+  await f.save();
+  assert.equal(f.calls.length, 4);
+  assert.equal(f.calls[3][0], "accounts/confirm");
+  assert.equal(f.calls[3][1].action, "remove");
+  assert.equal(f.calls[3][1].account, undefined);
+  assert.equal(f.calls[3][2], "remove-ticket-2");
+  assert.equal(f.dialog.open, false);
+  assert.deepEqual(f.effects.slice(-2), ["Removed claude-a from the account catalog.", "refresh"]);
+});
+
+for (const step of ["prepare", "confirm"]) {
+  for (const outcome of ["success", "refused", "error"]) {
+    test(`account remove late ${step} ${outcome} leaves the next review untouched`, async () => {
+      const f = fixture(), old = pending();
+      const firstPreview = {
+        preview: {
+          form: "remove-first",
+          key: "acct-1",
+          action: "remove",
+          title: "Remove claude-a?",
+          confirm: "Remove account",
+          lines: [[{ t: "Removes claude-a." }]],
+        },
+      };
+      f.replies.push(step === "prepare" ? old.promise : firstPreview);
+      f.ui.openAccountReview("remove", { account: "acct-1" }, "Remove claude-a from catalog");
+      await settle();
+      if (step === "confirm") {
+        f.replies.push(old.promise);
+        f.save();
+        assert.equal(f.calls.at(-1)[0], "accounts/confirm");
+      }
+      f.escape();
+      f.replies.push({
+        preview: {
+          form: "remove-second",
+          key: "acct-2",
+          action: "remove",
+          title: "Remove claude-b?",
+          confirm: "Remove account",
+          lines: [[{ t: "Removes claude-b." }]],
+        },
+      });
+      f.ui.openAccountReview("remove", { account: "acct-2" }, "Remove claude-b from catalog");
+      await settle();
+      const settled = step === "confirm" && outcome === "success";
+      const before = f.snapshot(...(settled ? ["refresh"] : []));
+      if (outcome === "error") old.reject(new Error("offline"));
+      else if (outcome === "refused") old.resolve(refused);
+      else old.resolve(step === "prepare" ? firstPreview : { outcome: "done", text: "Removed claude-a." });
+      await settle();
+      assert.deepEqual(f.snapshot(), before);
+    });
+  }
+}
+
+for (const [label, bodyDataset, sessionInfo] of [
+  ["remote body", { mode: "remote" }, null],
+  ["non-person body", { person: "false" }, null],
+  ["controls-only body", { changes: "controls" }, null],
+  ["read-only body", { changes: "off" }, null],
+  ["remote info", {}, { form: "session", changes: "remote", person: true }],
+  ["controls-only info", {}, { form: "session", changes: "controls", person: true }],
+  ["non-person info", {}, { form: "session", changes: "all", person: false }],
+  ["read-only info", {}, { form: "session", changes: "off", person: true }],
+]) {
+  test(`account remove is blocked in ${label}`, async () => {
+    const f = fixture();
+    Object.assign(f.ui.document.body.dataset, bodyDataset);
+    if (sessionInfo) f.sessions.push({ ok: true, json: async () => sessionInfo });
+    f.ui.openAccountReview("remove", { account: "acct-1" }, "Remove claude-a from catalog");
+    await settle();
+    assert.equal(f.calls.length, 0);
+    if (sessionInfo) {
+      assert.equal(f.result.dataset.outcome, "refused");
+      assert.equal(f.confirm.hidden, true);
+    } else {
+      assert.equal(f.dialog.open, undefined);
+    }
+  });
+}

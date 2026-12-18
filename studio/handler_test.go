@@ -481,6 +481,8 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 		`aria-label="Refresh quota for claude-a"`,
 		`data-account-action="reauth"`,
 		`aria-label="Re-auth codex-a"`,
+		`data-account-action="remove"`,
+		`aria-label="Remove claude-a from catalog"`,
 		`aria-label="Move claude-a up" disabled`,
 		`aria-label="Move claude-d down" disabled`,
 	} {

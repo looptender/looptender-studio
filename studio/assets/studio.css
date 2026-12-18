@@ -2479,6 +2479,10 @@ dialog h2 {
   margin-top: var(--space-1);
 }
 
+.review-lines > li[data-caveat="true"] {
+  color: var(--attn);
+}
+
 .review-lines .review-line-block {
   margin: var(--space-2) 0 0;
   padding: var(--space-2);
@@ -5180,6 +5184,13 @@ table.accounts tbody tr:hover .ghost-refresh,
 .account-reauth-btn:hover:not(:disabled) {
   background: var(--warn-soft);
   border-color: var(--warn);
+  color: var(--warn);
+}
+
+.account-remove-btn:hover:not(:disabled),
+.account-remove-btn:focus-visible:not(:disabled) {
+  background: var(--warn-soft);
+  border-color: var(--warn-line);
   color: var(--warn);
 }
 

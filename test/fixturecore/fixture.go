@@ -47,81 +47,83 @@ type pending struct {
 }
 
 type Core struct {
-	mu                  sync.Mutex
-	build               string
-	moveRoutes          map[string]string
-	moveBlocked         map[string]string
-	opened              []string
-	sessions            map[string]*fixtureOpen
-	moveToUnreadable    map[string]struct{}
-	now                 func() time.Time
-	person              bool
-	changes             string
-	defaultRouteOrder   bool
-	standardMissing     bool
-	standardEmpty       bool
-	newThreadCapUsed    bool
-	switching           bool
-	routerService       bool
-	defaultLoginMissing bool
-	defaultLoginOutside bool
-	accountsRevision    int
-	form                string
-	nextForm            int
-	loops               []studio.Loop
-	needs               []studio.Need
-	accounts            []studio.Account
-	lanes               map[string][]fixtureLane
-	workEvents          map[string][]studio.WorkEvent
-	workDiffs           map[string]studio.LaneDiffDoc
-	workActionForms     map[string]pendingWorkAction
-	workCheckpointForms map[string]pendingWorkCheckpoint
-	workCheckpoints     map[string][]recordedWorkCheckpoint
-	workSubscribers     map[string]map[chan struct{}]struct{}
-	reauthAttempts      map[string]*studio.AccountConnect
-	host                studio.HostNotice
-	schedules           []studio.ScheduleItem
-	scheduleForms       map[string]pendingSchedule
-	imports             []studio.MemoryImportItem
-	importForms         map[string]pendingImport
-	importRequested     bool
-	notifyBrowser       bool
-	notifyKinds         map[string]bool
-	settingsRevision    int
-	settingsForms       map[string]pendingSettings
-	timingOff           bool
-	timingHistory       []studio.RouteTimingChange
-	standardRoutes      []fixtureStandardRoute
-	routesRevision      int
-	loopRoutes          map[string]*fixtureLoopRouteConfig
-	routeForms          map[string]pendingRoute
-	nextRouteID         int
-	presence            bool
-	presenceReason      string
-	approvals           []studio.ApprovalItem
-	away                *studio.AwayState
-	awaySummary         *AwaySummary
-	awayDigests         []AwayDigest
-	awayForms           map[string]pendingAway
-	clockShift          atomic.Int64
-	logins              map[string]fixtureLogin
-	loginAnswers        map[string]string
-	loginFails          map[string]string
-	loginAttempts       map[string]fixtureAttempt
-	awayEndClear        bool
-	awayNoSummary       bool
-	awayQuietOnly       bool
-	approvalForms       map[string]pendingApproval
-	revisions           map[string]int
-	pending             map[string]pending
-	coordinatorForms    map[string]pendingCoordinatorForm
-	coordinatorHold     string
-	coordinatorToday    int
-	coordinatorOutcome  string
-	coordinatorTelegram bool
-	coordinatorChanged  bool
-	coordinatorHomes    map[string]bool
-	subscribers         map[chan json.RawMessage]struct{}
+	mu                       sync.Mutex
+	build                    string
+	moveRoutes               map[string]string
+	moveBlocked              map[string]string
+	opened                   []string
+	sessions                 map[string]*fixtureOpen
+	moveToUnreadable         map[string]struct{}
+	now                      func() time.Time
+	person                   bool
+	changes                  string
+	defaultRouteOrder        bool
+	standardMissing          bool
+	standardEmpty            bool
+	newThreadCapUsed         bool
+	switching                bool
+	routerService            bool
+	defaultLoginMissing      bool
+	defaultLoginOutside      bool
+	removeRegistryIncomplete bool
+	removeGuardReason        string
+	accountsRevision         int
+	form                     string
+	nextForm                 int
+	loops                    []studio.Loop
+	needs                    []studio.Need
+	accounts                 []studio.Account
+	lanes                    map[string][]fixtureLane
+	workEvents               map[string][]studio.WorkEvent
+	workDiffs                map[string]studio.LaneDiffDoc
+	workActionForms          map[string]pendingWorkAction
+	workCheckpointForms      map[string]pendingWorkCheckpoint
+	workCheckpoints          map[string][]recordedWorkCheckpoint
+	workSubscribers          map[string]map[chan struct{}]struct{}
+	reauthAttempts           map[string]*studio.AccountConnect
+	host                     studio.HostNotice
+	schedules                []studio.ScheduleItem
+	scheduleForms            map[string]pendingSchedule
+	imports                  []studio.MemoryImportItem
+	importForms              map[string]pendingImport
+	importRequested          bool
+	notifyBrowser            bool
+	notifyKinds              map[string]bool
+	settingsRevision         int
+	settingsForms            map[string]pendingSettings
+	timingOff                bool
+	timingHistory            []studio.RouteTimingChange
+	standardRoutes           []fixtureStandardRoute
+	routesRevision           int
+	loopRoutes               map[string]*fixtureLoopRouteConfig
+	routeForms               map[string]pendingRoute
+	nextRouteID              int
+	presence                 bool
+	presenceReason           string
+	approvals                []studio.ApprovalItem
+	away                     *studio.AwayState
+	awaySummary              *AwaySummary
+	awayDigests              []AwayDigest
+	awayForms                map[string]pendingAway
+	clockShift               atomic.Int64
+	logins                   map[string]fixtureLogin
+	loginAnswers             map[string]string
+	loginFails               map[string]string
+	loginAttempts            map[string]fixtureAttempt
+	awayEndClear             bool
+	awayNoSummary            bool
+	awayQuietOnly            bool
+	approvalForms            map[string]pendingApproval
+	revisions                map[string]int
+	pending                  map[string]pending
+	coordinatorForms         map[string]pendingCoordinatorForm
+	coordinatorHold          string
+	coordinatorToday         int
+	coordinatorOutcome       string
+	coordinatorTelegram      bool
+	coordinatorChanged       bool
+	coordinatorHomes         map[string]bool
+	subscribers              map[chan json.RawMessage]struct{}
 }
 
 func New(now func() time.Time) *Core {
@@ -179,6 +181,8 @@ func (c *Core) seed() {
 	c.routerService = false
 	c.defaultLoginMissing = false
 	c.defaultLoginOutside = false
+	c.removeRegistryIncomplete = false
+	c.removeGuardReason = ""
 	c.accountsRevision = 0
 	c.form = "form-session-1"
 	c.coordinatorForms = map[string]pendingCoordinatorForm{}
@@ -936,7 +940,7 @@ func parseAccountAction(body json.RawMessage, isPrepare bool) (studio.AccountAct
 			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Confirm takes only action."}
 		}
 		return req, nil
-	case "refresh_quota", "reauth", "review_selection", "use_current_program", "keep_usage_updated", "check_sign_in":
+	case "refresh_quota", "reauth", "review_selection", "use_current_program", "keep_usage_updated", "check_sign_in", "remove":
 		if isPrepare {
 			if req.Account == "" || req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
 				return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid account CLI action request."}
@@ -960,7 +964,11 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 	if form != c.form {
 		return nil, &Refusal{Status: http.StatusForbidden, Text: "The form value does not belong to this session."}
 	}
-	if personOnlyAccountAction(req.Action) {
+	if req.Action == "remove" {
+		if !c.person || c.changes != "all" {
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with changes enabled can remove an account."}
+		}
+	} else if personOnlyAccountAction(req.Action) {
 		if !c.person || c.changes == "remote" || c.changes == "off" {
 			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session can refresh account quota, review a selection or re-authenticate an account."}
 		}
@@ -1322,6 +1330,36 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			{{T: "Program, working directory and account directory stay as selected: claude."}},
 			{{T: "Creates a new selection revision and clears previous login and plan observations. No provider is queried and quota is not refreshed; review that read separately afterward."}},
 		}
+	case "remove":
+		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == req.Account })
+		if idx < 0 {
+			return nil, &Refusal{Status: http.StatusNotFound, Text: "No such account."}
+		}
+		acc := c.accounts[idx]
+		if c.removeGuardReason != "" {
+			return refused("refused", c.removeGuardReason, true)
+		}
+		if c.hasActiveReauthLocked(acc.ID) {
+			return refused("refused", "A sign-in attempt is in progress for "+acc.Label+". Finish or cancel it before removing the account.", true)
+		}
+		p.accountID = acc.ID
+		p.label = acc.Label
+		previewKey = acc.ID
+		title = "Remove " + acc.Label + " from the catalog?"
+		confirm = "Remove account"
+		summary = fmt.Sprintf("Remove %s (%s) from accounts.json on this device.", acc.Label, acc.ProviderName)
+		lines = [][]studio.TextPart{
+			{{T: "Removes only the catalog entry for " + acc.Label + " from accounts.json."}},
+			{{T: "Provider credentials, sign-ins, config directories, and loop configs stay untouched."}},
+		}
+		if len(acc.Loops) > 0 {
+			caveats = append(caveats, len(lines))
+			lines = append(lines, []studio.TextPart{{T: "Referenced by registered loops: " + strings.Join(acc.Loops, ", ") + ". Their route configs stay untouched until updated."}})
+		}
+		if c.removeRegistryIncomplete {
+			caveats = append(caveats, len(lines))
+			lines = append(lines, []studio.TextPart{{T: "Could not read the full loop registry; some registered loop references may not be listed."}})
+		}
 	}
 	c.nextForm++
 	token := "review-" + strconv.Itoa(c.nextForm)
@@ -1349,7 +1387,12 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 	c.mu.Lock()
 	p, ok := c.pending[form]
 	delete(c.pending, form)
-	if personOnlyAccountAction(req.Action) {
+	if req.Action == "remove" {
+		if !c.person || c.changes != "all" {
+			c.mu.Unlock()
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with changes enabled can remove an account."}
+		}
+	} else if personOnlyAccountAction(req.Action) {
 		if !c.person || c.changes == "remote" || c.changes == "off" {
 			c.mu.Unlock()
 			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session can refresh account quota, review a selection or re-authenticate an account."}
@@ -1523,6 +1566,26 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 		cp := *att
 		connect = &cp
 		text = "Provider sign-in started for " + acc.Label + ". Complete sign-in personally in your browser."
+	case "remove":
+		if c.removeGuardReason != "" {
+			c.mu.Unlock()
+			return refused("refused", c.removeGuardReason, true)
+		}
+		if c.hasActiveReauthLocked(p.accountID) {
+			c.mu.Unlock()
+			return refused("refused", "A sign-in attempt is in progress for "+p.label+". Finish or cancel it before removing the account.", true)
+		}
+		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == p.accountID })
+		if idx < 0 {
+			c.mu.Unlock()
+			return refused("review_again", "That account is no longer in the catalog. Read Accounts again.", true)
+		}
+		c.accounts = slices.Delete(c.accounts, idx, idx+1)
+		delete(c.logins, p.accountID)
+		delete(c.loginAttempts, p.accountID)
+		c.attachLogins()
+		c.accountsRevision++
+		text = fmt.Sprintf("Removed %s from the account catalog.", p.label)
 	}
 	c.mu.Unlock()
 	c.broadcast()
@@ -1802,6 +1865,27 @@ func personOnlyAccountAction(action string) bool {
 		return true
 	}
 	return false
+}
+
+func (c *Core) hasActiveReauthLocked(accountID string) bool {
+	for _, att := range c.reauthAttempts {
+		if att.AccountID == accountID && (att.State == "waiting" || att.State == "pending" || att.State == "running") {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Core) SetRemoveRegistryIncomplete(incomplete bool) {
+	c.mu.Lock()
+	c.removeRegistryIncomplete = incomplete
+	c.mu.Unlock()
+}
+
+func (c *Core) SetRemoveGuard(reason string) {
+	c.mu.Lock()
+	c.removeGuardReason = reason
+	c.mu.Unlock()
 }
 
 func fixtureProviderUse() []studio.ProviderUse {
