@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/looptender/looptender-studio/studio"
 )
@@ -683,7 +685,7 @@ func decodeRouteActionRequest(body json.RawMessage, prepare bool) (studio.RouteA
 	}
 	switch req.Action {
 	case "add":
-		if req.Account == "" || req.Model == "" || req.Limit == "" || req.Behavior == "" || req.At < 0 || req.ID != "" || req.To != 0 {
+		if req.Account == "" || req.Model == "" || req.Limit == "" || req.Behavior == "" || req.At < 0 || req.ID != "" || req.To != 0 || len(req.Account) > 64 || len(req.Model) > 128 || len(req.Effort) > 64 || len(req.Limit) > 128 {
 			return studio.RouteActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "invalid request"}
 		}
 	case "move":
@@ -1055,6 +1057,23 @@ func (c *Core) routeAddAccountsLocked(identifiers bool) []studio.RouteAddAccount
 	return out
 }
 
+func fixtureUnprintable(r rune) bool {
+	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r)
+}
+
+func fixtureValidRouteName(s string) bool {
+	if s == "" || strings.HasPrefix(s, "-") || strings.ContainsRune(s, '/') || !utf8.ValidString(s) {
+		return false
+	}
+	return !strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsSpace(r) || fixtureUnprintable(r)
+	})
+}
+
+func fixtureValidLimitLabel(s string) bool {
+	return s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") == ""
+}
+
 func (c *Core) planRouteAddLocked(req studio.RouteActionRequest, loopCfg *fixtureLoopRouteConfig) (fixtureStandardRoute, int, string) {
 	if fixtureAccountMetered(req.Account) {
 		return fixtureStandardRoute{}, 0, fixtureAddRefusalBilling
@@ -1078,8 +1097,11 @@ func (c *Core) planRouteAddLocked(req studio.RouteActionRequest, loopCfg *fixtur
 	if req.Behavior == "new_conversation" && !req.NewConversation {
 		return fixtureStandardRoute{}, 0, "Starting a conversation requires explicit permission. Nothing was changed."
 	}
-	if strings.ContainsAny(req.Limit, " /") || strings.ContainsAny(req.Model, " /") {
-		return fixtureStandardRoute{}, 0, "Enter a plain model name and a limit label using letters, digits, dots, underscores or hyphens. Nothing was changed."
+	if !fixtureValidRouteName(req.Model) || (req.Effort != "" && !fixtureValidRouteName(req.Effort)) {
+		return fixtureStandardRoute{}, 0, "Enter a plain model name and, if used, a plain effort name. Nothing was changed."
+	}
+	if !fixtureValidLimitLabel(req.Limit) {
+		return fixtureStandardRoute{}, 0, "Choose a limit relationship and a label using letters, digits, dots, underscores or hyphens. Nothing was changed."
 	}
 	if req.Behavior == "headless" && acct.Provider == "codex" && req.Effort != "" {
 		return fixtureStandardRoute{}, 0, "Codex CLI routes have no effort override. Nothing was changed."
@@ -1098,7 +1120,10 @@ func (c *Core) planRouteAddLocked(req studio.RouteActionRequest, loopCfg *fixtur
 		list = loopCfg.ownRoutes
 	}
 	at := req.At
-	if at == 0 || at > len(list)+1 {
+	if at > len(list)+1 {
+		return fixtureStandardRoute{}, 0, "The route was refused (bad_position). Review the current list before trying again."
+	}
+	if at == 0 {
 		at = len(list) + 1
 	}
 	c.nextRouteID++

@@ -7717,6 +7717,95 @@ function routeAddReason(code) {
   return why;
 }
 
+const routeAddTextEncoder = new TextEncoder();
+const routeAddForbiddenChar = /[\p{White_Space}\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const routeAddUnprintable = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const routeAddLimitPattern = /^[A-Za-z0-9._-]+$/;
+
+function utf8ByteLength(value) {
+  return routeAddTextEncoder.encode(String(value || "")).length;
+}
+
+function validateRouteAddName(label, raw, maxBytes, required) {
+  const text = String(raw || "");
+  if (routeAddUnprintable.test(text)) {
+    return `${label}: plain name without spaces, slashes, or control characters.`;
+  }
+  const value = text.trim();
+  if (!value) {
+    return required ? `${label}: enter a plain name.` : "";
+  }
+  if (value.startsWith("-")) {
+    return `${label}: cannot start with a hyphen.`;
+  }
+  if (utf8ByteLength(value) > maxBytes) {
+    return `${label}: at most ${maxBytes} bytes.`;
+  }
+  if (value.includes("/") || routeAddForbiddenChar.test(value)) {
+    return `${label}: plain name without spaces, slashes, or control characters.`;
+  }
+  return "";
+}
+
+function validateRouteAddInput(input) {
+  const a = input.account;
+  if (!a || !a.account || utf8ByteLength(a.account) > 64 || !Array.isArray(a.enter) || !a.enter.includes("headless")) {
+    return { field: "account", problem: "No account can take a route here." };
+  }
+  const modelProblem = validateRouteAddName("Model", input.model, 128, true);
+  if (modelProblem) {
+    return { field: "model", problem: modelProblem };
+  }
+  const effortRaw = String(input.effort || "");
+  const effortTrimmed = effortRaw.trim();
+  if (effortTrimmed) {
+    if (input.loopKey) {
+      return { field: "effort", problem: "Effort: leave empty for a loop's own list." };
+    }
+    if (a.provider === "codex") {
+      return { field: "effort", problem: "Effort: Codex CLI routes have no effort override." };
+    }
+  }
+  const effortProblem = validateRouteAddName("Effort", effortRaw, 64, false);
+  if (effortProblem) {
+    return { field: "effort", problem: effortProblem };
+  }
+  const limitRaw = String(input.limit || "");
+  if (routeAddUnprintable.test(limitRaw)) {
+    return { field: "limit", problem: "Limit label: letters, digits, dots, underscores, or hyphens." };
+  }
+  const limit = limitRaw.trim();
+  if (!limit || !routeAddLimitPattern.test(limit)) {
+    return { field: "limit", problem: "Limit label: letters, digits, dots, underscores, or hyphens." };
+  }
+  if (utf8ByteLength(limit) > 128) {
+    return { field: "limit", problem: "Limit label: at most 128 bytes." };
+  }
+  const maxAt = Number.isInteger(input.maxAt) && input.maxAt >= 1 ? input.maxAt : 0;
+  const atProblem = () => (maxAt >= 1 ? (maxAt === 1 ? "At #: must be 1 for an empty list." : `At #: a whole number between 1 and ${maxAt}.`) : "At #: a whole number from 1.");
+  if (input.atBadInput) {
+    return { field: "at", problem: atProblem() };
+  }
+  const atRaw = String(input.at ?? "").trim();
+  if (atRaw !== "") {
+    const atNum = Number(atRaw);
+    if (!/^\d+$/.test(atRaw) || !Number.isSafeInteger(atNum) || atNum < 1 || (maxAt >= 1 && atNum > maxAt)) {
+      return { field: "at", problem: atProblem() };
+    }
+  }
+  return {
+    field: "",
+    problem: "",
+    values: {
+      account: a.account,
+      model: String(input.model || "").trim(),
+      effort: effortTrimmed,
+      limit,
+      at: atRaw === "" ? 0 : Number(atRaw),
+    },
+  };
+}
+
 let routeAddSeq = 0;
 
 function buildRouteAddForm(accounts, opts) {
@@ -7764,12 +7853,13 @@ function buildRouteAddForm(accounts, opts) {
   const at = document.createElement("input");
   at.type = "number";
   at.min = "1";
+  if (Number.isInteger(opts.maxAt) && opts.maxAt >= 1) at.max = String(opts.maxAt);
   at.step = "1";
   at.placeholder = "last";
   at.className = "routes-num-input";
 
   const effortField = field("Effort", effort, "effort");
-  const selected = () => usable.find((a) => a.account === acct.value) || usable[0];
+  const selected = () => usable.find((a) => a.account === acct.value) || null;
   let limitTouched = false;
   limit.addEventListener("input", () => {
     limitTouched = true;
@@ -7853,26 +7943,30 @@ function buildRouteAddForm(accounts, opts) {
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     clearInvalid();
-    const a = selected();
-    const plain = /^[A-Za-z0-9._:-]+$/;
-    let problem = "";
-    let bad = null;
-    if (!a) [problem, bad] = ["No account can take a route here.", acct];
-    else if (!plain.test(model.value.trim())) [problem, bad] = ["Model: letters, digits, dots, dashes.", model];
-    else if (effort.value.trim() && !plain.test(effort.value.trim())) [problem, bad] = ["Effort: letters, digits, dots, dashes.", effort];
-    else if (!/^[A-Za-z0-9._-]+$/.test(limit.value.trim())) [problem, bad] = ["Limit label: letters, digits, dots, dashes.", limit];
-    else if (at.value && !(Number.isInteger(Number(at.value)) && Number(at.value) >= 1)) [problem, bad] = ["At #: a whole number from 1.", at];
-    note.textContent = problem;
-    note.hidden = !problem;
-    if (problem) {
+    const check = validateRouteAddInput({
+      account: selected(),
+      model: model.value,
+      effort: effortField.hidden ? "" : effort.value,
+      limit: limit.value,
+      at: at.value,
+      atBadInput: Boolean(at.validity && at.validity.badInput),
+      loopKey,
+      maxAt: opts.maxAt,
+    });
+    const fieldMap = { account: acct, model, effort, limit, at };
+    note.textContent = check.problem;
+    note.hidden = !check.problem;
+    if (check.problem) {
+      const bad = fieldMap[check.field] || model;
       bad.setAttribute("aria-invalid", "true");
       bad.setAttribute("aria-describedby", note.id);
       bad.focus();
       return;
     }
-    const body = { action: "add", account: a.account, model: model.value.trim(), limit: limit.value.trim(), behavior: "headless" };
-    if (effort.value.trim()) body.effort = effort.value.trim();
-    if (at.value) body.at = Number(at.value);
+    const { values } = check;
+    const body = { action: "add", account: values.account, model: values.model, limit: values.limit, behavior: "headless" };
+    if (values.effort) body.effort = values.effort;
+    if (values.at) body.at = values.at;
     const conf = { action: "add" };
     if (loopKey) {
       body.loop = loopKey;
@@ -8004,12 +8098,13 @@ function renderRoutes(doc, canEdit, isRemote) {
   const showIdent = Boolean(!isRemote && identifiersWanted() && doc.identifiers);
   const addAccounts = Array.isArray(doc.addAccounts) ? doc.addAccounts : [];
   const stdCan = Array.isArray(std.can) ? std.can : [];
+  const stdRoutes = Array.isArray(std.routes) ? std.routes : [];
   const stdAddSlot = root.querySelector("[data-routes-standard-add]");
   let stdAdd = null;
   let stdAddWhy = null;
   const omitted = Number(doc.addAccountsOmitted) || 0;
   if (canEdit && stdCan.includes("add")) {
-    stdAdd = buildRouteAddForm(addAccounts, { omitted, onDone: () => loadRoutes() });
+    stdAdd = buildRouteAddForm(addAccounts, { omitted, maxAt: stdRoutes.length + 1, onDone: () => loadRoutes() });
     if (!stdAdd.usable) {
       stdAdd = null;
       stdAddWhy = routeAddReason("no_account");
@@ -8017,7 +8112,7 @@ function renderRoutes(doc, canEdit, isRemote) {
   }
   if (stdAddSlot) stdAddSlot.replaceChildren(...(stdAdd ? [stdAdd.toggle] : stdAddWhy ? [stdAddWhy] : []));
   if (stdBody) {
-    const routes = Array.isArray(std.routes) ? std.routes : [];
+    const routes = stdRoutes;
     if (routes.length === 0) {
       const empty = stdChip && stdChip.textContent === "Empty";
       stdBody.replaceChildren(el("p", "calm-line", empty || stdAdd ? "No routes yet." : "No standard routes configured."));
@@ -8227,7 +8322,8 @@ function renderRoutes(doc, canEdit, isRemote) {
         }
         let loopAdd = null;
         if (canEdit && can.includes("add")) {
-          loopAdd = buildRouteAddForm(addAccounts, { loopKey: lp.key, loopName: lp.name, omitted, onDone: () => loadRoutes() });
+          const loopRoutesCount = Array.isArray(lp.routes) ? lp.routes.length : 0;
+          loopAdd = buildRouteAddForm(addAccounts, { loopKey: lp.key, loopName: lp.name, omitted, maxAt: loopRoutesCount + 1, onDone: () => loadRoutes() });
           if (loopAdd.usable) headActions.append(loopAdd.toggle);
           else {
             loopAdd = null;
