@@ -530,6 +530,7 @@ async function post(path, payload, form) {
 }
 
 const review = {
+  attempt: null,
   dialog: null,
   scope: "loop",
   key: "",
@@ -552,10 +553,8 @@ const review = {
   workFormHeader: "",
   workRemote: false,
   mode: "confirm",
-  sessionForm: "",
   reauthTimer: null,
-  reauthAccount: "",
-  reauthAttemptID: "",
+  reauthOwner: null,
   reauthGen: 0,
   reauthPending: false,
 };
@@ -680,8 +679,7 @@ function stopReauthPolling() {
     clearTimeout(review.reauthTimer);
     review.reauthTimer = null;
   }
-  review.reauthAccount = "";
-  review.reauthAttemptID = "";
+  review.reauthOwner = null;
 }
 
 function setReviewCancelText(text) {
@@ -689,16 +687,41 @@ function setReviewCancelText(text) {
   if (button) button.textContent = text;
 }
 
-function clearReauthBox() {
-  const account = review.reauthAccount;
-  const attemptId = review.reauthAttemptID;
-  const pending = review.reauthPending;
-  review.reauthPending = false;
-  if (pending && account && attemptId) {
-    post("accounts/reauth/cancel", { account, attemptId }, review.sessionForm)
-      .then(() => showMessage("Sign-in cancelled."))
-      .catch(() => showMessage("Could not cancel the sign-in. Starting Re-auth… again replaces it."));
+async function requestReauthCancellation({ account, attemptId, form }, { manual = false } = {}) {
+  const reply = await post("accounts/reauth/cancel", { account, attemptId }, form);
+  const { connect, result } = reply;
+  if (result?.outcome === "refused" || reply.outcome === "refused") {
+    return { outcome: "refused", text: "The request to cancel sign-in was refused." };
   }
+  if (connect?.id === attemptId) {
+    if (["connected", "completed", "succeeded", "done"].includes(connect.state)) {
+      return { outcome: "done", text: "Sign-in already completed.", connect };
+    }
+    if (["cancelled", "canceled"].includes(connect.state) &&
+      (!result || finished.has(result.outcome)) && (!reply.outcome || finished.has(reply.outcome))) {
+      const text = manual && typeof result?.text === "string" && result.text.trim()
+        ? result.text
+        : "Sign-in cancelled.";
+      return { outcome: "done", text, connect };
+    }
+  }
+  return { outcome: "uncertain", text: "The sign-in status is unknown. Check the account before trying again." };
+}
+
+async function cancelDismissedReauth(owner) {
+  let message;
+  try {
+    message = (await requestReauthCancellation(owner)).text;
+  } catch {
+    message = "Could not cancel the sign-in. Starting Re-auth… again replaces it.";
+  }
+  if (!review.dialog.open && review.attempt === owner.attempt) showMessage(message);
+}
+
+function clearReauthBox() {
+  const owner = review.reauthOwner;
+  if (review.reauthPending && owner) cancelDismissedReauth(owner);
+  review.reauthPending = false;
   stopReauthPolling();
   setReviewCancelText("Cancel");
   const box = document.getElementById("review-reauth");
@@ -822,11 +845,18 @@ function showMessage(text) {
   }, 6000);
 }
 
+function beginReviewAttempt() {
+  const attempt = {};
+  review.attempt = attempt;
+  return () => review.dialog.open && review.attempt === attempt;
+}
+
 async function prepare() {
   if (review.scope === "work_action") {
     await workActionPrepare();
     return;
   }
+  const current = beginReviewAttempt();
   const parts = reviewParts();
   clearReauthBox();
   hideSwitchingRemedy();
@@ -853,13 +883,15 @@ async function prepare() {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
     });
+    if (!current()) return;
     if (!infoResponse.ok) {
       showPreviewDetails("", [], []);
-      showResult((await readReply(infoResponse)).result);
+      const reply = await readReply(infoResponse);
+      if (current()) showResult(reply.result);
       return;
     }
     const info = await infoResponse.json();
-    review.sessionForm = info.form || "";
+    if (!current()) return;
     if (info.changes === "off" || !info.form) {
       showPreviewDetails("", [], []);
       showResult({ outcome: "refused", text: "This panel is read-only." });
@@ -878,7 +910,19 @@ async function prepare() {
           ? { action: review.action, ...(review.payload || {}) }
           : { action: review.action, ...(review.payload || {}) };
     const reply = await post(preparePath, prepareBody, info.form);
+    if (!current()) return;
     if (reply.preview) {
+      if (review.scope === "accounts" && review.action === "reauth") {
+        const { account } = prepareBody;
+        const { attemptId } = reply.preview;
+        if (typeof account !== "string" || !account.trim() ||
+          typeof attemptId !== "string" || !attemptId.trim()) {
+          showPreviewDetails("", [], []);
+          showResult({ outcome: "refused", text: "This review is missing the account or sign-in attempt." });
+          return;
+        }
+        review.reauthOwner = { account, attemptId, form: info.form };
+      }
       review.preview = reply.preview;
       parts.title.textContent = (review.titlePrefix || "") + withLoopTitle(reply.preview.title);
       showPreviewDetails(
@@ -914,6 +958,7 @@ async function prepare() {
       showSwitchingRemedy("needs_default_login");
     }
   } catch {
+    if (!current()) return;
     showPreviewDetails("", [], []);
     showResult({ outcome: "error", text: "Looptender did not answer." });
   }
@@ -1097,7 +1142,8 @@ function startSwitchingRemedy(event) {
   }
   review.titlePrefix = remedy.named ? "Step 1 of 2 · " : "";
   const step = remedy.named ? "Step 2 of 2 · " : "";
-  review.onConfirmed = () => {
+  review.onConfirmed = (_, { active }) => {
+    if (!active) return;
     openAccountReview("set_subscription_switching", { enabled: true }, `${step}Turn on subscription switching`);
     review.titlePrefix = step;
   };
@@ -1208,6 +1254,9 @@ async function confirmChange() {
     await prepare();
     return;
   }
+  const current = beginReviewAttempt();
+  const { attempt, scope, action, key, reauthOwner, onConfirmed } = review;
+  const movePick = action === "move_to" && moveChoices.get(key)?.pick;
   parts.confirm.disabled = true;
   try {
     const confirmPath =
@@ -1227,28 +1276,39 @@ async function confirmChange() {
       confirmBody,
       review.preview.form,
     );
-    review.preview = null;
-    if (review.scope === "accounts" && review.action === "reauth" && reply.connect) {
-      const account = (review.payload && review.payload.account) || reply.connect.accountId || "";
-      startReauthStatus(account, reply.connect, reply.result);
+    const active = current();
+    if (active) review.preview = null;
+    if (scope === "accounts" && action === "reauth" && reply.connect) {
+      if (!reauthOwner || reply.connect.id !== reauthOwner.attemptId) {
+        if (active) showResult({ outcome: "uncertain", text: "The sign-in attempt does not match this review." });
+        return;
+      }
+      const owner = { ...reauthOwner, attempt };
+      if (active) {
+        startReauthStatus(owner, reply.connect, reply.result);
+      } else if (["waiting", "pending", "running"].includes(reply.connect.state)) {
+        await cancelDismissedReauth(owner);
+      }
       return;
     }
     const result = reply.result || (reply.outcome ? reply : {
       outcome: "error",
       text: "Looptender gave no result.",
     });
-    if (finished.has(result.outcome) || (review.scope === "accounts" && result.outcome === "added_not_in_set")) {
-      if (review.action === "move_to") moveChoices.delete(review.key);
-      const done = review.onConfirmed;
-      review.onConfirmed = null;
-      review.dialog.close();
-      if (typeof done === "function") done(result);
-      showMessage(withLoopTitle(result.text));
+    if (finished.has(result.outcome) || (scope === "accounts" && result.outcome === "added_not_in_set")) {
+      if (movePick && moveChoices.get(key)?.pick === movePick) moveChoices.delete(key);
+      if (active) {
+        review.onConfirmed = null;
+        review.dialog.close();
+      }
+      if (typeof onConfirmed === "function") onConfirmed(result, { active, latest: review.attempt === attempt });
+      if (review.attempt === attempt) showMessage(withLoopTitle(result.text));
       await refreshBoard();
       return;
     }
-    showResult(result);
+    if (active) showResult(result);
   } catch {
+    if (!current()) return;
     showResult({
       outcome: "uncertain",
       text: "Looptender did not answer; check before trying again.",
@@ -1898,8 +1958,11 @@ document.addEventListener("DOMContentLoaded", () => {
   applyTheme(storedTheme());
   detectMode();
   review.dialog = document.getElementById("review");
-  review.dialog.addEventListener("close", clearReauthBox);
-  review.dialog.addEventListener("close", hideSwitchingRemedy);
+  review.dialog.addEventListener("close", () => {
+    if (review.dialog.open) return;
+    clearReauthBox();
+    hideSwitchingRemedy();
+  });
   document.getElementById("review-remedy").addEventListener("submit", startSwitchingRemedy);
   for (const button of document.querySelectorAll("[data-theme-toggle]")) {
     button.addEventListener("click", cycleTheme);
@@ -2123,6 +2186,7 @@ document.addEventListener("DOMContentLoaded", () => {
   board.addEventListener("input", (event) => {
     const wtInput = event.target.closest("[data-wt-input]");
     if (wtInput) {
+      workChat.draftRevision += 1;
       workChat.draftText = wtInput.value;
       return;
     }
@@ -4129,6 +4193,7 @@ const workChat = {
   expandedKeys: new Set(),
   selectedOptions: new Map(),
   draftText: "",
+  draftRevision: 0,
 };
 
 const workActionTitles = {
@@ -4755,6 +4820,8 @@ function openWorkActionReview(loop, lane, payload) {
   review.payload = payload;
   review.workLoop = loop;
   review.workLane = lane;
+  review.workGeneration = workChat.gen;
+  review.workDraftRevision = workChat.draftRevision;
   review.workReply = null;
   review.workFormHeader = "";
   review.workRemote = false;
@@ -4765,6 +4832,7 @@ function openWorkActionReview(loop, lane, payload) {
 }
 
 async function workActionPrepare() {
+  const current = beginReviewAttempt();
   const parts = reviewParts();
   clearReauthBox();
   clearHoldReview(false);
@@ -4775,7 +4843,11 @@ async function workActionPrepare() {
   showReviewSubtitle(parts, "");
   parts.result.textContent = "";
   delete parts.result.dataset.outcome;
-  showLines([[{ t: "Reviewing…" }]]);
+  showPreviewDetails("", [[{ t: "Reviewing…" }]], []);
+  if (parts.presence) {
+    parts.presence.hidden = true;
+    parts.presence.textContent = "";
+  }
   reviewBody().scrollTop = 0;
   parts.confirm.hidden = false;
   parts.confirm.disabled = true;
@@ -4785,12 +4857,15 @@ async function workActionPrepare() {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
     });
+    if (!current()) return;
     if (!infoResponse.ok) {
       showLines([]);
-      showResult((await readReply(infoResponse)).result);
+      const reply = await readReply(infoResponse);
+      if (current()) showResult(reply.result);
       return;
     }
     const info = await infoResponse.json();
+    if (!current()) return;
     if (info.changes === "off") {
       showLines([]);
       showResult({ outcome: "refused", text: "This panel is read-only." });
@@ -4806,6 +4881,7 @@ async function workActionPrepare() {
     review.workFormHeader = info.form || "";
     const path = `work/${encodeURIComponent(review.workLoop)}/lanes/${encodeURIComponent(review.workLane)}/prepare`;
     const reply = await postWorkAction(path, review.payload, review.workFormHeader, isRemote);
+    if (!current()) return;
     if (reply.preview) {
       review.preview = reply.preview;
       review.workReply = reply;
@@ -4848,6 +4924,7 @@ async function workActionPrepare() {
     showLines([]);
     showResult(reply.result || reply);
   } catch {
+    if (!current()) return;
     showLines([]);
     showResult({ outcome: "error", text: "Looptender did not answer." });
   }
@@ -4859,8 +4936,10 @@ async function workActionConfirm() {
     await workActionPrepare();
     return;
   }
+  const current = beginReviewAttempt();
   const preview = review.preview;
   const prepReply = review.workReply;
+  const { attempt, workLoop, workLane, workGeneration, workDraftRevision, payload } = review;
   const body = {
     action: preview.action,
     form: prepReply.form || preview.form,
@@ -4872,9 +4951,11 @@ async function workActionConfirm() {
     delete parts.result.dataset.outcome;
     try {
       const credential = await webauthnAssert(prepReply.options);
+      if (!current()) return;
       body.challenge = prepReply.challenge;
       body.credential = credential;
     } catch (err) {
+      if (!current()) return;
       showResult({
         outcome: "refused",
         text: (err && err.message ? `${err.message} ` : "") + "Nothing was changed.",
@@ -4884,28 +4965,34 @@ async function workActionConfirm() {
     }
   }
   try {
-    const path = `work/${encodeURIComponent(review.workLoop)}/lanes/${encodeURIComponent(review.workLane)}/confirm`;
+    const path = `work/${encodeURIComponent(workLoop)}/lanes/${encodeURIComponent(workLane)}/confirm`;
     const reply = await postWorkAction(path, body, review.workFormHeader, review.workRemote);
-    review.preview = null;
-    review.workReply = null;
+    const active = current();
+    if (active) {
+      review.preview = null;
+      review.workReply = null;
+    }
     const result =
       reply.result ||
       (reply.outcome
         ? reply
         : { outcome: "error", text: "Looptender gave no result." });
     if (finished.has(result.outcome)) {
-      review.dialog.close();
-      if (preview.action === "reply" || preview.action === "queue") {
-        workChat.draftText = "";
+      if (active) review.dialog.close();
+      if (review.attempt === attempt) showMessage(result.text);
+      if (workGeneration !== workChat.gen) return;
+      if ((preview.action === "reply" || preview.action === "queue") &&
+        workDraftRevision === workChat.draftRevision) {
         const input = document.querySelector("[data-work-transcript] [data-wt-input]");
-        if (input) input.value = "";
+        if (input && input.value.trim() === payload.text) input.value = "";
+        if (workChat.draftText.trim() === payload.text) workChat.draftText = "";
       }
-      showMessage(result.text);
-      await workChatFetchOnce(review.workLoop, review.workLane);
+      await workChatFetchOnce(workLoop, workLane, workGeneration);
       return;
     }
-    showResult(result);
+    if (active) showResult(result);
   } catch {
+    if (!current()) return;
     showResult({
       outcome: "uncertain",
       text: "Looptender did not answer; check the transcript before trying again.",
@@ -5180,7 +5267,7 @@ const reauthStateText = {
   selection_changed: "not saved",
 };
 
-function renderReauthConnect(connect, account) {
+function renderReauthConnect(connect, owner) {
   const parts = reviewParts();
   const box = parts.reauth;
   if (!box) return;
@@ -5221,7 +5308,7 @@ function renderReauthConnect(connect, account) {
       : "Waiting for the provider's sign-in address… Closing this cancels the sign-in.";
     nodes.push(hint);
   }
-  if (!isTerminal && (signInURL || (account && connect && connect.id))) {
+  if (!isTerminal && (signInURL || owner)) {
     const actions = document.createElement("div");
     actions.className = "reauth-actions";
     if (signInURL) {
@@ -5241,7 +5328,7 @@ function renderReauthConnect(connect, account) {
       openLink.textContent = "Open link";
       actions.append(copyBtn, openLink);
     }
-    if (account && connect && connect.id) {
+    if (owner) {
       const cancelBtn = document.createElement("button");
       cancelBtn.type = "button";
       cancelBtn.className = "btn quiet small";
@@ -5249,7 +5336,7 @@ function renderReauthConnect(connect, account) {
       cancelBtn.textContent = "Cancel sign-in";
       cancelBtn.addEventListener("click", () => {
         cancelBtn.disabled = true;
-        cancelReauthAttempt(account, connect.id);
+        cancelReauthAttempt(owner);
       });
       actions.append(cancelBtn);
     }
@@ -5260,24 +5347,23 @@ function renderReauthConnect(connect, account) {
   parts.confirm.hidden = true;
 }
 
-function startReauthStatus(account, connect, result) {
+function startReauthStatus(owner, connect, result) {
   stopReauthPolling();
   const parts = reviewParts();
   showPreviewDetails("", [], []);
-  review.reauthAccount = account;
-  review.reauthAttemptID = (connect && connect.id) || "";
+  review.reauthOwner = owner;
   const gen = review.reauthGen;
   if (result && result.text) {
     parts.result.dataset.outcome = result.outcome || "done";
     parts.result.textContent = formatResultText(result);
     revealInReview(parts.result);
   }
-  renderReauthConnect(connect, account);
+  renderReauthConnect(connect, owner);
   const state = String((connect && connect.state) || "pending");
   if (state === "completed" || state === "connected" || state === "succeeded" || state === "done") {
     finishReauthSuccess();
-  } else if (!reauthTerminalStates.has(state) && account && review.reauthAttemptID) {
-    scheduleReauthPoll(account, review.reauthAttemptID, gen);
+  } else if (review.reauthPending) {
+    scheduleReauthPoll(owner, gen);
   }
 }
 
@@ -5288,18 +5374,22 @@ function finishReauthSuccess() {
   refreshBoard();
 }
 
-function scheduleReauthPoll(account, attemptId, gen) {
+function scheduleReauthPoll(owner, gen) {
   review.reauthTimer = setTimeout(async () => {
     if (gen !== review.reauthGen || !review.dialog || !review.dialog.open) return;
     try {
       const reply = await post(
         "accounts/reauth/status",
-        { account, attemptId },
-        review.sessionForm,
+        { account: owner.account, attemptId: owner.attemptId },
+        owner.form,
       );
       if (gen !== review.reauthGen || !review.dialog || !review.dialog.open) return;
       if (reply.connect) {
-        renderReauthConnect(reply.connect, account);
+        if (reply.connect.id !== owner.attemptId) {
+          showResult({ outcome: "uncertain", text: "The sign-in attempt does not match this review." });
+          return;
+        }
+        renderReauthConnect(reply.connect, owner);
         const state = String(reply.connect.state || "");
         if (reauthTerminalStates.has(state) || state === "selection_changed") {
           if (state === "completed" || state === "connected" || state === "succeeded" || state === "done") {
@@ -5309,7 +5399,7 @@ function scheduleReauthPoll(account, attemptId, gen) {
           showResult({ outcome: "refused", text: "Nothing was added to Looptender. Close this and choose Re-auth… to try again." });
           return;
         }
-        scheduleReauthPoll(account, attemptId, gen);
+        scheduleReauthPoll(owner, gen);
         return;
       }
       if (reply.result) {
@@ -5317,27 +5407,28 @@ function scheduleReauthPoll(account, attemptId, gen) {
       }
     } catch {
       if (gen === review.reauthGen && review.dialog && review.dialog.open) {
-        scheduleReauthPoll(account, attemptId, gen);
+        scheduleReauthPoll(owner, gen);
       }
     }
   }, 1500);
 }
 
-async function cancelReauthAttempt(account, attemptId) {
+async function cancelReauthAttempt(owner) {
+  if (owner !== review.reauthOwner || owner.attempt !== review.attempt ||
+    !review.dialog.open || !review.reauthPending) return;
+  review.reauthPending = false;
   stopReauthPolling();
+  const current = beginReviewAttempt();
   try {
-    const reply = await post(
-      "accounts/reauth/cancel",
-      { account, attemptId },
-      review.sessionForm,
-    );
-    if (reply.connect) {
-      renderReauthConnect(reply.connect, account);
-    }
-    const result = reply.result || { outcome: "done", text: "Sign-in cancelled." };
+    const result = await requestReauthCancellation(owner, { manual: true });
+    if (!current()) return;
+    if (result.connect) renderReauthConnect(result.connect, owner);
+    else clearReauthBox();
     showResult(result);
     showMessage(result.text);
   } catch {
+    if (!current()) return;
+    clearReauthBox();
     showResult({ outcome: "error", text: "Could not cancel provider sign-in." });
   }
 }
@@ -7078,7 +7169,8 @@ function memoryImportReview(action, project, body, title) {
     prepareBody: { action, project, ...body },
     confirmBody: { action, project, ...body },
     focusCancel: true,
-    onConfirmed: (result) => {
+    onConfirmed: (result, { latest }) => {
+      if (!latest || review.dialog.open) return;
       try {
         sessionStorage.setItem(
           importFocusKey,
@@ -8824,7 +8916,9 @@ function submitAwayStart(event) {
     confirmPath: "away/confirm",
     prepareBody: body,
     confirmBody: body,
-    onConfirmed: () => location.reload(),
+    onConfirmed: (_, { latest }) => {
+      if (latest && !review.dialog.open) location.reload();
+    },
   });
 }
 

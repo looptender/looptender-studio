@@ -61,6 +61,7 @@ The fixture core also serves the proposed read-only memory documents at `/s/dev/
 gofmt -l .
 go vet ./...
 go run ./tools/commentcheck .
+node --test test/review.test.mjs
 go test ./...
 ```
 
@@ -75,7 +76,7 @@ npx playwright test
 
 Playwright starts its own `studio-dev` and never uses a server that is already running, because the tests change the fixture and would change it for whoever else is using that server. It listens on port 8787; if that is taken, the run stops before any test. Set `STUDIO_PORT` to a port of your own when several checkouts run tests on one machine.
 
-Set `SCREENSHOT_DIR` to also save screenshots there. Node is used only for these tests.
+Set `SCREENSHOT_DIR` to also save screenshots there.
 
 A third project, `phone-wide-font`, runs the tests tagged `@layout` on the phone viewport with DejaVu Sans standing in for Studio's font. Studio ships no font file, so Linux draws its text in a much wider fallback font than macOS does, and a layout that fits on a Mac can overflow on CI. The fonts and their license are in `e2e/fonts`. Tests that depend on a font name it with `useFont(page, "wide")` or `useFont(page, "condensed")`; the helper adds only `font-src 'self'` to the page's content security policy.
 
