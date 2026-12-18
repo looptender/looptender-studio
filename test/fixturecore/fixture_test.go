@@ -1432,3 +1432,119 @@ func TestPrepareRoutesAddValidationParity(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountRemoveLifecycle(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+	srv := httptest.NewServer(c.API())
+	defer srv.Close()
+	postJSON := func(path, body, form string) (*http.Response, []byte) {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Keepgoing-Form", form)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, b
+	}
+
+	c.SetRemoveRegistryIncomplete(true)
+	resp, raw := postJSON("/accounts/prepare", `{"action":"remove","account":"acct-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("prepare remove = %d %s", resp.StatusCode, raw)
+	}
+	var prep studio.ChangeReply
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("expected remove preview, got %s", raw)
+	}
+	if prep.Preview.Action != "remove" || prep.Preview.Key != "acct-1" || prep.Preview.Confirm == "" || prep.Preview.Form == "" {
+		t.Fatalf("unexpected remove preview: %+v", prep.Preview)
+	}
+	if len(prep.Preview.Caveats) != 2 {
+		t.Fatalf("expected 2 caveats (loop refs + incomplete registry), got %v in %+v", prep.Preview.Caveats, prep.Preview.Lines)
+	}
+	if !strings.Contains(string(raw), "example-api, example-docs") || !strings.Contains(string(raw), "full loop registry") {
+		t.Fatalf("expected loop-ref and registry caveats in %s", raw)
+	}
+	c.SetRemoveRegistryIncomplete(false)
+
+	resp, _ = postJSON("/accounts/confirm", `{"action":"remove","account":"acct-1"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("confirm with extra account field = %d, want 400", resp.StatusCode)
+	}
+
+	c.SetRemoveGuard("Account check is in progress. Try again in a moment.")
+	resp, raw = postJSON("/accounts/confirm", `{"action":"remove"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"refused"`) || !strings.Contains(string(raw), `"retry":true`) {
+		t.Fatalf("check-guard refusal on confirm = %d %s", resp.StatusCode, raw)
+	}
+	resp, raw = postJSON("/accounts/prepare", `{"action":"remove","account":"acct-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"refused"`) || !strings.Contains(string(raw), `"retry":true`) {
+		t.Fatalf("check-guard refusal on prepare = %d %s", resp.StatusCode, raw)
+	}
+	c.SetRemoveGuard("")
+
+	resp, raw = postJSON("/accounts/prepare", `{"action":"remove","account":"acct-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("re-prepare remove = %d %s", resp.StatusCode, raw)
+	}
+	prep = studio.ChangeReply{}
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("expected remove preview, got %s", raw)
+	}
+	if len(prep.Preview.Caveats) != 1 {
+		t.Fatalf("expected 1 loop-ref caveat, got %v", prep.Preview.Caveats)
+	}
+
+	_, driftPrepRaw := postJSON("/accounts/prepare", `{"action":"set_account_reserve","account":"acct-2","reservePercent":25}`, "form-session-1")
+	var driftPrep studio.ChangeReply
+	_ = json.Unmarshal(driftPrepRaw, &driftPrep)
+	_, _ = postJSON("/accounts/confirm", `{"action":"set_account_reserve"}`, driftPrep.Preview.Form)
+
+	resp, raw = postJSON("/accounts/confirm", `{"action":"remove"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"review_again"`) || !strings.Contains(string(raw), `"retry":true`) {
+		t.Fatalf("revision drift confirm = %d %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = postJSON("/accounts/prepare", `{"action":"remove","account":"acct-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("prepare remove after drift = %d %s", resp.StatusCode, raw)
+	}
+	prep = studio.ChangeReply{}
+	_ = json.Unmarshal(raw, &prep)
+
+	resp, raw = postJSON("/accounts/confirm", `{"action":"remove"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"done"`) {
+		t.Fatalf("confirm remove = %d %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = postJSON("/accounts/confirm", `{"action":"remove"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"review_again"`) || !strings.Contains(string(raw), `"retry":true`) {
+		t.Fatalf("replay confirm = %d %s", resp.StatusCode, raw)
+	}
+
+	resp, _ = postJSON("/accounts/prepare", `{"action":"remove","account":"acct-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("removed account prepare = %d, want 404", resp.StatusCode)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		person  bool
+		changes string
+	}{
+		{"non-person", false, "all"},
+		{"controls-only", true, "controls"},
+		{"read-only", true, "off"},
+		{"remote", true, "remote"},
+	} {
+		c.SetPerson(tc.person)
+		c.SetChanges(tc.changes)
+		resp, _ = postJSON("/accounts/prepare", `{"action":"remove","account":"acct-2"}`, "form-session-1")
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("%s prepare remove = %d, want 403", tc.name, resp.StatusCode)
+		}
+	}
+}

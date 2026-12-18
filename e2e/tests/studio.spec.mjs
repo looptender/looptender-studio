@@ -5484,3 +5484,56 @@ test("the not-updating line and its Reload stay inside the sidebar with a wide f
     expect(box.x + box.width).toBeLessThanOrEqual(side.x + side.width);
   }
 });
+
+for (const scheme of ["light", "dark"]) {
+  test(`accounts Remove… previews caveats, supports cancel, and removes on confirm in ${scheme}`, async ({ page, request }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await request.post("/fixture/reset");
+    await page.goto(studio + "accounts");
+    await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
+
+    const row = page.locator('tr[data-account="claude-a"]');
+    const removeBtn = row.locator('[data-account-action="remove"]');
+    await expect(removeBtn).toBeVisible();
+    await expect(removeBtn).toHaveText("Remove…");
+
+    await removeBtn.click();
+    const dialog = page.locator("#review");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("#review-title")).toHaveText("Remove claude-a from the catalog?");
+    await expect(dialog.locator("#review-summary")).toContainText("Remove claude-a");
+    await expect(dialog.locator("#review-lines")).toContainText("accounts.json");
+    const caveat = dialog.locator('#review-lines > li[data-caveat="true"]');
+    await expect(caveat).toHaveCount(1);
+    await expect(caveat).toContainText("example-api, example-docs");
+    await noViolations(page);
+
+    await dialog.locator("#review-cancel").click();
+    await expect(dialog).toBeHidden();
+    await expect(row).toBeVisible();
+
+    await removeBtn.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("#review-confirm")).toHaveText("Remove account");
+    await dialog.locator("#review-confirm").click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#toast")).toContainText("Removed claude-a from the account catalog.");
+    await expect(page.locator('tr[data-account="claude-a"]')).toHaveCount(0);
+    await expect(page.locator('tr[data-account="claude-b"]')).toBeVisible();
+  });
+}
+
+test("accounts Remove… is hidden in read-only, controls-only, non-person, and remote sessions", async ({ page, request }) => {
+  for (const setup of [
+    "/fixture/changes?value=off",
+    "/fixture/changes?value=controls",
+    "/fixture/person?value=false",
+    "/fixture/changes?value=remote",
+  ]) {
+    await request.post("/fixture/reset");
+    await request.post(setup);
+    await page.goto(studio + "accounts");
+    await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
+    await expect(page.locator('[data-account-action="remove"]').first()).toBeHidden();
+  }
+});
