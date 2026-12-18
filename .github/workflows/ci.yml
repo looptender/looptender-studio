@@ -42,6 +42,8 @@ jobs:
           node --check cmd/studio-dev/reload.js
           node --check e2e/playwright.config.mjs
           node --check e2e/tests/studio.spec.mjs
+      - name: Review dialog regressions
+        run: node --test test/review.test.mjs
       - name: go test
         run: go test ./...
 

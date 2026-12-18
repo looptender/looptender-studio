@@ -1,0 +1,632 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { setImmediate as settle } from "node:timers/promises";
+import { runInNewContext } from "node:vm";
+
+const source = readFileSync(new URL("../studio/assets/studio.js", import.meta.url), "utf8");
+const preview = (form) => ({ preview: { form, title: form, confirm: "Add route", action: "add" } });
+const done = { outcome: "done", text: "Saved" };
+const refused = { outcome: "refused", text: "Unavailable" };
+const drift = { outcome: "review_again", text: "Changed" };
+const session = { ok: true, json: async () => ({ form: "session" }) };
+
+function pending() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+function fixture() {
+  const calls = [], effects = [], replies = [], sessions = [], elements = new Map();
+  const noop = () => {};
+  function element(id) {
+    const events = new Map();
+    return {
+      append(...children) { this.children = children; },
+      dataset: {}, classList: { toggle: noop, remove: noop }, removeAttribute: noop,
+      replaceChildren(...children) { this.children = children; },
+      focus() { effects.push(id); },
+      addEventListener(type, fn) { events.set(type, [...(events.get(type) || []), fn]); },
+      fire(type, event) { return events.get(type)?.map((fn) => fn(event)).at(-1); },
+      showModal() { this.open = true; },
+      close() { this.open = false; },
+    };
+  }
+  function get(id) {
+    if (!elements.has(id)) elements.set(id, element(id));
+    return elements.get(id);
+  }
+  let init;
+  const ui = {
+    URL, setTimeout: noop, clearTimeout: noop, setInterval: noop, location: new URL("https://example.com/studio/"),
+    window: { addEventListener: noop },
+    document: {
+      baseURI: "https://example.com/studio/", body: { dataset: {} },
+      querySelectorAll: () => [], querySelector: () => null,
+      getElementById: get, createElement: element,
+      addEventListener(type, fn) { if (type === "DOMContentLoaded") init ??= fn; },
+    },
+    fetch: async () => sessions.shift() ?? session,
+  };
+  const { review, workChat, awayUI } = runInNewContext(source + "\n({ review, workChat, awayUI })", ui);
+  for (const name of [
+    "applyTheme", "detectMode", "setupNavMore", "setupScrollCues", "setupSheetModal",
+    "setupReviewCue", "connect", "workChatSync", "workDiffSync", "workCheckpointSync",
+    "revealInReview", "clipHoldName",
+  ]) ui[name] = noop;
+  ui.post = ui.postWorkAction = async (path, body, form) => {
+    calls.push([path, body, form]);
+    return replies.shift();
+  };
+  ui.showMessage = (text) => effects.push(text);
+  ui.refreshBoard = () => effects.push("refresh");
+  ui.workChatFetchOnce = () => effects.push("chat");
+  init();
+  const { dialog } = review;
+  const { confirm, result, title, remedy } = ui.reviewParts();
+  const cancel = () => get("review-cancel").fire("click");
+  const escape = () => {
+    dialog.fire("cancel");
+    dialog.close();
+    dialog.fire("close");
+  };
+  const save = () => confirm.fire("click");
+  async function open(model, reply, scope = "route") {
+    replies.push(reply);
+    if (scope === "work") ui.openWorkActionReview("demo", "lane", { action: "interrupt" });
+    else if (scope === "loop") ui.openReview({ dataset: { key: "demo", action: "pause" } });
+    else ui.openStudioActionReview({
+      key: "routes", action: "add", title: "Add route",
+      preparePath: "routes/prepare", confirmPath: "routes/confirm",
+      prepareBody: { action: "add", model }, confirmBody: { action: "add" },
+      onConfirmed: () => effects.push(model),
+    });
+    await settle();
+  }
+  function snapshot(...settled) {
+    return [dialog.open, review.preview?.form, review.workReply?.preview?.form, review.mode,
+      review.reauthOwner?.form, title.textContent, result.textContent, result.dataset.outcome,
+      confirm.textContent, confirm.disabled, confirm.hidden, ...effects, ...settled, calls.length];
+  }
+  return { review, workChat, awayUI, get, ui, open, save, cancel, escape, dialog, confirm, remedy, result, calls, effects, replies, sessions, snapshot };
+}
+
+test("cancel then reopen the same standard add keeps the second ticket", async () => {
+  const f = fixture(), first = pending();
+  await f.open("first", first.promise);
+  f.cancel();
+  await f.open("second", preview("ticket2"));
+  const before = f.snapshot();
+  first.resolve(preview("ticket1"));
+  await settle();
+  assert.deepEqual(f.snapshot(), before);
+  f.replies.push(done);
+  await f.save();
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls[2][0], "routes/confirm");
+  assert.equal(f.calls[2][2], "ticket2");
+  assert.equal(f.dialog.open, false);
+  assert.deepEqual(f.effects, ["review-confirm", "second", "Saved", "refresh"]);
+});
+
+for (const scope of ["route", "work"]) {
+  for (const step of ["prepare", "confirm"]) {
+    for (const outcome of ["success", "refused", "error"]) {
+      test(`${scope} late ${step} ${outcome} leaves the next scope alone`, async () => {
+        const f = fixture(), old = pending();
+        await f.open("first", step === "prepare" ? old.promise : preview("first"), scope);
+        if (step === "confirm") {
+          f.replies.push(old.promise);
+          f.save();
+          assert.match(f.calls.at(-1)[0], /\/confirm$/);
+        }
+        f.escape();
+        await f.open("second", preview("second"), scope === "route" ? "work" : "route");
+        assert.equal(f.confirm.disabled, false);
+        const settled = step === "confirm" && outcome === "success";
+        const effects = scope === "route" ? ["first", "refresh"] : ["chat"];
+        const before = f.snapshot(...(settled ? effects : []));
+        if (outcome === "error") old.reject(new Error("offline"));
+        else old.resolve(outcome === "refused" ? refused : step === "prepare" ? preview("first") : done);
+        await settle();
+        assert.deepEqual(f.snapshot(), before);
+      });
+    }
+  }
+}
+
+test("a dismissed preview cannot enable Confirm while closed", async () => {
+  const f = fixture(), old = pending();
+  await f.open("first", old.promise);
+  f.escape();
+  const closed = f.snapshot();
+  old.resolve(preview("first"));
+  await settle();
+  assert.deepEqual(f.snapshot(), closed);
+});
+
+test("queued close from the previous opening leaves the new remedy intact", async () => {
+  const f = fixture();
+  await f.open("first", preview("first"));
+  f.cancel();
+  await f.open("second", preview("second"));
+  f.remedy.hidden = false;
+  f.dialog.fire("close");
+  assert.equal(f.remedy.hidden, false);
+});
+
+for (const stage of ["fetch", "json", "error body"]) {
+  test(`superseded ${stage} cannot post or render against a new loop`, async () => {
+    const f = fixture(), old = pending();
+    f.sessions.push(stage === "fetch" ? old.promise : stage === "json"
+      ? { ok: true, json: () => old.promise } : { ok: false, text: () => old.promise });
+    await f.open("first", preview("unused"));
+    f.replies.length = 0;
+    f.cancel();
+    await f.open("second", preview("second"), "loop");
+    assert.equal(f.calls[0][0], "loops/demo/prepare");
+    const before = f.snapshot();
+    old.resolve(stage === "fetch" ? session : stage === "json" ? { form: "old" } : JSON.stringify(refused));
+    await settle();
+    assert.deepEqual(f.snapshot(), before);
+  });
+}
+
+test("a newer prepare wins within one opening even over a submitted confirm", async () => {
+  const f = fixture(), save = pending(), retry = pending();
+  await f.open("first", preview("first"));
+  f.replies.push(save.promise, retry.promise, preview("latest"));
+  const first = f.save();
+  const second = f.ui.prepare();
+  await settle();
+  await f.ui.prepare();
+  const before = f.snapshot("first", "refresh");
+  save.resolve(done);
+  retry.resolve(preview("older"));
+  await Promise.all([first, second]);
+  assert.deepEqual(f.snapshot(), before);
+  assert.equal(f.snapshot()[1], "latest");
+});
+
+test("current drift needs explicit review and confirmation, refusal hides Confirm", async () => {
+  const f = fixture();
+  await f.open("first", preview("first"));
+  f.replies.push(drift, preview("fresh"), refused);
+  await f.save();
+  assert.equal(f.confirm.textContent, "Review again");
+  assert.equal(f.confirm.disabled, false);
+  await f.save();
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls[2][0], "routes/prepare");
+  assert.equal(f.confirm.textContent, "Add route");
+  await f.save();
+  assert.equal(f.calls[3][2], "fresh");
+  assert.equal(f.result.textContent, "Unavailable");
+  assert.equal(f.confirm.hidden, true);
+});
+
+test("current transport failures retain their separate messages", async () => {
+  const f = fixture(), prepare = pending(), confirm = pending();
+  await f.open("first", prepare.promise);
+  prepare.reject(new Error("offline"));
+  await settle();
+  assert.equal(f.result.textContent, "Looptender did not answer.");
+  f.cancel();
+  await f.open("second", preview("second"));
+  f.replies.push(confirm.promise);
+  const submitted = f.save();
+  confirm.reject(new Error("offline"));
+  await submitted;
+  assert.equal(f.result.textContent, "Looptender did not answer; check before trying again.");
+  assert.equal(f.confirm.hidden, true);
+});
+
+for (const fail of [false, true]) {
+  test(`stale passkey ${fail ? "failure" : "success"} cannot submit or change the next review`, async () => {
+    const f = fixture(), check = pending();
+    f.ui.webauthnAssert = () => check.promise;
+    await f.open("first", { ...preview("first"), passkey: true }, "work");
+    const pendingSave = f.save();
+    assert.equal(f.result.textContent, "Waiting for your passkey…");
+    f.cancel();
+    await f.open("second", preview("second"));
+    const before = f.snapshot();
+    if (fail) check.reject(new Error("dismissed"));
+    else check.resolve({});
+    await pendingSave;
+    assert.deepEqual(f.snapshot(), before);
+  });
+}
+
+test("closing a submitted add leaves its one request in flight without settling the next add", async () => {
+  const f = fixture(), submitted = pending();
+  await f.open("first", preview("first"));
+  f.replies.push(submitted.promise);
+  const first = f.save();
+  assert.equal(f.confirm.disabled, true);
+  f.cancel();
+  await f.open("second", preview("second"));
+  const before = f.snapshot("first", "refresh");
+  submitted.resolve(done);
+  await first;
+  assert.deepEqual(f.snapshot(), before);
+  f.replies.push(done);
+  await f.save();
+  assert.deepEqual(f.calls.filter(([path]) => path === "routes/confirm").map((call) => call[2]), ["first", "second"]);
+  assert.deepEqual(f.effects, ["review-confirm", "review-confirm", "first", "refresh", "second", "Saved", "refresh"]);
+});
+
+test("current Work confirmation uses the reviewed form and refreshes the lane", async () => {
+  const f = fixture();
+  await f.open("first", { ...preview("first"), form: "work-form" }, "work");
+  f.replies.push(done);
+  await f.save();
+  assert.equal(f.calls[1][0], "work/demo/lanes/lane/confirm");
+  assert.equal(f.calls[1][1].form, "work-form");
+  assert.equal(f.dialog.open, false);
+  assert.deepEqual(f.effects, ["review-confirm", "Saved", "chat"]);
+});
+
+test("a late refresh failure cannot mark an automatically opened follow-up uncertain", async () => {
+  const f = fixture(), refresh = pending();
+  f.ui.refreshBoard = () => refresh.promise;
+  f.replies.push(preview("first"), done, preview("follow-up"));
+  f.ui.openStudioActionReview({
+    action: "add", preparePath: "routes/prepare", confirmPath: "routes/confirm",
+    onConfirmed: () => f.ui.openReview({ dataset: { key: "demo", action: "pause" } }),
+  });
+  await settle();
+  const first = f.save();
+  await settle();
+  const before = f.snapshot();
+  assert.equal(before[1], "follow-up");
+  refresh.reject(new Error("offline"));
+  await first;
+  assert.deepEqual(f.snapshot(), before);
+});
+
+const handle = "0123456789abcdef0123456789abcdef";
+const catalogID = "abcdef0123456789abcdef0123456789";
+const attemptA = "11111111111111111111111111111111";
+const attemptB = "22222222222222222222222222222222";
+const waiting = {
+  connect: { id: attemptA, accountId: catalogID, state: "waiting" },
+  result: { outcome: "done", text: "Started" },
+};
+
+async function signIn(f, account = handle, form = "session-a", attemptId = attemptA) {
+  f.sessions.push({ ok: true, json: async () => ({ form }) });
+  f.replies.push({ preview: { form: "review-a", key: account, action: "reauth", title: "Sign in", attemptId } });
+  f.ui.openAccountReview("reauth", { account }, "Sign in");
+  await settle();
+}
+
+function cancellations(f) {
+  return f.calls.filter(([path]) => path === "accounts/reauth/cancel")
+    .map(([, body, form]) => [body.account, body.attemptId, form]);
+}
+
+for (const order of ["before close event", "after Escape", "new sign-in"]) {
+  test(`dismissed sign-in cancels only its returned attempt once, ${order}`, async () => {
+    const f = fixture(), first = pending();
+    await signIn(f);
+    f.replies.push(first.promise);
+    const submitted = f.save();
+    if (order === "before close event") f.cancel();
+    else f.escape();
+    if (order === "new sign-in") {
+      await signIn(f, "other", "session-b", attemptB);
+      f.replies.push({ connect: { id: attemptB, accountId: "other", state: "waiting" } });
+      await f.save();
+    }
+    f.replies.push({ connect: { id: attemptA, state: "cancelled" } });
+    first.resolve(waiting);
+    await submitted;
+    f.dialog.fire("close");
+    assert.deepEqual(cancellations(f), [[handle, attemptA, "session-a"]]);
+    if (order === "new sign-in") {
+      assert.equal(f.review.reauthPending, true);
+      assert.equal(f.effects.at(-1), "review-confirm");
+      f.replies.push({ connect: { id: attemptB, state: "cancelled" } });
+      f.escape();
+      assert.deepEqual(cancellations(f).at(-1), ["other", attemptB, "session-b"]);
+    }
+    assert.equal(f.review.reauthPending, false);
+    assert.equal(f.calls.length, order === "new sign-in" ? 6 : 3);
+  });
+}
+
+for (const connect of [
+  { id: attemptA, state: "connected" },
+  { id: attemptA, state: "failed" },
+  { id: attemptB, state: "waiting", accountId: handle },
+  { state: "waiting" },
+]) {
+  test(`dismissed sign-in ignores ${JSON.stringify(connect)}`, async () => {
+    const f = fixture(), first = pending();
+    await signIn(f);
+    f.replies.push(first.promise);
+    const submitted = f.save();
+    f.escape();
+    first.resolve({ connect });
+    await submitted;
+    assert.equal(f.calls.length, 2);
+    assert.equal(f.review.reauthPending, false);
+  });
+}
+
+for (const manual of [true, false]) {
+  for (const fail of [true, false]) {
+    test(`late cancellation cannot change a new review, manual=${manual}, failure=${fail}`, async () => {
+      const f = fixture(), cancellation = pending();
+      await signIn(f);
+      f.replies.push(waiting, cancellation.promise);
+      await f.save();
+      if (manual) f.ui.reviewParts().reauth.children.at(-1).children.at(-1).fire("click");
+      f.escape();
+      await f.open("second", preview("ticket2"));
+      const before = f.snapshot();
+      if (fail) cancellation.reject(new Error("offline"));
+      else cancellation.resolve({ connect: { id: attemptA, state: "cancelled" } });
+      await settle();
+      assert.deepEqual(f.snapshot(), before);
+      assert.deepEqual(cancellations(f), [[handle, attemptA, "session-a"]]);
+      assert.equal(f.confirm.hidden, false);
+    });
+  }
+}
+
+test("current sign-in cancellation shows the result without a second request on close", async () => {
+  const f = fixture();
+  await signIn(f);
+  f.replies.push(waiting, { connect: { id: attemptA, state: "cancelled" } });
+  await f.save();
+  f.ui.reviewParts().reauth.children.at(-1).children.at(-1).fire("click");
+  await settle();
+  assert.equal(f.result.textContent, "Sign-in cancelled.");
+  f.escape();
+  assert.equal(cancellations(f).length, 1);
+});
+
+test("dismissed add completes once and refreshes without another confirmation", async () => {
+  const f = fixture(), first = pending();
+  await f.open("first", preview("first"));
+  f.replies.push(first.promise);
+  const submitted = f.save();
+  f.escape();
+  first.resolve(done);
+  await submitted;
+  assert.deepEqual(f.effects, ["review-confirm", "first", "Saved", "refresh"]);
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.dialog.open, false);
+});
+
+for (const action of ["reply", "queue"]) {
+  for (const edit of ["none", "changed", "retyped", "another lane"]) {
+    test(`dismissed Work ${action} settles only its original draft, edit=${edit}`, async () => {
+      const f = fixture(), first = pending(), input = { value: " draft " };
+      f.ui.document.querySelector = (q) => q.includes("data-wt-input") ? input : null;
+      f.workChat.draftText = input.value;
+      const reads = [];
+      f.ui.workChatFetchOnce = (...args) => reads.push(args);
+      f.replies.push({ preview: { action, form: "work", lane: "lane" } }, first.promise);
+      f.ui.openWorkActionReview("demo", "lane", { action, text: "draft" });
+      await settle();
+      const submitted = f.save();
+      f.escape();
+      if (edit === "another lane") f.workChat.gen++;
+      if (edit === "changed") input.value = f.workChat.draftText = "changed";
+      if (edit === "retyped") {
+        for (const value of ["edited", " draft "]) {
+          input.value = value;
+          f.get("board").fire("input", { target: { closest: (q) => q === "[data-wt-input]" ? input : null } });
+        }
+      }
+      const expected = edit === "none" ? "" : input.value;
+      await f.open("second", preview("ticket2"));
+      const before = f.snapshot();
+      first.resolve(done);
+      await submitted;
+      assert.deepEqual(f.snapshot(), before);
+      assert.equal(input.value, expected);
+      assert.equal(f.workChat.draftText, expected);
+      assert.deepEqual(reads, edit === "another lane" ? [] : [["demo", "lane", f.workChat.gen]]);
+    });
+  }
+}
+
+test("Work clears summary, details and presence before its preview arrives", async () => {
+  const f = fixture(), work = pending(), parts = f.ui.reviewParts();
+  await f.open("first", { preview: { ...preview("first").preview, summary: "old", details: ["old"] } });
+  assert.equal(parts.summary.hidden, false);
+  assert.equal(parts.details.hidden, false);
+  parts.details.open = true;
+  parts.presence.hidden = false;
+  parts.presence.textContent = "old";
+  f.cancel();
+  await f.open("second", work.promise, "work");
+  assert.equal(parts.summary.textContent, "");
+  assert.equal(parts.summary.hidden, true);
+  assert.equal(parts.details.hidden, true);
+  assert.equal(parts.details.open, false);
+  assert.equal(parts.detailsLines.children.length, 0);
+  assert.equal(parts.presence.hidden, true);
+  work.resolve(preview("work"));
+  await settle();
+  assert.equal(parts.summary.hidden, true);
+  assert.equal(parts.details.hidden, true);
+});
+
+test("late pending reply after reopening uses the original session even for the same account", async () => {
+  const f = fixture(), first = pending(), cancel = pending();
+  await signIn(f);
+  f.replies.push(first.promise);
+  const submitted = f.save();
+  f.cancel();
+  await signIn(f, handle, "session-b", attemptB);
+  f.replies.push(cancel.promise);
+  first.resolve({ connect: { id: attemptA, accountId: catalogID, state: "waiting" } });
+  await settle();
+  assert.deepEqual(cancellations(f), [[handle, attemptA, "session-a"]]);
+  const before = f.snapshot();
+  cancel.reject(new Error("offline"));
+  await submitted;
+  f.dialog.fire("close");
+  assert.deepEqual(f.snapshot(), before);
+  assert.equal(f.calls.length, 4);
+  assert.equal(f.confirm.hidden, false);
+});
+
+test("reopening before queued close cancels the previous sign-in once", async () => {
+  const f = fixture(), cancel = pending();
+  await signIn(f);
+  f.replies.push(waiting, cancel.promise);
+  await f.save();
+  f.cancel();
+  await f.open("next", preview("next"));
+  f.dialog.fire("close");
+  assert.deepEqual(cancellations(f), [[handle, attemptA, "session-a"]]);
+  assert.equal(f.review.preview.form, "next");
+  f.escape();
+  const before = f.snapshot();
+  cancel.resolve(done);
+  await settle();
+  assert.deepEqual(f.snapshot(), before);
+});
+
+for (const attemptId of [undefined, null, "", "   ", 7]) {
+  test(`invalid preview attempt ${JSON.stringify(attemptId)} cannot start sign-in`, async () => {
+    const f = fixture();
+    f.replies.push({ preview: { form: "ticket", action: "reauth", key: handle, attemptId } });
+    f.ui.openAccountReview("reauth", { account: handle }, "Sign in");
+    await settle();
+    assert.equal(f.review.preview, null);
+    assert.equal(f.confirm.hidden, true);
+    f.escape();
+    assert.equal(f.calls.length, 1);
+  });
+}
+
+for (const id of [attemptB, "", undefined, attemptA + " "]) {
+  for (const dismiss of [true, false]) {
+    test(`ignore unreviewed connect ID ${JSON.stringify(id)}, dismissed=${dismiss}`, async () => {
+      const f = fixture(), reply = pending();
+      await signIn(f);
+      f.replies.push(reply.promise);
+      const submitted = f.save();
+      if (dismiss) f.escape();
+      reply.resolve({ connect: { id, accountId: catalogID, state: "waiting" } });
+      await submitted;
+      assert.equal(f.review.reauthPending, false);
+      assert.equal(f.review.reauthTimer, null);
+      if (!dismiss) assert.equal(f.result.dataset.outcome, "uncertain");
+      f.escape();
+      assert.equal(f.calls.length, 2);
+    });
+  }
+}
+
+test("a different status attempt cannot replace the reviewed sign-in", async () => {
+  const f = fixture(), timers = [];
+  f.ui.setTimeout = (fn) => timers.push(fn);
+  await signIn(f);
+  f.replies.push(waiting, { connect: { id: attemptB, state: "connected" } });
+  await f.save();
+  assert.equal(timers.length, 1);
+  await timers[0]();
+  const [path, body, form] = f.calls.at(-1);
+  assert.equal(path, "accounts/reauth/status");
+  assert.deepEqual([body.account, body.attemptId, form], [handle, attemptA, "session-a"]);
+  assert.equal(f.result.dataset.outcome, "uncertain");
+  assert.equal(timers.length, 1);
+  assert.equal(f.dialog.open, true);
+  f.replies.push({ connect: { id: attemptA, state: "cancelled" } });
+  f.escape();
+  assert.deepEqual(cancellations(f), [[handle, attemptA, "session-a"]]);
+});
+
+for (const manual of [false, true]) {
+  for (const [name, reply, expected] of [
+    ["cancelled", { connect: { id: attemptA, state: "cancelled" } }, "Sign-in cancelled."],
+    ["connected", { connect: { id: attemptA, state: "connected" } }, "Sign-in already completed."],
+    ["refused", { result: refused }, "The request to cancel sign-in was refused."],
+    ["unknown", { connect: { id: attemptA, state: "unknown" } }],
+    ["still waiting", waiting],
+    ["different attempt", { connect: { id: attemptB, state: "cancelled" } }],
+    ["missing attempt", { connect: { state: "cancelled" } }],
+    ["no state", { result: done }],
+    ["contradictory", { connect: { id: attemptA, state: "cancelled" }, result: refused },
+      "The request to cancel sign-in was refused."],
+  ]) {
+    test(`cancel result ${name}, manual=${manual}`, async () => {
+      const f = fixture();
+      await signIn(f);
+      f.replies.push(waiting, reply);
+      await f.save();
+      if (manual) f.ui.reviewParts().reauth.children.at(-1).children.at(-1).fire("click");
+      else f.escape();
+      await settle();
+      const message = expected ?? "The sign-in status is unknown. Check the account before trying again.";
+      assert.equal(f.effects.at(-1), message);
+      if (manual) {
+        assert.equal(f.result.textContent, message);
+        f.escape();
+      }
+      assert.equal(f.review.reauthPending, false);
+      assert.deepEqual(cancellations(f), [[handle, attemptA, "session-a"]]);
+    });
+  }
+}
+
+for (const kind of ["import", "away"]) {
+  for (const order of ["current", "dismissed", "new open", "new closed"]) {
+    test(`${kind} completion, ${order}`, async () => {
+      const f = fixture(), reply = pending(), writes = [];
+      f.ui.location.reload = () => writes.push("reload");
+      f.ui.window.location = f.ui.location;
+      f.ui.sessionStorage = { setItem: () => writes.push("focus") };
+      f.replies.push(preview(kind), reply.promise);
+      if (kind === "import") {
+        f.ui.memoryImportReview("accept", "demo", { name: "example" }, "Review");
+      } else {
+        f.ui.awayStartBody = () => ({ body: { level: "routine" } });
+        f.ui.localStorage = { removeItem() {} };
+        f.awayUI.start = f.get("start");
+        f.ui.submitAwayStart({ preventDefault() {} });
+      }
+      await settle();
+      const submitted = f.save();
+      assert.equal(f.calls.length, 2);
+      if (order !== "current") f.escape();
+      if (order.startsWith("new")) await f.open("second", preview("second"));
+      if (order === "new closed") f.escape();
+      reply.resolve(done);
+      await submitted;
+      const owned = kind === "import" ? ["focus", "reload"] : ["reload"];
+      assert.deepEqual(writes, order.startsWith("new") ? [] : owned);
+      assert.equal(f.effects.at(-1), "refresh");
+      assert.equal(f.dialog.open, order === "new open");
+    });
+  }
+}
+
+test("a new review of sign-in binds only the replacement attempt", async () => {
+  const f = fixture(), submitted = pending();
+  await signIn(f);
+  f.replies.push(drift);
+  await f.save();
+  assert.equal(f.confirm.textContent, "Review again");
+  f.sessions.push({ ok: true, json: async () => ({ form: "session-b" }) });
+  f.replies.push({ preview: { form: "ticket-b", key: handle, action: "reauth", attemptId: attemptB } });
+  await f.save();
+  f.replies.push(submitted.promise, { connect: { id: attemptB, state: "cancelled" } });
+  const confirm = f.save();
+  f.escape();
+  submitted.resolve({ connect: { id: attemptB, accountId: catalogID, state: "waiting" } });
+  await confirm;
+  assert.deepEqual(cancellations(f), [[handle, attemptB, "session-b"]]);
+});
