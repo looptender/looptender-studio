@@ -2,7 +2,10 @@
 <div class="wrap wide">
 <header class="page-head">
 <div><h1>Accounts</h1><p class="page-sub">{{len .Board.Accounts}} accounts{{with .Board.Updating}} · <span title="Usage is polled for these accounts.">{{.}} live</span>{{end}}{{range .Board.UpdateGroups}} · <button type="button" class="hint" popovertarget="note-accounts-{{.ID}}" title="{{.Text}}">{{.Count}} {{.Label}}</button><span id="note-accounts-{{.ID}}" class="note-pop" popover>{{.Text}}</span>{{end}} · read {{.Board.ReadAge}} ago</p></div>
+<div class="page-head-actions">
+{{if .Board.ConnectProviders}}<button type="button" class="btn quiet account-connect-btn" data-account-connect data-connect-providers="{{range $i, $p := .Board.ConnectProviders}}{{if $i}},{{end}}{{$p.ID}}:{{$p.Name}}{{end}}">Connect account…</button>{{end}}
 {{template "ask-button"}}
+</div>
 </header>
 {{template "status" .Board}}
 {{if .Board.NoSuchAccount}}<p class="calm-line account-missing" data-no-such-account>{{if .Board.AccountsOmitted}}That account is not among the {{len .Board.Accounts}} shown; {{.Board.AccountsOmitted}} more are not listed here.{{else}}No such account. Showing all accounts.{{end}}</p>{{end}}

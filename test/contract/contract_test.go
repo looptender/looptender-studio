@@ -39,6 +39,20 @@ func TestValidateAcceptsTheContractExample(t *testing.T) {
 	if err := s.Validate("accountReauthAttemptRequest", []byte(reauthReq)); err != nil {
 		t.Fatalf("valid accountReauthAttemptRequest refused: %v", err)
 	}
+	connectReq := `{"provider":"codex","attemptId":"0123456789abcdef0123456789abcdef"}`
+	if err := s.Validate("accountConnectAttemptRequest", []byte(connectReq)); err != nil {
+		t.Fatalf("valid accountConnectAttemptRequest refused: %v", err)
+	}
+	if err := s.Validate("accountConnectAttemptRequest", []byte(`{"provider":"unknown","attemptId":"0123456789abcdef0123456789abcdef"}`)); err == nil {
+		t.Fatalf("invalid accountConnectAttemptRequest provider accepted")
+	}
+	snapWithConnect := `{"schemaVersion":2,"readAt":"2026-12-07T09:00:00Z","complete":true,
+	"summary":{"loops":0,"working":0,"needsYou":0,"atLimit":0,"lanes":0,"inactive":0,"archived":0},
+	"needsYou":[],"loops":[],"accounts":{"state":"available","complete":true,"connectProviders":["claude-code","codex"],"items":[]},
+	"work":{"availability":"available","usage":"not_reported","pullRequests":"not_looked_up","quietAfterSeconds":86400,"items":[]}}`
+	if err := s.Validate("snapshot", []byte(snapWithConnect)); err != nil {
+		t.Fatalf("valid snapshot with connectProviders refused: %v", err)
+	}
 	reauthConnect := `{"id":"0123456789abcdef0123456789abcdef","accountId":"acct-3","provider":"codex","state":"waiting","expiresAt":"2026-12-08T09:10:00Z","authorizationUrl":"https://auth.example.com/login","signInURL":"https://auth.example.com/login"}`
 	if err := s.Validate("accountConnect", []byte(reauthConnect)); err != nil {
 		t.Fatalf("valid accountConnect refused: %v", err)

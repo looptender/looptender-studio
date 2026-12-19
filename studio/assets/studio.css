@@ -3042,6 +3042,10 @@ body[data-mode="remote"] .account-actions,
 body[data-person="false"] .account-actions,
 body[data-changes="controls"] .account-actions,
 body[data-changes="off"] .account-actions,
+body[data-mode="remote"] .account-connect-btn,
+body[data-person="false"] .account-connect-btn,
+body[data-changes="controls"] .account-connect-btn,
+body[data-changes="off"] .account-connect-btn,
 body[data-mode="remote"] .ghost-refresh,
 body[data-person="false"] .ghost-refresh,
 body[data-changes="controls"] .ghost-refresh,
@@ -5291,6 +5295,54 @@ table.accounts tbody tr:hover .ghost-refresh,
   border-radius: var(--radius-panel);
   background: var(--bg);
   color: inherit;
+}
+
+.review-connect {
+  margin-top: var(--space-3);
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--bg-quiet);
+  display: grid;
+  gap: 10px;
+}
+
+.review-connect[hidden] {
+  display: none;
+}
+
+.review-connect-field {
+  display: grid;
+  gap: 4px;
+}
+
+.review-connect-field label {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--fg);
+}
+
+.review-connect-field select,
+.review-connect-field input {
+  font: inherit;
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--bg);
+  color: inherit;
+}
+
+.review-connect-field select:focus-visible,
+.review-connect-field input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.review-connect-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
 }
 
 .reauth-box {

@@ -67,6 +67,17 @@
 <button type="submit" class="btn" id="review-remedy-go">Add to Accounts</button>
 <p id="review-remedy-next" class="review-remedy-next">Next · Step 2 of 2: turn switching on</p>
 </form>
+<form id="review-connect" class="review-connect" novalidate hidden>
+<div class="review-connect-field">
+<label for="review-connect-provider">Provider</label>
+<select id="review-connect-provider" name="provider"></select>
+</div>
+<div class="review-connect-field">
+<label for="review-connect-label">Account label</label>
+<input id="review-connect-label" name="label" type="text" maxlength="120" autocomplete="off" spellcheck="false" placeholder="e.g. work-codex" aria-describedby="review-connect-hint">
+<p id="review-connect-hint" class="review-connect-hint">Plain text, 1–120 characters. Used to identify this account in Accounts and Routes.</p>
+</div>
+</form>
 <p id="review-result" class="review-result" role="status"></p>
 </div>
 <p id="review-read-status" class="visually-hidden" role="status"></p>

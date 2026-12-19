@@ -2635,6 +2635,125 @@ test("accounts refresh and re-auth actions are hidden in non-person, controls-on
 });
 
 for (const scheme of ["light", "dark"]) {
+  test(`accounts connect flow previews caveat, completes sign-in and adds row in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request, "accounts");
+
+    const connectBtn = page.locator("[data-account-connect]");
+    await expect(connectBtn).toBeVisible();
+    await expect(connectBtn).toHaveText("Connect account…");
+    await connectBtn.click();
+
+    const dialog = page.locator("#review");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("#review-connect")).toBeVisible();
+    await expect(dialog.locator("#review-confirm")).toHaveText("Review…");
+    await noViolations(page);
+
+    await dialog.locator("#review-connect-provider").selectOption("codex");
+    await dialog.locator("#review-connect-label").fill("work-codex");
+    await dialog.locator("#review-confirm").click();
+
+    await expect(dialog.locator("#review-connect")).toBeHidden();
+    await expect(dialog.locator("#review-title")).toHaveText("Connect work-codex?");
+    await expect(dialog.locator("#review-lines [data-caveat]")).toContainText("already have a Codex account");
+    await expect(dialog.locator("#review-confirm")).toHaveText("Start sign-in");
+    await noViolations(page);
+
+    const confirmed = page.waitForResponse((r) => r.url().includes("accounts/confirm"));
+    await dialog.locator("#review-confirm").click();
+    const reply = await (await confirmed).json();
+    const reauthBox = dialog.locator("#review-reauth");
+    await expect(reauthBox).toBeVisible();
+    await expect(reauthBox).toContainText("waiting");
+    await expect(reauthBox.locator("[data-reauth-copy]")).toBeVisible();
+    await expect(reauthBox.locator("a.open-link")).toHaveAttribute(
+      "href",
+      new RegExp("^https://auth\\.example\\.com/connect/"),
+    );
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-accounts-connect`);
+
+    const done = await request.post(`/fixture/connect-complete?attempt=${encodeURIComponent(reply.connect.id)}`);
+    expect(done.ok()).toBeTruthy();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#toast")).toContainText("Signed in.");
+    await expect(page.locator('tr[data-account="work-codex"]')).toBeVisible();
+    await noViolations(page);
+  });
+}
+
+test("accounts connect waiting sign-in can be cancelled via button or Escape", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  const dialog = page.locator("#review");
+
+  await page.locator("[data-account-connect]").click();
+  await dialog.locator("#review-connect-provider").selectOption("claude-code");
+  await dialog.locator("#review-connect-label").fill("cancel-claude");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog.locator("#review-confirm")).toHaveText("Start sign-in");
+  await dialog.locator("#review-confirm").click();
+  const box = dialog.locator("#review-reauth");
+  await expect(box).toContainText("waiting");
+
+  const cancelBtnReq = page.waitForRequest((r) => r.url().includes("accounts/connect/cancel"));
+  await box.locator("[data-reauth-cancel]").click();
+  await cancelBtnReq;
+  await expect(box).toContainText("cancelled");
+  await dialog.locator("#review-cancel").click();
+  await expect(dialog).toBeHidden();
+
+  await page.locator("[data-account-connect]").click();
+  await dialog.locator("#review-connect-provider").selectOption("codex");
+  await dialog.locator("#review-connect-label").fill("escape-codex");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog.locator("#review-confirm")).toHaveText("Start sign-in");
+  await dialog.locator("#review-confirm").click();
+  await expect(box).toContainText("waiting");
+
+  const escReq = page.waitForRequest((r) => r.url().includes("accounts/connect/cancel"));
+  await page.keyboard.press("Escape");
+  await escReq;
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#toast")).toContainText("Sign-in cancelled.");
+});
+
+test("accounts connect works in empty accounts state and hides when unavailable or restricted", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/accounts-empty");
+  await page.goto(studio + "accounts");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
+  await expect(page.locator(".calm-line")).toContainText("No accounts yet.");
+  await expect(page.locator("[data-account-connect]")).toBeVisible();
+  await page.locator("[data-account-connect]").click();
+  const dialog = page.locator("#review");
+  await dialog.locator("#review-connect-provider").selectOption("codex");
+  await dialog.locator("#review-connect-label").fill("first-codex");
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog.locator("#review-title")).toHaveText("Connect first-codex?");
+  await expect(dialog.locator("#review-lines [data-caveat]")).toHaveCount(0);
+  await dialog.locator("#review-cancel").click();
+
+  await request.post("/fixture/connect-providers?value=");
+  await page.goto(studio + "accounts");
+  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
+  await expect(page.locator("[data-account-connect]")).toHaveCount(0);
+
+  for (const setup of [
+    "/fixture/person?value=false",
+    "/fixture/changes?value=controls",
+    "/fixture/changes?value=off",
+    "/fixture/changes?value=remote",
+  ]) {
+    await request.post("/fixture/reset");
+    await request.post(setup);
+    await page.goto(studio + "accounts");
+    await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
+    await expect(page.locator("[data-account-connect]")).toBeHidden();
+  }
+});
+
+for (const scheme of ["light", "dark"]) {
   test(`S5 loop detail renders limits, freshness, assignments, repository, Archive/Unarchive and bulk Pause/Stop all in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, request, "?loop=k-api");

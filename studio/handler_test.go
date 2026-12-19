@@ -1319,3 +1319,30 @@ func TestAccountAddressPastTheListedAccountsDoesNotClaimAll(t *testing.T) {
 		t.Error("a listed account is not marked when others were omitted")
 	}
 }
+
+func TestAccountsConnectButtonRendering(t *testing.T) {
+	core := fixturecore.New(nil)
+	h := studio.New(core)
+	body := get(t, h, "/accounts").Body.String()
+	for _, want := range []string{
+		`data-account-connect`,
+		`data-connect-providers="claude-code:Claude Code,codex:Codex"`,
+		`>Connect account…<`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("accounts page missing %s", want)
+		}
+	}
+
+	core.SetEmptyAccounts()
+	emptyBody := get(t, h, "/accounts").Body.String()
+	if !strings.Contains(emptyBody, `data-account-connect`) || !strings.Contains(emptyBody, "No accounts yet.") {
+		t.Error("empty accounts page with connectProviders must still render Connect account button")
+	}
+
+	core.SetConnectProviders(nil)
+	noConnectBody := get(t, h, "/accounts").Body.String()
+	if strings.Contains(noConnectBody, `data-account-connect`) {
+		t.Error("accounts page must omit Connect account button when connectProviders is empty")
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/looptender/looptender-studio/studio"
 )
@@ -39,11 +40,17 @@ type pending struct {
 	reserveAfter  int
 	defaultBefore bool
 	label         string
+	provider      string
 	account       string
 	workNew       *pendingWorkNew
 	route         string
 	replaces      string
 	moveTo        *studio.ActionRequest
+}
+
+type connectAttempt struct {
+	connect *studio.AccountConnect
+	label   string
 }
 
 type Core struct {
@@ -81,6 +88,9 @@ type Core struct {
 	workCheckpoints          map[string][]recordedWorkCheckpoint
 	workSubscribers          map[string]map[chan struct{}]struct{}
 	reauthAttempts           map[string]*studio.AccountConnect
+	connectAttempts          map[string]*connectAttempt
+	connectProviders         []string
+	nextAccountID            int
 	host                     studio.HostNotice
 	schedules                []studio.ScheduleItem
 	scheduleForms            map[string]pendingSchedule
@@ -375,6 +385,9 @@ func (c *Core) seed() {
 	c.workCheckpointForms = map[string]pendingWorkCheckpoint{}
 	c.workCheckpoints = map[string][]recordedWorkCheckpoint{}
 	c.reauthAttempts = map[string]*studio.AccountConnect{}
+	c.connectAttempts = map[string]*connectAttempt{}
+	c.connectProviders = []string{"claude-code", "codex"}
+	c.nextAccountID = len(c.accounts)
 	c.host = fixtureHostForLevel("ok")
 	c.schedules = initialSchedules(now)
 	c.scheduleForms = map[string]pendingSchedule{}
@@ -413,7 +426,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		Host:          &hostCopy,
 		NeedsYou:      needs,
 		Loops:         slices.Clone(c.loops),
-		Accounts:      studio.AccountsPart{State: "available", Complete: true, DefaultRouteOrder: c.defaultRouteOrder, RouteOrderLoops: c.routeOrderLoopsLocked(), Switching: c.switchingPart(), Providers: fixtureProviderUse(), DefaultRoutes: c.defaultRoutesLocked(), DefaultRoutesDiffer: c.defaultRoutesDifferLocked(), Items: slices.Clone(c.accounts)},
+		Accounts:      studio.AccountsPart{State: "available", Complete: true, ConnectProviders: slices.Clone(c.connectProviders), DefaultRouteOrder: c.defaultRouteOrder, RouteOrderLoops: c.routeOrderLoopsLocked(), Switching: c.switchingPart(), Providers: fixtureProviderUse(), DefaultRoutes: c.defaultRoutesLocked(), DefaultRoutesDiffer: c.defaultRoutesDifferLocked(), Items: slices.Clone(c.accounts)},
 		Work:          c.workLocked(),
 		Away:          c.awaySnapshotLocked(),
 	}
@@ -894,8 +907,11 @@ func parseAccountAction(body json.RawMessage, isPrepare bool) (studio.AccountAct
 	if err := json.Unmarshal(body, &req); err != nil {
 		return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "The body is not an account action."}
 	}
-	if req.Label != "" && !(isPrepare && req.Action == "add_default_login") {
-		return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Only add_default_login takes a label."}
+	if req.Label != "" && !(isPrepare && (req.Action == "add_default_login" || req.Action == "connect_another_account")) {
+		return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Only add_default_login and connect_another_account take a label."}
+	}
+	if req.Provider != "" && !(isPrepare && req.Action == "connect_another_account") {
+		return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Only connect_another_account takes a provider."}
 	}
 	switch req.Action {
 	case "add_to_router_set":
@@ -940,6 +956,15 @@ func parseAccountAction(body json.RawMessage, isPrepare bool) (studio.AccountAct
 			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Confirm takes only action."}
 		}
 		return req, nil
+	case "connect_another_account":
+		if isPrepare {
+			if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil {
+				return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid connect_another_account request."}
+			}
+		} else if req.Enabled != nil || len(req.IDs) > 0 || req.Account != "" || req.ReservePercent != nil || req.Provider != "" || req.Label != "" {
+			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Confirm takes only action."}
+		}
+		return req, nil
 	case "refresh_quota", "reauth", "review_selection", "use_current_program", "keep_usage_updated", "check_sign_in", "remove":
 		if isPrepare {
 			if req.Account == "" || req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
@@ -967,6 +992,10 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 	if req.Action == "remove" {
 		if !c.person || c.changes != "all" {
 			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with changes enabled can remove an account."}
+		}
+	} else if req.Action == "connect_another_account" {
+		if !c.person || c.changes != "all" {
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with changes enabled can connect an account."}
 		}
 	} else if personOnlyAccountAction(req.Action) {
 		if !c.person || c.changes == "remote" || c.changes == "off" {
@@ -1247,6 +1276,47 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 		details = [][]studio.TextPart{
 			{{T: "Reads subscription usage windows once without starting a model request or login."}},
 		}
+	case "connect_another_account":
+		provider := strings.TrimSpace(req.Provider)
+		if !slices.Contains(c.connectProviders, provider) {
+			return refused("refused", "Connecting another account is not available for that provider.", false)
+		}
+		label := strings.TrimSpace(req.Label)
+		if label == "" || utf8.RuneCountInString(label) > 120 {
+			return refused("refused", "Enter an account label between 1 and 120 characters.", false)
+		}
+		for _, a := range c.accounts {
+			if strings.EqualFold(strings.TrimSpace(a.Label), label) {
+				return refused("refused", "An account named "+label+" already exists. Choose a different label.", false)
+			}
+		}
+		hasProviderAccount := slices.ContainsFunc(c.accounts, func(a studio.Account) bool { return a.Provider == provider })
+		pName := connectProviderDisplayName(provider)
+		cmd := provider + " login"
+		if provider == "claude-code" {
+			cmd = "claude auth login"
+		}
+		c.nextForm++
+		attemptID = fmt.Sprintf("%032x", c.nextForm)
+		p.provider = provider
+		p.label = label
+		p.attemptID = attemptID
+		previewKey = provider
+		title = "Connect " + label + "?"
+		confirm = "Start sign-in"
+		summary = fmt.Sprintf("Start isolated sign-in for %s (%s · %s, isolated).", label, pName, cmd)
+		lines = [][]studio.TextPart{
+			{{T: fmt.Sprintf("Adds %s (%s) to accounts.json after sign-in completes.", label, pName)}},
+			{{T: fmt.Sprintf("Reviewed CLI context: %s · %s (%s, isolated) — command: %s.", pName, label, provider, cmd)}},
+		}
+		if hasProviderAccount {
+			caveats = append(caveats, len(lines))
+			lines = append(lines, []studio.TextPart{{T: fmt.Sprintf("You already have a %s account in this catalog. Using multiple accounts may be governed by your plan's terms; check them before connecting another.", pName)}})
+		}
+		details = [][]studio.TextPart{
+			{{T: "Starts an isolated provider sign-in flow on this device. Complete sign-in personally in your browser."}},
+			{{T: "Credentials stay inside the isolated provider home and are never logged or written to audit files."}},
+		}
 	case "reauth":
 		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == req.Account })
 		if idx < 0 {
@@ -1391,6 +1461,11 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 		if !c.person || c.changes != "all" {
 			c.mu.Unlock()
 			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with changes enabled can remove an account."}
+		}
+	} else if req.Action == "connect_another_account" {
+		if !c.person || c.changes != "all" {
+			c.mu.Unlock()
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with changes enabled can connect an account."}
 		}
 	} else if personOnlyAccountAction(req.Action) {
 		if !c.person || c.changes == "remote" || c.changes == "off" {
@@ -1545,6 +1620,31 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 			"keep_usage_updated":  "Usage polling is on for this selection.",
 			"check_sign_in":       "Account login check completed.",
 		}[req.Action]
+	case "connect_another_account":
+		if !slices.Contains(c.connectProviders, p.provider) {
+			c.mu.Unlock()
+			return refused("refused", "Connecting another account is no longer available for that provider.", false)
+		}
+		for _, a := range c.accounts {
+			if strings.EqualFold(strings.TrimSpace(a.Label), p.label) {
+				c.mu.Unlock()
+				return refused("review_again", "An account named "+p.label+" already exists. Review again with a different label.", true)
+			}
+		}
+		now := c.now().UTC().Truncate(time.Second)
+		att := &studio.AccountConnect{
+			ID:               p.attemptID,
+			AccountID:        "",
+			Provider:         p.provider,
+			State:            "waiting",
+			ExpiresAt:        now.Add(10 * time.Minute),
+			AuthorizationURL: "https://auth.example.com/connect/" + p.attemptID[:8],
+			SignInURL:        "https://auth.example.com/connect/" + p.attemptID[:8],
+		}
+		c.connectAttempts[p.attemptID] = &connectAttempt{connect: att, label: p.label}
+		cp := *att
+		connect = &cp
+		text = "Provider sign-in started for " + p.label + ". Complete sign-in personally in your browser."
 	case "reauth":
 		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == p.accountID })
 		if idx < 0 {
@@ -1590,6 +1690,116 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 	c.mu.Unlock()
 	c.broadcast()
 	return reply(studio.ChangeReply{Result: &studio.Result{Outcome: "done", Text: text}, Connect: connect})
+}
+
+func (c *Core) AccountConnectAttempt(_ context.Context, _ string, body json.RawMessage, form string, cancel bool) (json.RawMessage, error) {
+	var req studio.AccountConnectAttemptRequest
+	if err := json.Unmarshal(body, &req); err != nil || req.Provider == "" || req.AttemptID == "" {
+		return nil, &Refusal{Status: http.StatusBadRequest, Text: "Invalid connect attempt request."}
+	}
+	c.mu.Lock()
+	if form != c.form {
+		c.mu.Unlock()
+		return nil, &Refusal{Status: http.StatusForbidden, Text: "The form value does not belong to this session."}
+	}
+	if !c.person || c.changes != "all" {
+		c.mu.Unlock()
+		return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with changes enabled can inspect or cancel account connect."}
+	}
+	att, ok := c.connectAttempts[req.AttemptID]
+	if !ok || att.connect.Provider != req.Provider {
+		c.mu.Unlock()
+		return refused("refused", "No such sign-in attempt.", false)
+	}
+	var res *studio.Result
+	if cancel && (att.connect.State == "waiting" || att.connect.State == "running") {
+		att.connect.State = "cancelled"
+		att.connect.Reason = "cancelled"
+		att.connect.AuthorizationURL = ""
+		att.connect.SignInURL = ""
+		res = &studio.Result{Outcome: "done", Text: "Cancelled provider sign-in for " + att.label + "."}
+	} else if att.connect.State == "connected" {
+		res = &studio.Result{Outcome: "done", Text: "Connected " + att.label + "."}
+	}
+	cp := *att.connect
+	c.mu.Unlock()
+	return reply(studio.ChangeReply{Connect: &cp, Result: res})
+}
+
+func (c *Core) SetConnectProviders(providers []string) {
+	c.mu.Lock()
+	c.connectProviders = slices.Clone(providers)
+	c.accountsRevision++
+	c.mu.Unlock()
+	c.broadcast()
+}
+
+func (c *Core) SetEmptyAccounts() {
+	c.mu.Lock()
+	c.accounts = nil
+	c.accountsRevision++
+	c.mu.Unlock()
+	c.broadcast()
+}
+
+func (c *Core) FailConnect(attemptID, reason string) error {
+	c.mu.Lock()
+	att, ok := c.connectAttempts[attemptID]
+	if !ok {
+		c.mu.Unlock()
+		return errors.New("no such connect attempt")
+	}
+	att.connect.State = "failed"
+	att.connect.Reason = reason
+	att.connect.AuthorizationURL = ""
+	att.connect.SignInURL = ""
+	c.mu.Unlock()
+	c.broadcast()
+	return nil
+}
+
+func (c *Core) CompleteConnect(attemptID string) error {
+	c.mu.Lock()
+	att, ok := c.connectAttempts[attemptID]
+	if !ok {
+		c.mu.Unlock()
+		return errors.New("no such connect attempt")
+	}
+	now := c.now().UTC().Truncate(time.Second)
+	c.nextAccountID++
+	newID := "acct-" + strconv.Itoa(c.nextAccountID)
+	att.connect.State = "connected"
+	att.connect.AccountID = newID
+	att.connect.ConnectedAccountID = newID
+	att.connect.AuthorizationURL = ""
+	att.connect.SignInURL = ""
+	c.accounts = append(c.accounts, studio.Account{
+		ID:           newID,
+		Label:        att.label,
+		Provider:     att.connect.Provider,
+		ProviderName: connectProviderDisplayName(att.connect.Provider),
+		State:        "not_reported",
+		Freshness:    "fresh",
+		ObservedAt:   at(now),
+		Windows:      []studio.Window{},
+		Loops:        []string{},
+		CanReauth:    true,
+	})
+	c.accountsRevision++
+	c.mu.Unlock()
+	c.broadcast()
+	return nil
+}
+
+func connectProviderDisplayName(provider string) string {
+	switch provider {
+	case "claude-code":
+		return "Claude Code"
+	case "codex":
+		return "Codex"
+	default:
+		return provider
+	}
 }
 
 func (c *Core) AccountReauthAttempt(_ context.Context, _ string, body json.RawMessage, form string, cancel bool) (json.RawMessage, error) {
