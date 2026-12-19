@@ -269,6 +269,7 @@ type Lane struct {
 type AccountsPart struct {
 	State               string         `json:"state"`
 	Complete            bool           `json:"complete"`
+	ConnectProviders    []string       `json:"connectProviders,omitempty"`
 	DefaultRouteOrder   bool           `json:"defaultRouteOrder,omitempty"`
 	RouteOrderLoops     *int           `json:"routeOrderLoops,omitempty"`
 	DefaultRoutes       []DefaultRoute `json:"defaultRoutes,omitempty"`
@@ -492,6 +493,7 @@ type AccountActionRequest struct {
 	Enabled        *bool    `json:"enabled,omitempty"`
 	IDs            []string `json:"ids,omitempty"`
 	Account        string   `json:"account,omitempty"`
+	Provider       string   `json:"provider,omitempty"`
 	ReservePercent *int     `json:"reservePercent,omitempty"`
 	Label          string   `json:"label,omitempty"`
 }
@@ -534,6 +536,11 @@ type AccountConnect struct {
 
 type AccountReauthAttemptRequest struct {
 	Account   string `json:"account"`
+	AttemptID string `json:"attemptId"`
+}
+
+type AccountConnectAttemptRequest struct {
+	Provider  string `json:"provider"`
 	AttemptID string `json:"attemptId"`
 }
 

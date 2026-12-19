@@ -77,6 +77,32 @@ func accountGroupID(provider, name string) string {
 	return firstNonEmpty(provider, name)
 }
 
+func connectProviderName(provider string) string {
+	for _, p := range accountProviders {
+		if provider == p.id {
+			return p.name
+		}
+	}
+	return provider
+}
+
+func buildConnectProviders(providers []string) []ConnectProviderView {
+	if len(providers) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(providers))
+	out := make([]ConnectProviderView, 0, len(providers))
+	for _, raw := range providers {
+		id := strings.TrimSpace(raw)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, ConnectProviderView{ID: id, Name: connectProviderName(id)})
+	}
+	return out
+}
+
 func buildAccountGroups(part AccountsPart, views []AccountView, notes *noteSet) []AccountGroupView {
 	groups := map[string]*AccountGroupView{}
 	var order []string

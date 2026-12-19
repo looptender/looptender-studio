@@ -409,37 +409,43 @@ type Wakes struct {
 	Note  *Note
 }
 
+type ConnectProviderView struct {
+	ID   string
+	Name string
+}
+
 type Board struct {
-	Away            *AwayView
-	Error           string
-	Build           string
-	BuildShort      string
-	BuildPreview    bool
-	ReadAge         string
-	Partial         *Note
-	HostNotice      *HostNoticeView
-	Counts          string
-	Needs           []NeedView
-	Usage           []UsageCard
-	WindowNames     []string
-	RouteOrder      RouteOrderView
-	AccountGroups   []AccountGroupView
-	Accounts        []AccountView
-	NoSuchAccount   bool
-	AccountsOmitted int
-	Updating        int
-	NotUpdating     int
-	CannotUpdate    int
-	UpdatesUnknown  int
-	NoReading       []string
-	Loops           []LoopView
-	Resting         []LoopView
-	Inactive        int
-	Archived        int
-	CanPauseAll     bool
-	CanStopAll      bool
-	CanBulk         bool
-	Selected        *LoopView
+	Away             *AwayView
+	Error            string
+	Build            string
+	BuildShort       string
+	BuildPreview     bool
+	ReadAge          string
+	Partial          *Note
+	HostNotice       *HostNoticeView
+	Counts           string
+	Needs            []NeedView
+	Usage            []UsageCard
+	WindowNames      []string
+	ConnectProviders []ConnectProviderView
+	RouteOrder       RouteOrderView
+	AccountGroups    []AccountGroupView
+	Accounts         []AccountView
+	NoSuchAccount    bool
+	AccountsOmitted  int
+	Updating         int
+	NotUpdating      int
+	CannotUpdate     int
+	UpdatesUnknown   int
+	NoReading        []string
+	Loops            []LoopView
+	Resting          []LoopView
+	Inactive         int
+	Archived         int
+	CanPauseAll      bool
+	CanStopAll       bool
+	CanBulk          bool
+	Selected         *LoopView
 }
 
 const dash = "—"
@@ -501,6 +507,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		}
 	}
 	b.WindowNames = accountWindowColumns
+	b.ConnectProviders = buildConnectProviders(snap.Accounts.ConnectProviders)
 	b.AccountsOmitted = snap.Accounts.Omitted
 	atLimitOf := loopsAtLimit(snap.Loops)
 	for _, a := range snap.Accounts.Items {

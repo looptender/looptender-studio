@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1545,6 +1546,149 @@ func TestAccountRemoveLifecycle(t *testing.T) {
 		resp, _ = postJSON("/accounts/prepare", `{"action":"remove","account":"acct-2"}`, "form-session-1")
 		if resp.StatusCode != http.StatusForbidden {
 			t.Fatalf("%s prepare remove = %d, want 403", tc.name, resp.StatusCode)
+		}
+	}
+}
+
+func TestAccountConnectFlowAndGuards(t *testing.T) {
+	c := New(nil)
+	srv := httptest.NewServer(c.API())
+	defer srv.Close()
+
+	postJSON := func(path, body, form string) (*http.Response, []byte) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if form != "" {
+			req.Header.Set("X-Keepgoing-Form", form)
+		}
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatalf("POST %s: %v", path, err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp, raw
+	}
+
+	snapRaw, err := c.Snapshot(context.Background())
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	var snap studio.Snapshot
+	if err := json.Unmarshal(snapRaw, &snap); err != nil {
+		t.Fatalf("unmarshal snapshot: %v", err)
+	}
+	if len(snap.Accounts.ConnectProviders) != 2 || snap.Accounts.ConnectProviders[0] != "claude-code" || snap.Accounts.ConnectProviders[1] != "codex" {
+		t.Fatalf("default connectProviders = %v, want [claude-code codex]", snap.Accounts.ConnectProviders)
+	}
+
+	resp, raw := postJSON("/accounts/prepare", `{"action":"connect_another_account","provider":"codex","label":"   "}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"refused"`) {
+		t.Fatalf("empty label prepare = %d %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = postJSON("/accounts/prepare", `{"action":"connect_another_account","provider":"codex","label":"codex-a"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"refused"`) || !strings.Contains(string(raw), "already exists") {
+		t.Fatalf("duplicate label prepare = %d %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = postJSON("/accounts/prepare", `{"action":"connect_another_account","provider":"unknown","label":"work-codex"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"refused"`) {
+		t.Fatalf("unknown provider prepare = %d %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = postJSON("/accounts/prepare", `{"action":"connect_another_account","provider":"codex","label":"work-codex"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("valid prepare = %d %s", resp.StatusCode, raw)
+	}
+	var prep studio.ChangeReply
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("decode preview: %v %s", err, raw)
+	}
+	if prep.Preview.Action != "connect_another_account" || prep.Preview.Key != "codex" || prep.Preview.AttemptID == "" {
+		t.Fatalf("unexpected preview: %+v", prep.Preview)
+	}
+	if len(prep.Preview.Caveats) != 1 {
+		t.Fatalf("expected duplicate-provider caveat, got %v", prep.Preview.Caveats)
+	}
+
+	resp, raw = postJSON("/accounts/confirm", `{"action":"connect_another_account"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("confirm connect = %d %s", resp.StatusCode, raw)
+	}
+	var conf studio.ChangeReply
+	if err := json.Unmarshal(raw, &conf); err != nil || conf.Connect == nil {
+		t.Fatalf("decode confirm: %v %s", err, raw)
+	}
+	if conf.Connect.ID != prep.Preview.AttemptID || conf.Connect.Provider != "codex" || conf.Connect.State != "waiting" || conf.Connect.AuthorizationURL == "" {
+		t.Fatalf("unexpected connect reply: %+v", conf.Connect)
+	}
+
+	resp, raw = postJSON("/accounts/reauth/status", fmt.Sprintf(`{"account":"acct-3","attemptId":%q}`, conf.Connect.ID), "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"refused"`) {
+		t.Fatalf("connect attempt must be isolated from reauth status: %d %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = postJSON("/accounts/connect/status", fmt.Sprintf(`{"provider":"codex","attemptId":%q}`, conf.Connect.ID), "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"state":"waiting"`) {
+		t.Fatalf("connect status waiting = %d %s", resp.StatusCode, raw)
+	}
+
+	if err := c.CompleteConnect(conf.Connect.ID); err != nil {
+		t.Fatalf("CompleteConnect: %v", err)
+	}
+	resp, raw = postJSON("/accounts/connect/status", fmt.Sprintf(`{"provider":"codex","attemptId":%q}`, conf.Connect.ID), "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"state":"connected"`) || !strings.Contains(string(raw), `"connectedAccountId":"acct-`) {
+		t.Fatalf("connect status connected = %d %s", resp.StatusCode, raw)
+	}
+
+	snapRaw, _ = c.Snapshot(context.Background())
+	_ = json.Unmarshal(snapRaw, &snap)
+	foundNew := false
+	for _, a := range snap.Accounts.Items {
+		if a.Label == "work-codex" && a.Provider == "codex" {
+			foundNew = true
+		}
+	}
+	if !foundNew {
+		t.Fatalf("newly connected account work-codex not found in snapshot")
+	}
+
+	resp, raw = postJSON("/accounts/prepare", `{"action":"connect_another_account","provider":"claude-code","label":"work-claude"}`, "form-session-1")
+	prep = studio.ChangeReply{}
+	_ = json.Unmarshal(raw, &prep)
+	resp, raw = postJSON("/accounts/confirm", `{"action":"connect_another_account"}`, prep.Preview.Form)
+	conf = studio.ChangeReply{}
+	_ = json.Unmarshal(raw, &conf)
+	resp, raw = postJSON("/accounts/connect/cancel", fmt.Sprintf(`{"provider":"claude-code","attemptId":%q}`, conf.Connect.ID), "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"state":"cancelled"`) {
+		t.Fatalf("connect cancel = %d %s", resp.StatusCode, raw)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		person  bool
+		changes string
+	}{
+		{"non-person", false, "all"},
+		{"controls-only", true, "controls"},
+		{"read-only", true, "off"},
+		{"remote", true, "remote"},
+	} {
+		c.SetPerson(tc.person)
+		c.SetChanges(tc.changes)
+		resp, _ = postJSON("/accounts/prepare", `{"action":"connect_another_account","provider":"codex","label":"blocked-label"}`, "form-session-1")
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("%s prepare connect = %d, want 403", tc.name, resp.StatusCode)
+		}
+		resp, _ = postJSON("/accounts/connect/status", fmt.Sprintf(`{"provider":"claude-code","attemptId":%q}`, conf.Connect.ID), "form-session-1")
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("%s connect status = %d, want 403", tc.name, resp.StatusCode)
+		}
+		resp, _ = postJSON("/accounts/connect/cancel", fmt.Sprintf(`{"provider":"claude-code","attemptId":%q}`, conf.Connect.ID), "form-session-1")
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("%s connect cancel = %d, want 403", tc.name, resp.StatusCode)
 		}
 	}
 }

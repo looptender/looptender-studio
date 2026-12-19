@@ -894,3 +894,268 @@ for (const [label, bodyDataset, sessionInfo] of [
     }
   });
 }
+
+test("account connect validates input, prepares, confirms, polls connect/status and refreshes on connected", async () => {
+  let pollFn = null;
+  const f = fixture();
+  f.ui.setTimeout = (fn) => {
+    pollFn = fn;
+    return 1;
+  };
+  const attemptId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  f.ui.openConnectAccountReview([
+    { id: "claude-code", name: "Claude Code" },
+    { id: "codex", name: "Codex" },
+  ]);
+  assert.equal(f.dialog.open, true);
+  assert.equal(f.review.mode, "connect_input");
+  assert.equal(f.confirm.textContent, "Review…");
+  assert.equal(f.get("review-connect").hidden, false);
+
+  await f.save();
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.result.dataset.outcome, "refused");
+  assert.equal(f.get("review-connect").hidden, false);
+
+  f.get("review-connect-provider").value = "codex";
+  f.get("review-connect-label").value = "  work-codex  ";
+  f.replies.push({
+    preview: {
+      form: "connect-ticket-1",
+      key: "codex",
+      action: "connect_another_account",
+      attemptId,
+      title: "Connect work-codex?",
+      summary: "Start isolated sign-in for work-codex.",
+      lines: [
+        [{ t: "Adds work-codex (Codex) to accounts.json." }],
+        [{ t: "You already have a Codex account in this catalog." }],
+      ],
+      caveats: [1],
+      confirm: "Start sign-in",
+    },
+  });
+  await f.save();
+  await settle();
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0][0], "accounts/prepare");
+  assert.deepEqual({ ...f.calls[0][1] }, {
+    action: "connect_another_account",
+    provider: "codex",
+    label: "work-codex",
+  });
+  assert.equal(f.calls[0][2], "session");
+  assert.equal(f.get("review-connect").hidden, true);
+  assert.equal(f.confirm.textContent, "Start sign-in");
+  assert.equal(f.confirm.disabled, false);
+
+  f.replies.push({
+    result: { outcome: "done", text: "Provider sign-in started for work-codex." },
+    connect: {
+      id: attemptId,
+      accountId: "",
+      provider: "codex",
+      state: "waiting",
+      authorizationUrl: "https://auth.example.com/connect/aaaaaaaa",
+    },
+  });
+  await f.save();
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls[1][0], "accounts/confirm");
+  assert.deepEqual({ ...f.calls[1][1] }, { action: "connect_another_account" });
+  assert.equal(f.calls[1][2], "connect-ticket-1");
+  assert.equal(f.review.reauthPending, true);
+  assert.equal(typeof pollFn, "function");
+
+  f.replies.push({
+    connect: {
+      id: attemptId,
+      accountId: "acct-9",
+      connectedAccountId: "acct-9",
+      provider: "codex",
+      state: "connected",
+    },
+  });
+  await pollFn();
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls[2][0], "accounts/connect/status");
+  assert.deepEqual({ ...f.calls[2][1] }, { provider: "codex", attemptId });
+  assert.equal(f.calls[2][2], "session");
+  assert.equal(f.dialog.open, false);
+  assert.equal(f.effects.at(-1), "refresh");
+});
+
+for (const how of ["escape", "close"]) {
+  test(`account connect dismissal via ${how} cancels via accounts/connect/cancel`, async () => {
+    const f = fixture();
+    const attemptId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    f.ui.openConnectAccountReview([{ id: "codex", name: "Codex" }]);
+    f.get("review-connect-provider").value = "codex";
+    f.get("review-connect-label").value = "work-codex";
+    f.replies.push({
+      preview: {
+        form: "connect-ticket-2",
+        key: "codex",
+        action: "connect_another_account",
+        attemptId,
+        title: "Connect work-codex?",
+        confirm: "Start sign-in",
+      },
+    });
+    await f.save();
+    await settle();
+    f.replies.push({
+      result: { outcome: "done", text: "Started." },
+      connect: { id: attemptId, accountId: "", provider: "codex", state: "waiting" },
+    });
+    await f.save();
+    assert.equal(f.review.reauthPending, true);
+
+    f.replies.push({
+      connect: { id: attemptId, accountId: "", provider: "codex", state: "cancelled" },
+    });
+    if (how === "escape") {
+      f.escape();
+    } else {
+      f.cancel();
+      f.dialog.fire("close");
+    }
+    await settle();
+    const cancelCalls = f.calls.filter(([path]) => path === "accounts/connect/cancel");
+    assert.equal(cancelCalls.length, 1);
+    assert.deepEqual({ ...cancelCalls[0][1] }, { provider: "codex", attemptId });
+    assert.equal(cancelCalls[0][2], "session");
+    assert.equal(f.review.reauthPending, false);
+  });
+}
+
+for (const step of ["prepare", "confirm"]) {
+  for (const outcome of ["success", "refused", "error"]) {
+    test(`account connect late ${step} ${outcome} leaves the next review untouched`, async () => {
+      const f = fixture(), old = pending();
+      const attemptA = "cccccccccccccccccccccccccccccccc";
+      const firstPreview = {
+        preview: {
+          form: "connect-first",
+          key: "codex",
+          action: "connect_another_account",
+          attemptId: attemptA,
+          title: "Connect first?",
+          confirm: "Start sign-in",
+        },
+      };
+      f.ui.openConnectAccountReview([{ id: "codex", name: "Codex" }]);
+      f.get("review-connect-provider").value = "codex";
+      f.get("review-connect-label").value = "first-codex";
+      f.replies.push(step === "prepare" ? old.promise : firstPreview);
+      f.save();
+      await settle();
+      if (step === "confirm") {
+        f.replies.push(old.promise);
+        f.save();
+        assert.equal(f.calls.at(-1)[0], "accounts/confirm");
+      }
+      f.escape();
+      await f.open("second", preview("second"));
+      const before = f.snapshot();
+      if (outcome === "error") old.reject(new Error("offline"));
+      else if (outcome === "refused") old.resolve(refused);
+      else if (step === "prepare") old.resolve(firstPreview);
+      else {
+        f.replies.push({
+          connect: { id: attemptA, accountId: "", provider: "codex", state: "cancelled" },
+        });
+        old.resolve({
+          result: { outcome: "done", text: "Started." },
+          connect: { id: attemptA, accountId: "", provider: "codex", state: "waiting" },
+        });
+      }
+      await settle();
+      if (step === "confirm" && outcome === "success") {
+        const cancels = f.calls.filter(([path]) => path === "accounts/connect/cancel");
+        assert.equal(cancels.length, 1);
+        assert.deepEqual({ ...cancels[0][1] }, { provider: "codex", attemptId: attemptA });
+        assert.deepEqual(f.snapshot().slice(0, -1), before.slice(0, -1));
+      } else {
+        assert.deepEqual(f.snapshot(), before);
+      }
+    });
+  }
+}
+
+test("late connect status poll cannot overwrite a newer review", async () => {
+  let pollFn = null;
+  const f = fixture();
+  f.ui.setTimeout = (fn) => {
+    pollFn = fn;
+    return 1;
+  };
+  const attemptId = "dddddddddddddddddddddddddddddddd";
+  f.ui.openConnectAccountReview([{ id: "codex", name: "Codex" }]);
+  f.get("review-connect-provider").value = "codex";
+  f.get("review-connect-label").value = "work-codex";
+  f.replies.push({
+    preview: {
+      form: "connect-poll-ticket",
+      key: "codex",
+      action: "connect_another_account",
+      attemptId,
+      title: "Connect work-codex?",
+      confirm: "Start sign-in",
+    },
+  });
+  await f.save();
+  await settle();
+  f.replies.push({
+    result: { outcome: "done", text: "Started." },
+    connect: { id: attemptId, accountId: "", provider: "codex", state: "waiting" },
+  });
+  await f.save();
+
+  const latePoll = pending();
+  f.replies.push(latePoll.promise);
+  const polling = pollFn();
+  f.replies.push({
+    connect: { id: attemptId, accountId: "", provider: "codex", state: "cancelled" },
+  });
+  f.escape();
+  await f.open("next-route", preview("next-route"));
+  const before = f.snapshot();
+  latePoll.resolve({
+    connect: { id: attemptId, accountId: "acct-9", provider: "codex", state: "connected" },
+  });
+  await polling;
+  await settle();
+  assert.deepEqual(f.snapshot(), before);
+});
+
+for (const [label, bodyDataset, sessionInfo] of [
+  ["remote body", { mode: "remote" }, null],
+  ["non-person body", { person: "false" }, null],
+  ["controls-only body", { changes: "controls" }, null],
+  ["read-only body", { changes: "off" }, null],
+  ["remote info", {}, { form: "session", changes: "remote", person: true }],
+  ["controls-only info", {}, { form: "session", changes: "controls", person: true }],
+  ["non-person info", {}, { form: "session", changes: "all", person: false }],
+  ["read-only info", {}, { form: "session", changes: "off", person: true }],
+]) {
+  test(`account connect is blocked in ${label}`, async () => {
+    const f = fixture();
+    Object.assign(f.ui.document.body.dataset, bodyDataset);
+    if (sessionInfo) f.sessions.push({ ok: true, json: async () => sessionInfo });
+    f.ui.openConnectAccountReview([{ id: "codex", name: "Codex" }]);
+    if (sessionInfo) {
+      f.get("review-connect-provider").value = "codex";
+      f.get("review-connect-label").value = "work-codex";
+      await f.save();
+      await settle();
+      assert.equal(f.calls.length, 0);
+      assert.equal(f.result.dataset.outcome, "refused");
+      assert.equal(f.confirm.hidden, true);
+    } else {
+      await settle();
+      assert.equal(f.calls.length, 0);
+      assert.equal(f.dialog.open, undefined);
+    }
+  });
+}

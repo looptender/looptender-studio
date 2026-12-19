@@ -143,6 +143,7 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isAccountRefresh := len(parts) == 2 && parts[0] == "accounts" && parts[1] == "refresh"
 	isAccountCheck := len(parts) == 2 && parts[0] == "accounts" && parts[1] == "check"
 	isAccountReauth := len(parts) == 3 && parts[0] == "accounts" && parts[1] == "reauth" && (parts[2] == "status" || parts[2] == "cancel")
+	isAccountConnect := len(parts) == 3 && parts[0] == "accounts" && parts[1] == "connect" && (parts[2] == "status" || parts[2] == "cancel")
 	isWorkNewCoordinator := len(parts) == 4 && parts[0] == "work" && parts[1] == "new" && parts[2] == "coordinator" && (parts[3] == "prepare" || parts[3] == "confirm")
 	isWorkNew := len(parts) == 3 && parts[0] == "work" && parts[1] == "new" && (parts[2] == "prepare" || parts[2] == "confirm")
 	isWorkLane := len(parts) == 5 && parts[0] == "work" && parts[2] == "lanes" && (parts[4] == "prepare" || parts[4] == "confirm")
@@ -153,7 +154,7 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isApprovals := len(parts) == 2 && parts[0] == "approvals" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isImports := len(parts) == 2 && parts[0] == "memory-imports" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isAway := len(parts) == 2 && parts[0] == "away" && (parts[1] == "prepare" || parts[1] == "confirm")
-	if !isWorkNewCoordinator && !isAway && !isLoop && !isAccounts && !isAccountRefresh && !isAccountCheck && !isAccountReauth && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
+	if !isWorkNewCoordinator && !isAway && !isLoop && !isAccounts && !isAccountRefresh && !isAccountCheck && !isAccountReauth && !isAccountConnect && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
@@ -226,6 +227,10 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	}
 	if isAccountReauth {
 		respond(w)(c.AccountReauthAttempt(r.Context(), session, body, form, parts[2] == "cancel"))
+		return
+	}
+	if isAccountConnect {
+		respond(w)(c.AccountConnectAttempt(r.Context(), session, body, form, parts[2] == "cancel"))
 		return
 	}
 	if isAccounts {
@@ -468,6 +473,25 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
+		case "connect-fail":
+			if err := c.FailConnect(r.URL.Query().Get("attempt"), r.URL.Query().Get("reason")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+		case "connect-complete":
+			if err := c.CompleteConnect(r.URL.Query().Get("attempt")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+		case "connect-providers":
+			raw := strings.TrimSpace(r.URL.Query().Get("value"))
+			if raw == "" {
+				c.SetConnectProviders(nil)
+			} else {
+				c.SetConnectProviders(strings.Split(raw, ","))
+			}
+		case "accounts-empty":
+			c.SetEmptyAccounts()
 		case "host":
 			c.SetHostLevel(r.URL.Query().Get("level"))
 		case "approvals":

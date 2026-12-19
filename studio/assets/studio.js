@@ -105,6 +105,8 @@ function swapBoard(html, force = false) {
       focusKey = `[data-key="${CSS.escape(active.dataset.key)}"][data-route="${CSS.escape(active.dataset.route)}"]`;
     } else if (active.dataset.key) {
       focusKey = `[data-key="${CSS.escape(active.dataset.key)}"][data-action="${CSS.escape(active.dataset.action || "")}"]`;
+    } else if (active.matches("[data-account-connect]")) {
+      focusKey = "[data-account-connect]";
     } else if (active.matches("[data-account-refresh]") && active.dataset.accountId) {
       focusKey = `[data-account-refresh][data-account-id="${CSS.escape(active.dataset.accountId)}"]`;
     } else if (active.dataset.accountAction && active.dataset.accountId) {
@@ -557,6 +559,7 @@ const review = {
   reauthOwner: null,
   reauthGen: 0,
   reauthPending: false,
+  connectProviders: null,
 };
 
 const reviewActionTitles = {
@@ -585,6 +588,7 @@ function reviewParts() {
     presence: document.getElementById("review-presence"),
     reauth: document.getElementById("review-reauth"),
     remedy: document.getElementById("review-remedy"),
+    connect: document.getElementById("review-connect"),
     result: document.getElementById("review-result"),
     confirm: document.getElementById("review-confirm"),
   };
@@ -687,8 +691,20 @@ function setReviewCancelText(text) {
   if (button) button.textContent = text;
 }
 
-async function requestReauthCancellation({ account, attemptId, form }, { manual = false } = {}) {
-  const reply = await post("accounts/reauth/cancel", { account, attemptId }, form);
+function connectAttemptPath(owner, verb) {
+  return owner && owner.kind === "connect" ? `accounts/connect/${verb}` : `accounts/reauth/${verb}`;
+}
+
+function connectAttemptBody(owner) {
+  if (owner && owner.kind === "connect") {
+    return { provider: owner.provider, attemptId: owner.attemptId };
+  }
+  return { account: owner.account, attemptId: owner.attemptId };
+}
+
+async function requestReauthCancellation(owner, { manual = false } = {}) {
+  const { attemptId, form } = owner;
+  const reply = await post(connectAttemptPath(owner, "cancel"), connectAttemptBody(owner), form);
   const { connect, result } = reply;
   if (result?.outcome === "refused" || reply.outcome === "refused") {
     return { outcome: "refused", text: "The request to cancel sign-in was refused." };
@@ -713,7 +729,9 @@ async function cancelDismissedReauth(owner) {
   try {
     message = (await requestReauthCancellation(owner)).text;
   } catch {
-    message = "Could not cancel the sign-in. Starting Re-auth… again replaces it.";
+    message = owner && owner.kind === "connect"
+      ? "Could not cancel the sign-in. Starting Connect account… again replaces it."
+      : "Could not cancel the sign-in. Starting Re-auth… again replaces it.";
   }
   if (!review.dialog.open && review.attempt === owner.attempt) showMessage(message);
 }
@@ -860,6 +878,7 @@ async function prepare() {
   const parts = reviewParts();
   clearReauthBox();
   hideSwitchingRemedy();
+  hideConnectForm();
   review.preview = null;
   review.mode = "confirm";
   parts.title.textContent =
@@ -912,6 +931,21 @@ async function prepare() {
       });
       return;
     }
+    if (
+      review.scope === "accounts" &&
+      review.action === "connect_another_account" &&
+      ((info.changes && info.changes !== "all") || info.person === false)
+    ) {
+      showPreviewDetails("", [], []);
+      showResult({
+        outcome: "refused",
+        text:
+          info.changes === "remote"
+            ? "Connecting an account requires a local person session."
+            : "Only a person's local Studio session with changes enabled can connect an account.",
+      });
+      return;
+    }
     const preparePath =
       review.scope === "proposal"
         ? review.preparePath
@@ -937,6 +971,16 @@ async function prepare() {
           return;
         }
         review.reauthOwner = { account, attemptId, form: info.form };
+      } else if (review.scope === "accounts" && review.action === "connect_another_account") {
+        const { provider } = prepareBody;
+        const { attemptId } = reply.preview;
+        if (typeof provider !== "string" || !provider.trim() ||
+          typeof attemptId !== "string" || !attemptId.trim()) {
+          showPreviewDetails("", [], []);
+          showResult({ outcome: "refused", text: "This review is missing the provider or sign-in attempt." });
+          return;
+        }
+        review.reauthOwner = { kind: "connect", provider, attemptId, form: info.form };
       }
       review.preview = reply.preview;
       parts.title.textContent = (review.titlePrefix || "") + withLoopTitle(reply.preview.title);
@@ -971,6 +1015,15 @@ async function prepare() {
       showSwitchingRemedy("choose_default_login", result);
     } else if (review.scope === "accounts" && review.action === "add_default_login" && result && result.outcome === "name_refused") {
       showSwitchingRemedy("needs_default_login");
+    } else if (
+      review.scope === "accounts" &&
+      review.action === "connect_another_account" &&
+      result &&
+      result.outcome === "refused" &&
+      Array.isArray(review.connectProviders) &&
+      review.connectProviders.length > 0
+    ) {
+      showConnectForm();
     }
   } catch {
     if (!current()) return;
@@ -1006,6 +1059,134 @@ function hideSwitchingRemedy() {
   if (!box) return;
   box.hidden = true;
   delete box.dataset.outcome;
+}
+
+function hideConnectForm() {
+  const form = document.getElementById("review-connect");
+  if (!form) return;
+  form.hidden = true;
+}
+
+function showConnectForm() {
+  const form = document.getElementById("review-connect");
+  if (!form) return;
+  const parts = reviewParts();
+  form.hidden = false;
+  review.mode = "connect_input";
+  parts.confirm.textContent = "Review…";
+  parts.confirm.hidden = false;
+  parts.confirm.disabled = false;
+  const label = document.getElementById("review-connect-label");
+  if (label) label.focus();
+}
+
+function parseConnectProviders(raw) {
+  const value = String(raw || "").trim();
+  if (!value) return [];
+  const out = [];
+  for (const part of value.split(",")) {
+    const idx = part.indexOf(":");
+    if (idx <= 0) continue;
+    const id = part.slice(0, idx).trim();
+    const name = part.slice(idx + 1).trim() || id;
+    if (id) out.push({ id, name });
+  }
+  return out;
+}
+
+function openConnectAccountReview(providers) {
+  if (document.body.dataset.mode === "remote") return;
+  if (
+    document.body.dataset.person === "false" ||
+    (document.body.dataset.changes && document.body.dataset.changes !== "all")
+  ) {
+    return;
+  }
+  const list = Array.isArray(providers) ? providers.filter((p) => p && p.id) : [];
+  if (list.length === 0) return;
+  beginReviewAttempt();
+  clearReauthBox();
+  hideSwitchingRemedy();
+  hideConnectForm();
+  review.scope = "accounts";
+  review.key = "accounts";
+  review.action = "connect_another_account";
+  review.loop = "";
+  review.internalName = "";
+  review.title = "Connect account";
+  review.titlePrefix = "";
+  review.payload = null;
+  review.preview = null;
+  review.preparePath = "";
+  review.confirmPath = "";
+  review.prepareBody = null;
+  review.confirmBody = null;
+  review.presenceNote = "";
+  review.onConfirmed = null;
+  review.connectProviders = list;
+  review.mode = "connect_input";
+  const parts = reviewParts();
+  parts.title.textContent = "Connect account";
+  showReviewSubtitle(parts, "");
+  showPreviewDetails("", [], []);
+  parts.result.textContent = "";
+  delete parts.result.dataset.outcome;
+  clearHoldReview(false);
+  if (parts.presence) {
+    parts.presence.textContent = "";
+    parts.presence.hidden = true;
+  }
+  const select = document.getElementById("review-connect-provider");
+  if (select) {
+    select.replaceChildren(
+      ...list.map((p) => {
+        const opt = document.createElement("option");
+        opt.value = p.id;
+        opt.textContent = p.name || p.id;
+        return opt;
+      }),
+    );
+    select.value = list[0].id;
+  }
+  const label = document.getElementById("review-connect-label");
+  if (label) label.value = "";
+  if (parts.connect) parts.connect.hidden = false;
+  parts.confirm.textContent = "Review…";
+  parts.confirm.hidden = false;
+  parts.confirm.disabled = false;
+  if (!review.dialog.open) review.dialog.showModal();
+  if (list.length > 1 && select) select.focus();
+  else if (label) label.focus();
+}
+
+function submitConnectAccountInput(event) {
+  if (event) event.preventDefault();
+  const select = document.getElementById("review-connect-provider");
+  const labelInput = document.getElementById("review-connect-label");
+  const provider = select ? String(select.value || "").trim() : "";
+  const label = labelInput ? String(labelInput.value || "").trim() : "";
+  if (!provider) {
+    showResult({ outcome: "refused", text: "Choose a provider." });
+    showConnectForm();
+    if (select) select.focus();
+    return;
+  }
+  if (!label) {
+    showResult({ outcome: "refused", text: "Enter an account label." });
+    showConnectForm();
+    if (labelInput) labelInput.focus();
+    return;
+  }
+  if (Array.from(label).length > 120) {
+    showResult({ outcome: "refused", text: "The account label can be at most 120 characters." });
+    showConnectForm();
+    if (labelInput) labelInput.focus();
+    return;
+  }
+  review.payload = { provider, label };
+  review.title = `Connect ${label}`;
+  hideConnectForm();
+  prepare();
 }
 
 function suggestedLoginName() {
@@ -1264,6 +1445,10 @@ async function confirmChange() {
     await workActionConfirm();
     return;
   }
+  if (review.mode === "connect_input") {
+    submitConnectAccountInput();
+    return;
+  }
   const parts = reviewParts();
   if (review.mode === "prepare" || !review.preview) {
     await prepare();
@@ -1293,7 +1478,7 @@ async function confirmChange() {
     );
     const active = current();
     if (active) review.preview = null;
-    if (scope === "accounts" && action === "reauth" && reply.connect) {
+    if (scope === "accounts" && (action === "reauth" || action === "connect_another_account") && reply.connect) {
       if (!reauthOwner || reply.connect.id !== reauthOwner.attemptId) {
         if (active) showResult({ outcome: "uncertain", text: "The sign-in attempt does not match this review." });
         return;
@@ -1984,8 +2169,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (review.dialog.open) return;
     clearReauthBox();
     hideSwitchingRemedy();
+    hideConnectForm();
   });
   document.getElementById("review-remedy").addEventListener("submit", startSwitchingRemedy);
+  document.getElementById("review-connect").addEventListener("submit", submitConnectAccountInput);
   for (const button of document.querySelectorAll("[data-theme-toggle]")) {
     button.addEventListener("click", cycleTheme);
   }
@@ -2105,6 +2292,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const checkBtn = event.target.closest("button[data-account-check]");
     if (checkBtn) {
       checkAccountSignIn(checkBtn);
+      return;
+    }
+    const connectButton = event.target.closest("button[data-account-connect]");
+    if (connectButton) {
+      const providers = parseConnectProviders(connectButton.dataset.connectProviders);
+      if (providers.length > 0) openConnectAccountReview(providers);
       return;
     }
     const accountButton = event.target.closest("button[data-account-action]");
@@ -5407,8 +5600,8 @@ function scheduleReauthPoll(owner, gen) {
     if (gen !== review.reauthGen || !review.dialog || !review.dialog.open) return;
     try {
       const reply = await post(
-        "accounts/reauth/status",
-        { account: owner.account, attemptId: owner.attemptId },
+        connectAttemptPath(owner, "status"),
+        connectAttemptBody(owner),
         owner.form,
       );
       if (gen !== review.reauthGen || !review.dialog || !review.dialog.open) return;
@@ -5424,7 +5617,8 @@ function scheduleReauthPoll(owner, gen) {
             finishReauthSuccess();
             return;
           }
-          showResult({ outcome: "refused", text: "Nothing was added to Looptender. Close this and choose Re-auth… to try again." });
+          const retryAction = owner.kind === "connect" ? "Connect account…" : "Re-auth…";
+          showResult({ outcome: "refused", text: `Nothing was added to Looptender. Close this and choose ${retryAction} to try again.` });
           return;
         }
         scheduleReauthPoll(owner, gen);
