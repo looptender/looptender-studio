@@ -937,3 +937,36 @@ func TestOverviewTellsSameNamedLanesApartAndLinksEachToItsOwnRow(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountCanPauseUpdatesOnlyWhenSavedAndActive(t *testing.T) {
+	cases := []struct {
+		name    string
+		id      string
+		updates *AccountUpdates
+		want    bool
+		wantFix string
+	}{
+		{"running saved", "acct-1", &AccountUpdates{State: "running"}, true, ""},
+		{"starting saved", "acct-1", &AccountUpdates{State: "starting"}, true, ""},
+		{"retrying saved", "acct-1", &AccountUpdates{State: "retrying", Label: "last read failed"}, true, ""},
+		{"running unsaved", "", &AccountUpdates{State: "running"}, false, ""},
+		{"off paused saved", "acct-1", &AccountUpdates{State: "off", Reason: "account_off", Label: "paused", Action: "keep_usage_updated"}, false, "keep_usage_updated"},
+		{"not_running saved", "acct-1", &AccountUpdates{State: "not_running", Reason: "program_missing", Label: "program missing", Action: "use_current_program"}, false, "use_current_program"},
+		{"none saved", "acct-1", &AccountUpdates{State: "none"}, false, ""},
+		{"unknown saved", "acct-1", &AccountUpdates{State: "unknown"}, false, ""},
+		{"nil updates", "acct-1", nil, false, ""},
+	}
+	for _, tc := range cases {
+		a := account(window("5h", 40, time.Hour, nil))
+		a.ID = tc.id
+		a.Label = "claude-a"
+		a.Updates = tc.updates
+		v := buildAccount(a, testNow, &noteSet{})
+		if v.CanPauseUpdates != tc.want {
+			t.Errorf("%s: CanPauseUpdates = %v, want %v", tc.name, v.CanPauseUpdates, tc.want)
+		}
+		if v.FixAction != tc.wantFix {
+			t.Errorf("%s: FixAction = %q, want %q", tc.name, v.FixAction, tc.wantFix)
+		}
+	}
+}

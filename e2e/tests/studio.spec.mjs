@@ -5656,3 +5656,64 @@ test("accounts Remove… is hidden in read-only, controls-only, non-person, and 
     await expect(page.locator('[data-account-action="remove"]').first()).toBeHidden();
   }
 });
+
+for (const scheme of ["light", "dark"]) {
+  test(`accounts Pause polling… pauses usage updates and Poll usage… resumes them in ${scheme}`, async ({ page, request }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await request.post("/fixture/reset");
+    await page.goto(studio + "accounts");
+    await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
+
+    const row = page.locator('tr[data-account="claude-a"]');
+    const pauseBtn = row.locator('[data-account-action="pause_usage_updates"]');
+    await expect(pauseBtn).toBeVisible();
+    await expect(pauseBtn).toHaveText("Pause polling…");
+    await expect(row.locator('[data-account-action="keep_usage_updated"]')).toHaveCount(0);
+
+    await pauseBtn.click();
+    const dialog = page.locator("#review");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("#review-title")).toHaveText("Pause automatic usage updates?");
+    await expect(dialog.locator("#review-summary")).toContainText("claude-a");
+    await expect(dialog.locator("#review-lines")).toContainText("default-on updates");
+    await expect(dialog.locator("#review-lines")).toContainText("original timestamps");
+    await expect(dialog.locator("#review-confirm")).toHaveText("Pause usage updates");
+    await noViolations(page);
+
+    await dialog.locator("#review-confirm").click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#toast")).toContainText("Automatic usage updates paused. Saved evidence retains its time.");
+    await expect(row.locator("[data-update-state]")).toContainText("not updating · paused");
+    await expect(row.locator('[data-account-action="pause_usage_updates"]')).toHaveCount(0);
+
+    const pollBtn = row.locator('[data-account-action="keep_usage_updated"]');
+    await expect(pollBtn).toBeVisible();
+    await expect(pollBtn).toHaveText("Poll usage…");
+    await noViolations(page);
+
+    await pollBtn.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("#review-title")).toHaveText("Poll usage for claude-a?");
+    await expect(dialog.locator("#review-confirm")).toHaveText("Poll usage");
+    await dialog.locator("#review-confirm").click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#toast")).toContainText("Usage polling is on for this selection.");
+    await expect(row.locator('[data-account-action="keep_usage_updated"]')).toHaveCount(0);
+    await expect(row.locator('[data-account-action="pause_usage_updates"]')).toBeVisible();
+  });
+}
+
+test("accounts Pause polling… is hidden in read-only, controls-only, non-person, and remote sessions", async ({ page, request }) => {
+  for (const setup of [
+    "/fixture/changes?value=off",
+    "/fixture/changes?value=controls",
+    "/fixture/person?value=false",
+    "/fixture/changes?value=remote",
+  ]) {
+    await request.post("/fixture/reset");
+    await request.post(setup);
+    await page.goto(studio + "accounts");
+    await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
+    await expect(page.locator('[data-account-action="pause_usage_updates"]').first()).toBeHidden();
+  }
+});

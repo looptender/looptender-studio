@@ -1159,3 +1159,135 @@ for (const [label, bodyDataset, sessionInfo] of [
     }
   });
 }
+
+test("account pause_usage_updates renders preview, handles retry and confirms with refresh", async () => {
+  const f = fixture();
+  const pausePreview = {
+    preview: {
+      form: "pause-ticket-1",
+      key: "acct-1",
+      action: "pause_usage_updates",
+      title: "Pause automatic usage updates?",
+      summary: "Pause automatic usage updates for claude-a.",
+      lines: [
+        [{ t: "Automatic usage updates turn off for claude-a, including default-on updates." }],
+        [{ t: "Updates stay off across selection changes and updates until you turn them back on." }],
+        [{ t: "Saved usage evidence keeps its original timestamps." }],
+      ],
+      confirm: "Pause usage updates",
+    },
+  };
+  f.replies.push(pausePreview);
+  f.ui.openAccountReview("pause_usage_updates", { account: "acct-1" }, "Pause usage updates for claude-a");
+  await settle();
+
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0][0], "accounts/prepare");
+  assert.equal(f.calls[0][1].action, "pause_usage_updates");
+  assert.equal(f.calls[0][1].account, "acct-1");
+  assert.equal(f.calls[0][2], "session");
+  const parts = f.ui.reviewParts();
+  assert.equal(parts.title.textContent, "Pause automatic usage updates?");
+  assert.equal(parts.summary.textContent, pausePreview.preview.summary);
+  assert.equal(parts.lines.children.length, 3);
+  assert.equal(f.confirm.textContent, "Pause usage updates");
+  assert.equal(f.confirm.disabled, false);
+
+  f.replies.push({ outcome: "review_again", text: "Accounts changed since this review.", retry: true });
+  await f.save();
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls[1][0], "accounts/confirm");
+  assert.equal(f.calls[1][1].action, "pause_usage_updates");
+  assert.equal(f.calls[1][1].account, undefined);
+  assert.equal(f.calls[1][2], "pause-ticket-1");
+  assert.equal(f.result.dataset.outcome, "review_again");
+  assert.equal(f.confirm.textContent, "Review again");
+  assert.equal(f.confirm.hidden, false);
+
+  f.replies.push({ preview: { ...pausePreview.preview, form: "pause-ticket-2" } });
+  await f.save();
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls[2][0], "accounts/prepare");
+
+  f.replies.push({ outcome: "done", text: "Automatic usage updates paused. Saved evidence retains its time." });
+  await f.save();
+  assert.equal(f.calls.length, 4);
+  assert.equal(f.calls[3][0], "accounts/confirm");
+  assert.equal(f.calls[3][1].action, "pause_usage_updates");
+  assert.equal(f.calls[3][1].account, undefined);
+  assert.equal(f.calls[3][2], "pause-ticket-2");
+  assert.equal(f.dialog.open, false);
+  assert.deepEqual(f.effects.slice(-2), ["Automatic usage updates paused. Saved evidence retains its time.", "refresh"]);
+});
+
+for (const step of ["prepare", "confirm"]) {
+  for (const outcome of ["success", "refused", "error"]) {
+    test(`account pause_usage_updates late ${step} ${outcome} leaves the next review untouched`, async () => {
+      const f = fixture(), old = pending();
+      const firstPreview = {
+        preview: {
+          form: "pause-first",
+          key: "acct-1",
+          action: "pause_usage_updates",
+          title: "Pause automatic usage updates?",
+          confirm: "Pause usage updates",
+          lines: [[{ t: "Automatic usage updates turn off for claude-a." }]],
+        },
+      };
+      f.replies.push(step === "prepare" ? old.promise : firstPreview);
+      f.ui.openAccountReview("pause_usage_updates", { account: "acct-1" }, "Pause usage updates for claude-a");
+      await settle();
+      if (step === "confirm") {
+        f.replies.push(old.promise);
+        f.save();
+        assert.equal(f.calls.at(-1)[0], "accounts/confirm");
+      }
+      f.escape();
+      f.replies.push({
+        preview: {
+          form: "pause-second",
+          key: "acct-2",
+          action: "pause_usage_updates",
+          title: "Pause automatic usage updates?",
+          confirm: "Pause usage updates",
+          lines: [[{ t: "Automatic usage updates turn off for claude-b." }]],
+        },
+      });
+      f.ui.openAccountReview("pause_usage_updates", { account: "acct-2" }, "Pause usage updates for claude-b");
+      await settle();
+      const settled = step === "confirm" && outcome === "success";
+      const before = f.snapshot(...(settled ? ["refresh"] : []));
+      if (outcome === "error") old.reject(new Error("offline"));
+      else if (outcome === "refused") old.resolve(refused);
+      else old.resolve(step === "prepare" ? firstPreview : { outcome: "done", text: "Automatic usage updates paused. Saved evidence retains its time." });
+      await settle();
+      assert.deepEqual(f.snapshot(), before);
+    });
+  }
+}
+
+for (const [label, bodyDataset, sessionInfo] of [
+  ["remote body", { mode: "remote" }, null],
+  ["non-person body", { person: "false" }, null],
+  ["controls-only body", { changes: "controls" }, null],
+  ["read-only body", { changes: "off" }, null],
+  ["remote info", {}, { form: "session", changes: "remote", person: true }],
+  ["controls-only info", {}, { form: "session", changes: "controls", person: true }],
+  ["non-person info", {}, { form: "session", changes: "all", person: false }],
+  ["read-only info", {}, { form: "session", changes: "off", person: true }],
+]) {
+  test(`account pause_usage_updates is blocked in ${label}`, async () => {
+    const f = fixture();
+    Object.assign(f.ui.document.body.dataset, bodyDataset);
+    if (sessionInfo) f.sessions.push({ ok: true, json: async () => sessionInfo });
+    f.ui.openAccountReview("pause_usage_updates", { account: "acct-1" }, "Pause usage updates for claude-a");
+    await settle();
+    assert.equal(f.calls.length, 0);
+    if (sessionInfo) {
+      assert.equal(f.result.dataset.outcome, "refused");
+      assert.equal(f.confirm.hidden, true);
+    } else {
+      assert.equal(f.dialog.open, undefined);
+    }
+  });
+}

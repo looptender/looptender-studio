@@ -481,6 +481,9 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 		`aria-label="Refresh quota for claude-a"`,
 		`data-account-action="reauth"`,
 		`aria-label="Re-auth codex-a"`,
+		`data-account-action="pause_usage_updates"`,
+		`aria-label="Pause polling for claude-a"`,
+		`aria-label="Pause polling for codex-a"`,
 		`data-account-action="remove"`,
 		`aria-label="Remove claude-a from catalog"`,
 		`aria-label="Move claude-a up" disabled`,
@@ -489,6 +492,12 @@ func TestAccountsPageRendersRoutingOrderAndReserves(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("/accounts lacks %q", want)
 		}
+	}
+	if strings.Contains(body, `aria-label="Pause polling for claude-c"`) {
+		t.Errorf("/accounts must not render Pause polling for not_running account")
+	}
+	if strings.Contains(body, `aria-label="Pause polling for antigravity-a"`) {
+		t.Errorf("/accounts must not render Pause polling for none updates account")
 	}
 	if strings.Contains(body, `data-account-action="refresh_quota"`) {
 		t.Errorf("/accounts should not render modal refresh_quota button")

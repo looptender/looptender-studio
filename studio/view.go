@@ -98,37 +98,38 @@ type UsageWindow struct {
 }
 
 type AccountView struct {
-	ID             string
-	Label          string
-	Provider       string
-	RefreshWarning string
-	Use            string
-	UseLabel       string
-	Updating       string
-	UpdatingNote   *Note
-	Stale          bool
-	NeedsReview    bool
-	FixAction      string
-	FixLabel       string
-	FixTitle       string
-	CanReauth      bool
-	NeedsReauth    bool
-	DefaultLogin   bool
-	DefaultHeld    string
-	Login          string
-	LoginState     string
-	Shared         string
-	Windows        []Cell
-	Resets         Cell
-	Burn           Cell
-	RunsOut        Cell
-	Loops          Cell
-	Read           Cell
-	ReservePercent int
-	RouteTag       string
-	CanMoveUp      bool
-	CanMoveDown    bool
-	Selected       bool
+	ID              string
+	Label           string
+	Provider        string
+	RefreshWarning  string
+	Use             string
+	UseLabel        string
+	Updating        string
+	UpdatingNote    *Note
+	Stale           bool
+	NeedsReview     bool
+	FixAction       string
+	FixLabel        string
+	FixTitle        string
+	CanPauseUpdates bool
+	CanReauth       bool
+	NeedsReauth     bool
+	DefaultLogin    bool
+	DefaultHeld     string
+	Login           string
+	LoginState      string
+	Shared          string
+	Windows         []Cell
+	Resets          Cell
+	Burn            Cell
+	RunsOut         Cell
+	Loops           Cell
+	Read            Cell
+	ReservePercent  int
+	RouteTag        string
+	CanMoveUp       bool
+	CanMoveDown     bool
+	Selected        bool
 }
 
 type LaneView struct {
@@ -1008,6 +1009,7 @@ func buildAccount(a Account, now time.Time, notes *noteSet) AccountView {
 	}
 	v.NeedsReauth = a.ID != "" && a.CanReauth && (a.FailedRefreshAt != nil || a.FailedRefreshText != "" || a.Freshness == "stale" || a.Freshness == "expired" || (a.Updates != nil && a.Updates.Action == "reauth"))
 	v.NeedsReview = a.ID != "" && a.Updates != nil && a.Updates.Action == "review_selection"
+	v.CanPauseUpdates = a.ID != "" && a.Updates != nil && (a.Updates.State == "running" || a.Updates.State == "starting" || a.Updates.State == "retrying")
 	if a.ID != "" && a.Updates != nil {
 		if fix, ok := fixLabels[a.Updates.Action]; ok {
 			v.FixAction, v.FixLabel, v.FixTitle = a.Updates.Action, fix.label, fix.title+" "+a.Label
