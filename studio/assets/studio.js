@@ -918,6 +918,21 @@ async function prepare() {
     }
     if (
       review.scope === "accounts" &&
+      review.action === "pause_usage_updates" &&
+      ((info.changes && info.changes !== "all") || info.person === false)
+    ) {
+      showPreviewDetails("", [], []);
+      showResult({
+        outcome: "refused",
+        text:
+          info.changes === "remote"
+            ? "Pausing automatic usage updates requires a local person session."
+            : "Only a person's local Studio session with changes enabled can pause automatic usage updates.",
+      });
+      return;
+    }
+    if (
+      review.scope === "accounts" &&
       review.action === "remove" &&
       ((info.changes && info.changes !== "all") || info.person === false)
     ) {
@@ -1792,7 +1807,7 @@ function moveToPayload(button) {
 function openAccountReview(action, payload, title) {
   if (document.body.dataset.mode === "remote") return;
   if (
-    action === "remove" &&
+    (action === "remove" || action === "pause_usage_updates") &&
     (document.body.dataset.person === "false" ||
       (document.body.dataset.changes && document.body.dataset.changes !== "all"))
   ) {
@@ -2351,6 +2366,12 @@ document.addEventListener("DOMContentLoaded", () => {
         const account = accountButton.dataset.accountId;
         const label = accountButton.dataset.accountLabel || account;
         openAccountReview(action, { account }, `Review selection for ${label}`);
+        return;
+      }
+      if (action === "pause_usage_updates") {
+        const account = accountButton.dataset.accountId;
+        const label = accountButton.dataset.accountLabel || account;
+        openAccountReview(action, { account }, `Pause usage updates for ${label}`);
         return;
       }
       if (action === "remove") {

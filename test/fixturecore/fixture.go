@@ -965,7 +965,7 @@ func parseAccountAction(body json.RawMessage, isPrepare bool) (studio.AccountAct
 			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Confirm takes only action."}
 		}
 		return req, nil
-	case "refresh_quota", "reauth", "review_selection", "use_current_program", "keep_usage_updated", "check_sign_in", "remove":
+	case "refresh_quota", "reauth", "review_selection", "use_current_program", "keep_usage_updated", "check_sign_in", "pause_usage_updates", "remove":
 		if isPrepare {
 			if req.Account == "" || req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
 				return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid account CLI action request."}
@@ -992,6 +992,10 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 	if req.Action == "remove" {
 		if !c.person || c.changes != "all" {
 			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with changes enabled can remove an account."}
+		}
+	} else if req.Action == "pause_usage_updates" {
+		if !c.person || c.changes != "all" {
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with changes enabled can pause automatic usage updates."}
 		}
 	} else if req.Action == "connect_another_account" {
 		if !c.person || c.changes != "all" {
@@ -1430,6 +1434,26 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			caveats = append(caveats, len(lines))
 			lines = append(lines, []studio.TextPart{{T: "Could not read the full loop registry; some registered loop references may not be listed."}})
 		}
+	case "pause_usage_updates":
+		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == req.Account })
+		if idx < 0 {
+			return nil, &Refusal{Status: http.StatusNotFound, Text: "No such account."}
+		}
+		acc := c.accounts[idx]
+		if acc.Updates == nil || (acc.Updates.State != "running" && acc.Updates.State != "starting" && acc.Updates.State != "retrying") {
+			return refused("refused", "Automatic usage updates are already paused or unavailable for "+acc.Label+". Nothing was changed.", false)
+		}
+		p.accountID = acc.ID
+		p.label = acc.Label
+		previewKey = acc.ID
+		title = "Pause automatic usage updates?"
+		confirm = "Pause usage updates"
+		summary = "Pause automatic usage updates for " + acc.Label + "."
+		lines = [][]studio.TextPart{
+			{{T: "Automatic usage updates turn off for " + acc.Label + ", including default-on updates."}},
+			{{T: "Updates stay off across selection changes and updates until you turn them back on."}},
+			{{T: "Saved usage evidence keeps its original timestamps."}},
+		}
 	}
 	c.nextForm++
 	token := "review-" + strconv.Itoa(c.nextForm)
@@ -1461,6 +1485,11 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 		if !c.person || c.changes != "all" {
 			c.mu.Unlock()
 			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with changes enabled can remove an account."}
+		}
+	} else if req.Action == "pause_usage_updates" {
+		if !c.person || c.changes != "all" {
+			c.mu.Unlock()
+			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with changes enabled can pause automatic usage updates."}
 		}
 	} else if req.Action == "connect_another_account" {
 		if !c.person || c.changes != "all" {
@@ -1614,12 +1643,37 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 			c.mu.Unlock()
 			return refused("review_again", "That account is no longer in the catalog. Read Accounts again.", true)
 		}
-		c.accounts[idx].Updates = &studio.AccountUpdates{State: "starting"}
+		nextState := "starting"
+		if req.Action == "keep_usage_updated" {
+			nextState = "running"
+		}
+		c.accounts[idx].Updates = &studio.AccountUpdates{State: nextState}
+		c.accountsRevision++
 		text = map[string]string{
 			"use_current_program": c.accounts[idx].Label + " now follows the Claude Code launcher (2.1.341). Sign-in checked; usage updates start on their own while the menu or a panel is running.",
 			"keep_usage_updated":  "Usage polling is on for this selection.",
 			"check_sign_in":       "Account login check completed.",
 		}[req.Action]
+	case "pause_usage_updates":
+		idx := slices.IndexFunc(c.accounts, func(a studio.Account) bool { return a.ID == p.accountID })
+		if idx < 0 {
+			c.mu.Unlock()
+			return refused("review_again", "That account is no longer in the catalog. Read Accounts again.", true)
+		}
+		acc := c.accounts[idx]
+		if acc.Updates == nil || (acc.Updates.State != "running" && acc.Updates.State != "starting" && acc.Updates.State != "retrying") {
+			c.mu.Unlock()
+			return refused("refused", "Automatic usage updates are already paused or unavailable for "+acc.Label+". Nothing was changed.", false)
+		}
+		c.accounts[idx].Updates = &studio.AccountUpdates{
+			State:  "off",
+			Reason: "account_off",
+			Label:  "paused",
+			Text:   "Automatic usage updates are paused. Saved evidence retains its time.",
+			Action: "keep_usage_updated",
+		}
+		c.accountsRevision++
+		text = "Automatic usage updates paused. Saved evidence retains its time."
 	case "connect_another_account":
 		if !slices.Contains(c.connectProviders, p.provider) {
 			c.mu.Unlock()

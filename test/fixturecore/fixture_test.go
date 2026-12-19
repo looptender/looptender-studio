@@ -1692,3 +1692,149 @@ func TestAccountConnectFlowAndGuards(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountPauseAndResumeUsageUpdatesLifecycle(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+	srv := httptest.NewServer(c.API())
+	defer srv.Close()
+	postJSON := func(path, body, form string) (*http.Response, []byte) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Keepgoing-Form", form)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, b
+	}
+	readAccount := func(id string) studio.Account {
+		t.Helper()
+		raw, err := c.Snapshot(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		schema, err := contract.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := schema.Validate("snapshot", raw); err != nil {
+			t.Fatalf("snapshot schema invalid: %v", err)
+		}
+		var snap studio.Snapshot
+		if err := json.Unmarshal(raw, &snap); err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range snap.Accounts.Items {
+			if a.ID == id {
+				return a
+			}
+		}
+		t.Fatalf("account %s not found", id)
+		return studio.Account{}
+	}
+
+	before := readAccount("acct-1")
+	if before.ObservedAt == nil || len(before.Windows) == 0 {
+		t.Fatalf("expected acct-1 to have saved windows and timestamp: %+v", before)
+	}
+
+	resp, raw := postJSON("/accounts/prepare", `{"action":"pause_usage_updates","account":"acct-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("prepare pause = %d %s", resp.StatusCode, raw)
+	}
+	var prep studio.ChangeReply
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("expected pause preview, got %s", raw)
+	}
+	if prep.Preview.Action != "pause_usage_updates" || prep.Preview.Key != "acct-1" || prep.Preview.Title != "Pause automatic usage updates?" || prep.Preview.Confirm != "Pause usage updates" || prep.Preview.Form == "" {
+		t.Fatalf("unexpected pause preview: %+v", prep.Preview)
+	}
+
+	resp, _ = postJSON("/accounts/confirm", `{"action":"pause_usage_updates","account":"acct-1"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("confirm with extra account field = %d, want 400", resp.StatusCode)
+	}
+
+	_, driftPrepRaw := postJSON("/accounts/prepare", `{"action":"set_account_reserve","account":"acct-2","reservePercent":25}`, "form-session-1")
+	var driftPrep studio.ChangeReply
+	_ = json.Unmarshal(driftPrepRaw, &driftPrep)
+	_, _ = postJSON("/accounts/confirm", `{"action":"set_account_reserve"}`, driftPrep.Preview.Form)
+
+	resp, raw = postJSON("/accounts/confirm", `{"action":"pause_usage_updates"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"review_again"`) || !strings.Contains(string(raw), `"retry":true`) {
+		t.Fatalf("revision drift confirm = %d %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = postJSON("/accounts/prepare", `{"action":"pause_usage_updates","account":"acct-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("re-prepare pause = %d %s", resp.StatusCode, raw)
+	}
+	prep = studio.ChangeReply{}
+	_ = json.Unmarshal(raw, &prep)
+
+	resp, raw = postJSON("/accounts/confirm", `{"action":"pause_usage_updates"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"done"`) || !strings.Contains(string(raw), "Automatic usage updates paused. Saved evidence retains its time.") {
+		t.Fatalf("confirm pause = %d %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = postJSON("/accounts/confirm", `{"action":"pause_usage_updates"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"review_again"`) || !strings.Contains(string(raw), `"retry":true`) {
+		t.Fatalf("replay confirm = %d %s", resp.StatusCode, raw)
+	}
+
+	paused := readAccount("acct-1")
+	if paused.Updates == nil || paused.Updates.State != "off" || paused.Updates.Label != "paused" || paused.Updates.Action != "keep_usage_updated" {
+		t.Fatalf("paused updates = %+v", paused.Updates)
+	}
+	if paused.ObservedAt == nil || !paused.ObservedAt.Equal(*before.ObservedAt) || len(paused.Windows) != len(before.Windows) {
+		t.Fatalf("saved evidence changed on pause: before=%+v after=%+v", before, paused)
+	}
+
+	resp, raw = postJSON("/accounts/prepare", `{"action":"pause_usage_updates","account":"acct-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"refused"`) {
+		t.Fatalf("prepare pause on already-paused account = %d %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = postJSON("/accounts/prepare", `{"action":"keep_usage_updated","account":"acct-1"}`, "form-session-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("prepare keep_usage_updated = %d %s", resp.StatusCode, raw)
+	}
+	prep = studio.ChangeReply{}
+	if err := json.Unmarshal(raw, &prep); err != nil || prep.Preview == nil {
+		t.Fatalf("expected keep_usage_updated preview, got %s", raw)
+	}
+	resp, raw = postJSON("/accounts/confirm", `{"action":"keep_usage_updated"}`, prep.Preview.Form)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"outcome":"done"`) {
+		t.Fatalf("confirm keep_usage_updated = %d %s", resp.StatusCode, raw)
+	}
+	resumed := readAccount("acct-1")
+	if resumed.Updates == nil || resumed.Updates.State != "running" {
+		t.Fatalf("resumed updates = %+v, want state running", resumed.Updates)
+	}
+
+	resp, _ = postJSON("/accounts/prepare", `{"action":"pause_usage_updates","account":"no-such-account"}`, "form-session-1")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown account prepare = %d, want 404", resp.StatusCode)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		person  bool
+		changes string
+	}{
+		{"non-person", false, "all"},
+		{"controls-only", true, "controls"},
+		{"read-only", true, "off"},
+		{"remote", true, "remote"},
+	} {
+		c.SetPerson(tc.person)
+		c.SetChanges(tc.changes)
+		resp, _ = postJSON("/accounts/prepare", `{"action":"pause_usage_updates","account":"acct-1"}`, "form-session-1")
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("%s prepare pause = %d, want 403", tc.name, resp.StatusCode)
+		}
+	}
+}
