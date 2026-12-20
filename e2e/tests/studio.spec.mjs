@@ -3431,6 +3431,74 @@ for (const method of ["setItem", "removeItem"]) {
   });
 }
 
+for (const outage of ["one read", "activation"]) {
+  test(`settings protects an opt-out when storage fails for ${outage}`, async ({ page, request }) => {
+    await request.post("/fixture/reset");
+    await page.goto(studio + "settings");
+    const toggle = page.locator("[data-ident-toggle]");
+    const label = page.locator("[data-ident-state]");
+    await toggle.press("Space");
+    await expect(label).toHaveText("Shown");
+    await page.evaluate((outage) => {
+      const { getItem, removeItem } = Storage.prototype;
+      window.recoverStorage = () => Object.assign(Storage.prototype, { getItem, removeItem });
+      Storage.prototype.getItem = function (key) {
+        if (key !== "looptender-studio-identifiers") return getItem.call(this, key);
+        if (outage === "one read") window.recoverStorage();
+        throw new Error("storage unavailable");
+      };
+      if (outage === "activation") Storage.prototype.removeItem = () => { throw new Error("storage unavailable"); };
+    }, outage);
+    await toggle.press("Space");
+    if (outage === "activation") {
+      await expect(label).toHaveText("Unconfirmed");
+      await expect(toggle).toHaveAccessibleName("Withhold identifiers");
+      await expect(toggle).toBeFocused();
+      await expect(page.locator("[data-ident-controls] [role=alert]")).toContainText("could not verify");
+      await page.evaluate(() => { window.recoverStorage(); });
+      await toggle.press("Space");
+    }
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(label).toHaveText("Withheld");
+    const next = page.waitForRequest("**/api/v2/schedules*");
+    await page.goto(studio + "schedules");
+    expect(new URL((await next).url()).searchParams.has("identifiers")).toBe(false);
+  });
+}
+
+test("settings lets you reverse the identifier choice after a failed refresh", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await page.goto(studio + "settings");
+  const toggle = page.locator("[data-ident-toggle]");
+  const endpoints = page.locator("[data-ident-endpoints]");
+  await endpoints.locator("summary").click();
+  await page.route("**/api/v2/settings?identifiers=1", (route) => route.fulfill({ status: 503 }));
+  await toggle.press("Space");
+  const error = page.locator("[data-settings-identifiers] [role=alert]");
+  await expect(error).toContainText("HTTP 503");
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(endpoints).toHaveJSProperty("open", true);
+  await expect(page.locator("[data-settings-notifications]")).toBeHidden();
+  await toggle.press("Space");
+  await expect(page.locator("[data-settings-notifications]")).toBeVisible();
+  await expect(error).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  const next = page.waitForRequest("**/api/v2/schedules*");
+  await page.goto(studio + "schedules");
+  expect(new URL((await next).url()).searchParams.has("identifiers")).toBe(false);
+});
+
+test("settings identifiers leave the editable Skills inventory request unflagged", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await page.goto(studio + "settings");
+  await page.locator("[data-ident-toggle]").click();
+  await expect(page.locator("[data-ident-state]")).toHaveText("Shown");
+  const next = page.waitForRequest("**/api/v2/skills*");
+  await page.goto(studio + "skills");
+  expect(new URL((await next).url()).searchParams.has("identifiers")).toBe(false);
+});
+
 test("settings keeps literal endpoint paths open when identifiers switch back off", async ({ page, request }, testInfo) => {
   await request.post("/fixture/reset");
   const path = "api/v2/work/<key>/lanes/<lane>";

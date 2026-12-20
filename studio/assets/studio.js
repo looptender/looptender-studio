@@ -7292,12 +7292,16 @@ async function identifySession() {
   } catch {}
 }
 
-function identifiersWanted() {
+function storedIdentifierChoice() {
   try {
     return Boolean(identifierScope) && sessionStorage.getItem(identifiersKey) === identifierScope;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function identifiersWanted() {
+  return storedIdentifierChoice() === true;
 }
 
 function setIdentifiersWanted(enabled) {
@@ -7305,20 +7309,42 @@ function setIdentifiersWanted(enabled) {
     if (enabled && identifierScope) sessionStorage.setItem(identifiersKey, identifierScope);
     else sessionStorage.removeItem(identifiersKey);
   } catch {}
-  syncIdentifierPreference();
+  return syncIdentifierPreference();
 }
 
 function syncIdentifierPreference() {
-  syncLoopDiagnostics();
+  const choice = storedIdentifierChoice();
   const toggle = document.querySelector("[data-ident-toggle]");
-  if (toggle) showIdentifierChoice(toggle, identifiersWanted());
+  if (toggle) showIdentifierChoice(toggle, choice);
+  syncLoopDiagnostics();
+  return choice;
+}
+
+function identifierWarning(toggle, message) {
+  const error = el("p", "error-line", message);
+  error.setAttribute("role", "alert");
+  error.dataset.identWarning = "";
+  toggle.after(error);
 }
 
 function showIdentifierChoice(toggle, shown) {
   const state = document.querySelector("[data-ident-state]");
-  toggle?.setAttribute("aria-checked", String(shown));
+  if (toggle) {
+    toggle.parentElement.querySelector("[data-ident-warning]")?.remove();
+    toggle.querySelector(".switch-track").hidden = shown === null;
+    if (shown === null) {
+      toggle.removeAttribute("role");
+      toggle.removeAttribute("aria-checked");
+      toggle.lastElementChild.textContent = "Withhold identifiers";
+      identifierWarning(toggle, "Studio could not verify this choice. Identifiers may still be shown. Check browser storage and try withholding them again.");
+    } else {
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", String(shown));
+      toggle.lastElementChild.textContent = "Show identifiers in this tab";
+    }
+  }
   state.className = `chip ${shown ? "good" : "muted"}`;
-  state.textContent = shown ? "Shown" : "Withheld";
+  state.textContent = shown === null ? "Unconfirmed" : shown ? "Shown" : "Withheld";
 }
 
 const savedPRStates = new Map([
@@ -7907,6 +7933,8 @@ function renderSettings(doc) {
   const root = document.querySelector("[data-settings-root]");
   if (!root) return;
 
+  root.querySelector("[data-settings-error]")?.remove();
+  for (const section of root.querySelectorAll("[data-settings-host], [data-settings-notifications]")) section.hidden = false;
   const host = doc.host || {};
   const hl = hostLevelMeta(host.level);
   const hostLevelEl = root.querySelector("[data-host-level]");
@@ -8150,26 +8178,28 @@ function renderIdentifierControls(controls, ident) {
     toggle = el("button", "switch");
     toggle.type = "button";
     toggle.dataset.identToggle = "";
-    toggle.setAttribute("role", "switch");
     const track = el("span", "switch-track");
     track.setAttribute("aria-hidden", "true");
     track.append(el("span", "switch-thumb"));
-    toggle.append(track, "Show identifiers in this tab");
+    toggle.append(track, el("span"));
     toggle.addEventListener("click", () => {
-      controls.querySelector("[role=alert]")?.remove();
-      const wanted = !identifiersWanted();
-      setIdentifiersWanted(wanted);
-      if (identifiersWanted() !== wanted) {
-        const error = el("p", "error-line", "Studio could not save this choice. Check your browser’s storage settings.");
-        error.setAttribute("role", "alert");
-        toggle.after(error);
+      const current = storedIdentifierChoice();
+      const enable = toggle.getAttribute("aria-checked") === "false";
+      if (enable && current !== false) {
+        showIdentifierChoice(toggle, current);
+        return;
+      }
+      const saved = setIdentifiersWanted(enable);
+      if (saved === null) return;
+      if (saved !== enable) {
+        identifierWarning(toggle, "Studio could not save this choice. Check your browser’s storage settings.");
         return;
       }
       loadSettings();
     });
     controls.replaceChildren(toggle);
   }
-  showIdentifierChoice(toggle, identifiersWanted());
+  showIdentifierChoice(toggle, storedIdentifierChoice());
 
   let endpoints = controls.querySelector("[data-ident-endpoints]");
   if (!Array.isArray(ident.appliesTo) || !ident.appliesTo.length) {
@@ -8215,7 +8245,17 @@ async function loadSettings(revealIdentifiers = false) {
 }
 
 function settingsFailed(root, message) {
-  root.replaceChildren(el("p", "error-line", message), ...root.querySelectorAll("[data-settings-presence]"));
+  const error = el("p", "error-line", message);
+  error.setAttribute("role", "alert");
+  const controls = root.querySelector("[data-ident-controls]");
+  if (!controls?.querySelector("[data-ident-toggle]")) {
+    root.replaceChildren(error, ...root.querySelectorAll("[data-settings-presence]"));
+    return;
+  }
+  root.querySelector("[data-settings-error]")?.remove();
+  for (const section of root.querySelectorAll("[data-settings-host], [data-settings-notifications]")) section.hidden = true;
+  error.dataset.settingsError = "";
+  controls.after(error);
 }
 
 function presenceStatus(doc, refusal) {
