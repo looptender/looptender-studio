@@ -156,6 +156,83 @@ function swapBoard(html, force = false) {
   syncSheetModal();
 }
 
+function setupReadingSpace() {
+  const rail = document.querySelector("#reading-divider");
+  if (!rail) return;
+  const desktop = window.matchMedia("(min-width: 1180px)");
+  const sizeKey = "looptender-studio-reading-width";
+  const hideKey = "looptender-studio-hide-ask";
+  const body = document.body;
+  const askPanel = document.getElementById("ask");
+  const close = askPanel.querySelector(".ask-close");
+  let preferred = 0;
+  let hidden = false;
+  try {
+    const stored = Number(localStorage.getItem(sizeKey));
+    if (stored >= 310 && stored <= 820) preferred = stored;
+    hidden = localStorage.getItem(hideKey) === "yes";
+  } catch {}
+
+  function paint(width = preferred) {
+    const max = Math.min(820, Math.floor(window.innerWidth * 0.47), window.innerWidth - 858);
+    const normal = Math.max(320, Math.min(380, Math.round(window.innerWidth * 0.26)));
+    const value = Math.max(310, Math.min(max, Math.round(width || normal)));
+    body.style.setProperty("--reading-space", value + "px");
+    rail.setAttribute("aria-valuemax", String(Math.max(310, max)));
+    rail.setAttribute("aria-valuenow", String(value));
+    rail.setAttribute("aria-valuetext", value + " pixels");
+  }
+
+  function choose(width) {
+    paint(width);
+    preferred = width ? Number(rail.getAttribute("aria-valuenow")) : 0;
+    try { localStorage.setItem(sizeKey, String(preferred)); } catch {}
+  }
+
+  function collapse(next) {
+    hidden = next;
+    body.classList.toggle("ask-collapsed", next);
+    try { localStorage.setItem(hideKey, next ? "yes" : "no"); } catch {}
+  }
+
+  rail.hidden = false;
+  paint();
+  if (location.hash === "#ask") hidden = false;
+  body.classList.toggle("ask-collapsed", hidden);
+  window.addEventListener("resize", () => paint());
+  rail.addEventListener("pointerdown", (event) => {
+    if (event.isPrimary && event.button === 0) rail.setPointerCapture(event.pointerId);
+  });
+  rail.addEventListener("pointermove", (event) => {
+    if (rail.hasPointerCapture(event.pointerId)) paint(window.innerWidth - event.clientX);
+  });
+  rail.addEventListener("pointerup", (event) => {
+    if (rail.hasPointerCapture(event.pointerId)) choose(window.innerWidth - event.clientX);
+  });
+  rail.addEventListener("pointercancel", () => paint());
+  rail.addEventListener("dblclick", () => choose(0));
+  rail.addEventListener("keydown", (event) => {
+    const size = Number(rail.getAttribute("aria-valuenow"));
+    const values = { ArrowLeft: size + 24, ArrowRight: size - 24, Home: 310, End: 820, Enter: 0 };
+    if (!Object.hasOwn(values, event.key)) return;
+    event.preventDefault();
+    choose(values[event.key]);
+  });
+  close.addEventListener("click", (event) => {
+    if (!desktop.matches) return;
+    event.preventDefault();
+    if (location.hash === "#ask") history.replaceState(null, "", location.pathname + location.search);
+    collapse(true);
+    document.querySelector(".ask-open")?.focus({ preventScroll: true });
+  });
+  window.addEventListener("hashchange", () => {
+    if (desktop.matches && location.hash === "#ask") {
+      collapse(false);
+      close.focus({ preventScroll: true });
+    }
+  });
+}
+
 function setupNavMore() {
   const nav = document.querySelector("nav.side");
   const button = nav && nav.querySelector(".nav-more");
@@ -346,6 +423,19 @@ async function openMemoryRecord(href, push) {
   const imported = document.importNode(nextAside, true);
   currentAside.replaceWith(imported);
   imported.scrollTop = 0;
+  if (window.matchMedia("(max-width: 1100px)").matches) {
+    const back = el("button", "btn quiet small", "Back to list");
+    back.type = "button";
+    back.addEventListener("click", () => {
+      const selected = document.querySelector(".mem-l a[aria-current=true]");
+      const target = selected || document.getElementById("memory-q");
+      target?.focus();
+      target?.scrollIntoView({ block: "center" });
+    });
+    imported.prepend(back);
+    imported.focus({ preventScroll: true });
+    imported.scrollIntoView({ block: "start" });
+  }
   const recordId = imported.dataset.recordId || fragURL.searchParams.get("record") || "";
   syncMemorySelection(recordId);
   if (push) history.pushState(null, "", target.pathname + target.search);
@@ -2736,6 +2826,7 @@ document.addEventListener("DOMContentLoaded", () => {
     button.addEventListener("click", cycleTheme);
   }
   setupNavMore();
+  setupReadingSpace();
   setupScrollCues();
   setupSheetModal();
   mountWorkTable();
@@ -7521,6 +7612,39 @@ function renderSchedules(doc, canEdit) {
   }
 
   const children = [meta, list];
+  if (items.length > 1) {
+    const filters = el("div", "filters schedule-filters");
+    filters.setAttribute("role", "group");
+    filters.setAttribute("aria-label", "Filter schedules");
+    const problems = items.map((item) => Boolean(item.definitionError || item.state === "held" ||
+      item.state === "revision_changed" || scheduleRunClass(item.lastRun?.state) === "warn" || item.caps?.atDailyCap));
+    const selections = [
+      ["All", items.map(() => true)],
+      ["Needs attention", problems],
+      ["Disabled", items.map((item) => item.state === "disabled")],
+    ];
+    const previous = root.querySelector(".schedule-filters [aria-pressed=true]")?.dataset.filter;
+    for (const [label, matches] of selections) {
+      const count = matches.filter(Boolean).length;
+      if (!count) continue;
+      const button = el("button", "chip", label + " " + count);
+      button.type = "button";
+      button.dataset.filter = label;
+      button.onclick = () => {
+        for (const child of filters.children) {
+          child.setAttribute("aria-pressed", String(child === button));
+          child.classList.toggle("info", child === button);
+        }
+        Array.from(list.children).forEach((row, i) => { row.hidden = !matches[i]; });
+      };
+      filters.append(button);
+    }
+    if (filters.childElementCount > 1) {
+      const selected = Array.from(filters.children).find(button => button.dataset.filter === previous);
+      (selected || filters.firstElementChild).click();
+      children.splice(1, 0, filters);
+    }
+  }
   if (doc.omitted > 0) {
     children.push(el("p", "footnote", `+${doc.omitted} more schedules omitted.`));
   }

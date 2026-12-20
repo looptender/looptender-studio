@@ -8163,3 +8163,118 @@ body[data-mode="remote"] #away-start {
     max-height: 30vh;
   }
 }
+
+#reading-divider {
+  display: none;
+}
+
+@media (min-width: 1180px) {
+  body[data-view="overview"],
+  body[data-view="work"] {
+    grid-template-columns: clamp(192px, 15.5vw, 220px) minmax(0, 1fr) var(--reading-space, clamp(320px, 26vw, 380px));
+  }
+
+  body:is([data-view="work"], [data-view="overview"]) .loop-detail {
+    width: var(--reading-space, clamp(320px, 26vw, 380px));
+  }
+
+  body:is([data-view="work"], [data-view="overview"]) .ask-close {
+    display: inline-flex;
+  }
+
+  body:is([data-view="work"], [data-view="overview"]):is(.ask-collapsed, [data-mode="remote"]):not(:has(.loop-detail)) {
+    grid-template-columns: clamp(192px, 15.5vw, 220px) minmax(0, 1fr);
+  }
+
+  body.ask-collapsed:not([data-mode="remote"]):not(:has(.loop-detail)) .ask-open {
+    display: inline-flex;
+  }
+
+  body:is(.ask-collapsed, [data-mode="remote"]) #ask,
+  body:is(.ask-collapsed, [data-mode="remote"]):not(:has(.loop-detail)) #reading-divider {
+    display: none;
+  }
+
+  #reading-divider {
+    display: grid;
+    place-items: center;
+    position: fixed;
+    z-index: 7;
+    top: 25%;
+    height: 50%;
+    right: calc(var(--reading-space, 380px) - 12px);
+    width: 24px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: col-resize;
+  }
+
+  #reading-divider::after {
+    content: "";
+    width: 7px;
+    height: 48px;
+    background: var(--surface);
+    border-inline: 2px solid var(--border-ui);
+  }
+
+  #reading-divider:is(:hover, :active, :focus-visible)::after {
+    border-color: var(--accent-ink);
+  }
+
+  #reading-divider:focus-visible {
+    outline: 2px solid var(--focus);
+  }
+}
+
+.section-jumps,
+.account-jumps {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.account-jumps details {
+  font-size: 14px;
+  margin-left: auto;
+}
+
+.account-jumps summary {
+  color: var(--accent-ink);
+  cursor: pointer;
+  min-height: 30px;
+  padding: 5px 0;
+}
+
+.account-jumps p {
+  margin: 6px 0;
+  max-width: 62ch;
+  line-height: 1.6;
+}
+
+.account-group h2 {
+  scroll-margin-top: 24px;
+}
+
+@media (max-width: 760px) {
+  .routes-table td:has(.routes-row-actions) {
+    grid-column: 1 / -1;
+  }
+
+  body[data-view="routes"] .page-head,
+  body[data-view="routes"] .page-head-actions,
+  body[data-view="accounts"] .page-head {
+    flex-wrap: wrap;
+  }
+
+  .account-jumps details {
+    margin-left: 0;
+  }
+
+  .section-jumps .btn,
+  .account-jumps .btn,
+  .account-jumps summary {
+    min-height: 38px;
+  }
+}

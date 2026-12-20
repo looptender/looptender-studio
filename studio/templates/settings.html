@@ -6,6 +6,7 @@
 </div>
 {{template "ask-button"}}
 </header>
+<nav class="section-jumps" aria-label="Jump to settings section"><a class="btn small quiet" href="#h-host">Device</a><a class="btn small quiet" href="#h-notifications">Notifications</a><a class="btn small quiet" href="#h-identifiers">Identifiers</a>{{if .Board.Build}}<a class="btn small quiet" href="#h-about">About</a>{{end}}</nav>
 <div id="settings-root" class="settings-root" data-settings-root>
 <section class="settings-section settings-presence" aria-labelledby="h-presence" data-settings-presence>
 <div class="section-head"><h2 id="h-presence">Touch ID / password</h2><span class="chip muted" data-presence-state>Checking</span></div>

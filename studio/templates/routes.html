@@ -12,6 +12,7 @@
 {{template "ask-button"}}
 </div>
 </header>
+<nav class="section-jumps" aria-label="Jump to routes section"><a class="btn small quiet" href="#h-routes-standard">Standard routes</a><a class="btn small quiet" href="#h-routes-preview">Preview</a><a class="btn small quiet" href="#h-routes-loops">Loop routes</a></nav>
 {{if .Routes.Error}}
 <p class="error-line" role="alert">{{.Routes.Error}}</p>
 {{end}}

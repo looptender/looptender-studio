@@ -45,6 +45,7 @@
 <main id="board" tabindex="-1" data-live="{{.Live}}">{{template "live" .}}{{if eq .View "memory"}}{{template "memory" .}}{{end}}</main>
 {{template "ask" .}}
 {{if eq .View "skills"}}{{template "skill-editor" .}}{{end}}
+{{if or (eq .View "overview") (eq .View "work")}}<div id="reading-divider" role="separator" aria-orientation="vertical" aria-label="Resize right panel" aria-valuemin="310" aria-valuenow="380" aria-valuemax="820" tabindex="0" title="Drag or use arrow keys to resize. Double-click to reset." hidden></div>{{end}}
 <dialog id="review" aria-labelledby="review-title">
 <div class="review-body" id="review-body" role="region" aria-labelledby="review-title" tabindex="-1">
 <h2 id="review-title">Review</h2>

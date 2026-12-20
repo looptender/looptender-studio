@@ -10,6 +10,11 @@
 {{template "status" .Board}}
 {{if .Board.NoSuchAccount}}<p class="calm-line account-missing" data-no-such-account>{{if .Board.AccountsOmitted}}That account is not among the {{len .Board.Accounts}} shown; {{.Board.AccountsOmitted}} more are not listed here.{{else}}No such account. Showing all accounts.{{end}}</p>{{end}}
 {{if .Board.Accounts}}
+<nav class="account-jumps" aria-label="Find accounts">
+{{range $i, $g := .Board.AccountGroups}}{{if $g.HasHead}}<a class="btn quiet small" href="#h-accounts-{{$i}}">{{$g.Name}}</a>{{end}}{{end}}
+<details id="account-help"><summary>How do I remove an account?</summary>
+<p>Choose <strong>Remove…</strong> under the account name in a local session with changes enabled. Review any loops or routes that reference it before confirming. Removing the catalog entry leaves your provider login and credentials in place.</p></details>
+</nav>
 {{with .Board.RouteOrder}}<section class="route-order" id="default-route-order" tabindex="-1" aria-labelledby="h-route-order" data-default-route-order="{{.Linked}}" data-account-order="{{.IDs}}">
 <div class="route-order-head">
 <h2 id="h-route-order">Default route order</h2>
@@ -22,7 +27,7 @@
 {{range $i, $g := .Board.AccountGroups}}
 {{if $g.HasHead}}<section class="account-group" data-account-group="{{$g.Provider}}" aria-labelledby="h-accounts-{{$i}}">
 <div class="account-group-head">
-<h2 id="h-accounts-{{$i}}">{{$g.Name}} <span class="account-group-count">· {{$g.Count}}</span></h2>
+<h2 tabindex="-1" id="h-accounts-{{$i}}">{{$g.Name}} <span class="account-group-count">· {{$g.Count}}</span></h2>
 {{if $g.Switch}}<div class="account-group-switch"{{if $g.Switching}} data-subscription-switching="{{$g.Switching.On}}"{{end}} data-provider-switch="{{$g.Switch}}"><span id="switch-at-limit-{{$i}}">Switch at a limit</span>{{template "note-about" (dict "N" $g.SwitchNote "S" (about "switching at a limit" $g.Name))}}{{with $g.Covers}}<span class="chip muted" data-switching-covers>{{.}}</span>{{end}}{{with $g.Switching}}<button type="button" class="switch" role="switch" aria-checked="{{.On}}" aria-labelledby="h-accounts-{{$i}} switch-at-limit-{{$i}}" data-account-action="set_subscription_switching" data-next="{{not .On}}"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span><span class="switch-state">{{if .On}}On{{else}}Off{{end}}</span></button>{{else}}<span class="account-group-fixed">{{if eq $g.Switch "cli_only"}}CLI only{{else}}n/a{{end}}</span>{{end}}</div>{{end}}
 {{with $g.Use}}<p class="account-group-line" data-provider-use="{{.Provider}}"{{with .Reasons}} data-unknown-reasons="{{.}}"{{end}}>{{.Text}}{{template "note-about" (dict "N" .Why "S" (about "account in use" .ProviderName))}}</p>{{end}}
 {{with $g.Switching}}<p class="account-group-line" data-switching-text>Switching: {{if .Text}}{{.Text}}{{else if .On}}a session at its limit continues on the next account with room.{{else}}off · sessions stay on their account.{{end}}</p>{{range .Problems}}<p class="account-group-line accounts-switching-problem">{{.}}</p>{{end}}{{end}}
