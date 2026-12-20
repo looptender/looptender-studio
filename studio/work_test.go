@@ -344,3 +344,68 @@ func TestLaneSubsIgnoreCaseAndFallBackToStartTime(t *testing.T) {
 		t.Error("a lane with a name of its own got a detail")
 	}
 }
+
+func TestWorkOrganizationProtectsPendingLanes(t *testing.T) {
+	h := studio.New(fixturecore.New(nil))
+	body := get(t, h, "/work").Body.String()
+	if !strings.Contains(body, "data-work-tools hidden") {
+		t.Fatal("organization controls should start hidden without JavaScript")
+	}
+	for id, kind := range map[string]string{
+		"flaky-test": "failed", "bb-3": "failed", "usage-reading": "settled",
+		"landing-copy": "", "api-review": "", "docs-page": "", "bb-2": "",
+	} {
+		row := regexp.MustCompile(`data-lane="` + id + `">\s*<th[^>]*>.*?</th>`).FindString(body)
+		if row == "" || strings.Contains(row, "data-cleanup=") != (kind != "") || kind != "" && !strings.Contains(row, `data-cleanup="`+kind+`"`) {
+			t.Errorf("unexpected cleanup for %s: %s", id, row)
+		}
+	}
+	needs := get(t, h, "/work?filter=needs").Body.String()
+	if strings.Contains(needs, "data-work-tools") || !strings.Contains(needs, `data-lane="bb-3"`) || !strings.Contains(needs, "flaky-test") {
+		t.Error("Needs you must always list failures without cleanup controls")
+	}
+}
+
+func TestWorkBBPreferencesFollowOnlyUniqueStableKeys(t *testing.T) {
+	core := fixturecore.New(nil)
+	const key = "bb-ce216ad504294afca4daa028"
+	render := func(id, name, organize, state string, duplicate bool) (string, string) {
+		t.Helper()
+		raw := snapshotWith(t, core, func(s map[string]any) {
+			for _, item := range s["work"].(map[string]any)["items"].([]any) {
+				for _, entry := range item.(map[string]any)["lanes"].([]any) {
+					lane := entry.(map[string]any)
+					if lane["id"] == "bb-3" && lane["name"] == "review" {
+						lane["id"], lane["name"], lane["state"] = id, name, state
+						if organize == "" {
+							delete(lane, "organizeKey")
+						} else {
+							lane["organizeKey"] = organize
+						}
+					} else if duplicate && lane["id"] == "bb-2" {
+						lane["organizeKey"] = organize
+					}
+				}
+			}
+		})
+		body := get(t, studio.New(brokenBackend{snapshot: raw}), "/work").Body.String()
+		row := regexp.MustCompile(`href="work\?lane=` + id + `&amp;loop=k-api" data-nav data-work-order="([0-9a-f]{32}|)" data-cleanup="failed" data-work-state="([0-9a-f]{32})"`).FindStringSubmatch(body)
+		if len(row) != 3 || strings.Contains(body, key) {
+			t.Fatal("expected opaque preferences and a positional link")
+		}
+		return row[1], row[2]
+	}
+	first, failure := render("bb-3", "review", key, "failed", false)
+	next, changed := render("bb-9", "renamed", key, "error", false)
+	if first == "" || next != first || failure == changed {
+		t.Error("renumbering should keep order while a changed state invalidates hiding")
+	}
+	if replacement, _ := render("bb-3", "review", "bb-aaaaaaaaaaaaaaaaaaaaaaaa", "failed", false); replacement == first {
+		t.Error("a replacement inherited preferences")
+	}
+	for _, invalid := range []string{"", "bb-3", "bb-AAAAAAAAAAAAAAAAAAAAAAAA", "bb-1234", key} {
+		if token, _ := render("bb-3", "Lane 3", invalid, "failed", invalid == key); token != "" {
+			t.Error("missing, invalid or ambiguous identity must stay temporary")
+		}
+	}
+}

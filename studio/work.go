@@ -2,6 +2,8 @@ package studio
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -10,8 +12,9 @@ import (
 )
 
 var (
-	workLoopKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
-	workLaneID  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	workOrganizeKey = regexp.MustCompile(`^bb-[0-9a-f]{24}$`)
+	workLoopKey     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+	workLaneID      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 )
 
 var workFilters = []struct{ key, label string }{
@@ -47,6 +50,7 @@ type workQuery struct {
 }
 
 type WorkView struct {
+	All         bool
 	Supported   bool
 	Error       string
 	Partial     *Note
@@ -62,6 +66,7 @@ type WorkView struct {
 }
 
 type WorkGroup struct {
+	Group string
 	Label string
 	Count int
 	Rows  []WorkCoordinatorRow
@@ -75,6 +80,7 @@ type FilterView struct {
 }
 
 type WorkCoordinatorRow struct {
+	OrderKey  string
 	Needs     bool
 	Approvals int
 	Key       string
@@ -94,6 +100,9 @@ type WorkCoordinatorRow struct {
 }
 
 type WorkLaneRow struct {
+	OrderKey string
+	HideKey  string
+	Cleanup  string
 	ID       string
 	Name     string
 	Sub      string
@@ -382,6 +391,7 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 		return v
 	}
 	v.Supported = true
+	v.All = q.filter == ""
 	if snap.Work.QuietAfterSeconds > 0 {
 		v.QuietAfter = duration(time.Duration(snap.Work.QuietAfterSeconds) * time.Second)
 	}
@@ -448,11 +458,20 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 		row.Needs = needs.loop(l)
 		row.Approvals = needs.approvals[l.Key]
 		subs := laneSubs(it.Lanes, now)
+		keys := make(map[string]int)
+		for _, ln := range it.Lanes {
+			if ln.Kind == "bb" {
+				keys[ln.OrganizeKey]++
+			}
+		}
 		for _, ln := range it.Lanes {
 			if !laneMatches(q.filter, l, ln) {
 				continue
 			}
 			lr := laneRow(l.Key, ln, q, now)
+			if ln.Kind == "bb" && keys[ln.OrganizeKey] > 1 {
+				lr.OrderKey = ""
+			}
 			lr.Sub = subs[ln.ID]
 			row.Lanes = append(row.Lanes, lr)
 		}
@@ -461,8 +480,8 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 			continue
 		}
 		v.Rows = append(v.Rows, row)
-		if n := len(v.Groups); n == 0 || v.Groups[n-1].Label != it.GroupLabel {
-			v.Groups = append(v.Groups, WorkGroup{Label: it.GroupLabel})
+		if n := len(v.Groups); n == 0 || v.Groups[n-1].Group != it.Group || v.Groups[n-1].Label != it.GroupLabel {
+			v.Groups = append(v.Groups, WorkGroup{Group: it.Group, Label: it.GroupLabel})
 		}
 		g := &v.Groups[len(v.Groups)-1]
 		g.Rows = append(g.Rows, row)
@@ -526,6 +545,7 @@ func coordinatorRoute(l Loop) []string {
 
 func coordinatorRow(l Loop, it WorkItem, q workQuery, now time.Time) WorkCoordinatorRow {
 	row := WorkCoordinatorRow{
+		OrderKey: workToken("group", it.Group, it.GroupLabel, l.Key),
 		Key:      l.Key,
 		Name:     l.Name,
 		Href:     workHref(q.filter, l.Key, "", false),
@@ -550,8 +570,46 @@ func coordinatorRow(l Loop, it WorkItem, q workQuery, now time.Time) WorkCoordin
 	return row
 }
 
+func workToken(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:16])
+}
+
+func lanePreference(loop string, l WorkLane) string {
+	if l.Kind == "bb" && workOrganizeKey.MatchString(l.OrganizeKey) {
+		return workToken("bb", loop, l.OrganizeKey)
+	}
+	if l.Kind == "native" && workLaneID.MatchString(l.ID) {
+		return workToken("native", loop, l.ID, workMoment(l.StartedAt))
+	}
+	return ""
+}
+
+func workMoment(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+func laneCleanup(l WorkLane) string {
+	if l.Outcome == "waiting" {
+		return ""
+	}
+	switch l.State {
+	case "failed", "error":
+		return "failed"
+	case "settled":
+		return "settled"
+	}
+	return ""
+}
+
 func laneRow(loop string, l WorkLane, q workQuery, now time.Time) WorkLaneRow {
 	return WorkLaneRow{
+		OrderKey: lanePreference(loop, l),
+		Cleanup:  laneCleanup(l),
+		HideKey:  workToken("state", l.State, l.Outcome, l.ErrorClass, workMoment(l.SettledAt)),
 		ID:       l.ID,
 		Name:     l.Name,
 		Href:     workHref(q.filter, loop, l.ID, false),

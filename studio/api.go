@@ -796,6 +796,7 @@ type WorkItem struct {
 }
 
 type WorkLane struct {
+	OrganizeKey string      `json:"organizeKey,omitempty"`
 	ID          string      `json:"id"`
 	Kind        string      `json:"kind"`
 	Name        string      `json:"name"`

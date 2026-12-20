@@ -3669,6 +3669,81 @@ body[data-mode="remote"] .ld-route-pin button {
   border-color: var(--border-ui);
 }
 
+.work-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+}
+
+.work-tools .btn,
+.work-table [data-work-action] {
+  min-height: 28px;
+  padding: 0 var(--space-2);
+  vertical-align: middle;
+}
+
+.work-tools .btn {
+  font-variant-numeric: tabular-nums;
+}
+
+.work-table .work-grip {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  padding: 0;
+  margin-inline: -4px 2px;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  background: transparent;
+  font: 500 15px/1 var(--sans);
+  letter-spacing: -2px;
+  cursor: grab;
+  user-select: none;
+}
+
+.work-grip:hover,
+.work-grip[aria-expanded="true"] {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.work-table .name:has(.work-grip:not([hidden])) .branch {
+  margin-right: 2px;
+}
+
+.work-table [data-work-action="hide"] {
+  margin-left: var(--space-1);
+  font-size: 12px;
+}
+
+.work-table .work-restorable [data-work-action="hide"] {
+  color: var(--fg);
+  border-color: var(--border-ui);
+}
+
+.work-table tr.work-dragging {
+  opacity: 0.45;
+}
+
+.work-table tr.work-before > * {
+  box-shadow: inset 0 2px 0 var(--button-bg);
+}
+
+.work-table tr.work-after > * {
+  box-shadow: inset 0 -2px 0 var(--button-bg);
+}
+
+@media (pointer: coarse) {
+  .work-tools .btn,
+  .work-table [data-work-action] {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}
+
 .work-table tbody tr.lane:not(.selected):hover > * {
   background: var(--surface-hover);
 }
