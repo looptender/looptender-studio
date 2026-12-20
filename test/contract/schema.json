@@ -2502,7 +2502,8 @@
         },
         "organizeKey": {
           "type": "string",
-          "pattern": "^bb-[0-9a-f]{24}$"
+          "pattern": "^bb-[0-9a-f]{24}$",
+          "description": "Optional loop-scoped key for local BB display preferences. Only in identifier-enabled Work snapshots with a unique child reference. Links use id."
         },
         "kind": {
           "enum": [
