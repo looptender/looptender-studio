@@ -205,8 +205,8 @@ func (c *Core) Settings(_ context.Context, identifiers bool) (json.RawMessage, e
 		DefaultShown:    false,
 		CanRequest:      true,
 		QueryParam:      "identifiers=1",
-		AppliesTo:       []string{"api/v2/snapshot", "api/v2/events", "api/v2/skills", "api/v2/schedules", "api/v2/routes", "api/v2/away"},
-		WithheldSummary: "Showing identifiers in this tab can reveal schedule paths, route IDs, limit labels and Away file names. If you can start Away, it can also reveal question text. If you can edit routes, Studio requests route and account IDs even with identifiers hidden. Opening a Looptender lane can show its recorded transcript with either setting.",
+		AppliesTo:       []string{"api/v2/skills", "api/v2/schedules", "api/v2/routes", "api/v2/routes/preview", "api/v2/approvals", "api/v2/away"},
+		WithheldSummary: "Showing identifiers in this tab can reveal skill and schedule paths, route IDs, limit labels, handoff details and Away file names. In a person’s session, it can also reveal Away question text. If you can edit routes, Studio requests route and account IDs even with identifiers hidden. Opening a Looptender lane can show its recorded transcript with either setting.",
 	}
 	if remote {
 		ident = studio.IdentifiersSettings{

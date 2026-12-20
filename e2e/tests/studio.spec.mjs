@@ -3271,8 +3271,8 @@ test("settings hides write actions and identifiers toggle in remote mode", async
   await expect(page.locator("[data-settings-identifiers]")).toContainText("unavailable in remote Studio sessions");
 });
 
-for (const mode of ["all", "remote"]) {
-  test(`settings explains transcript access with identifiers withheld in ${mode} mode`, async ({ page, request }) => {
+for (const [mode, show] of [["all", false], ["all", true], ["remote", false]]) {
+  test(`settings explains transcript access with identifiers ${show ? "shown" : "withheld"} in ${mode} mode`, async ({ page, request }) => {
     await request.post("/fixture/reset");
     const configured = await request.post(`/fixture/changes?value=${mode}`);
     expect(configured.ok()).toBe(true);
@@ -3284,9 +3284,17 @@ for (const mode of ["all", "remote"]) {
     await expect(summary).not.toContainText("transcripts are never returned");
     if (mode === "all") {
       await expect(summary).toContainText("route and account IDs even with identifiers hidden");
+      const endpoints = page.locator("[data-ident-controls] .footnote");
+      await expect(endpoints).toHaveText("Applies to: api/v2/skills, api/v2/schedules, api/v2/routes, api/v2/routes/preview, api/v2/approvals, api/v2/away");
+    }
+    if (show) {
+      await page.locator("[data-ident-toggle]").click();
+      await expect(page.locator("[data-ident-state]")).toHaveText("Shown");
     }
     await page.goto(studio + "work?loop=k-api&lane=docs-page");
-    await expect(page.locator("[data-work-transcript] .wt-user")).toContainText("Write the fictional docs page for example-app.");
+    const message = page.locator("[data-work-transcript] .wt-user");
+    await expect(message).toBeVisible();
+    await expect(message).toContainText("Write the fictional docs page for example-app.");
   });
 }
 
