@@ -1062,7 +1062,7 @@ func fixtureUnprintable(r rune) bool {
 }
 
 func fixtureValidRouteName(s string) bool {
-	if s == "" || strings.HasPrefix(s, "-") || strings.ContainsRune(s, '/') || !utf8.ValidString(s) {
+	if s == "" || strings.HasPrefix(s, "-") || !utf8.ValidString(s) {
 		return false
 	}
 	return !strings.ContainsFunc(s, func(r rune) bool {
@@ -1097,7 +1097,7 @@ func (c *Core) planRouteAddLocked(req studio.RouteActionRequest, loopCfg *fixtur
 	if req.Behavior == "new_conversation" && !req.NewConversation {
 		return fixtureStandardRoute{}, 0, "Starting a conversation requires explicit permission. Nothing was changed."
 	}
-	if !fixtureValidRouteName(req.Model) || (req.Effort != "" && !fixtureValidRouteName(req.Effort)) {
+	if !fixtureValidRouteName(req.Model) || (req.Effort != "" && (!fixtureValidRouteName(req.Effort) || strings.ContainsRune(req.Effort, '/'))) {
 		return fixtureStandardRoute{}, 0, "Enter a plain model name and, if used, a plain effort name. Nothing was changed."
 	}
 	if !fixtureValidLimitLabel(req.Limit) {
