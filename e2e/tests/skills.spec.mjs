@@ -27,7 +27,13 @@ test("personal skills open on demand and review the exact edited copy", async ({
   const review = page.getByRole("button", { name: "Review changes…" });
   await review.click();
   await expect(page.locator("#review-confirm")).toBeEnabled();
+  await expect(page.locator("#skill-editor")).toHaveCSS("opacity", "0");
+  const proposed = page.locator("#review-lines .review-line-block").last();
+  await expect(proposed).toHaveJSProperty("textContent", text);
+  await expect(proposed.locator("img")).toHaveCount(0);
   await page.locator("#review-cancel").click();
+  await expect(page.locator("#review-lines")).toBeEmpty();
+  await expect(page.locator("#skill-editor")).toHaveCSS("opacity", "1");
   await expect(editor).toHaveValue(text);
   await review.click();
   await page.locator("#review-confirm").click();
@@ -57,6 +63,9 @@ test("new skill uses a personal folder, retains a cancelled draft and reopens af
   expect(results.violations.map((v) => v.id)).toEqual([]);
   await page.getByRole("button", { name: "Review changes…" }).click();
   await expect(page.locator("#review")).toContainText("~/.codex/skills/example-checks/SKILL.md");
+  await expect(page.locator("#review-lines .review-line-block").last()).toHaveJSProperty(
+    "textContent", '---\nname: example-checks\ndescription: "Check an example."\n---\n\nCompare the examples.\n',
+  );
   await page.locator("#review-confirm").click();
   await expect(page.locator("#skill-detail-title")).toHaveText("example-checks");
   await page.locator("[data-skill-open]").click();

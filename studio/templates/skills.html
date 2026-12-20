@@ -31,7 +31,7 @@
 {{if $s.RouteParam}}<input type="hidden" name="route" value="{{$s.RouteParam}}">{{end}}
 <label for="skills-q" class="visually-hidden">Search skills</label>
 {{template "icon" "search"}}
-<input id="skills-q" name="q" type="search" value="{{$s.Query}}" placeholder="Filter by skill, folder or description…" autocomplete="off" data-skills-search>
+<input id="skills-q" name="q" type="search" value="{{$s.Query}}" placeholder="Search skills…" title="Search by skill, folder or description" autocomplete="off" data-skills-search>
 <span class="chip mono" data-skills-count>{{$s.ShownCount}} of {{$s.TotalCount}}</span>
 </form>
 <nav class="filters skills-filters" aria-label="Filter skills">

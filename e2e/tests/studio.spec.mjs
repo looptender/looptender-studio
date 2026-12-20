@@ -3052,7 +3052,7 @@ for (const scheme of ["light", "dark"]) {
   });
 }
 
-test("clicking a memory index card updates detail in place without reload or resetting scroll and supports popstate", async ({ page, request }, testInfo) => {
+test("memory cards open in place and preserve list position on return and support popstate", async ({ page, request }, testInfo) => {
   await page.setViewportSize(isPhone(testInfo) ? { width: 390, height: 844 } : { width: 1440, height: 900 });
   await open(page, request, "memory");
   await page.evaluate(() => {
@@ -3074,6 +3074,11 @@ test("clicking a memory index card updates detail in place without reload or res
   await expect(firstCard).toHaveAttribute("aria-current", "true");
 
   expect(await page.evaluate(() => window.__sameMemoryDoc)).toBe(true);
+  if (isPhone(testInfo)) {
+    await expect(page.locator("aside.mem-r #record-title")).toBeInViewport();
+    await page.getByRole("button", { name: "Back to list" }).click();
+    await expect(firstCard).toBeFocused();
+  }
   const afterFirstScroll = await page.evaluate(() => window.scrollY);
   expect(Math.abs(afterFirstScroll - beforeScroll)).toBeLessThanOrEqual(2);
 
@@ -3094,6 +3099,11 @@ test("clicking a memory index card updates detail in place without reload or res
   await expect(page.locator('.index-item[data-record="shared-owner-rules-record"]')).not.toHaveClass(/selected/);
   expect(await page.evaluate(() => window.__sameMemoryDoc)).toBe(true);
   expect(await page.evaluate(() => document.querySelector("aside.mem-r").scrollTop)).toBe(0);
+  if (isPhone(testInfo)) {
+    await expect(page.locator("aside.mem-r #record-title")).toBeInViewport();
+    await page.getByRole("button", { name: "Back to list" }).click();
+    await expect(secondCard).toBeFocused();
+  }
   const afterSecondScroll = await page.evaluate(() => window.scrollY);
   expect(Math.abs(afterSecondScroll - beforeSecondScroll)).toBeLessThanOrEqual(2);
 

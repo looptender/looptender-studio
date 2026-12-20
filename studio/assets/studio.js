@@ -156,6 +156,83 @@ function swapBoard(html, force = false) {
   syncSheetModal();
 }
 
+function setupReadingSpace() {
+  const rail = document.querySelector("#reading-divider");
+  if (!rail) return;
+  const desktop = window.matchMedia("(min-width: 1180px)");
+  const sizeKey = "looptender-studio-reading-width";
+  const hideKey = "looptender-studio-hide-ask";
+  const body = document.body;
+  const askPanel = document.getElementById("ask");
+  const close = askPanel.querySelector(".ask-close");
+  let preferred = 0;
+  let hidden = false;
+  try {
+    const stored = Number(localStorage.getItem(sizeKey));
+    if (stored >= 310 && stored <= 820) preferred = stored;
+    hidden = localStorage.getItem(hideKey) === "yes";
+  } catch {}
+
+  function paint(width = preferred) {
+    const max = Math.min(820, Math.floor(window.innerWidth * 0.47), window.innerWidth - 858);
+    const normal = Math.max(320, Math.min(380, Math.round(window.innerWidth * 0.26)));
+    const value = Math.max(310, Math.min(max, Math.round(width || normal)));
+    body.style.setProperty("--reading-space", value + "px");
+    rail.setAttribute("aria-valuemax", String(Math.max(310, max)));
+    rail.setAttribute("aria-valuenow", String(value));
+    rail.setAttribute("aria-valuetext", value + " pixels");
+  }
+
+  function choose(width) {
+    paint(width);
+    preferred = width ? Number(rail.getAttribute("aria-valuenow")) : 0;
+    try { localStorage.setItem(sizeKey, String(preferred)); } catch {}
+  }
+
+  function collapse(next) {
+    hidden = next;
+    body.classList.toggle("ask-collapsed", next);
+    try { localStorage.setItem(hideKey, next ? "yes" : "no"); } catch {}
+  }
+
+  rail.hidden = false;
+  paint();
+  if (location.hash === "#ask") hidden = false;
+  body.classList.toggle("ask-collapsed", hidden);
+  window.addEventListener("resize", () => paint());
+  rail.addEventListener("pointerdown", (event) => {
+    if (event.isPrimary && event.button === 0) rail.setPointerCapture(event.pointerId);
+  });
+  rail.addEventListener("pointermove", (event) => {
+    if (rail.hasPointerCapture(event.pointerId)) paint(window.innerWidth - event.clientX);
+  });
+  rail.addEventListener("pointerup", (event) => {
+    if (rail.hasPointerCapture(event.pointerId)) choose(window.innerWidth - event.clientX);
+  });
+  rail.addEventListener("pointercancel", () => paint());
+  rail.addEventListener("dblclick", () => choose(0));
+  rail.addEventListener("keydown", (event) => {
+    const size = Number(rail.getAttribute("aria-valuenow"));
+    const values = { ArrowLeft: size + 24, ArrowRight: size - 24, Home: 310, End: 820, Enter: 0 };
+    if (!Object.hasOwn(values, event.key)) return;
+    event.preventDefault();
+    choose(values[event.key]);
+  });
+  close.addEventListener("click", (event) => {
+    if (!desktop.matches) return;
+    event.preventDefault();
+    if (location.hash === "#ask") history.replaceState(null, "", location.pathname + location.search);
+    collapse(true);
+    document.querySelector(".ask-open")?.focus({ preventScroll: true });
+  });
+  window.addEventListener("hashchange", () => {
+    if (desktop.matches && location.hash === "#ask") {
+      collapse(false);
+      close.focus({ preventScroll: true });
+    }
+  });
+}
+
 function setupNavMore() {
   const nav = document.querySelector("nav.side");
   const button = nav && nav.querySelector(".nav-more");
@@ -313,7 +390,7 @@ function syncMemorySelection(recordId) {
   }
 }
 
-async function openMemoryRecord(href, push) {
+async function openMemoryRecord(href, push, opener) {
   const target = new URL(href, location.href);
   const seq = ++memoryRecordRequestSeq;
   const fragURL = new URL("memory/record", location.href);
@@ -343,9 +420,31 @@ async function openMemoryRecord(href, push) {
     location.href = target.href;
     return;
   }
+  const listPosition = opener?.closest(".mem-l") ? window.scrollY : null;
   const imported = document.importNode(nextAside, true);
   currentAside.replaceWith(imported);
   imported.scrollTop = 0;
+  if (window.matchMedia("(max-width: 1100px)").matches) {
+    const back = el("button", "btn quiet small", "Back to list");
+    back.type = "button";
+    back.classList.add("memory-back");
+    back.addEventListener("click", () => {
+      if (listPosition !== null && opener.isConnected) {
+        opener.focus({ preventScroll: true });
+        window.scrollTo(0, listPosition);
+        const box = opener.getBoundingClientRect();
+        if (box.bottom < 70 || box.top > window.innerHeight - 80) opener.scrollIntoView({ block: "center" });
+        return;
+      }
+      const selected = document.querySelector(".mem-l a[aria-current=true]");
+      const target = selected || document.getElementById("memory-q");
+      target?.focus();
+      target?.scrollIntoView({ block: "center" });
+    });
+    imported.prepend(back);
+    imported.focus({ preventScroll: true });
+    imported.scrollIntoView({ block: "start" });
+  }
   const recordId = imported.dataset.recordId || fragURL.searchParams.get("record") || "";
   syncMemorySelection(recordId);
   if (push) history.pushState(null, "", target.pathname + target.search);
@@ -1023,7 +1122,9 @@ async function prepare() {
       parts.title.textContent = (review.titlePrefix || "") + withLoopTitle(reply.preview.title);
       showPreviewDetails(
         reply.preview.summary || "",
-        reply.preview.lines || [],
+        preparePath === "skills/prepare"
+          ? [...(reply.preview.lines || []), "Proposed SKILL.md", prepareBody.content]
+          : reply.preview.lines || [],
         reply.preview.details || [],
         reply.preview.caveats,
       );
@@ -2484,9 +2585,8 @@ function clearDragState() {
   }
 }
 
-function setupSkillSplit(grid) {
+function setupListSplit(grid, key, normal) {
   const grip = grid.querySelector(".split-grip");
-  const key = "looptender-studio-skill-list-percent";
   const resize = (percent, save) => {
     const value = Math.round(Math.max(30, Math.min(65, percent)));
     grid.style.setProperty("--list-size", value + "%");
@@ -2495,7 +2595,7 @@ function setupSkillSplit(grid) {
       try { localStorage.setItem(key, String(value)); } catch {}
     }
   };
-  let initial = 45;
+  let initial = normal;
   try {
     const stored = Number(localStorage.getItem(key));
     if (stored >= 30 && stored <= 65) initial = stored;
@@ -2516,10 +2616,10 @@ function setupSkillSplit(grid) {
   grip.addEventListener("pointerup", (event) => {
     if (grip.hasPointerCapture(event.pointerId)) resize(Number(grip.getAttribute("aria-valuenow")), true);
   });
-  grip.addEventListener("dblclick", () => resize(45, true));
+  grip.addEventListener("dblclick", () => resize(normal, true));
   grip.addEventListener("keydown", (event) => {
     const value = Number(grip.getAttribute("aria-valuenow"));
-    const sizes = { ArrowLeft: value - 3, ArrowRight: value + 3, Home: 30, End: 65, Enter: 45 };
+    const sizes = { ArrowLeft: value - 3, ArrowRight: value + 3, Home: 30, End: 65, Enter: normal };
     if (!Object.hasOwn(sizes, event.key)) return;
     event.preventDefault();
     resize(sizes[event.key], true);
@@ -2533,7 +2633,7 @@ function mountSkills() {
   if (!page) return;
   const grid = page.querySelector(".skills-grid");
   if (grid && grid.querySelector(".split-grip").hidden) {
-    setupSkillSplit(grid);
+    setupListSplit(grid, "looptender-studio-skill-list-percent", 45);
     const back = grid.querySelector("[data-skill-back]");
     back.hidden = false;
     back.onclick = () => (grid.querySelector(".skill:not([hidden]) .selected") || page.querySelector("#skills-q")).focus();
@@ -2724,6 +2824,7 @@ document.addEventListener("DOMContentLoaded", () => {
   review.dialog.addEventListener("close", () => {
     if (review.dialog.open) return;
     if (review.preparePath === "skills/prepare") {
+      showPreviewDetails("", [], []);
       review.prepareBody = review.confirmBody = review.onConfirmed = null;
     }
     clearReauthBox();
@@ -2736,6 +2837,9 @@ document.addEventListener("DOMContentLoaded", () => {
     button.addEventListener("click", cycleTheme);
   }
   setupNavMore();
+  setupReadingSpace();
+  const memory = document.querySelector(".mem-grid");
+  if (memory) setupListSplit(memory, "looptender-studio-memory-list-percent", 55);
   setupScrollCues();
   setupSheetModal();
   mountWorkTable();
@@ -2956,7 +3060,7 @@ document.addEventListener("DOMContentLoaded", () => {
       event.button === 0
     ) {
       event.preventDefault();
-      openMemoryRecord(memLink.getAttribute("href"), true);
+      openMemoryRecord(memLink.getAttribute("href"), true, memLink);
       return;
     }
     const link = event.target.closest("a[data-nav]");
@@ -7521,6 +7625,39 @@ function renderSchedules(doc, canEdit) {
   }
 
   const children = [meta, list];
+  if (items.length > 1) {
+    const filters = el("div", "filters schedule-filters");
+    filters.setAttribute("role", "group");
+    filters.setAttribute("aria-label", "Filter schedules");
+    const problems = items.map((item) => Boolean(item.definitionError || item.state === "held" ||
+      item.state === "revision_changed" || scheduleRunClass(item.lastRun?.state) === "warn" || item.caps?.atDailyCap));
+    const selections = [
+      ["All", items.map(() => true)],
+      ["Needs attention", problems],
+      ["Disabled", items.map((item) => item.state === "disabled")],
+    ];
+    const previous = root.querySelector(".schedule-filters [aria-pressed=true]")?.dataset.filter;
+    for (const [label, matches] of selections) {
+      const count = matches.filter(Boolean).length;
+      if (!count) continue;
+      const button = el("button", "chip", label + " " + count);
+      button.type = "button";
+      button.dataset.filter = label;
+      button.onclick = () => {
+        for (const child of filters.children) {
+          child.setAttribute("aria-pressed", String(child === button));
+          child.classList.toggle("info", child === button);
+        }
+        Array.from(list.children).forEach((row, i) => { row.hidden = !matches[i]; });
+      };
+      filters.append(button);
+    }
+    if (filters.childElementCount > 1) {
+      const selected = Array.from(filters.children).find(button => button.dataset.filter === previous);
+      (selected || filters.firstElementChild).click();
+      children.splice(1, 0, filters);
+    }
+  }
   if (doc.omitted > 0) {
     children.push(el("p", "footnote", `+${doc.omitted} more schedules omitted.`));
   }
