@@ -8155,7 +8155,7 @@ function renderSettings(doc) {
   }
 }
 
-async function loadSettings() {
+async function loadSettings(revealIdentifiers = false) {
   const root = document.querySelector("[data-settings-root]");
   if (!root) return;
   try {
@@ -8171,6 +8171,9 @@ async function loadSettings() {
     }
     const doc = await res.json();
     renderSettings(doc);
+    if (revealIdentifiers && location.hash === "#h-identifiers" && document.activeElement === document.body) {
+      root.querySelector("[data-settings-identifiers]")?.scrollIntoView({ block: "center" });
+    }
   } catch {
     settingsFailed(root, "Looptender did not answer.");
   }
@@ -8250,7 +8253,7 @@ function schedulesAndSettingsInit() {
       refreshBtn.addEventListener("click", () => loadSchedules());
     }
   } else if (v === "settings") {
-    loadSettings();
+    loadSettings(location.hash === "#h-identifiers");
     loadPresenceStatus();
   } else if (v === "routes") {
     routesInit();

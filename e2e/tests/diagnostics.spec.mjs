@@ -127,6 +127,7 @@ for (const [view, path] of [["Overview", ""], ["Work", "work"]]) {
     await expect(section.locator("#loop-diagnostics-read")).toBeHidden();
     await section.locator('a[href$="settings#h-identifiers"]').click();
     await expect(page).toHaveURL(/\/settings#h-identifiers$/);
+    await expect(page.locator("[data-ident-toggle]")).toBeInViewport({ ratio: 1 });
     expect(reads).toEqual([]);
   });
 }
