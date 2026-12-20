@@ -3287,6 +3287,7 @@ for (const [mode, show] of [["all", false], ["all", true], ["remote", false]]) {
     await expect(summary).not.toContainText("transcripts are never returned");
     if (mode === "all") {
       await expect(summary).toContainText("route and account IDs even with identifiers hidden");
+      await expect(summary).not.toContainText(/skill/i);
       const controls = page.locator("[data-ident-controls]");
       const toggle = controls.getByRole("switch", { name: "Show identifiers in this tab" });
       const endpoints = controls.locator("[data-ident-endpoints]");
@@ -3348,6 +3349,85 @@ for (const [session, setup] of [["non-person", "person?value=false"], ["read-onl
     await page.goto(studio + "work?loop=k-api&lane=docs-page");
     expect((await diff).status()).toBe(403);
     await expect(page.locator("[data-work-transcript] .wt-user")).toContainText("Write the fictional docs page");
+  });
+}
+
+for (const late of ["success", "http error", "network error"]) {
+  test(`settings keeps the latest identifier choice after a delayed ${late}`, async ({ page, request }) => {
+    await request.post("/fixture/reset");
+    await page.goto(studio + "settings");
+    const toggle = page.locator("[data-ident-toggle]");
+    const label = page.locator("[data-ident-state]");
+    const endpoints = page.locator("[data-ident-endpoints]");
+    const shown = late === "success";
+    if (shown) {
+      await toggle.click();
+      await expect(label).toHaveText("Shown");
+    }
+    await endpoints.locator("summary").click();
+    await page.evaluate(async (late) => {
+      const original = window.fetch;
+      const response = await original("../api/v2/settings");
+      const stale = await response.json();
+      stale.identifiers.withheldSummary = "Stale disclosure";
+      let first = true;
+      window.fetch = async (url, options) => {
+        if (!String(url).includes("/api/v2/settings")) return original(url, options);
+        if (!first) {
+          const current = await original(url, options);
+          const doc = await current.json();
+          doc.identifiers.withheldSummary = "Current disclosure";
+          return new Response(JSON.stringify(doc));
+        }
+        first = false;
+        const delayed = new Promise((resolve, reject) => {
+          window.releaseSettings = () => {
+            if (late === "network error") reject(new Error("offline"));
+            else if (late === "http error") resolve(new Response("", { status: 503 }));
+            else resolve(stale);
+          };
+        });
+        if (late === "success") return { ok: true, json: () => delayed };
+        return delayed;
+      };
+    }, late);
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    await expect(toggle).toHaveAttribute("aria-checked", String(!shown));
+    await expect(label).toHaveText(shown ? "Withheld" : "Shown");
+    await page.keyboard.press("Space");
+    const disclosure = page.locator("[data-ident-summary]");
+    await expect(disclosure).toHaveText("Current disclosure");
+    await page.evaluate(() => window.releaseSettings());
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute("aria-checked", String(shown));
+    await expect(label).toHaveText(shown ? "Shown" : "Withheld");
+    await expect(disclosure).toHaveText("Current disclosure");
+    await expect(endpoints).toHaveJSProperty("open", true);
+    const next = page.waitForRequest("**/api/v2/schedules*");
+    await page.goto(studio + "schedules");
+    expect(new URL((await next).url()).searchParams.get("identifiers")).toBe(shown ? "1" : null);
+  });
+}
+
+for (const method of ["setItem", "removeItem"]) {
+  test(`settings shows the stored identifier choice when ${method} fails`, async ({ page, request }) => {
+    await request.post("/fixture/reset");
+    await page.goto(studio + "settings");
+    const toggle = page.locator("[data-ident-toggle]");
+    const shown = method === "removeItem";
+    if (shown) await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", String(shown));
+    await page.evaluate((method) => {
+      Storage.prototype[method] = () => { throw new Error("storage blocked"); };
+    }, method);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", String(shown));
+    await expect(page.locator("[data-ident-state]")).toHaveText(shown ? "Shown" : "Withheld");
+    await expect(page.locator("[data-ident-controls] [role=alert]")).toContainText("could not save");
+    const next = page.waitForRequest("**/api/v2/schedules*");
+    await page.goto(studio + "schedules");
+    expect(new URL((await next).url()).searchParams.get("identifiers")).toBe(shown ? "1" : null);
   });
 }
 

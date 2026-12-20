@@ -2847,9 +2847,9 @@ document.addEventListener("DOMContentLoaded", () => {
   setupNavMore();
   setupReadingSpace();
   window.addEventListener("pagehide", clearLoopDiagnostics);
-  window.addEventListener("pageshow", () => syncLoopDiagnostics());
+  window.addEventListener("pageshow", syncIdentifierPreference);
   window.addEventListener("storage", (event) => {
-    if (!event.key || event.key === identifiersKey) syncLoopDiagnostics();
+    if (!event.key || event.key === identifiersKey) syncIdentifierPreference();
   });
   document.addEventListener("click", (event) => {
     const root = event.target.closest("[data-loop-diagnostics]");
@@ -7305,7 +7305,20 @@ function setIdentifiersWanted(enabled) {
     if (enabled && identifierScope) sessionStorage.setItem(identifiersKey, identifierScope);
     else sessionStorage.removeItem(identifiersKey);
   } catch {}
+  syncIdentifierPreference();
+}
+
+function syncIdentifierPreference() {
   syncLoopDiagnostics();
+  const toggle = document.querySelector("[data-ident-toggle]");
+  if (toggle) showIdentifierChoice(toggle, identifiersWanted());
+}
+
+function showIdentifierChoice(toggle, shown) {
+  const state = document.querySelector("[data-ident-state]");
+  toggle?.setAttribute("aria-checked", String(shown));
+  state.className = `chip ${shown ? "good" : "muted"}`;
+  state.textContent = shown ? "Shown" : "Withheld";
 }
 
 const savedPRStates = new Map([
@@ -8117,11 +8130,6 @@ function renderSettings(doc) {
   }
 
   const ident = doc.identifiers || {};
-  const identState = root.querySelector("[data-ident-state]");
-  if (identState) {
-    identState.className = `chip ${ident.shown ? "good" : "muted"}`;
-    identState.textContent = ident.shown ? "Shown" : "Withheld";
-  }
   const identSummary = root.querySelector("[data-ident-summary]");
   if (identSummary) {
     identSummary.textContent = ident.withheldSummary || "Identifiers are withheld by default.";
@@ -8132,8 +8140,9 @@ function renderSettings(doc) {
 
 function renderIdentifierControls(controls, ident) {
   if (!ident.canRequest || !identifierScope) {
-    setIdentifiersWanted(false);
     controls.replaceChildren(el("p", "calm-line", "Identifiers cannot be requested in this session."));
+    setIdentifiersWanted(false);
+    showIdentifierChoice(null, false);
     return;
   }
   let toggle = controls.querySelector("[data-ident-toggle]");
@@ -8146,13 +8155,21 @@ function renderIdentifierControls(controls, ident) {
     track.setAttribute("aria-hidden", "true");
     track.append(el("span", "switch-thumb"));
     toggle.append(track, "Show identifiers in this tab");
+    toggle.addEventListener("click", () => {
+      controls.querySelector("[role=alert]")?.remove();
+      const wanted = !identifiersWanted();
+      setIdentifiersWanted(wanted);
+      if (identifiersWanted() !== wanted) {
+        const error = el("p", "error-line", "Studio could not save this choice. Check your browser’s storage settings.");
+        error.setAttribute("role", "alert");
+        toggle.after(error);
+        return;
+      }
+      loadSettings();
+    });
     controls.replaceChildren(toggle);
   }
-  toggle.setAttribute("aria-checked", ident.shown ? "true" : "false");
-  toggle.onclick = () => {
-    setIdentifiersWanted(!ident.shown);
-    loadSettings();
-  };
+  showIdentifierChoice(toggle, identifiersWanted());
 
   let endpoints = controls.querySelector("[data-ident-endpoints]");
   if (!Array.isArray(ident.appliesTo) || !ident.appliesTo.length) {
@@ -8168,9 +8185,12 @@ function renderIdentifierControls(controls, ident) {
   endpoints.querySelector("ul").replaceChildren(...ident.appliesTo.map((path) => el("li", "", path)));
 }
 
+let settingsRead = 0;
+
 async function loadSettings(revealIdentifiers = false) {
   const root = document.querySelector("[data-settings-root]");
   if (!root) return;
+  const read = ++settingsRead;
   try {
     await identifiersReady;
     const qs = identifiersWanted() ? "?identifiers=1" : "";
@@ -8178,17 +8198,19 @@ async function loadSettings(revealIdentifiers = false) {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
     });
+    if (read !== settingsRead) return;
     if (!res.ok) {
       settingsFailed(root, `Settings could not be read (HTTP ${res.status}).`);
       return;
     }
     const doc = await res.json();
+    if (read !== settingsRead) return;
     renderSettings(doc);
     if (revealIdentifiers && location.hash === "#h-identifiers" && document.activeElement === document.body) {
       root.querySelector("[data-settings-identifiers]")?.scrollIntoView({ block: "center" });
     }
   } catch {
-    settingsFailed(root, "Looptender did not answer.");
+    if (read === settingsRead) settingsFailed(root, "Looptender did not answer.");
   }
 }
 
