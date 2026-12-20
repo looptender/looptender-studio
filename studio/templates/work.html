@@ -213,6 +213,7 @@
 <p class="ld-route">{{template "parts" .Route}}</p>
 {{with .Session}}{{template "loop-session" .}}{{end}}
 {{template "loop-actions" .}}
+{{template "loop-diagnostics" .}}
 {{template "loop-id" .InternalName}}
 </aside>
 </div>
