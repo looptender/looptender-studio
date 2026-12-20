@@ -1122,7 +1122,9 @@ async function prepare() {
       parts.title.textContent = (review.titlePrefix || "") + withLoopTitle(reply.preview.title);
       showPreviewDetails(
         reply.preview.summary || "",
-        reply.preview.lines || [],
+        preparePath === "skills/prepare"
+          ? [...(reply.preview.lines || []), "Proposed SKILL.md", prepareBody.content]
+          : reply.preview.lines || [],
         reply.preview.details || [],
         reply.preview.caveats,
       );
@@ -2822,6 +2824,7 @@ document.addEventListener("DOMContentLoaded", () => {
   review.dialog.addEventListener("close", () => {
     if (review.dialog.open) return;
     if (review.preparePath === "skills/prepare") {
+      showPreviewDetails("", [], []);
       review.prepareBody = review.confirmBody = review.onConfirmed = null;
     }
     clearReauthBox();

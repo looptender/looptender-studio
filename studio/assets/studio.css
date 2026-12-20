@@ -8112,6 +8112,15 @@ body[data-mode="remote"] #away-start {
   overflow: auto;
 }
 
+body:has(#review[open]) #skill-editor,
+body:has(#review[open]) #skill-editor::backdrop {
+  opacity: 0;
+}
+
+body:has(#skill-editor[open]) #review {
+  width: min(44rem, 94vw);
+}
+
 #skill-editor form,
 .skill-create {
   display: grid;
