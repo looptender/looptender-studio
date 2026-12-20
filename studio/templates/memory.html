@@ -30,7 +30,7 @@
 </form>
 <nav class="section-jumps" aria-label="Jump to memory section"><a class="btn small quiet" href="#h-due">Due</a><a class="btn small quiet" href="#h-decisions">Decisions</a><a class="btn small quiet" href="#h-index">Index</a></nav>
 <div class="mem-grid">
-<div class="mem-l">
+<div class="mem-l" id="memory-list">
 <section aria-labelledby="h-due">
 <div class="section-head"><h2 id="h-due">Due <span class="count-badge{{if $m.DueNow}} attn{{end}}">{{len $m.Due}}</span></h2><span class="hint-line">cortex due · resolve and defer ask you to confirm</span></div>
 {{if $m.DueError}}<p class="error-line" role="alert">Can't read due items. <span class="sub">{{$m.DueError}}</span></p>
@@ -120,6 +120,7 @@
 </section>
 </div>
 
+{{template "memory-divider"}}
 {{template "memory-record" .}}
 </div>
 {{end}}
@@ -129,7 +130,7 @@
 
 {{define "memory-shared"}}
 <div class="mem-grid">
-<div class="mem-l">
+<div class="mem-l" id="memory-list">
 <section aria-labelledby="h-shared">
 <div class="section-head"><h2 id="h-shared">Shared rules</h2>{{if .Meta}}<span class="hint-line" title="Read-only{{if .File}} · {{.File}}{{end}}">{{.Meta}}</span>{{end}}</div>
 {{if .Error}}<p class="error-line" role="alert">Can't read the shared rules. <span class="sub">{{.Error}}</span></p>
@@ -145,6 +146,7 @@
 {{end}}
 </section>
 </div>
+{{template "memory-divider"}}
 <aside class="mem-r" tabindex="0" aria-labelledby="record-title">
 {{if .Rule}}{{with .Rule}}
 <p class="chips"><span class="chip info">rule {{.Number}}</span><span class="chip">read-only</span></p>
@@ -186,4 +188,8 @@
 <p class="muted">{{if $m.RecordError}}{{$m.RecordError}}{{else}}Search, or pick a decision or an index entry, to see its claim, provenance and supersession.{{end}}</p>
 {{end}}
 </aside>
+{{end}}
+
+{{define "memory-divider"}}
+<div class="split-grip" role="separator" aria-label="Resize memory list" aria-controls="memory-list" aria-orientation="vertical" aria-valuemin="30" aria-valuemax="65" aria-valuenow="55" tabindex="0" title="Drag or use arrow keys to resize. Double-click to reset." hidden></div>
 {{end}}

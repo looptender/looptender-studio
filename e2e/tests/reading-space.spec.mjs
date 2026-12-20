@@ -88,3 +88,20 @@ test("schedules filter attention and disabled rows without changing any schedule
   await expect(page.locator(".schedule-row:visible")).toHaveCount(4);
   await expect(page.locator("#review")).toBeHidden();
 });
+
+test("Memory and Skills keep independent list widths", async ({ page, request, isMobile }) => {
+  test.skip(isMobile, "On a phone the list and record stack.");
+  await request.post("/fixture/reset");
+  await page.goto(root + "memory");
+  const grip = page.getByRole("separator", { name: "Resize memory list" });
+  const pane = page.locator(".mem-r");
+  const original = (await pane.boundingBox()).width;
+  await grip.press("ArrowLeft");
+  await page.reload();
+  await expect(grip).toHaveAttribute("aria-valuenow", "52");
+  expect((await pane.boundingBox()).width).toBeGreaterThan(original);
+  await grip.press("Enter");
+  await expect(grip).toHaveAttribute("aria-valuenow", "55");
+  await page.goto(root + "skills");
+  await expect(page.locator(".split-grip")).toHaveAttribute("aria-valuenow", "45");
+});

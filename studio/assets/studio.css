@@ -2633,7 +2633,22 @@ dialog h2 {
   }
 }
 
+@media (min-width: 1101px) {
+  .memory-back {
+    display: none;
+  }
+
+  .mem-grid:has(.split-grip:not([hidden])) {
+    grid-template-columns: minmax(0, var(--list-size, 55%)) 24px minmax(0, 1fr);
+    gap: 0;
+  }
+}
+
 @media (max-width: 1100px) {
+  .mem-grid .split-grip {
+    display: none;
+  }
+
   .mem-grid {
     grid-template-columns: 1fr;
   }
@@ -8153,6 +8168,11 @@ body[data-mode="remote"] #away-start {
 
   .skills-detail {
     padding: 16px;
+  }
+
+  .skill-routes .chip {
+    display: block;
+    overflow-wrap: anywhere;
   }
 
   .skills-page .page-head {

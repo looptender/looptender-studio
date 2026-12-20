@@ -390,7 +390,7 @@ function syncMemorySelection(recordId) {
   }
 }
 
-async function openMemoryRecord(href, push) {
+async function openMemoryRecord(href, push, opener) {
   const target = new URL(href, location.href);
   const seq = ++memoryRecordRequestSeq;
   const fragURL = new URL("memory/record", location.href);
@@ -420,13 +420,22 @@ async function openMemoryRecord(href, push) {
     location.href = target.href;
     return;
   }
+  const listPosition = opener?.closest(".mem-l") ? window.scrollY : null;
   const imported = document.importNode(nextAside, true);
   currentAside.replaceWith(imported);
   imported.scrollTop = 0;
   if (window.matchMedia("(max-width: 1100px)").matches) {
     const back = el("button", "btn quiet small", "Back to list");
     back.type = "button";
+    back.classList.add("memory-back");
     back.addEventListener("click", () => {
+      if (listPosition !== null && opener.isConnected) {
+        opener.focus({ preventScroll: true });
+        window.scrollTo(0, listPosition);
+        const box = opener.getBoundingClientRect();
+        if (box.bottom < 70 || box.top > window.innerHeight - 80) opener.scrollIntoView({ block: "center" });
+        return;
+      }
       const selected = document.querySelector(".mem-l a[aria-current=true]");
       const target = selected || document.getElementById("memory-q");
       target?.focus();
@@ -2574,9 +2583,8 @@ function clearDragState() {
   }
 }
 
-function setupSkillSplit(grid) {
+function setupListSplit(grid, key, normal) {
   const grip = grid.querySelector(".split-grip");
-  const key = "looptender-studio-skill-list-percent";
   const resize = (percent, save) => {
     const value = Math.round(Math.max(30, Math.min(65, percent)));
     grid.style.setProperty("--list-size", value + "%");
@@ -2585,7 +2593,7 @@ function setupSkillSplit(grid) {
       try { localStorage.setItem(key, String(value)); } catch {}
     }
   };
-  let initial = 45;
+  let initial = normal;
   try {
     const stored = Number(localStorage.getItem(key));
     if (stored >= 30 && stored <= 65) initial = stored;
@@ -2606,10 +2614,10 @@ function setupSkillSplit(grid) {
   grip.addEventListener("pointerup", (event) => {
     if (grip.hasPointerCapture(event.pointerId)) resize(Number(grip.getAttribute("aria-valuenow")), true);
   });
-  grip.addEventListener("dblclick", () => resize(45, true));
+  grip.addEventListener("dblclick", () => resize(normal, true));
   grip.addEventListener("keydown", (event) => {
     const value = Number(grip.getAttribute("aria-valuenow"));
-    const sizes = { ArrowLeft: value - 3, ArrowRight: value + 3, Home: 30, End: 65, Enter: 45 };
+    const sizes = { ArrowLeft: value - 3, ArrowRight: value + 3, Home: 30, End: 65, Enter: normal };
     if (!Object.hasOwn(sizes, event.key)) return;
     event.preventDefault();
     resize(sizes[event.key], true);
@@ -2623,7 +2631,7 @@ function mountSkills() {
   if (!page) return;
   const grid = page.querySelector(".skills-grid");
   if (grid && grid.querySelector(".split-grip").hidden) {
-    setupSkillSplit(grid);
+    setupListSplit(grid, "looptender-studio-skill-list-percent", 45);
     const back = grid.querySelector("[data-skill-back]");
     back.hidden = false;
     back.onclick = () => (grid.querySelector(".skill:not([hidden]) .selected") || page.querySelector("#skills-q")).focus();
@@ -2827,6 +2835,8 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   setupNavMore();
   setupReadingSpace();
+  const memory = document.querySelector(".mem-grid");
+  if (memory) setupListSplit(memory, "looptender-studio-memory-list-percent", 55);
   setupScrollCues();
   setupSheetModal();
   mountWorkTable();
@@ -3047,7 +3057,7 @@ document.addEventListener("DOMContentLoaded", () => {
       event.button === 0
     ) {
       event.preventDefault();
-      openMemoryRecord(memLink.getAttribute("href"), true);
+      openMemoryRecord(memLink.getAttribute("href"), true, memLink);
       return;
     }
     const link = event.target.closest("a[data-nav]");
