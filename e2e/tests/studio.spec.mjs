@@ -3322,12 +3322,57 @@ for (const [mode, show] of [["all", false], ["all", true], ["remote", false]]) {
       await expect(page.locator("[data-ident-endpoints]")).toHaveCount(0);
       await expect(page.locator("[data-ident-controls]").getByRole("switch", { includeHidden: true })).toHaveCount(0);
     }
+    const diff = page.waitForResponse("**/work/k-api/lanes/docs-page/diff");
     await page.goto(studio + "work?loop=k-api&lane=docs-page");
+    const response = await diff;
+    expect(response.status()).toBe(200);
+    const doc = await response.json();
+    expect(doc.diff).toContain("docs/index.md");
+    expect(doc.header.accountId).toBeTruthy();
+    await expect(page.locator("#wt-tab-transcript")).toHaveAttribute("aria-selected", "true");
     const message = page.locator("[data-work-transcript] .wt-user");
     await expect(message).toBeVisible();
     await expect(message).toContainText("Write the fictional docs page for example-app.");
   });
 }
+
+for (const [session, setup] of [["non-person", "person?value=false"], ["read-only", "changes?value=off"]]) {
+  test(`settings describes the transcript without promising diff access in a ${session} local session`, async ({ page, request }) => {
+    await request.post("/fixture/reset");
+    expect((await request.post("/fixture/" + setup)).ok()).toBe(true);
+    await page.goto(studio + "settings");
+    const summary = page.locator("[data-ident-summary]");
+    await expect(summary).toContainText("recorded transcript");
+    await expect(summary).not.toContainText("code changes");
+    const diff = page.waitForResponse("**/work/k-api/lanes/docs-page/diff");
+    await page.goto(studio + "work?loop=k-api&lane=docs-page");
+    expect((await diff).status()).toBe(403);
+    await expect(page.locator("[data-work-transcript] .wt-user")).toContainText("Write the fictional docs page");
+  });
+}
+
+test("settings keeps literal endpoint paths open when identifiers switch back off", async ({ page, request }, testInfo) => {
+  await request.post("/fixture/reset");
+  const path = "api/v2/work/<key>/lanes/<lane>";
+  await page.route("**/api/v2/settings*", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.identifiers.appliesTo = [path];
+    await route.fulfill({ response, json });
+  });
+  await page.goto(studio + "settings");
+  const controls = page.locator("[data-ident-controls]");
+  const trigger = controls.locator("summary");
+  if (testInfo.project.use.hasTouch) await trigger.tap();
+  else await trigger.click();
+  const toggle = controls.getByRole("switch");
+  for (const state of ["true", "false"]) {
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", state);
+    await expect(controls.locator("li")).toBeVisible();
+    await expect(controls.locator("li")).toHaveText(path);
+  }
+});
 
 for (const scheme of ["light", "dark"]) {
   test(`schedules and settings have zero overflow and zero axe violations in ${scheme}`, async ({ page, request }, testInfo) => {

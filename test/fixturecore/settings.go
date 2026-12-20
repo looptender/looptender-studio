@@ -200,7 +200,10 @@ func (c *Core) Settings(_ context.Context, identifiers bool) (json.RawMessage, e
 			Events:  []string{"await_user", "limit"},
 		},
 	}
-	const disclosure = "Opening a Looptender lane can load its recorded transcript, file paths, code changes, route and account details and quota readings even with identifiers hidden. This happens before you select Diff & PR. BB transcripts stay in BB."
+	disclosure := "Opening a Looptender lane can load its recorded transcript even with identifiers hidden. BB transcripts stay in BB."
+	if remote || (c.person && c.changes != "off") {
+		disclosure += " Studio can also load file paths, code changes, route and account details and quota readings before you select Diff & PR."
+	}
 	ident := studio.IdentifiersSettings{
 		Shown:        identifiers,
 		DefaultShown: false,
