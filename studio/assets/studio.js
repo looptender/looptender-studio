@@ -8127,32 +8127,45 @@ function renderSettings(doc) {
     identSummary.textContent = ident.withheldSummary || "Identifiers are withheld by default.";
   }
   const identControls = root.querySelector("[data-ident-controls]");
-  if (identControls) {
-    const nodes = [];
-    if (Array.isArray(ident.appliesTo) && ident.appliesTo.length > 0) {
-      nodes.push(el("p", "footnote", `Applies to: ${ident.appliesTo.join(", ")}`));
-    }
-    if (ident.canRequest && identifierScope) {
-      const btn = el(
-        "button",
-        "btn small",
-        ident.shown ? "Withhold identifiers in this session" : "Show identifiers in this session",
-      );
-      btn.type = "button";
-      btn.setAttribute("role", "switch");
-      btn.setAttribute("aria-checked", ident.shown ? "true" : "false");
-      btn.dataset.identToggle = "";
-      btn.addEventListener("click", () => {
-        setIdentifiersWanted(!ident.shown);
-        loadSettings();
-      });
-      nodes.push(btn);
-    } else {
-      setIdentifiersWanted(false);
-      nodes.push(el("p", "calm-line", "Identifiers cannot be requested in this session."));
-    }
-    identControls.replaceChildren(...nodes);
+  if (identControls) renderIdentifierControls(identControls, ident);
+}
+
+function renderIdentifierControls(controls, ident) {
+  if (!ident.canRequest || !identifierScope) {
+    setIdentifiersWanted(false);
+    controls.replaceChildren(el("p", "calm-line", "Identifiers cannot be requested in this session."));
+    return;
   }
+  let toggle = controls.querySelector("[data-ident-toggle]");
+  if (!toggle) {
+    toggle = el("button", "switch");
+    toggle.type = "button";
+    toggle.dataset.identToggle = "";
+    toggle.setAttribute("role", "switch");
+    const track = el("span", "switch-track");
+    track.setAttribute("aria-hidden", "true");
+    track.append(el("span", "switch-thumb"));
+    toggle.append(track, "Show identifiers in this tab");
+    controls.replaceChildren(toggle);
+  }
+  toggle.setAttribute("aria-checked", ident.shown ? "true" : "false");
+  toggle.onclick = () => {
+    setIdentifiersWanted(!ident.shown);
+    loadSettings();
+  };
+
+  let endpoints = controls.querySelector("[data-ident-endpoints]");
+  if (!Array.isArray(ident.appliesTo) || !ident.appliesTo.length) {
+    endpoints?.remove();
+    return;
+  }
+  if (!endpoints) {
+    endpoints = el("details");
+    endpoints.dataset.identEndpoints = "";
+    endpoints.append(el("summary", "", "Affected API endpoints"), el("ul"));
+    controls.append(endpoints);
+  }
+  endpoints.querySelector("ul").replaceChildren(...ident.appliesTo.map((path) => el("li", "", path)));
 }
 
 async function loadSettings(revealIdentifiers = false) {

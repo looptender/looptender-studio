@@ -3280,16 +3280,47 @@ for (const [mode, show] of [["all", false], ["all", true], ["remote", false]]) {
     await expect(page.locator("[data-ident-state]")).toHaveText("Withheld");
     await expect(page.locator("[data-ident-toggle]")).toHaveCount(mode === "remote" ? 0 : 1);
     const summary = page.locator("[data-ident-summary]");
+    await expect(summary).toBeVisible();
     await expect(summary).toContainText("recorded transcript");
+    await expect(summary).toContainText("code changes");
+    await expect(summary).toContainText("before you select Diff & PR");
     await expect(summary).not.toContainText("transcripts are never returned");
     if (mode === "all") {
       await expect(summary).toContainText("route and account IDs even with identifiers hidden");
-      const endpoints = page.locator("[data-ident-controls] .footnote");
-      await expect(endpoints).toHaveText("Applies to: api/v2/skills, api/v2/schedules, api/v2/routes, api/v2/routes/preview, api/v2/approvals, api/v2/away");
-    }
-    if (show) {
-      await page.locator("[data-ident-toggle]").click();
-      await expect(page.locator("[data-ident-state]")).toHaveText("Shown");
+      const controls = page.locator("[data-ident-controls]");
+      const toggle = controls.getByRole("switch", { name: "Show identifiers in this tab" });
+      const endpoints = controls.locator("[data-ident-endpoints]");
+      const trigger = endpoints.locator("summary");
+      const items = endpoints.locator("li");
+      await expect(toggle).toBeVisible();
+      await expect(trigger).toHaveText("Affected API endpoints");
+      await expect(items.first()).toBeHidden();
+      await toggle.focus();
+      await page.keyboard.press("Tab");
+      await expect(trigger).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(items).toHaveText([
+        "api/v2/skills",
+        "api/v2/schedules",
+        "api/v2/routes",
+        "api/v2/routes/preview",
+        "api/v2/approvals",
+        "api/v2/away",
+      ]);
+      for (const item of await items.all()) await expect(item).toBeVisible();
+      if (show) {
+        await toggle.press("Space");
+        await expect(page.locator("[data-ident-state]")).toHaveText("Shown");
+        await expect(toggle).toBeFocused();
+        await expect(toggle).toHaveAttribute("aria-checked", "true");
+        await expect(items.first()).toBeVisible();
+      }
+      await trigger.press("Enter");
+      await expect(items.first()).toBeHidden();
+      await expect(summary).toBeVisible();
+    } else {
+      await expect(page.locator("[data-ident-endpoints]")).toHaveCount(0);
+      await expect(page.locator("[data-ident-controls]").getByRole("switch", { includeHidden: true })).toHaveCount(0);
     }
     await page.goto(studio + "work?loop=k-api&lane=docs-page");
     const message = page.locator("[data-work-transcript] .wt-user");

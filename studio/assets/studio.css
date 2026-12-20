@@ -6207,6 +6207,8 @@ table.accounts tbody tr:hover .ghost-refresh,
 
 .settings-copy {
   margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   max-width: 70ch;
   font-size: 14px;
   color: var(--fg);
@@ -6261,7 +6263,36 @@ table.accounts tbody tr:hover .ghost-refresh,
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
+}
+
+.settings-ident-controls .switch {
+  min-height: 44px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.settings-ident-controls details {
+  max-width: 100%;
+}
+
+.settings-ident-controls summary {
+  padding: 12px 0;
+  cursor: pointer;
+  color: var(--accent-ink);
+  font: 500 13px/20px var(--sans);
+}
+
+.settings-ident-controls summary:hover {
+  text-decoration: underline;
+}
+
+.settings-ident-controls ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font: 12px/1.75 var(--mono);
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 760px) {
