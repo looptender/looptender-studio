@@ -3,7 +3,7 @@
 <div class="wrap wide skills-page">
 <header class="page-head">
 <div><h1>Skills</h1><p class="page-sub">{{if $s.Available}}{{$s.Summary}}{{else}}skill inventory{{end}}</p></div>
-<div class="head-tools"><span class="chip" data-skill-locked>{{template "icon" "lock"}}read-only</span>{{if $s.Documents}}<button type="button" class="btn primary" data-skill-new hidden>New skill…</button>{{end}}{{template "ask-button"}}</div>
+<div class="head-tools"><span class="chip" data-skill-locked>{{template "icon" "lock"}}read-only</span>{{if $s.Available}}<button type="button" class="btn primary" data-skill-new hidden>New skill…</button>{{end}}{{template "ask-button"}}</div>
 </header>
 {{if $s.Error}}<p class="calm-line">{{$s.Error}}</p>{{else}}
 {{if $s.Incomplete}}
@@ -83,7 +83,7 @@
 <li class="skill-copy-item">
 <div class="skill-copy-top">
 <span class="skill-copy-folder mono">{{.Folder}}</span>
-{{if and $s.Documents .Readable .Digest .Personal}}<button type="button" class="btn quiet small" data-skill-open data-digest="{{.Digest}}" data-location="{{.Folder}}" aria-label="Read instructions in {{.Folder}}" hidden>Read instructions</button>{{end}}
+{{if and .Readable .Digest .Personal}}<button type="button" class="btn quiet small" data-skill-open data-digest="{{.Digest}}" data-location="{{.Folder}}" aria-label="Read instructions in {{.Folder}}" hidden>Read instructions</button>{{end}}
 {{if .Newest}}<span class="chip good">Newest</span>{{end}}
 {{if not .Readable}}<span class="skill-copy-state {{.State.Class}}">{{.State.Value}}</span>{{end}}
 </div>

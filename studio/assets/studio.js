@@ -1611,11 +1611,14 @@ async function detectMode() {
       delete document.body.dataset.person;
     }
     canMove = info.person === true && info.changes === "all";
-    if (view() === "skills" && canMove && info.form) {
-      skillDocuments = true;
-      mountSkills();
-    }
     mountMovePicks();
+    if (view() === "skills" && canMove && info.form) {
+      const inventory = await fetch(new URL("skills", api), { credentials: "same-origin" });
+      if (inventory.ok && (await inventory.json()).documents === true) {
+        skillDocuments = true;
+        mountSkills();
+      }
+    }
   } catch {}
 }
 
@@ -2586,7 +2589,7 @@ function mountSkills() {
         if (!info.person || info.changes !== "all" || !info.form) throw new Error();
         const doc = await post("skills/read", source, info.form);
         if (!reader.isConnected || current !== attempt) return;
-        if (typeof doc.content !== "string") {
+        if (doc.schemaVersion !== 1 || typeof doc.content !== "string" || !/^sha256:[0-9a-f]{64}$/.test(doc.revision)) {
           status.textContent = doc.result?.text || "This copy could not be read. Refresh the list and try again.";
           return;
         }
@@ -2616,6 +2619,10 @@ function editSkill(source = null, original = "") {
   const text = form.querySelector("#skill-text");
   const create = !source;
   form.reset();
+  for (const field of [text, name, description]) {
+    field.setCustomValidity("");
+    field.oninput = () => field.setCustomValidity("");
+  }
   dialog.querySelector("h2").textContent = create ? "New skill" : "Edit " + source.name;
   form.querySelector(".skill-create").hidden = !create;
   name.disabled = description.disabled = folder.disabled = !create;
@@ -2647,10 +2654,21 @@ function editSkill(source = null, original = "") {
   };
   form.onsubmit = (event) => {
     event.preventDefault();
+    text.setCustomValidity(text.value.trim() ? "" : "Enter instructions.");
+    if (create) {
+      name.setCustomValidity(["managed", "synced"].includes(name.value) ? "This folder name is reserved." : "");
+      description.setCustomValidity(description.value.trim() ? "" : "Enter a description.");
+    }
+    if (!form.reportValidity()) return;
     const body = create ? {
       action: "create", name: name.value, folder: folder.value,
       content: "---\nname: " + name.value + "\ndescription: " + JSON.stringify(description.value.trim()) + "\n---\n\n" + text.value + "\n",
     } : { action: "edit", ...source, content: original.includes("\r\n") ? text.value.replaceAll("\n", "\r\n") : text.value };
+    if (new TextEncoder().encode(body.content).length > 65536) {
+      text.setCustomValidity("Keep the full file under 64 KiB, including its name and description.");
+      text.reportValidity();
+      return;
+    }
     openStudioActionReview({
       action: body.action, title: "Review skill changes", focusCancel: true,
       preparePath: "skills/prepare", confirmPath: "skills/confirm",
@@ -2658,6 +2676,8 @@ function editSkill(source = null, original = "") {
       onConfirmed: (_, { active }) => {
         if (!active || !dialog.open) return;
         dialog.close();
+        const search = document.getElementById("skills-q");
+        if (search) search.value = "";
         navigate("skills?skill=" + encodeURIComponent(body.name), true);
       },
     });

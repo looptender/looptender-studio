@@ -108,3 +108,34 @@ test("remote and read-only sessions do not expose skill actions", async ({ page,
     await expect(page.locator("[data-skill-open]").first()).toBeHidden();
   }
 });
+
+test("an older core keeps the inventory readable without document actions", async ({ page }) => {
+  await page.route("**/api/v2/skills", (route) => route.fulfill({ json: { schemaVersion: 2 } }));
+  await page.goto(url);
+  await expect(page.locator("[data-skill-locked]")).toBeVisible();
+  await expect(page.locator("[data-skill-new]")).toBeHidden();
+  await expect(page.locator("#skill-detail-title")).toHaveText("deploy");
+});
+
+test("a late read cannot replace the chosen copy or reopen closed text", async ({ page }) => {
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  await page.route("**/skills/read", async (route) => {
+    const reply = await route.fetch();
+    if (route.request().postDataJSON().location.includes("claude")) await hold;
+    await route.fulfill({ response: reply });
+  });
+  await page.goto(url);
+  const buttons = page.locator("[data-skill-open]");
+  const first = page.waitForRequest("**/skills/read");
+  await buttons.first().click();
+  await first;
+  await buttons.last().click();
+  await expect(page.locator(".skill-source")).toContainText("Agents");
+  const released = page.waitForResponse("**/skills/read");
+  release();
+  await released;
+  await expect(page.locator(".skill-source")).toContainText("Agents");
+  await page.locator("[data-skill-close]").click();
+  await expect(page.locator(".skill-source")).toBeEmpty();
+});

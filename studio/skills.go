@@ -118,7 +118,6 @@ func cleanSkillsSearch(s string) string {
 }
 
 type SkillsView struct {
-	Documents  bool
 	Available  bool
 	Error      string
 	Summary    string
@@ -246,7 +245,6 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 		return v
 	}
 	v.Available = true
-	v.Documents = s.Documents
 	v.Incomplete = s.Coverage != "complete_selected_scope"
 	for _, r := range s.Roots {
 		if r.State != "observed" && r.State != "missing" {

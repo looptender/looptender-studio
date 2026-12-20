@@ -18,6 +18,14 @@ func (c *Core) Skills(_ context.Context, identifiers bool) (json.RawMessage, err
 	return json.Marshal(c.skillInventory(identifiers))
 }
 
+func (c *Core) sessionSkills(identifiers bool) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	inventory := c.skillInventory(identifiers)
+	inventory.Documents = c.person && c.changes == "all"
+	return json.Marshal(inventory)
+}
+
 func (c *Core) skillInventory(identifiers bool) studio.Skills {
 	now := c.now().UTC()
 	path := func(p string) string {
@@ -48,7 +56,7 @@ func (c *Core) skillInventory(identifiers bool) studio.Skills {
 	deploy := "Ship the example app to its staging host and check the health page."
 	review := "Review a pull request in two passes: correctness, then wording."
 	s := studio.Skills{
-		Documents: true, SchemaVersion: studio.SchemaVersion, ReadAt: now, Coverage: "complete_selected_scope", Discovery: "not_verified",
+		SchemaVersion: studio.SchemaVersion, ReadAt: now, Coverage: "complete_selected_scope", Discovery: "not_verified",
 		Ownership: "unknown", Comparison: "skill_md_bytes_only", Identifiers: identifiers,
 		Roots: []studio.SkillRoot{
 			{Harness: "Claude Code", Scope: "user", Folder: "~/.claude/skills", Path: path("~/.claude/skills"), State: "observed", Skills: 3, Skipped: []string{".trash"}},
@@ -165,7 +173,7 @@ func (c *Core) skillChange(path, form string, body []byte) (json.RawMessage, err
 				continue
 			}
 			editable := loc == in.Folder
-			rev := "fixture-" + in.Digest
+			rev := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(key+in.Digest)))
 			if path == "skills/read" {
 				text := c.skillFiles[key].Content
 				if text == "" {

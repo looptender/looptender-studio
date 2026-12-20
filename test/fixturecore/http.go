@@ -53,7 +53,7 @@ func (c *Core) API() http.Handler {
 		case "memory/imports":
 			respond(w)(c.MemoryImports(r.Context(), r.URL.Query().Get("project")))
 		case "skills":
-			respond(w)(c.Skills(r.Context(), r.URL.Query().Get("identifiers") == "1"))
+			respond(w)(c.sessionSkills(r.URL.Query().Get("identifiers") == "1"))
 		case "schedules":
 			respond(w)(c.Schedules(r.Context(), r.URL.Query().Get("identifiers") == "1"))
 		case "settings":
