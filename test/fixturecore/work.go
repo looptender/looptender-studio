@@ -54,6 +54,13 @@ func withSession(l studio.WorkLane, id, home, command, note string) studio.WorkL
 	return l
 }
 
+var fixtureOrganizeKeys = map[string]string{
+	"changelog draft":     "bb-3686e82781a945feb02695b2",
+	"release notes check": "bb-4d45c7a32751447b82b7d540",
+	"review":              "bb-ce216ad504294afca4daa028",
+	"nightly report":      "bb-743bd036182b42dc8831bcb1",
+}
+
 var fixtureActivity = map[string]time.Duration{
 	"k-api":    2 * time.Minute,
 	"k-docs":   20 * time.Minute,
@@ -122,7 +129,7 @@ func (c *Core) workLocked() *studio.WorkPart {
 				name = "Lane " + strconv.Itoa(bb.Number)
 			}
 			lane := studio.WorkLane{ID: "bb-" + strconv.Itoa(bb.Number), Kind: "bb", Name: name, Harness: "bb", State: bb.State, Phrase: bb.Phrase,
-				Stale: l.Lanes.Availability == "stale", Reason: bb.Reason}
+				Stale: l.Lanes.Availability == "stale", Reason: bb.Reason, OrganizeKey: fixtureOrganizeKeys[bb.Title]}
 			if d, ok := fixtureListed[l.Key]; ok {
 				lane.LastAt, lane.LastBasis = at(now.Add(-d)), "listed"
 				lane.Quiet = quiet(lane.LastAt) && (lane.Stale || !fixtureLaneNeedsPerson[lane.State])

@@ -17,6 +17,17 @@
 {{end}}
 {{with .Unlisted}}<p class="ld-review" data-unlisted><a class="needs-link" href="./#h-review">To review <b>{{.}}</b><span aria-hidden="true"> →</span></a></p>{{end}}
 {{if .Groups}}
+{{if .All}}
+<div class="work-tools" data-work-tools hidden>
+<button type="button" class="btn quiet" id="work-hide-failed" title="Hide failed and error lanes from All. Needs you still lists them." hidden>Hide failed</button>
+<button type="button" class="btn quiet" id="work-hide-settled" title="Hide settled lanes from All. Waiting reports stay visible." hidden>Hide settled</button>
+<button type="button" class="btn quiet" id="work-show-hidden" aria-expanded="false" hidden></button>
+<button type="button" class="btn quiet ghost" id="work-restore" hidden>Restore all</button>
+<button type="button" class="btn quiet ghost" id="work-reset" hidden>Reset order</button>
+<span class="muted small" id="work-local">Only in this browser</span>
+<span class="visually-hidden" role="status" id="work-update"></span>
+</div>
+{{end}}
 <div class="scroll" tabindex="0" role="region" aria-label="Coordinators and lanes">
 <table class="grid loops work-table">
 <thead><tr><th scope="col">Coordinator / lane{{template "col-note" (dict "ID" "note-col-lane" "S" "coordinators and lanes" "Text" "Open a native lane for its transcript and approvals.")}}</th><th scope="col">State</th><th scope="col" class="wide">Route</th><th scope="col" class="wide">PR</th><th scope="col" class="wide">Report</th><th scope="col" class="wide">Usage{{template "col-note" (dict "ID" "note-col-usage" "S" "usage" "Text" "A dash means no reading.")}}</th><th scope="col">Last{{template "col-note" (dict "ID" "note-col-last" "S" "last" "Text" (printf "Latest send, handoff or progress; for a BB lane, when its list was recorded.%s" (quietNote .QuietAfter)))}}</th></tr></thead>
@@ -25,7 +36,7 @@
 {{if .Label}}<tr class="group-head"><th scope="colgroup" colspan="7">{{.Label}} <b>{{.Count}}</b></th></tr>{{end}}
 {{range .Rows}}
 <tr class="loop coord{{if .Selected}} selected{{end}}{{if .Quiet}} quiet{{end}}" data-key="{{.Key}}"{{if .Needs}} data-needs{{end}}>
-<th scope="row" class="name"><a class="loop-link" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}{{with .Tip}} title="{{.}}"{{end}}>{{template "name-parts" (dotparts .Name)}}</a>{{if .Sub}}<span class="sub coord-sub">{{template "parts" (dotparts .Sub)}}</span>{{end}}</th>
+<th scope="row" class="name"><a class="loop-link" href="{{.Href}}" data-nav data-work-order="{{.OrderKey}}"{{if .Selected}} aria-current="true"{{end}}{{with .Tip}} title="{{.}}"{{end}}>{{template "name-parts" (dotparts .Name)}}</a>{{if .Sub}}<span class="sub coord-sub">{{template "parts" (dotparts .Sub)}}</span>{{end}}</th>
 <td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span>{{with .HoldNote}}<span class="row-note{{if .Withheld}} withheld{{end}}" data-row-note{{if not .Withheld}} dir="auto"{{end}}>{{if .Withheld}}Note withheld{{else}}{{.Text}}{{end}}</span>{{end}}{{with .Approvals}}<span class="row-note" data-row-approval>{{if eq . 1}}Approval waiting{{else}}{{.}} approvals waiting{{end}}</span>{{end}}</td>
 <td class="route wide" data-label="Route">{{template "stacked-parts" .Route}}</td>
 <td class="wide"></td>
@@ -35,7 +46,7 @@
 </tr>
 {{range .Lanes}}
 <tr class="lane{{if .Selected}} selected{{end}}{{if .Quiet}} quiet{{end}}" data-lane="{{.ID}}">
-<th scope="row" class="name"><span class="branch" aria-hidden="true"></span><a class="loop-link" href="{{.Href}}" data-nav{{if .Selected}} aria-current="true"{{end}}>{{.Name}}</a>{{with .Sub}}<span class="sub coord-sub" data-lane-sub>{{.}}</span>{{end}}</th>
+<th scope="row" class="name"><span class="branch" aria-hidden="true"></span><a class="loop-link" href="{{.Href}}" data-nav data-work-order="{{.OrderKey}}"{{if .Cleanup}} data-cleanup="{{.Cleanup}}" data-work-state="{{.HideKey}}"{{end}}{{if .Selected}} aria-current="true"{{end}}>{{.Name}}</a>{{with .Sub}}<span class="sub coord-sub" data-lane-sub>{{.}}</span>{{end}}</th>
 <td class="state {{.State.Class}}" data-label="State"{{if .Detail}} title="{{.Detail}}"{{end}}><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span>{{if .Detail}}<span class="visually-hidden"> {{.Detail}}</span>{{end}}</td>
 <td class="route wide muted" data-label="Route">—</td>
 <td class="wide muted" data-label="PR">—</td>

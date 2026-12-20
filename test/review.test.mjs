@@ -1291,3 +1291,177 @@ for (const [label, bodyDataset, sessionInfo] of [
     }
   });
 }
+
+const workKey = (n) => n.toString(16).padStart(32, "0");
+
+function workTableFixture(storage = new Map()) {
+  const controls = {};
+  let table, focus, filtered;
+  function node() {
+    const classes = new Set();
+    return {
+      dataset: {}, classList: {
+        contains: (name) => classes.has(name),
+        add: (name) => classes.add(name),
+        remove: (...names) => names.forEach((name) => classes.delete(name)),
+        toggle: (name, value) => value ? classes.add(name) : classes.delete(name),
+      },
+      setAttribute(name, value) { this[name] = value; },
+      focus() { focus = this; },
+    };
+  }
+  const count = node();
+  const tools = { querySelector: () => true };
+  const ui = {
+    URL, TextEncoder, setInterval() {}, window: { addEventListener() {} },
+    localStorage: {
+      getItem: (k) => storage.get(k),
+      setItem: (k, v) => storage.set(k, v),
+    },
+    document: {
+      baseURI: "https://example.com/", addEventListener() {}, createElement: node,
+      getElementById: (id) => controls[id.slice(5)] ??= node(),
+      querySelector: (s) => s === "#board .work-table" ? table : s === "[data-work-tools]" ? filtered ? null : tools : count,
+    },
+  };
+  const api = runInNewContext(source + "\n({ mountWorkTable, readWorkPreferences, saveWorkPreferences })", ui);
+  function mount({ state = workKey(91), filter = false, selected = false } = {}) {
+    filtered = filter;
+    const events = {};
+    const rows = {};
+    const group = (...ids) => {
+      const body = {
+        rows: [],
+        append(...items) { this.rows = this.rows.filter((r) => !items.includes(r)).concat(items); },
+      };
+      for (const id of ids) {
+        const row = rows[id] = node();
+        row.id = id;
+        row.parentElement = body;
+        row.rowIndex = Object.keys(rows).length;
+        body.rows.push(row);
+        if (id === 9) {
+          row.querySelector = () => null;
+          continue;
+        }
+        if ([1, 4, 7].includes(id)) row.classList.add("coord");
+        if (selected && id === 2) row.classList.add("selected");
+        const link = row.link = node();
+        link.dataset.workOrder = id === 6 ? "" : workKey(id);
+        if ([2, 5, 6].includes(id)) {
+          link.dataset.cleanup = id === 5 ? "settled" : "failed";
+          link.dataset.workState = id === 2 ? state : workKey(92);
+        }
+        link.textContent = "Example lane " + id;
+        link.before = (...buttons) => {
+          for (const button of buttons) {
+            row[button.dataset.workAction] = button;
+            button.closest = () => row;
+          }
+        };
+        row.closest = () => row;
+        row.querySelector = (s) => s === ".state" ? { append(button) { row.hide = button; } } : s === ".coord-sub" ? null : link;
+      }
+      return body;
+    };
+    table = {
+      tBodies: [group(1, 2, 3, 9, 4, 5, 6), group(7, 8)],
+      addEventListener(type, fn) { events[type] = fn; },
+      querySelector: () => rows[1].link,
+    };
+    api.mountWorkTable();
+    const fire = (type, target, key) => events[type]({
+      target, key, preventDefault() {}, stopPropagation() {}, dataTransfer: { setData() {} },
+    });
+    const order = () => table.tBodies[0].rows.map((r) => r.id);
+    return { rows, fire, order };
+  }
+  return { ...api, mount, controls, count, focus: () => focus, storage };
+}
+
+test("cleanup is reversible, protects details and filters, and expires on state changes", () => {
+  const f = workTableFixture();
+  const { controls, count } = f;
+  const { rows } = f.mount();
+  controls["hide-failed"].onclick();
+  assert.equal(rows[2].hidden, true);
+  assert.equal(rows[6].hidden, true);
+  assert.equal(count.textContent, "6");
+  assert.equal(f.focus(), controls["show-hidden"]);
+  assert.deepEqual(JSON.parse([...f.storage.values()][0]).hidden, [[workKey(2), workKey(91)]]);
+  assert.equal(f.mount().rows[6].hidden, false);
+  assert.equal(f.mount({ selected: true }).rows[2].hidden, false);
+  assert.ok(!f.mount({ filter: true }).rows[2].hidden);
+  const again = f.mount().rows;
+  assert.equal(again[2].hidden, true);
+  controls["show-hidden"].onclick();
+  assert.equal(again[2].hidden, false);
+  again[2].hide.onclick();
+  assert.equal(f.focus(), again[2].link);
+  assert.equal(controls["show-hidden"].hidden, true);
+  again[2].hide.onclick();
+  controls["hide-settled"].onclick();
+  const changed = f.mount({ state: workKey(93) }).rows;
+  assert.equal(changed[2].hidden, false);
+  assert.equal(changed[5].hidden, true);
+  controls.restore.onclick();
+  assert.equal(changed[5].hidden, false);
+  assert.equal(f.mount().rows[2].hidden, false);
+});
+
+test("grips keep coordinator blocks together, limit drops, and reset to snapshot order", () => {
+  const f = workTableFixture();
+  const { rows, order, fire } = f.mount();
+  const original = order();
+  fire("dragstart", rows[1].grip);
+  fire("drop", rows[7]);
+  fire("dragstart", rows[2].grip);
+  fire("drop", rows[5]);
+  assert.deepEqual(order(), original);
+  fire("dragstart", rows[1].grip);
+  fire("dragover", rows[4]);
+  fire("drop", rows[4]);
+  assert.deepEqual(order(), [4, 5, 6, 1, 2, 3, 9]);
+  assert.ok(!rows[6].classList.contains("work-after"));
+  fire("keydown", rows[2].grip, "ArrowDown");
+  assert.deepEqual(order(), [4, 5, 6, 1, 3, 2, 9]);
+  assert.equal(f.focus(), rows[2].grip);
+  const refreshed = workTableFixture(f.storage);
+  const next = refreshed.mount();
+  assert.deepEqual(next.order(), order());
+  next.rows[2].grip.onclick();
+  assert.equal(next.rows[2].up.hidden, false);
+  next.rows[2].up.onclick();
+  assert.deepEqual(next.order(), [4, 5, 6, 1, 2, 3, 9]);
+  next.fire("dragstart", next.rows[1].grip);
+  next.fire("keydown", next.rows[1].grip, "Escape");
+  next.fire("drop", next.rows[4]);
+  assert.deepEqual(next.order(), [4, 5, 6, 1, 2, 3, 9]);
+  refreshed.controls.reset.onclick();
+  assert.deepEqual(next.order(), original);
+});
+
+test("preferences reject malformed data, stay bounded and survive unavailable storage in memory", () => {
+  for (const value of ["{", "null", '{"order":["bb-1"],"hidden":[["title","state"]]}']) {
+    const f = workTableFixture({ get: () => value });
+    const prefs = f.readWorkPreferences();
+    assert.equal(prefs.hidden.size + prefs.order.length, 0);
+  }
+  const f = workTableFixture();
+  const prefs = f.readWorkPreferences();
+  for (let i = 0; i < 700; i++) {
+    prefs.hidden.set(workKey(i), workKey(999));
+    prefs.order.push(workKey(i));
+  }
+  f.saveWorkPreferences(prefs);
+  const read = f.readWorkPreferences();
+  assert.equal(read.order.length, 512);
+  assert.equal(read.hidden.size, 512);
+  assert.equal(read.hidden.get(workKey(699)), workKey(999));
+  for (const storage of [{ get() { throw Error(); } }, { get() {}, set() { throw Error(); } }]) {
+    const tab = workTableFixture(storage);
+    tab.mount().rows[2].hide.onclick();
+    assert.equal(tab.mount().rows[2].hidden, true);
+    assert.equal(tab.controls.local.textContent, "Only in this tab");
+  }
+});

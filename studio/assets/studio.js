@@ -131,6 +131,7 @@ function swapBoard(html, force = false) {
   }
   clearDragState();
   board.innerHTML = html;
+  mountWorkTable();
   mountMovePicks();
   for (const id of open) {
     const details = document.getElementById(id);
@@ -145,7 +146,10 @@ function swapBoard(html, force = false) {
   autosaveSync();
   if (focusKey) {
     const again = board.querySelector(focusKey);
-    if (again) again.focus();
+    if (view() === "work" && (!again || again.disabled || again.closest("[hidden]"))) {
+      const fallback = again?.closest("tr:not([hidden])")?.querySelector(".loop-link");
+      (fallback || board.querySelector(".filters [aria-current]") || board).focus();
+    } else if (again) again.focus();
   }
   askDecorateAccounts();
   syncSheetModal();
@@ -422,6 +426,7 @@ function setupSheetModal() {
 async function navigate(href, push) {
   const target = new URL(href, location.href);
   const closing = document.querySelector(".loop-detail")?.dataset.key;
+  const workOpener = document.querySelector(".work-table tr.selected .loop-link")?.getAttribute("href");
   const response = await fetch(`board?${liveQuery(target)}`, {
     credentials: "same-origin",
   });
@@ -443,7 +448,9 @@ async function navigate(href, push) {
     const opener = key && sheetState.opener
       ? document.querySelector(`#board a[data-nav][href="${CSS.escape(sheetState.opener)}"]`)
       : null;
-    const link = opener || (key
+    const workLink = workOpener && document.querySelector(`.work-table .loop-link[href="${CSS.escape(workOpener)}"]`);
+    const workFocus = workLink?.closest("[hidden]") ? document.getElementById("work-show-hidden") : workLink;
+    const link = workFocus || opener || (key
       ? document.querySelector(`a.loop-link[href="?loop=${CSS.escape(key)}"]`)
       : null);
     (link || document.getElementById("board")).focus();
@@ -2135,6 +2142,315 @@ function autosaveSync() {
   }
 }
 
+const workStorage = "studio.work.v1";
+const workLimit = 512;
+const workOpaque = (key) => typeof key === "string" && /^[a-f0-9]{32}$/.test(key);
+
+function readWorkPreferences() {
+  const prefs = { hidden: new Map(), order: [], temporary: false };
+  let raw;
+  try {
+    raw = localStorage.getItem(workStorage);
+  } catch {
+    prefs.temporary = true;
+  }
+  if (!raw || raw.length > 65536) return prefs;
+  try {
+    const { hidden, order } = JSON.parse(raw);
+    if (Array.isArray(hidden) && hidden.length <= workLimit && hidden.every((pair) =>
+      Array.isArray(pair) && pair.length === 2 && pair.every(workOpaque))) {
+      prefs.hidden = new Map(hidden);
+    }
+    if (Array.isArray(order) && order.length <= workLimit && order.every(workOpaque)) {
+      prefs.order = [...new Set(order)];
+    }
+  } catch {}
+  return prefs;
+}
+
+function saveWorkPreferences(prefs) {
+  while (prefs.hidden.size > workLimit) prefs.hidden.delete(prefs.hidden.keys().next().value);
+  prefs.order = prefs.order.slice(-workLimit);
+  if (prefs.temporary) return;
+  try {
+    localStorage.setItem(workStorage, JSON.stringify({ hidden: [...prefs.hidden], order: prefs.order }));
+  } catch {
+    prefs.temporary = true;
+  }
+}
+
+function workRows(table, prefs) {
+  const groups = [];
+  const items = new Map();
+  let changed = false;
+  for (const body of table.tBodies) {
+    const blocks = [];
+    groups.push(blocks);
+    let block;
+    for (const row of body.rows) {
+      const link = row.querySelector("[data-work-order]");
+      if (!link) {
+        if (block) block.tail.push(row);
+        continue;
+      }
+      const { workOrder: key, workState: state, cleanup } = link.dataset;
+      const coord = row.classList.contains("coord");
+      const peers = coord ? blocks : block.lanes;
+      const item = { row, link, key, state, cleanup, peers, auto: peers.length, lanes: [], tail: [] };
+      if (coord) block = item;
+      peers.push(item);
+      items.set(row, item);
+      if (prefs.hidden.has(key) && prefs.hidden.get(key) !== state) {
+        prefs.hidden.delete(key);
+        changed = true;
+      }
+      item.hidden = prefs.hidden.has(key);
+    }
+  }
+  if (changed) saveWorkPreferences(prefs);
+  return { groups, items };
+}
+
+function workSort(peers, ranks) {
+  const ranked = peers.filter((item) => ranks.has(item.key));
+  ranked.sort((a, b) => ranks.get(a.key) - ranks.get(b.key));
+  let next = 0;
+  for (const [i, item] of peers.entries()) {
+    if (ranks.has(item.key)) peers[i] = ranked[next++];
+  }
+}
+
+function moveWorkItem(from, to, prefs) {
+  if (!from || !to || from === to || from.peers !== to.peers || to.row.hidden || from.row.hidden) return false;
+  const peers = from.peers;
+  const index = peers.indexOf(to);
+  peers.splice(peers.indexOf(from), 1);
+  peers.splice(index, 0, from);
+  const keys = new Set(peers.map((item) => item.key).filter(workOpaque));
+  prefs.order = prefs.order.filter((key) => !keys.has(key));
+  if (peers.some((item, i) => item.auto !== i)) prefs.order.push(...keys);
+  return true;
+}
+
+let workPrefs;
+let workReveal = false;
+let workExpanded = "";
+let clearWorkDrag = () => {};
+
+function mountWorkTable() {
+  clearWorkDrag();
+  clearWorkDrag = () => {};
+  const table = document.querySelector("#board .work-table");
+  if (!table) return;
+  const prefs = workPrefs ??= readWorkPreferences();
+  const { groups, items } = workRows(table, prefs);
+  const tools = document.querySelector("[data-work-tools]");
+  const control = (name) => document.getElementById("work-" + name);
+  const show = control("show-hidden");
+  const restore = control("restore");
+  const reset = control("reset");
+  const count = document.querySelector(".filters [aria-current] b");
+  const all = [...items.values()];
+  const sets = [...groups, ...groups.flat().map((block) => block.lanes)];
+  const ranks = new Map(prefs.order.map((key, i) => [key, i]));
+  for (const peers of sets) workSort(peers, ranks);
+
+  function arrange() {
+    for (const blocks of groups) {
+      for (const block of blocks) {
+        const body = block.row.parentElement;
+        body.append(block.row, ...block.lanes.map((lane) => lane.row), ...block.tail);
+      }
+    }
+  }
+
+  if (!tools) {
+    workReveal = false;
+    workExpanded = "";
+    if (ranks.size) arrange();
+    return;
+  }
+
+  function update(message) {
+    const hidden = all.filter((item) => item.hidden);
+    if (!hidden.length) workReveal = false;
+    show.hidden = restore.hidden = !hidden.length;
+    show.textContent = workReveal ? "Collapse hidden" : "Show hidden (" + hidden.length + ")";
+    show.setAttribute("aria-expanded", String(workReveal));
+    reset.hidden = !prefs.order.length && !sets.some((peers) => peers.some((item, i) => item.auto !== i));
+    for (const kind of ["failed", "settled"]) {
+      const button = control("hide-" + kind);
+      const candidates = all.filter((item) => item.cleanup === kind && !item.hidden && !item.selected);
+      button.hidden = !candidates.length;
+      button.textContent = "Hide " + kind + " (" + candidates.length + ")";
+      button.onclick = () => hide(candidates, true);
+    }
+    for (const item of all) {
+      item.row.hidden = item.hidden && !workReveal && !item.selected;
+      if (item.hide) {
+        item.hide.hidden = item.selected && !item.hidden;
+        item.hide.textContent = item.hidden ? "Restore" : "Hide";
+        item.hide.setAttribute("aria-label", item.hide.textContent + " " + item.name);
+        item.row.classList.toggle("work-restorable", item.hidden);
+      }
+    }
+    for (const peers of sets) {
+      const visible = peers.filter((item) => !item.row.hidden);
+      for (const [i, item] of visible.entries()) {
+        if (!item.grip) continue;
+        item.grip.hidden = visible.length < 2;
+        const expanded = !item.grip.hidden && item.grip.id === workExpanded;
+        item.grip.setAttribute("aria-expanded", String(expanded));
+        item.up.hidden = item.down.hidden = !expanded;
+        item.up.disabled = i === 0;
+        item.down.disabled = i === visible.length - 1;
+      }
+    }
+    count.textContent = String(all.filter((item) => !item.row.hidden).length);
+    tools.hidden = !tools.querySelector("button:not([hidden])");
+    const local = prefs.temporary ? "Only in this tab" : "Only in this browser";
+    control("local").textContent = all.some((item) => !item.key && (item.hidden || item.peers.indexOf(item) !== item.auto))
+      ? local + " · Lanes without stable IDs reset on refresh" : local;
+    if (message) control("update").textContent = message;
+  }
+
+  function hide(rows, value, focus) {
+    for (const item of rows) {
+      item.hidden = value;
+      if (!workOpaque(item.key) || !workOpaque(item.state)) continue;
+      if (value) prefs.hidden.set(item.key, item.state);
+      else prefs.hidden.delete(item.key);
+    }
+    if (value) workReveal = false;
+    saveWorkPreferences(prefs);
+    update(rows.length + (value ? " hidden from All" : " restored"));
+    if (value) (focus || show).focus();
+    else rows[0].link.focus();
+  }
+
+  function move(item, target) {
+    if (!moveWorkItem(item, target, prefs)) return;
+    saveWorkPreferences(prefs);
+    arrange();
+    const position = item.peers.filter((peer) => !peer.row.hidden).indexOf(item) + 1;
+    update(item.name + " moved to position " + position);
+    item.grip.focus();
+  }
+
+  function step(item, delta) {
+    const visible = item.peers.filter((peer) => !peer.row.hidden);
+    move(item, visible[visible.indexOf(item) + delta]);
+  }
+
+  function button(item, action, label) {
+    const node = el("button", "btn quiet ghost", label);
+    node.type = "button";
+    node.id = "work-" + action + "-" + (item.key || "current-" + item.auto + "-" + item.row.rowIndex);
+    node.dataset.workAction = action;
+    node.setAttribute("aria-label", label + " " + item.name);
+    return node;
+  }
+
+  for (const item of all) {
+    item.name = [item.link.textContent, item.row.querySelector(".coord-sub")?.textContent].filter(Boolean).join(", ").trim();
+    item.selected = item.row.classList.contains("selected");
+    if (item.cleanup) {
+      item.hide = button(item, "hide", "Hide");
+      item.hide.onclick = () => {
+        const next = item.peers.find((peer) => peer !== item && !peer.hidden && peer.row.rowIndex > item.row.rowIndex);
+        hide([item], !item.hidden, next?.link);
+      };
+      item.row.querySelector(".state").append(item.hide);
+    }
+    if (item.peers.length < 2) continue;
+    item.grip = button(item, "grip", "Move");
+    item.grip.className = "work-grip";
+    item.grip.textContent = "⋮⋮";
+    item.grip.draggable = true;
+    item.grip.title = "Drag to reorder, tap for controls or use the arrow keys";
+    item.grip.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown");
+    item.grip.setAttribute("aria-description", item.grip.title);
+    item.grip.onclick = () => {
+      workExpanded = workExpanded === item.grip.id ? "" : item.grip.id;
+      update();
+    };
+    item.up = button(item, "up", "Move up");
+    item.down = button(item, "down", "Move down");
+    item.up.onclick = () => step(item, -1);
+    item.down.onclick = () => step(item, 1);
+    item.link.before(item.grip, item.up, item.down);
+  }
+  show.onclick = () => {
+    workReveal = !workReveal;
+    update();
+  };
+  restore.onclick = () => hide(all.filter((item) => item.hidden), false);
+  reset.onclick = () => {
+    prefs.order = [];
+    for (const peers of sets) peers.sort((a, b) => a.auto - b.auto);
+    saveWorkPreferences(prefs);
+    arrange();
+    update("Automatic order restored");
+    table.querySelector(".loop-link").focus();
+  };
+  if (ranks.size) arrange();
+  update();
+
+  const at = (event) => items.get(event.target.closest("tr"));
+  let source, marker;
+  clearWorkDrag = () => {
+    source?.row.classList.remove("work-dragging");
+    marker?.classList.remove("work-before", "work-after");
+    source = marker = null;
+  };
+  table.addEventListener("keydown", (event) => {
+    const item = at(event);
+    if (!item?.grip) return;
+    if (event.key === "Escape" && (source || workExpanded)) {
+      clearWorkDrag();
+      workExpanded = "";
+      update();
+      item.grip.focus();
+    } else if (event.target === item.grip && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+      step(item, event.key === "ArrowUp" ? -1 : 1);
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  table.addEventListener("dragstart", (event) => {
+    const item = at(event);
+    if (!item || event.target !== item.grip) return;
+    event.stopPropagation();
+    clearWorkDrag();
+    source = item;
+    source.row.classList.add("work-dragging");
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", "");
+  });
+  table.addEventListener("dragover", (event) => {
+    if (!source) return;
+    marker?.classList.remove("work-before", "work-after");
+    const target = at(event);
+    if (target?.peers !== source.peers || target === source) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const after = source.row.rowIndex < target.row.rowIndex;
+    const end = target.tail.at(-1) || target.lanes.findLast((lane) => !lane.row.hidden)?.row || target.row;
+    marker = after ? end : target.row;
+    marker.classList.add(after ? "work-after" : "work-before");
+  });
+  table.addEventListener("dragleave", (event) => {
+    if (!table.contains(event.relatedTarget)) marker?.classList.remove("work-before", "work-after");
+  });
+  table.addEventListener("drop", (event) => {
+    if (!source) return;
+    event.preventDefault();
+    const from = source;
+    clearWorkDrag();
+    move(from, at(event));
+  });
+}
+
 let draggedAccountID = "";
 
 function clearDragState() {
@@ -2194,6 +2510,10 @@ document.addEventListener("DOMContentLoaded", () => {
   setupNavMore();
   setupScrollCues();
   setupSheetModal();
+  mountWorkTable();
+  window.addEventListener("blur", () => clearWorkDrag());
+  window.addEventListener("pagehide", () => clearWorkDrag());
+  document.addEventListener("dragend", () => clearWorkDrag());
   document
     .getElementById("review-cancel")
     .addEventListener("click", () => review.dialog.close());
