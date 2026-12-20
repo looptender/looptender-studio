@@ -5086,21 +5086,47 @@ test("add route keeps a slash in the reviewed and saved model on both lists", as
     await page.locator(`[data-route-add-open="${key}"]`).click();
     const form = page.locator(`[data-route-add-form="${key}"]`);
     await form.locator('select[name="account"]').selectOption(account);
-    await form.locator('input[name="model"]').fill(model);
     await form.locator('input[name="limit"]').fill("pool-a");
     const review = form.locator("[data-route-add-review]");
+    async function previewModel(value) {
+      await form.locator('input[name="model"]').fill(value);
+      const [prepared] = await Promise.all([
+        page.waitForResponse("**/api/v2/routes/prepare"),
+        review.click(),
+      ]);
+      await expect(dialog.locator("#review-lines")).toContainText(`Model: ${value}. Effort:`);
+      const { preview } = await prepared.json();
+      expect(Boolean(preview?.form)).toBe(true);
+      return preview.form;
+    }
+
+    async function savedModels() {
+      const response = await request.get("/s/dev/api/v2/routes");
+      expect(response.ok()).toBe(true);
+      const { standard, loops } = await response.json();
+      const list = key === "standard" ? standard : loops.find((loop) => loop.key === key);
+      return list.routes.map((route) => route.model);
+    }
+
     const before = confirmCalls;
-    await review.click();
-    await expect(dialog).toContainText(model);
+    const cancelled = await previewModel(`example-org/cancelled-${key}`);
     await page.locator("#review-cancel").click();
     await expect(dialog).toBeHidden();
     expect(confirmCalls).toBe(before);
-    await review.click();
-    await expect(dialog).toContainText(model);
-    await page.locator("#review-confirm").click();
+    expect(await savedModels()).toEqual([]);
+
+    const current = await previewModel(model);
+    expect(current !== cancelled).toBe(true);
+    const [confirmation] = await Promise.all([
+      page.waitForRequest("**/api/v2/routes/confirm"),
+      page.locator("#review-confirm").click(),
+    ]);
+    const submitted = await confirmation.headerValue("X-Keepgoing-Form");
+    expect(submitted === current).toBe(true);
     await expect(dialog).toBeHidden();
     await expect(page.locator(row).filter({ hasText: model })).toBeVisible();
     expect(confirmCalls).toBe(before + 1);
+    expect(await savedModels()).toEqual([model]);
   }
 });
 
