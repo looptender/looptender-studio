@@ -4,6 +4,13 @@ const root = "/s/dev/studio/";
 test("accounts link to providers and explain removal without changing the catalog", async ({ page, request }) => {
   await request.post("/fixture/reset");
   await page.goto(root + "accounts");
+  if (page.viewportSize().width === 390) {
+    const button = await page.locator(".account-connect-btn").boundingBox();
+    const title = await page.locator("h1").boundingBox();
+    expect(button.height).toBeGreaterThanOrEqual(44);
+    expect(button.y).toBeLessThan(title.y + title.height);
+    expect(button.x).toBeGreaterThanOrEqual(title.x + title.width);
+  }
   const nav = page.getByRole("navigation", { name: "Find accounts" });
   const count = await page.locator("[data-account-id][data-account]").count();
   await nav.locator("summary").click();

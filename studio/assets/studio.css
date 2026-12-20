@@ -8297,6 +8297,24 @@ body:has(#skill-editor[open]) #review {
     flex-wrap: wrap;
   }
 
+  body[data-view="accounts"] .page-head {
+    align-items: center;
+    row-gap: 6px;
+  }
+
+  body[data-view="accounts"] .page-head > div:first-child {
+    display: contents;
+  }
+
+  body[data-view="accounts"] .page-sub {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .btn.account-connect-btn {
+    min-height: 44px;
+  }
+
   .account-jumps details {
     margin-left: 0;
   }
