@@ -1356,7 +1356,7 @@ func TestPrepareRoutesAddValidationParity(t *testing.T) {
 	c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
 	srv := httptest.NewServer(c.API())
 	defer srv.Close()
-	post := func(payload map[string]any) (int, studio.ChangeReply, string) {
+	post := func(t *testing.T, payload map[string]any) (int, studio.ChangeReply, string) {
 		b, err := json.Marshal(payload)
 		if err != nil {
 			t.Fatal(err)
@@ -1386,7 +1386,7 @@ func TestPrepareRoutesAddValidationParity(t *testing.T) {
 		{"negative at", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "limit": "pool-a", "behavior": "headless", "at": -1}},
 	}
 	for _, tc := range badRequests {
-		code, _, raw := post(tc.body)
+		code, _, raw := post(t, tc.body)
 		if code != http.StatusBadRequest {
 			t.Errorf("%s: status = %d, want 400 (%s)", tc.name, code, raw)
 		}
@@ -1397,7 +1397,7 @@ func TestPrepareRoutesAddValidationParity(t *testing.T) {
 		body map[string]any
 	}{
 		{"leading hyphen model", map[string]any{"action": "add", "account": "acct-1", "model": "-model", "limit": "pool-a", "behavior": "headless"}},
-		{"slash in model", map[string]any{"action": "add", "account": "acct-1", "model": "org/model", "limit": "pool-a", "behavior": "headless"}},
+		{"slash in limit", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "limit": "pool/a", "behavior": "headless"}},
 		{"space in model", map[string]any{"action": "add", "account": "acct-1", "model": "claude sonnet", "limit": "pool-a", "behavior": "headless"}},
 		{"control char in model", map[string]any{"action": "add", "account": "acct-1", "model": "\x07model", "limit": "pool-a", "behavior": "headless"}},
 		{"format char in model", map[string]any{"action": "add", "account": "acct-1", "model": "claude\u200bsonnet", "limit": "pool-a", "behavior": "headless"}},
@@ -1412,7 +1412,7 @@ func TestPrepareRoutesAddValidationParity(t *testing.T) {
 		{"loop at above len+1", map[string]any{"action": "add", "loop": "k-batch", "account": "acct-1", "model": "example-model", "limit": "pool-a", "behavior": "headless", "at": 2}},
 	}
 	for _, tc := range refusedCases {
-		code, rep, raw := post(tc.body)
+		code, rep, raw := post(t, tc.body)
 		if code != http.StatusOK || rep.Result == nil || rep.Result.Outcome != "refused" {
 			t.Errorf("%s: got %d %s, want refused", tc.name, code, raw)
 		}
@@ -1427,10 +1427,50 @@ func TestPrepareRoutesAddValidationParity(t *testing.T) {
 		{"loop own list at=1", map[string]any{"action": "add", "loop": "k-batch", "account": "acct-3", "model": "gpt-5.3-codex", "limit": "codex-plus-a", "behavior": "headless", "at": 1}},
 	}
 	for _, tc := range validCases {
-		code, rep, raw := post(tc.body)
+		code, rep, raw := post(t, tc.body)
 		if code != http.StatusOK || rep.Preview == nil || rep.Preview.Form == "" {
 			t.Errorf("%s: got %d %s, want preview", tc.name, code, raw)
 		}
+	}
+
+	const model = "example-org/example-model"
+	for _, tc := range []struct {
+		name string
+		loop string
+	}{
+		{"standard", ""},
+		{"own list", "k-batch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, rep, raw := post(t, map[string]any{"action": "add", "loop": tc.loop, "account": "acct-1", "model": model, "limit": "pool-a", "behavior": "headless", "at": 1})
+			if code != http.StatusOK || rep.Preview == nil || rep.Preview.Form == "" || !strings.Contains(raw, "Model: "+model+".") {
+				t.Fatalf("expected preview with model, got %d %s", code, raw)
+			}
+			body, err := json.Marshal(studio.RouteActionRequest{Action: "add", Loop: tc.loop})
+			if err != nil {
+				t.Fatal(err)
+			}
+			reply := change(t)(c.ConfirmRoutes(ctx, "", body, rep.Preview.Form))
+			if reply.Result == nil || reply.Result.Outcome != "done" {
+				t.Fatalf("confirm: %+v", reply)
+			}
+			var doc studio.RoutesDoc
+			if err := json.Unmarshal(valid(t, "routes")(c.Routes(ctx, false)), &doc); err != nil {
+				t.Fatal(err)
+			}
+			if tc.loop == "" {
+				if len(doc.Standard.Routes) == 0 || doc.Standard.Routes[0].Model != model {
+					t.Fatalf("standard routes: %+v", doc.Standard.Routes)
+				}
+				return
+			}
+			for _, loop := range doc.Loops {
+				if loop.Key == tc.loop && loop.Mode == "own" && len(loop.Routes) > 0 && loop.Routes[0].Model == model {
+					return
+				}
+			}
+			t.Fatalf("missing %q in %s own list", model, tc.loop)
+		})
 	}
 }
 

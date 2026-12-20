@@ -698,7 +698,8 @@ test("add route validation matches core prepare rules and rejects legacy-admitte
     ["bare hyphen model", { model: "-" }, "model"],
     ["model > 128 ASCII bytes", { model: "m".repeat(129) }, "model"],
     ["model > 128 UTF-8 bytes", { model: "é".repeat(65) }, "model"],
-    ["model with slash", { model: "org/model" }, "model"],
+    ["model with slash over 128 bytes", { model: "org/" + "m".repeat(125) }, "model"],
+    ["model with slash and space", { model: "org/my model" }, "model"],
     ["model with space", { model: "claude sonnet" }, "model"],
     ["model with tab", { model: "claude\tsonnet" }, "model"],
     ["model with nbsp", { model: "claude\u00a0sonnet" }, "model"],
@@ -744,6 +745,8 @@ test("add route validation matches core prepare rules and rejects legacy-admitte
     ["model 128 UTF-8 bytes", { model: "é".repeat(64) }],
     ["model with @ and +", { model: "claude-sonnet-4-5@20250929+v1" }],
     ["model with colon", { model: "provider:model-1" }],
+    ["standard model with slash", { model: "example-org/example-model" }],
+    ["loop model with slash at 128 bytes", { loopKey: "k-batch", model: "org/" + "é".repeat(62) }],
     ["effort 64 ASCII bytes", { effort: "e".repeat(64) }],
     ["limit 128 bytes", { limit: "l".repeat(128) }],
     ["limit starting with hyphen", { limit: "-pool_a.1" }],
@@ -756,6 +759,7 @@ test("add route validation matches core prepare rules and rejects legacy-admitte
   for (const [label, over] of accepted) {
     const res = validateRouteAddInput(base(over));
     assert.equal(res.problem, "", `${label}: expected valid, got ${JSON.stringify(res)}`);
+    assert.equal(res.values.model, base(over).model, label);
   }
 });
 

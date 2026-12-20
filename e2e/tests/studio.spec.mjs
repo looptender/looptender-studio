@@ -5070,6 +5070,40 @@ test("adding a route pre-fills the limit label used on that account, and shows a
   await expect(page.locator("#review-confirm")).toHaveText("Review again");
 });
 
+test("add route keeps a slash in the reviewed and saved model on both lists", async ({ page, request }) => {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/routes-empty");
+  await page.goto(studio + "routes");
+  const dialog = page.locator("#review");
+  let confirmCalls = 0;
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/v2/routes/confirm")) confirmCalls++;
+  });
+  for (const [key, account, model, row] of [
+    ["standard", "acct-2", "example-org/example-model", '[data-standard-rank="1"]'],
+    ["k-batch", "acct-3", "example-org/batch-model", '[data-route-loop="k-batch"] .routes-fb-label'],
+  ]) {
+    await page.locator(`[data-route-add-open="${key}"]`).click();
+    const form = page.locator(`[data-route-add-form="${key}"]`);
+    await form.locator('select[name="account"]').selectOption(account);
+    await form.locator('input[name="model"]').fill(model);
+    await form.locator('input[name="limit"]').fill("pool-a");
+    const review = form.locator("[data-route-add-review]");
+    const before = confirmCalls;
+    await review.click();
+    await expect(dialog).toContainText(model);
+    await page.locator("#review-cancel").click();
+    await expect(dialog).toBeHidden();
+    expect(confirmCalls).toBe(before);
+    await review.click();
+    await expect(dialog).toContainText(model);
+    await page.locator("#review-confirm").click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator(row).filter({ hasText: model })).toBeVisible();
+    expect(confirmCalls).toBe(before + 1);
+  }
+});
+
 test("add route form rejects invalid inputs before review via keyboard and pointer", async ({ page, request }) => {
   await request.post("/fixture/reset");
   await page.goto(studio + "routes");
@@ -5108,15 +5142,17 @@ test("add route form rejects invalid inputs before review via keyboard and point
   await expect(dialog).toBeHidden();
   expect(prepareCalls).toBe(0);
 
-  await model.fill("org/model");
+  await model.fill("org/my model");
   await reviewBtn.click();
-  await expect(err).toHaveText("Model: plain name without spaces, slashes, or control characters.");
+  await expect(err).toHaveText("Model: plain name without spaces or control characters.");
   await expect(model).toHaveAttribute("aria-invalid", "true");
   expect(prepareCalls).toBe(0);
 
-  await model.fill("claude sonnet");
-  await model.press("Enter");
-  await expect(err).toHaveText("Model: plain name without spaces, slashes, or control characters.");
+  await model.fill("org/model");
+  await effort.fill("high/max");
+  await effort.press("Enter");
+  await expect(err).toHaveText("Effort: plain name without spaces, slashes, or control characters.");
+  await expect(effort).toBeFocused();
   expect(prepareCalls).toBe(0);
 
   await model.fill("claude-sonnet-4-5@20250929");

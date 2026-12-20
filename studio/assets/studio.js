@@ -8844,10 +8844,13 @@ function utf8ByteLength(value) {
   return routeAddTextEncoder.encode(String(value || "")).length;
 }
 
-function validateRouteAddName(label, raw, maxBytes, required) {
+function validateRouteAddName(raw, { label, maxBytes, required = false, allowSlash = false }) {
   const text = String(raw || "");
+  const invalidName = allowSlash
+    ? `${label}: plain name without spaces or control characters.`
+    : `${label}: plain name without spaces, slashes, or control characters.`;
   if (routeAddUnprintable.test(text)) {
-    return `${label}: plain name without spaces, slashes, or control characters.`;
+    return invalidName;
   }
   const value = text.trim();
   if (!value) {
@@ -8859,8 +8862,8 @@ function validateRouteAddName(label, raw, maxBytes, required) {
   if (utf8ByteLength(value) > maxBytes) {
     return `${label}: at most ${maxBytes} bytes.`;
   }
-  if (value.includes("/") || routeAddForbiddenChar.test(value)) {
-    return `${label}: plain name without spaces, slashes, or control characters.`;
+  if (routeAddForbiddenChar.test(value) || (!allowSlash && value.includes("/"))) {
+    return invalidName;
   }
   return "";
 }
@@ -8870,7 +8873,7 @@ function validateRouteAddInput(input) {
   if (!a || !a.account || utf8ByteLength(a.account) > 64 || !Array.isArray(a.enter) || !a.enter.includes("headless")) {
     return { field: "account", problem: "No account can take a route here." };
   }
-  const modelProblem = validateRouteAddName("Model", input.model, 128, true);
+  const modelProblem = validateRouteAddName(input.model, { label: "Model", maxBytes: 128, required: true, allowSlash: true });
   if (modelProblem) {
     return { field: "model", problem: modelProblem };
   }
@@ -8884,7 +8887,7 @@ function validateRouteAddInput(input) {
       return { field: "effort", problem: "Effort: Codex CLI routes have no effort override." };
     }
   }
-  const effortProblem = validateRouteAddName("Effort", effortRaw, 64, false);
+  const effortProblem = validateRouteAddName(effortRaw, { label: "Effort", maxBytes: 64 });
   if (effortProblem) {
     return { field: "effort", problem: effortProblem };
   }
