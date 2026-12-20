@@ -130,7 +130,11 @@ function swapBoard(html, force = false) {
     workChat.draftText = wtInput.value;
   }
   clearDragState();
+  const previous = board.querySelector("[data-loop-diagnostics]");
+  const scrollTop = previous?.closest(".loop-detail").scrollTop;
   board.innerHTML = html;
+  syncLoopDiagnostics(previous);
+  if (previous?.isConnected) previous.closest(".loop-detail").scrollTop = scrollTop;
   mountWorkTable();
   if (view() === "skills") mountSkills();
   mountMovePicks();
@@ -150,7 +154,7 @@ function swapBoard(html, force = false) {
     if (view() === "work" && (!again || again.disabled || again.closest("[hidden]"))) {
       const fallback = again?.closest("tr:not([hidden])")?.querySelector(".loop-link");
       (fallback || board.querySelector(".filters [aria-current]") || board).focus();
-    } else if (again) again.focus();
+    } else if (again) again.focus({ preventScroll: Boolean(previous?.contains(again)) });
   }
   askDecorateAccounts();
   syncSheetModal();
@@ -529,6 +533,7 @@ async function navigate(href, push) {
   const target = new URL(href, location.href);
   const closing = document.querySelector(".loop-detail")?.dataset.key;
   const workOpener = document.querySelector(".work-table tr.selected .loop-link")?.getAttribute("href");
+  clearLoopDiagnostics();
   const seq = ++navigationSequence;
   const skillQuery = document.querySelector("#skills-q")?.value;
   const response = await fetch(`board?${liveQuery(target)}`, {
@@ -551,6 +556,7 @@ async function navigate(href, push) {
   }
   if (push) history.pushState(null, "", target.pathname + target.search);
   shownPage.at = target.pathname + target.search;
+  syncLoopDiagnostics();
   if (view() !== "skills") {
     connect();
   }
@@ -1699,6 +1705,8 @@ async function detectMode() {
     if (info.changes) {
       document.body.dataset.changes = info.changes;
     }
+    await identifiersReady;
+    syncLoopDiagnostics();
     if (info.changes === "remote") {
       document.body.dataset.mode = "remote";
       for (const chip of document.querySelectorAll("[data-mode-chip]")) {
@@ -2838,6 +2846,20 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   setupNavMore();
   setupReadingSpace();
+  window.addEventListener("pagehide", clearLoopDiagnostics);
+  window.addEventListener("pageshow", () => syncLoopDiagnostics());
+  window.addEventListener("storage", (event) => {
+    if (!event.key || event.key === identifiersKey) syncLoopDiagnostics();
+  });
+  document.addEventListener("click", (event) => {
+    const root = event.target.closest("[data-loop-diagnostics]");
+    if (!root) return;
+    if (event.target.id === "loop-diagnostics-read") readLoopDiagnostics(root);
+    if (event.target.id === "loop-diagnostics-hide") {
+      clearLoopDiagnostics();
+      root.querySelector("#loop-diagnostics-read").focus();
+    }
+  });
   const memory = document.querySelector(".mem-grid");
   if (memory) setupListSplit(memory, "looptender-studio-memory-list-percent", 55);
   setupScrollCues();
@@ -7260,10 +7282,19 @@ function workCheckpointInit() {
 document.addEventListener("DOMContentLoaded", workCheckpointInit);
 
 const identifiersKey = "looptender-studio-identifiers";
+let identifierScope = "";
+const identifiersReady = identifySession();
+
+async function identifySession() {
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(api.pathname));
+    identifierScope = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  } catch {}
+}
 
 function identifiersWanted() {
   try {
-    return sessionStorage.getItem(identifiersKey) === "1";
+    return Boolean(identifierScope) && sessionStorage.getItem(identifiersKey) === identifierScope;
   } catch {
     return false;
   }
@@ -7271,9 +7302,163 @@ function identifiersWanted() {
 
 function setIdentifiersWanted(enabled) {
   try {
-    if (enabled) sessionStorage.setItem(identifiersKey, "1");
+    if (enabled && identifierScope) sessionStorage.setItem(identifiersKey, identifierScope);
     else sessionStorage.removeItem(identifiersKey);
   } catch {}
+  syncLoopDiagnostics();
+}
+
+const savedPRStates = new Map([
+  ["not_recorded", "No pull request recorded for this loop."],
+  ["unavailable", "The saved pull request could not be read."],
+  ["cleared", "Tracking was cleared."],
+  ["tracked", "Tracking started. No checks saved yet."],
+  ["pending", "A capture is pending."],
+  ["cached", "From the last saved capture. GitHub was not contacted."],
+  ["historical", "Only earlier captures are available."],
+]);
+
+function validLoopDiagnostics(doc, key) {
+  const text = (value, min = 1) => typeof value === "string" && value.length >= min && value.length <= 256;
+  const time = (value) => text(value) && Number.isFinite(Date.parse(value));
+  const capture = (item) => time(item?.finishedAt) && ["fresh", "stale", "unknown"].includes(item.freshness)
+    && text(item.head, 0) && /^([a-f0-9]{12})?$/i.test(item.head) && text(item.checks) && text(item.reviews);
+  const pr = doc?.pr;
+  const usage = doc?.usage;
+  if (!savedPRStates.has(pr?.state) || !Array.isArray(pr.historical) || !pr.historical.every(capture)) return false;
+  const unbound = ["not_recorded", "unavailable", "cleared"].includes(pr.state);
+  const history = pr.historical.length;
+  if (pr.state === "historical") {
+    if (history < 1 || history > 2) return false;
+  } else if (history > (["cached", "pending"].includes(pr.state) ? 1 : 0)) return false;
+  return doc?.schemaVersion === 2 && doc.loop === key && time(doc.readAt)
+    && ["period", "silent", "withheld", "sent", "context"].every((name) => text(usage?.[name]))
+    && text(usage.history, 0)
+    && text(pr.repo, 0) && pr.repo.length <= 201 && text(pr.number, 0)
+    && (unbound
+      ? !pr.repo && !pr.number
+      : /^[\w.-]+\/[\w.-]+$/.test(pr.repo) && /^[1-9]\d{0,18}$/.test(pr.number))
+    && (pr.state === "cached" ? capture(pr.latest) && pr.latest.freshness === "fresh" : pr.latest === undefined);
+}
+
+function renderLoopDiagnostics(result, { readAt, usage, pr }) {
+  const stamp = (iso) => new Date(iso).toISOString().slice(0, 19).replace("T", " ") + " UTC";
+  const note = (text) => el("p", "ld-meta-detail", text);
+  const activity = [
+    ["Checks that sent nothing", usage.silent],
+    ["Wakes withheld", usage.withheld],
+    ["Messages sent", usage.sent],
+  ];
+  result.replaceChildren(el("h4", "", "Activity"), note(usage.period));
+  if (usage.history && activity.every(([, value]) => value === "Unavailable")) {
+    result.append(el("p", "", usage.history));
+  } else {
+    const counts = el("dl", "diagnostic-counts");
+    for (const [name, value] of activity) counts.append(el("dt", "", name), el("dd", "", value));
+    result.append(counts);
+    if (usage.history) result.append(note(usage.history));
+  }
+  if (usage.context === "Unavailable") result.append(note("Context window unavailable."));
+  else result.append(el("h4", "", "Context window"), el("p", "", usage.context));
+  result.append(el("h4", "", "Saved pull request"));
+  if (pr.repo) result.append(el("strong", "", pr.repo + " #" + pr.number));
+  result.append(note(savedPRStates.get(pr.state)));
+  function appendCapture(item, historical) {
+    const row = el("div", "diagnostic-capture");
+    const age = { fresh: "Fresh at read", stale: "Stale at read", unknown: "Age unknown" };
+    const when = historical ? "Earlier capture" : "Captured";
+    row.append(note(when + " · " + stamp(item.finishedAt)));
+    row.append(note([item.head, age[item.freshness]].filter(Boolean).join(" · ")));
+    row.append(el("p", "", item.checks), el("p", "", item.reviews));
+    result.append(row);
+  }
+  if (pr.latest) appendCapture(pr.latest, false);
+  for (const item of pr.historical) appendCapture(item, true);
+  result.append(note("Read " + stamp(readAt)));
+}
+
+let diagnosticRead = null;
+
+function clearLoopDiagnostics() {
+  diagnosticRead?.abort();
+  diagnosticRead = null;
+  const root = document.querySelector("[data-loop-diagnostics]");
+  if (!root) return;
+  root.querySelector("[data-diagnostic-result]").replaceChildren();
+  root.querySelector("[role=status]").textContent = "";
+  root.querySelector("#loop-diagnostics-read").textContent = "Read diagnostics";
+  root.querySelector("#loop-diagnostics-read").removeAttribute("aria-disabled");
+  root.querySelector("#loop-diagnostics-hide").hidden = true;
+}
+
+function localDiagnosticKey(root) {
+  if (!root?.isConnected || document.body.dataset.mode === "remote"
+    || !["all", "controls", "off"].includes(document.body.dataset.changes)) return "";
+  const key = root.closest(".loop-detail")?.dataset.key;
+  const selected = new URL(location.href).searchParams.getAll("loop");
+  return key && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(key) && selected.length === 1 && selected[0] === key ? key : "";
+}
+
+function syncLoopDiagnostics(previous) {
+  const root = document.querySelector("[data-loop-diagnostics]");
+  const key = localDiagnosticKey(root);
+  const shown = key && identifiersWanted();
+  if (shown && previous?.dataset.loopDiagnostics === key && !previous.hidden && !previous.querySelector("[data-diagnostic-tools]").hidden) {
+    root.replaceWith(previous);
+    return;
+  }
+  if (!shown || previous) clearLoopDiagnostics();
+  if (!root) return;
+  root.hidden = !key;
+  root.querySelector("[data-diagnostic-privacy]").hidden = Boolean(shown);
+  root.querySelector("[data-diagnostic-tools]").hidden = !shown;
+}
+
+async function readLoopDiagnostics(root) {
+  const key = localDiagnosticKey(root);
+  if (!key || !identifiersWanted()) return syncLoopDiagnostics();
+  if (diagnosticRead) return;
+  const controller = new AbortController();
+  diagnosticRead = controller;
+  const button = root.querySelector("#loop-diagnostics-read");
+  const result = root.querySelector("[data-diagnostic-result]");
+  const status = root.querySelector("[role=status]");
+  const current = () => diagnosticRead === controller && localDiagnosticKey(root) === key && identifiersWanted();
+  button.setAttribute("aria-disabled", "true");
+  root.querySelector("#loop-diagnostics-hide").hidden = false;
+  status.classList.remove("visually-hidden");
+  status.textContent = "Reading local records…";
+  result.replaceChildren();
+  let error = "Could not read diagnostics. Try again.";
+  try {
+    const response = await fetch(new URL("work/" + key + "/diagnostics?identifiers=1", api), {
+      credentials: "same-origin", cache: "no-store", signal: controller.signal,
+    });
+    if (!response.ok) {
+      if (response.status === 404) error = "This version of Looptender does not offer diagnostics.";
+      if (response.status === 409) error = "The reader is busy or the loop changed. Reopen the loop and try again.";
+      if (response.status === 403) error = "Reopen Studio on this device to read diagnostics.";
+      throw new Error();
+    }
+    const raw = await response.text();
+    if (!current() || raw.length > 16384) throw new Error();
+    const doc = JSON.parse(raw);
+    if (!validLoopDiagnostics(doc, key)) throw new Error();
+    renderLoopDiagnostics(result, doc);
+    button.textContent = "Refresh diagnostics";
+    status.textContent = "Diagnostics loaded.";
+    status.classList.add("visually-hidden");
+  } catch {
+    if (current()) status.textContent = error;
+  } finally {
+    if (current()) {
+      diagnosticRead = null;
+      button.removeAttribute("aria-disabled");
+    } else if (diagnosticRead === controller) {
+      clearLoopDiagnostics();
+      syncLoopDiagnostics();
+    }
+  }
 }
 
 function el(tag, className, text) {
@@ -7668,6 +7853,7 @@ async function loadSchedules() {
   const root = document.querySelector("[data-schedules-root]");
   if (!root) return;
   try {
+    await identifiersReady;
     const qs = identifiersWanted() ? "?identifiers=1" : "";
     const [infoRes, schedRes] = await Promise.all([
       fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } }),
@@ -7946,7 +8132,7 @@ function renderSettings(doc) {
     if (Array.isArray(ident.appliesTo) && ident.appliesTo.length > 0) {
       nodes.push(el("p", "footnote", `Applies to: ${ident.appliesTo.join(", ")}`));
     }
-    if (ident.canRequest) {
+    if (ident.canRequest && identifierScope) {
       const btn = el(
         "button",
         "btn small",
@@ -7969,10 +8155,11 @@ function renderSettings(doc) {
   }
 }
 
-async function loadSettings() {
+async function loadSettings(revealIdentifiers = false) {
   const root = document.querySelector("[data-settings-root]");
   if (!root) return;
   try {
+    await identifiersReady;
     const qs = identifiersWanted() ? "?identifiers=1" : "";
     const res = await fetch(new URL(`settings${qs}`, api), {
       credentials: "same-origin",
@@ -7984,6 +8171,9 @@ async function loadSettings() {
     }
     const doc = await res.json();
     renderSettings(doc);
+    if (revealIdentifiers && location.hash === "#h-identifiers" && document.activeElement === document.body) {
+      root.querySelector("[data-settings-identifiers]")?.scrollIntoView({ block: "center" });
+    }
   } catch {
     settingsFailed(root, "Looptender did not answer.");
   }
@@ -8063,7 +8253,7 @@ function schedulesAndSettingsInit() {
       refreshBtn.addEventListener("click", () => loadSchedules());
     }
   } else if (v === "settings") {
-    loadSettings();
+    loadSettings(location.hash === "#h-identifiers");
     loadPresenceStatus();
   } else if (v === "routes") {
     routesInit();
@@ -9406,6 +9596,7 @@ async function loadRoutes() {
     const info = infoRes.ok ? await infoRes.json() : null;
     const isRemote = Boolean(info && info.changes === "remote");
     const canEdit = Boolean(info && !isRemote && info.person === true && info.changes === "all");
+    await identifiersReady;
     const qs = !isRemote && (canEdit || identifiersWanted()) ? "?identifiers=1" : "";
     const routesRes = await fetch(new URL(`routes${qs}`, api), {
       credentials: "same-origin",
@@ -9625,6 +9816,7 @@ async function loadApprovals() {
       hydrateApprovals(null, info);
       return;
     }
+    await identifiersReady;
     const qs = identifiersWanted() ? "?identifiers=1" : "";
     const res = await fetch(new URL(`approvals${qs}`, api), {
       credentials: "same-origin",
@@ -9761,6 +9953,7 @@ function awayScopeLabel(scope) {
 }
 
 async function awayFetchDoc() {
+  await identifiersReady;
   const qs = identifiersWanted() ? "?identifiers=1" : "";
   const res = await fetch(new URL(`away${qs}`, api), {
     credentials: "same-origin",

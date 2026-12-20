@@ -1465,3 +1465,27 @@ test("preferences reject malformed data, stay bounded and survive unavailable st
     assert.equal(tab.controls.local.textContent, "Only in this tab");
   }
 });
+
+test("a diagnostic capture must match the selected loop and its saved state", () => {
+  const { ui } = fixture();
+  const loop = "l0123456789ab";
+  const readAt = "2026-04-05T10:00:00Z";
+  const usage = { period: "7 days", silent: "0", withheld: "0", sent: "0", context: "Unavailable", history: "" };
+  const latest = { finishedAt: readAt, freshness: "fresh", head: "0123456789ab", checks: "No head checks observed", reviews: "Reviews unavailable" };
+  const cached = { state: "cached", repo: "example-org/example", number: "9007199254740993", latest, historical: [] };
+  const valid = (pr, key = loop) => ui.validLoopDiagnostics({ schemaVersion: 2, loop, readAt, usage, pr }, key);
+  const unbound = { state: "not_recorded", repo: "", number: "", historical: [] };
+  assert.ok(valid(unbound));
+  assert.ok(valid(cached));
+  assert.ok(valid({ ...cached, state: "historical", latest: undefined, historical: [latest, latest] }));
+  assert.equal(valid(cached, "l111111111111"), false);
+  for (const invalid of [
+    { ...cached, number: 42 },
+    { ...cached, state: "historical" },
+    { ...cached, latest: { ...latest, freshness: "stale" } },
+    { ...cached, latest: { ...latest, checks: "x".repeat(257) } },
+    { ...cached, historical: [latest, latest] },
+    { ...unbound, historical: [latest] },
+    { ...unbound, repo: "example-org/example" },
+  ]) assert.equal(valid(invalid), false);
+});

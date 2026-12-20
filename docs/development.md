@@ -49,6 +49,8 @@ New coordinator's fixture projects are `/workspace/example-api` (a confirmed Sta
 
 The fixture core also serves the read-only Work lane documents (without route, repository or branch names, which the core withholds) at `/s/dev/api/v2/work/<loop>/lanes/<lane>` and `…/report`, with fictional lanes under `example-api` and `example-site`.
 
+The `loopDiagnostics` and `loopDiagnosticCapture` definitions describe the local, on-demand `GET work/<key>/diagnostics?identifiers=1` read. The fixture core has no saved diagnostic records. The browser tests in `e2e/tests/diagnostics.spec.mjs` intercept the request with fictional responses and use the fixture’s existing loop keys in place of the opaque keys issued by core. With an older core, the drawer reports the missing endpoint. There is no fallback to the full usage report.
+
 The fixture core also serves the proposed read-only memory documents at `/s/dev/api/v2/memory/index`, `memory/recall?q=`, `memory/due`, `memory/decisions`, `memory/shared` and `memory/record/<id>`, from a small fictional store.
 
 ## Contract

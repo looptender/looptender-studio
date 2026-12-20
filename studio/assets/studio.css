@@ -1836,6 +1836,58 @@ td.limit,
   color: var(--muted);
 }
 
+.ld-diagnostics {
+  border-top: 1px solid var(--line-soft);
+  margin-top: var(--space-4);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.ld-diagnostics h4 {
+  font-size: 14px;
+  margin: 16px 0 4px;
+}
+
+.ld-diagnostics p {
+  margin: 4px 0 0;
+}
+
+.ld-diagnostics .btn {
+  min-height: 36px;
+}
+
+@media (pointer: coarse) {
+  .ld-diagnostics .btn {
+    min-height: 44px;
+  }
+}
+
+.diagnostic-counts {
+  margin: 10px 0 0;
+  display: grid;
+  grid-template-columns: 1fr fit-content(45%);
+  gap: 6px 12px;
+}
+
+.diagnostic-counts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  font-weight: 600;
+}
+
+.diagnostic-capture {
+  border-block: 1px solid var(--line-soft);
+  margin: 10px 0;
+  padding: 4px 0 10px;
+}
+
+.diagnostic-capture + .diagnostic-capture {
+  border-top: 0;
+  padding-top: 0;
+}
+
 .ld-repo-path {
   margin: 0;
   font: 400 12.5px/1.45 var(--mono);

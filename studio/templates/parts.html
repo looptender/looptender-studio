@@ -148,6 +148,7 @@
 </div>
 {{end}}
 {{template "loop-actions" .}}
+{{template "loop-diagnostics" .}}
 {{template "loop-id" .InternalName}}
 </aside>
 </div>
@@ -168,6 +169,19 @@
 <div class="ld-actions-more">{{range .Actions}}{{if eq .Action "stop"}}<button type="button" class="btn ghost ld-stop-btn" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}{{end}}{{with .IgnoreAction}}<button type="button" class="btn ghost ld-ignore-btn" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}</div>
 </div>
 {{end}}{{end}}
+
+{{define "loop-diagnostics"}}
+<section class="ld-diagnostics" data-loop-diagnostics="{{.Key}}" hidden>
+<h3>Activity and saved PR</h3>
+<p class="ld-meta-detail" data-diagnostic-privacy><a id="loop-diagnostics-settings" class="open-link" href="settings#h-identifiers">Show identifiers in Settings</a> to read this loop’s diagnostics.</p>
+<div class="ld-meta-line" data-diagnostic-tools hidden>
+<button type="button" class="btn quiet small" id="loop-diagnostics-read" aria-controls="loop-diagnostics-result">Read diagnostics</button>
+<button type="button" class="btn ghost small" id="loop-diagnostics-hide" hidden>Hide</button>
+</div>
+<p class="ld-meta-detail" role="status"></p>
+<div id="loop-diagnostics-result" data-diagnostic-result></div>
+</section>
+{{end}}
 
 {{define "loop-id"}}{{if .}}<p class="ld-id"><code title="Loop name for the looptender CLI">{{.}}</code><button type="button" class="btn ghost small" data-copy-loop-name="{{.}}">Copy<span class="visually-hidden"> loop name</span></button></p>{{end}}{{end}}
 
