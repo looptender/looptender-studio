@@ -154,7 +154,7 @@ function swapBoard(html, force = false) {
     if (view() === "work" && (!again || again.disabled || again.closest("[hidden]"))) {
       const fallback = again?.closest("tr:not([hidden])")?.querySelector(".loop-link");
       (fallback || board.querySelector(".filters [aria-current]") || board).focus();
-    } else if (again) again.focus();
+    } else if (again) again.focus({ preventScroll: Boolean(previous?.contains(again)) });
   }
   askDecorateAccounts();
   syncSheetModal();
@@ -1705,6 +1705,7 @@ async function detectMode() {
     if (info.changes) {
       document.body.dataset.changes = info.changes;
     }
+    await identifiersReady;
     syncLoopDiagnostics();
     if (info.changes === "remote") {
       document.body.dataset.mode = "remote";
@@ -7281,10 +7282,19 @@ function workCheckpointInit() {
 document.addEventListener("DOMContentLoaded", workCheckpointInit);
 
 const identifiersKey = "looptender-studio-identifiers";
+let identifierScope = "";
+const identifiersReady = identifySession();
+
+async function identifySession() {
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(api.pathname));
+    identifierScope = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  } catch {}
+}
 
 function identifiersWanted() {
   try {
-    return sessionStorage.getItem(identifiersKey) === "1";
+    return Boolean(identifierScope) && sessionStorage.getItem(identifiersKey) === identifierScope;
   } catch {
     return false;
   }
@@ -7292,7 +7302,7 @@ function identifiersWanted() {
 
 function setIdentifiersWanted(enabled) {
   try {
-    if (enabled) sessionStorage.setItem(identifiersKey, "1");
+    if (enabled && identifierScope) sessionStorage.setItem(identifiersKey, identifierScope);
     else sessionStorage.removeItem(identifiersKey);
   } catch {}
   syncLoopDiagnostics();
@@ -7843,6 +7853,7 @@ async function loadSchedules() {
   const root = document.querySelector("[data-schedules-root]");
   if (!root) return;
   try {
+    await identifiersReady;
     const qs = identifiersWanted() ? "?identifiers=1" : "";
     const [infoRes, schedRes] = await Promise.all([
       fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } }),
@@ -8121,7 +8132,7 @@ function renderSettings(doc) {
     if (Array.isArray(ident.appliesTo) && ident.appliesTo.length > 0) {
       nodes.push(el("p", "footnote", `Applies to: ${ident.appliesTo.join(", ")}`));
     }
-    if (ident.canRequest) {
+    if (ident.canRequest && identifierScope) {
       const btn = el(
         "button",
         "btn small",
@@ -8148,6 +8159,7 @@ async function loadSettings() {
   const root = document.querySelector("[data-settings-root]");
   if (!root) return;
   try {
+    await identifiersReady;
     const qs = identifiersWanted() ? "?identifiers=1" : "";
     const res = await fetch(new URL(`settings${qs}`, api), {
       credentials: "same-origin",
@@ -9581,6 +9593,7 @@ async function loadRoutes() {
     const info = infoRes.ok ? await infoRes.json() : null;
     const isRemote = Boolean(info && info.changes === "remote");
     const canEdit = Boolean(info && !isRemote && info.person === true && info.changes === "all");
+    await identifiersReady;
     const qs = !isRemote && (canEdit || identifiersWanted()) ? "?identifiers=1" : "";
     const routesRes = await fetch(new URL(`routes${qs}`, api), {
       credentials: "same-origin",
@@ -9800,6 +9813,7 @@ async function loadApprovals() {
       hydrateApprovals(null, info);
       return;
     }
+    await identifiersReady;
     const qs = identifiersWanted() ? "?identifiers=1" : "";
     const res = await fetch(new URL(`approvals${qs}`, api), {
       credentials: "same-origin",
@@ -9936,6 +9950,7 @@ function awayScopeLabel(scope) {
 }
 
 async function awayFetchDoc() {
+  await identifiersReady;
   const qs = identifiersWanted() ? "?identifiers=1" : "";
   const res = await fetch(new URL(`away${qs}`, api), {
     credentials: "same-origin",

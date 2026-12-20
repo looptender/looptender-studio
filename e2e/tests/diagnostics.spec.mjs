@@ -28,7 +28,12 @@ const json = {
 
 async function open(page, request, path, shown = true, respond = (route) => route.fulfill({ json })) {
   await request.post("/fixture/reset");
-  if (shown) await page.addInitScript(() => sessionStorage.setItem("looptender-studio-identifiers", "1"));
+  if (shown) {
+    await page.goto(studio + "settings");
+    const toggle = page.locator("[data-ident-toggle]");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+  }
   const reads = [];
   await page.route(diagnostics, (route) => {
     const req = route.request();
@@ -49,6 +54,27 @@ async function expectPrivate(page) {
   }
 }
 
+test("the identifier choice survives a reload but stays with its local session", async ({ page, request }) => {
+  const reads = await open(page, request, "work");
+  const read = page.locator("#loop-diagnostics-read");
+  await page.reload();
+  await expect(read).toBeVisible();
+  const requests = [];
+  await page.route("**/s/second/**", (route) => {
+    const url = route.request().url();
+    if (url.includes("identifiers=1")) requests.push(url);
+    return route.continue({ url: url.replace("/s/second/", "/s/dev/") });
+  });
+  await page.goto("/s/second/studio/work?loop=k-api");
+  await expect(page.locator("[data-loop-diagnostics]")).toBeVisible();
+  await expect(read).toBeHidden();
+  await page.goto("/s/second/studio/settings");
+  await expect(page.locator("[data-ident-toggle]")).toHaveAttribute("aria-checked", "false");
+  expect(requests).toEqual([]);
+  expect(reads).toEqual([]);
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toMatch(/\/s\/|dev|second/);
+});
+
 for (const [view, path] of [["Overview", ""], ["Work", "work"]]) {
   test(`${view} reads selected diagnostics only on demand and keeps them out of storage @layout`, async ({ page, request }) => {
     const reads = await open(page, request, path);
@@ -68,6 +94,31 @@ for (const [view, path] of [["Overview", ""], ["Work", "work"]]) {
     await section.locator("#loop-diagnostics-hide").click();
     await expect(result).toBeEmpty();
     await expect(read).toBeFocused();
+  });
+
+  test(`${view} keeps keyboard focus and reading position through a live update`, async ({ page, request }) => {
+    await page.setViewportSize({ width: page.viewportSize().width, height: 410 });
+    const historical = [latest, { ...latest, reviews: "Earlier reviews unavailable" }];
+    const reads = await open(page, request, path, true, (route) => route.fulfill({
+      json: { ...json, pr: { ...json.pr, state: "historical", latest: undefined, historical } },
+    }));
+    const read = page.locator("#loop-diagnostics-read");
+    await read.press("Enter");
+    const last = page.getByText("Earlier reviews unavailable");
+    await expect(last).toBeVisible();
+    const drawer = page.locator(".loop-detail");
+    const position = await drawer.evaluate((box) => {
+      box.scrollTop = box.scrollHeight;
+      return box.scrollTop;
+    });
+    await expect(read).toBeFocused();
+    await expect(read).not.toBeInViewport();
+    await expect(last).toBeInViewport();
+    await page.evaluate(() => refreshBoard());
+    await expect(read).toBeFocused();
+    expect(await drawer.evaluate((box) => box.scrollTop)).toBeCloseTo(position, 0);
+    await expect(last).toBeInViewport();
+    expect(reads).toEqual([`GET ${endpoint}`]);
   });
 
   test(`${view} points to Settings when identifiers are withheld`, async ({ page, request }) => {
