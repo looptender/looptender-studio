@@ -15,6 +15,7 @@ type SkillsBackend interface {
 }
 
 type Skills struct {
+	Documents     bool         `json:"documents,omitempty"`
 	SchemaVersion int          `json:"schemaVersion"`
 	ReadAt        time.Time    `json:"readAt"`
 	Coverage      string       `json:"coverage"`
@@ -117,6 +118,7 @@ func cleanSkillsSearch(s string) string {
 }
 
 type SkillsView struct {
+	Documents  bool
 	Available  bool
 	Error      string
 	Summary    string
@@ -191,6 +193,8 @@ type SkillGroupView struct {
 }
 
 type SkillCopyView struct {
+	Personal    bool
+	Digest      string
 	Folder      string
 	Harness     string
 	Scope       string
@@ -242,6 +246,7 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 		return v
 	}
 	v.Available = true
+	v.Documents = s.Documents
 	v.Incomplete = s.Coverage != "complete_selected_scope"
 	for _, r := range s.Roots {
 		if r.State != "observed" && r.State != "missing" {
@@ -514,6 +519,8 @@ func skillGroupView(g SkillGroup, filter, query, route string, now time.Time, no
 		}
 		c := SkillCopyView{
 			Folder:      location,
+			Digest:      in.Digest,
+			Personal:    in.Scope == "user",
 			Harness:     in.Harness,
 			Scope:       skillScopeLabel(in),
 			Path:        in.Path,

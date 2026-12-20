@@ -2959,6 +2959,9 @@
         "readAt": {
           "$ref": "#/$defs/time"
         },
+        "documents": {
+          "type": "boolean"
+        },
         "coverage": {
           "enum": [
             "complete_selected_scope",

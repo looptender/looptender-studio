@@ -54,6 +54,9 @@ type connectAttempt struct {
 }
 
 type Core struct {
+	skillFiles               map[string]skillFile
+	skillForm                string
+	skillPending             skillFile
 	mu                       sync.Mutex
 	build                    string
 	moveRoutes               map[string]string
@@ -390,6 +393,9 @@ func (c *Core) seed() {
 	c.nextAccountID = len(c.accounts)
 	c.host = fixtureHostForLevel("ok")
 	c.schedules = initialSchedules(now)
+	c.skillFiles = map[string]skillFile{}
+	c.skillForm = ""
+	c.skillPending = skillFile{}
 	c.scheduleForms = map[string]pendingSchedule{}
 	c.imports = initialImports()
 	c.importForms = map[string]pendingImport{}
