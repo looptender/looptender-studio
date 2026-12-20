@@ -1443,8 +1443,13 @@ func TestPrepareRoutesAddValidationParity(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, rep, raw := post(t, map[string]any{"action": "add", "loop": tc.loop, "account": "acct-1", "model": model, "limit": "pool-a", "behavior": "headless", "at": 1})
-			if code != http.StatusOK || rep.Preview == nil || rep.Preview.Form == "" || !strings.Contains(raw, "Model: "+model+".") {
-				t.Fatalf("expected preview with model, got %d %s", code, raw)
+			if code != http.StatusOK || rep.Preview == nil || rep.Preview.Form == "" {
+				t.Fatalf("expected preview, got %d %s", code, raw)
+			}
+			if !slices.ContainsFunc(rep.Preview.Lines, func(line []studio.TextPart) bool {
+				return len(line) == 1 && strings.HasPrefix(line[0].T, "Model: "+model+". ")
+			}) {
+				t.Fatalf("missing model %q in preview lines: %+v", model, rep.Preview.Lines)
 			}
 			body, err := json.Marshal(studio.RouteActionRequest{Action: "add", Loop: tc.loop})
 			if err != nil {
