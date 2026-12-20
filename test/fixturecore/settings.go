@@ -200,13 +200,18 @@ func (c *Core) Settings(_ context.Context, identifiers bool) (json.RawMessage, e
 			Events:  []string{"await_user", "limit"},
 		},
 	}
+	disclosure := "Opening a Looptender lane can load its recorded transcript even with identifiers hidden. BB transcripts stay in BB."
+	if remote || (c.person && c.changes != "off") {
+		disclosure += " Studio can also load file paths, code changes, route and account details and quota readings before you select Diff & PR."
+	}
 	ident := studio.IdentifiersSettings{
-		Shown:           identifiers,
-		DefaultShown:    false,
-		CanRequest:      true,
-		QueryParam:      "identifiers=1",
-		AppliesTo:       []string{"api/v2/skills", "api/v2/schedules", "api/v2/routes", "api/v2/routes/preview", "api/v2/approvals", "api/v2/away"},
-		WithheldSummary: "Showing identifiers in this tab can reveal skill and schedule paths, route IDs, limit labels, handoff details and Away file names. In a person’s session, it can also reveal Away question text. If you can edit routes, Studio requests route and account IDs even with identifiers hidden. Opening a Looptender lane can show its recorded transcript with either setting.",
+		Shown:        identifiers,
+		DefaultShown: false,
+		CanRequest:   true,
+		QueryParam:   "identifiers=1",
+		AppliesTo:    []string{"api/v2/skills", "api/v2/schedules", "api/v2/routes", "api/v2/routes/preview", "api/v2/approvals", "api/v2/away"},
+		WithheldSummary: "Showing identifiers in this tab can reveal skill and schedule paths, route IDs, limit labels, handoff details and Away file names. Away question text requires a person’s session with identifiers enabled.\n\n" +
+			"If you can edit routes, Studio requests route and account IDs even with identifiers hidden. " + disclosure,
 	}
 	if remote {
 		ident = studio.IdentifiersSettings{
@@ -214,7 +219,7 @@ func (c *Core) Settings(_ context.Context, identifiers bool) (json.RawMessage, e
 			DefaultShown:    false,
 			CanRequest:      false,
 			AppliesTo:       []string{},
-			WithheldSummary: "The option to show identifiers is unavailable in remote Studio sessions. Opening a Looptender lane can still show its recorded transcript. BB transcripts stay in BB.",
+			WithheldSummary: "The option to show identifiers is unavailable in remote Studio sessions.\n\n" + disclosure,
 		}
 	}
 	host := c.host

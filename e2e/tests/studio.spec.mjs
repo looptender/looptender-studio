@@ -3280,23 +3280,99 @@ for (const [mode, show] of [["all", false], ["all", true], ["remote", false]]) {
     await expect(page.locator("[data-ident-state]")).toHaveText("Withheld");
     await expect(page.locator("[data-ident-toggle]")).toHaveCount(mode === "remote" ? 0 : 1);
     const summary = page.locator("[data-ident-summary]");
+    await expect(summary).toBeVisible();
     await expect(summary).toContainText("recorded transcript");
+    await expect(summary).toContainText("code changes");
+    await expect(summary).toContainText("before you select Diff & PR");
     await expect(summary).not.toContainText("transcripts are never returned");
     if (mode === "all") {
       await expect(summary).toContainText("route and account IDs even with identifiers hidden");
-      const endpoints = page.locator("[data-ident-controls] .footnote");
-      await expect(endpoints).toHaveText("Applies to: api/v2/skills, api/v2/schedules, api/v2/routes, api/v2/routes/preview, api/v2/approvals, api/v2/away");
+      const controls = page.locator("[data-ident-controls]");
+      const toggle = controls.getByRole("switch", { name: "Show identifiers in this tab" });
+      const endpoints = controls.locator("[data-ident-endpoints]");
+      const trigger = endpoints.locator("summary");
+      const items = endpoints.locator("li");
+      await expect(toggle).toBeVisible();
+      await expect(trigger).toHaveText("Affected API endpoints");
+      await expect(items.first()).toBeHidden();
+      await toggle.focus();
+      await page.keyboard.press("Tab");
+      await expect(trigger).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(items).toHaveText([
+        "api/v2/skills",
+        "api/v2/schedules",
+        "api/v2/routes",
+        "api/v2/routes/preview",
+        "api/v2/approvals",
+        "api/v2/away",
+      ]);
+      for (const item of await items.all()) await expect(item).toBeVisible();
+      if (show) {
+        await toggle.press("Space");
+        await expect(page.locator("[data-ident-state]")).toHaveText("Shown");
+        await expect(toggle).toBeFocused();
+        await expect(toggle).toHaveAttribute("aria-checked", "true");
+        await expect(items.first()).toBeVisible();
+      }
+      await trigger.press("Enter");
+      await expect(items.first()).toBeHidden();
+      await expect(summary).toBeVisible();
+    } else {
+      await expect(page.locator("[data-ident-endpoints]")).toHaveCount(0);
+      await expect(page.locator("[data-ident-controls]").getByRole("switch", { includeHidden: true })).toHaveCount(0);
     }
-    if (show) {
-      await page.locator("[data-ident-toggle]").click();
-      await expect(page.locator("[data-ident-state]")).toHaveText("Shown");
-    }
+    const diff = page.waitForResponse("**/work/k-api/lanes/docs-page/diff");
     await page.goto(studio + "work?loop=k-api&lane=docs-page");
+    const response = await diff;
+    expect(response.status()).toBe(200);
+    const doc = await response.json();
+    expect(doc.diff).toContain("docs/index.md");
+    expect(doc.header.accountId).toBeTruthy();
+    await expect(page.locator("#wt-tab-transcript")).toHaveAttribute("aria-selected", "true");
     const message = page.locator("[data-work-transcript] .wt-user");
     await expect(message).toBeVisible();
     await expect(message).toContainText("Write the fictional docs page for example-app.");
   });
 }
+
+for (const [session, setup] of [["non-person", "person?value=false"], ["read-only", "changes?value=off"]]) {
+  test(`settings describes the transcript without promising diff access in a ${session} local session`, async ({ page, request }) => {
+    await request.post("/fixture/reset");
+    expect((await request.post("/fixture/" + setup)).ok()).toBe(true);
+    await page.goto(studio + "settings");
+    const summary = page.locator("[data-ident-summary]");
+    await expect(summary).toContainText("recorded transcript");
+    await expect(summary).not.toContainText("code changes");
+    const diff = page.waitForResponse("**/work/k-api/lanes/docs-page/diff");
+    await page.goto(studio + "work?loop=k-api&lane=docs-page");
+    expect((await diff).status()).toBe(403);
+    await expect(page.locator("[data-work-transcript] .wt-user")).toContainText("Write the fictional docs page");
+  });
+}
+
+test("settings keeps literal endpoint paths open when identifiers switch back off", async ({ page, request }, testInfo) => {
+  await request.post("/fixture/reset");
+  const path = "api/v2/work/<key>/lanes/<lane>";
+  await page.route("**/api/v2/settings*", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.identifiers.appliesTo = [path];
+    await route.fulfill({ response, json });
+  });
+  await page.goto(studio + "settings");
+  const controls = page.locator("[data-ident-controls]");
+  const trigger = controls.locator("summary");
+  if (testInfo.project.use.hasTouch) await trigger.tap();
+  else await trigger.click();
+  const toggle = controls.getByRole("switch");
+  for (const state of ["true", "false"]) {
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", state);
+    await expect(controls.locator("li")).toBeVisible();
+    await expect(controls.locator("li")).toHaveText(path);
+  }
+});
 
 for (const scheme of ["light", "dark"]) {
   test(`schedules and settings have zero overflow and zero axe violations in ${scheme}`, async ({ page, request }, testInfo) => {
