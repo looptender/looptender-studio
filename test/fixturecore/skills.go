@@ -2,13 +2,31 @@ package fixturecore
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender-studio/studio"
 )
 
 func (c *Core) Skills(_ context.Context, identifiers bool) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return json.Marshal(c.skillInventory(identifiers))
+}
+
+func (c *Core) sessionSkills(identifiers bool) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	inventory := c.skillInventory(identifiers)
+	inventory.Documents = c.person && c.changes == "all"
+	return json.Marshal(inventory)
+}
+
+func (c *Core) skillInventory(identifiers bool) studio.Skills {
 	now := c.now().UTC()
 	path := func(p string) string {
 		if identifiers {
@@ -83,5 +101,94 @@ func (c *Core) Skills(_ context.Context, identifiers bool) (json.RawMessage, err
 			}},
 		},
 	}
-	return json.Marshal(s)
+	for _, file := range c.skillFiles {
+		digest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(file.Content)))[:19]
+		if file.Action == "create" {
+			harness := map[string]string{"~/.agents/skills": "Agents", "~/.codex/skills": "Codex", "~/.claude/skills": "Claude Code"}[file.Folder]
+			s.Skills = append(s.Skills, studio.SkillGroup{Name: file.Name, NameDeclared: true, Installations: []studio.SkillInstallation{install(harness, "user", "", file.Folder, file.Folder+"/"+file.Name+"/SKILL.md", "New personal skill.", digest, 0)}})
+		}
+		for _, g := range s.Skills {
+			if g.Name != file.Name {
+				continue
+			}
+			for i, in := range g.Installations {
+				if in.Folder == file.location() && in.Location == "" {
+					g.Installations[i].Digest = digest
+				}
+			}
+		}
+	}
+	return s
+}
+
+type skillFile struct {
+	Action, Name, Folder, Location, Digest, Revision, Content string
+}
+
+func (file skillFile) location() string {
+	if file.Action == "create" {
+		return file.Folder
+	}
+	return file.Location
+}
+
+func (c *Core) skillChange(path, form string, body []byte) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var file skillFile
+	if !c.person || c.changes != "all" || json.Unmarshal(body, &file) != nil || file.Name == "" {
+		return nil, &Refusal{Status: http.StatusForbidden, Text: "Use a local session with changes enabled."}
+	}
+	key := file.location() + "/" + file.Name
+	if path == "skills/confirm" {
+		if c.skillForm == "" || form != c.skillForm || file != c.skillPending {
+			return refused("refused", "Review this change again.", false)
+		}
+		c.skillForm = ""
+		c.skillPending = skillFile{}
+		if c.skillFiles[key].Action == "create" {
+			file.Action = "create"
+			file.Folder = file.Location
+		}
+		c.skillFiles[key] = file
+		return json.RawMessage(`{"result":{"outcome":"done","text":"Saved skill."}}`), nil
+	}
+	if form != c.form {
+		return nil, &Refusal{Status: http.StatusForbidden, Text: "Invalid form."}
+	}
+	found := false
+	for _, group := range c.skillInventory(false).Skills {
+		if group.Name != file.Name {
+			continue
+		}
+		if file.Action == "create" {
+			return refused("refused", "Choose an unused name.", false)
+		}
+		for _, in := range group.Installations {
+			loc := in.Location
+			if loc == "" {
+				loc = in.Folder
+			}
+			if in.Scope != "user" || loc != file.Location || file.Digest == "" || in.Digest != file.Digest {
+				continue
+			}
+			editable := loc == in.Folder
+			rev := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(key+in.Digest)))
+			if path == "skills/read" {
+				text := c.skillFiles[key].Content
+				if text == "" {
+					text = "---\nname: " + group.Name + "\ndescription: " + in.Description + "\n---\n\n# " + group.Name + "\n\nReview the example changes in " + in.Harness + ".\nCheck the results before continuing.\n"
+				}
+				return json.Marshal(map[string]any{"schemaVersion": 1, "content": text, "revision": rev, "editable": editable})
+			}
+			found = editable && file.Revision == rev && file.Action == "edit"
+		}
+	}
+	if path != "skills/prepare" || (file.Action != "create" && !found) || strings.TrimSpace(file.Content) == "" {
+		return refused("refused", "Refresh the list and open this copy again.", false)
+	}
+	c.nextForm++
+	c.skillForm = fmt.Sprintf("skill-%d", c.nextForm)
+	c.skillPending = file
+	return json.Marshal(map[string]any{"preview": map[string]any{"form": c.skillForm, "title": "Save " + file.Name + "?", "summary": key + "/SKILL.md", "confirm": "Save skill"}})
 }

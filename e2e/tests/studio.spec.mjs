@@ -1238,7 +1238,7 @@ test("a remote session shows Remote, hides Ask and sends actions to the passkey 
 });
 
 for (const scheme of ["light", "dark"]) {
-  test(`skills are grouped by name, read-only, with their folders in plain words in ${scheme}`, async ({ page, request }, testInfo) => {
+  test(`skills are grouped by name with their folders in plain words in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, request, "skills");
     await expect(page.locator("h1")).toHaveText("Skills");

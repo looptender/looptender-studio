@@ -53,7 +53,7 @@ func (c *Core) API() http.Handler {
 		case "memory/imports":
 			respond(w)(c.MemoryImports(r.Context(), r.URL.Query().Get("project")))
 		case "skills":
-			respond(w)(c.Skills(r.Context(), r.URL.Query().Get("identifiers") == "1"))
+			respond(w)(c.sessionSkills(r.URL.Query().Get("identifiers") == "1"))
 		case "schedules":
 			respond(w)(c.Schedules(r.Context(), r.URL.Query().Get("identifiers") == "1"))
 		case "settings":
@@ -148,13 +148,14 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isWorkNew := len(parts) == 3 && parts[0] == "work" && parts[1] == "new" && (parts[2] == "prepare" || parts[2] == "confirm")
 	isWorkLane := len(parts) == 5 && parts[0] == "work" && parts[2] == "lanes" && (parts[4] == "prepare" || parts[4] == "confirm")
 	isWorkCheckpoint := len(parts) == 6 && parts[0] == "work" && parts[2] == "lanes" && parts[4] == "checkpoint" && (parts[5] == "prepare" || parts[5] == "confirm")
+	isSkills := path == "skills/read" || path == "skills/prepare" || path == "skills/confirm"
 	isSchedules := len(parts) == 2 && parts[0] == "schedules" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isSettings := len(parts) == 2 && parts[0] == "settings" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isRoutes := len(parts) == 2 && parts[0] == "routes" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isApprovals := len(parts) == 2 && parts[0] == "approvals" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isImports := len(parts) == 2 && parts[0] == "memory-imports" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isAway := len(parts) == 2 && parts[0] == "away" && (parts[1] == "prepare" || parts[1] == "confirm")
-	if !isWorkNewCoordinator && !isAway && !isLoop && !isAccounts && !isAccountRefresh && !isAccountCheck && !isAccountReauth && !isAccountConnect && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
+	if !isSkills && !isWorkNewCoordinator && !isAway && !isLoop && !isAccounts && !isAccountRefresh && !isAccountCheck && !isAccountReauth && !isAccountConnect && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
@@ -171,7 +172,9 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 		return
 	}
 	limit := int64(4096)
-	if isWorkNew && parts[2] == "prepare" {
+	if isSkills {
+		limit = 512 << 10
+	} else if isWorkNew && parts[2] == "prepare" {
 		limit = 72 << 10
 	} else if isWorkNewCoordinator && parts[3] == "prepare" {
 		limit = 16 << 10
@@ -183,6 +186,10 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, limit))
 	if err != nil {
 		http.Error(w, "Could not read the body.", http.StatusBadRequest)
+		return
+	}
+	if isSkills {
+		respond(w)(c.skillChange(path, form, body))
 		return
 	}
 	if isWorkCheckpoint {

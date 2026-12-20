@@ -44,6 +44,7 @@
 <noscript><p class="noscript">Live updates and actions need JavaScript.</p></noscript>
 <main id="board" tabindex="-1" data-live="{{.Live}}">{{template "live" .}}{{if eq .View "memory"}}{{template "memory" .}}{{end}}</main>
 {{template "ask" .}}
+{{if eq .View "skills"}}{{template "skill-editor" .}}{{end}}
 <dialog id="review" aria-labelledby="review-title">
 <div class="review-body" id="review-body" role="region" aria-labelledby="review-title" tabindex="-1">
 <h2 id="review-title">Review</h2>

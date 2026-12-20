@@ -32,3 +32,24 @@ func TestFixtureSkillsWithRouteFoldersMatchTheSchema(t *testing.T) {
 		t.Error("an unknown scope was accepted")
 	}
 }
+
+func TestSkillDocumentRequestsAreBoundToOneCopy(t *testing.T) {
+	s, err := contract.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		kind, body string
+		ok         bool
+	}{
+		{"skillDocumentCreate", `{"action":"create","folder":"~/.agents/skills","name":"review","content":"example"}`, true},
+		{"skillDocumentCreate", `{"action":"create","folder":"/tmp","name":"review","content":"example"}`, false},
+		{"skillDocumentEdit", `{"action":"edit","name":"review","location":"~/.agents/skills","content":"new","digest":"short"}`, false},
+		{"skillDocumentRead", `{"name":"review","location":"~/.agents/skills","digest":"short","path":"private"}`, false},
+		{"skillDocument", `{"schemaVersion":1,"content":"example","revision":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","editable":true}`, true},
+	} {
+		if err := s.Validate(tc.kind, []byte(tc.body)); (err == nil) != tc.ok {
+			t.Fatalf("%s validation got %v", tc.kind, err)
+		}
+	}
+}

@@ -15,6 +15,7 @@ type SkillsBackend interface {
 }
 
 type Skills struct {
+	Documents     bool         `json:"documents,omitempty"`
 	SchemaVersion int          `json:"schemaVersion"`
 	ReadAt        time.Time    `json:"readAt"`
 	Coverage      string       `json:"coverage"`
@@ -191,6 +192,8 @@ type SkillGroupView struct {
 }
 
 type SkillCopyView struct {
+	Personal    bool
+	Digest      string
 	Folder      string
 	Harness     string
 	Scope       string
@@ -514,6 +517,8 @@ func skillGroupView(g SkillGroup, filter, query, route string, now time.Time, no
 		}
 		c := SkillCopyView{
 			Folder:      location,
+			Digest:      in.Digest,
+			Personal:    in.Scope == "user",
 			Harness:     in.Harness,
 			Scope:       skillScopeLabel(in),
 			Path:        in.Path,

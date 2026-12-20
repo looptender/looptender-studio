@@ -132,6 +132,7 @@ function swapBoard(html, force = false) {
   clearDragState();
   board.innerHTML = html;
   mountWorkTable();
+  if (view() === "skills") mountSkills();
   mountMovePicks();
   for (const id of open) {
     const details = document.getElementById(id);
@@ -423,10 +424,14 @@ function setupSheetModal() {
   window.matchMedia("(min-width: 1180px)").addEventListener("change", syncSheetModal);
 }
 
+let navigationSequence = 0;
+
 async function navigate(href, push) {
   const target = new URL(href, location.href);
   const closing = document.querySelector(".loop-detail")?.dataset.key;
   const workOpener = document.querySelector(".work-table tr.selected .loop-link")?.getAttribute("href");
+  const seq = ++navigationSequence;
+  const skillQuery = document.querySelector("#skills-q")?.value;
   const response = await fetch(`board?${liveQuery(target)}`, {
     credentials: "same-origin",
   });
@@ -434,7 +439,17 @@ async function navigate(href, push) {
     location.href = target.href;
     return;
   }
-  swapBoard(await response.text(), true);
+  const html = await response.text();
+  if (seq !== navigationSequence) return;
+  swapBoard(html, true);
+  if (view() === "skills" && target.searchParams.has("skill")) {
+    const query = document.querySelector("#skills-q");
+    if (query && skillQuery && !target.searchParams.has("q")) {
+      query.value = skillQuery;
+      filterSkillsLive(document.getElementById("board"), skillQuery);
+    }
+    document.getElementById("skill-detail-title")?.focus();
+  }
   if (push) history.pushState(null, "", target.pathname + target.search);
   shownPage.at = target.pathname + target.search;
   if (view() !== "skills") {
@@ -1597,6 +1612,13 @@ async function detectMode() {
     }
     canMove = info.person === true && info.changes === "all";
     mountMovePicks();
+    if (view() === "skills" && canMove && info.form) {
+      const inventory = await fetch(new URL("skills", api), { credentials: "same-origin" });
+      if (inventory.ok && (await inventory.json()).documents === true) {
+        skillDocuments = true;
+        mountSkills();
+      }
+    }
   } catch {}
 }
 
@@ -2462,6 +2484,208 @@ function clearDragState() {
   }
 }
 
+function setupSkillSplit(grid) {
+  const grip = grid.querySelector(".split-grip");
+  const key = "looptender-studio-skill-list-percent";
+  const resize = (percent, save) => {
+    const value = Math.round(Math.max(30, Math.min(65, percent)));
+    grid.style.setProperty("--list-size", value + "%");
+    grip.setAttribute("aria-valuenow", value);
+    if (save) {
+      try { localStorage.setItem(key, String(value)); } catch {}
+    }
+  };
+  let initial = 45;
+  try {
+    const stored = Number(localStorage.getItem(key));
+    if (stored >= 30 && stored <= 65) initial = stored;
+  } catch {}
+  resize(initial, false);
+  grip.hidden = false;
+  grip.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    initial = Number(grip.getAttribute("aria-valuenow"));
+    grip.setPointerCapture(event.pointerId);
+  });
+  grip.addEventListener("pointermove", (event) => {
+    if (!grip.hasPointerCapture(event.pointerId)) return;
+    const box = grid.getBoundingClientRect();
+    if (box.width) resize(100 * (event.clientX - box.left - grip.offsetWidth / 2) / box.width, false);
+  });
+  grip.addEventListener("pointercancel", () => resize(initial, false));
+  grip.addEventListener("pointerup", (event) => {
+    if (grip.hasPointerCapture(event.pointerId)) resize(Number(grip.getAttribute("aria-valuenow")), true);
+  });
+  grip.addEventListener("dblclick", () => resize(45, true));
+  grip.addEventListener("keydown", (event) => {
+    const value = Number(grip.getAttribute("aria-valuenow"));
+    const sizes = { ArrowLeft: value - 3, ArrowRight: value + 3, Home: 30, End: 65, Enter: 45 };
+    if (!Object.hasOwn(sizes, event.key)) return;
+    event.preventDefault();
+    resize(sizes[event.key], true);
+  });
+}
+
+let skillDocuments = false;
+
+function mountSkills() {
+  const page = document.querySelector(".skills-page");
+  if (!page) return;
+  const grid = page.querySelector(".skills-grid");
+  if (grid && grid.querySelector(".split-grip").hidden) {
+    setupSkillSplit(grid);
+    const back = grid.querySelector("[data-skill-back]");
+    back.hidden = false;
+    back.onclick = () => (grid.querySelector(".skill:not([hidden]) .selected") || page.querySelector("#skills-q")).focus();
+  }
+  const create = page.querySelector("[data-skill-new]");
+  if (!create || !skillDocuments || !create.hidden) return;
+  page.querySelector("[data-skill-locked]").hidden = true;
+  create.hidden = false;
+  create.onclick = () => editSkill();
+  if (!grid) return;
+  const reader = grid.querySelector(".skill-reader");
+  const output = reader.querySelector("pre");
+  const status = reader.querySelector("[data-skill-result]");
+  const edit = reader.querySelector("[data-skill-edit]");
+  const overview = grid.querySelector("[data-skill-overview]");
+  let current = null;
+  function clear() {
+    current = null;
+    edit.hidden = output.hidden = true;
+    edit.onclick = null;
+    output.textContent = "";
+    status.textContent = "";
+    grid.querySelector("[aria-pressed=true]")?.setAttribute("aria-pressed", "false");
+  }
+  reader.querySelector("[data-skill-close]").onclick = () => {
+    const opener = current?.opener;
+    clear();
+    reader.hidden = true;
+    overview.hidden = false;
+    opener?.focus();
+  };
+  for (const button of grid.querySelectorAll("[data-skill-open]")) {
+    button.hidden = false;
+    button.setAttribute("aria-pressed", "false");
+    button.onclick = async () => {
+      clear();
+      const attempt = { opener: button };
+      current = attempt;
+      button.setAttribute("aria-pressed", "true");
+      const name = grid.querySelector("#skill-detail-title").textContent;
+      const { location, digest } = button.dataset;
+      const source = { name, location, digest };
+      overview.hidden = true;
+      reader.hidden = false;
+      reader.querySelector("[data-skill-source]").textContent = location + " · SKILL.md";
+      status.textContent = "Reading instructions…";
+      reader.querySelector("[data-skill-close]").focus();
+      try {
+        const response = await fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } });
+        if (!response.ok) throw new Error();
+        const info = await response.json();
+        if (!reader.isConnected || current !== attempt) return;
+        if (!info.person || info.changes !== "all" || !info.form) throw new Error();
+        const doc = await post("skills/read", source, info.form);
+        if (!reader.isConnected || current !== attempt) return;
+        if (doc.schemaVersion !== 1 || typeof doc.content !== "string" || !/^sha256:[0-9a-f]{64}$/.test(doc.revision)) {
+          status.textContent = doc.result?.text || "This copy could not be read. Refresh the list and try again.";
+          return;
+        }
+        output.textContent = doc.content;
+        output.hidden = false;
+        output.scrollTop = 0;
+        if (doc.editable === true && doc.revision) {
+          edit.hidden = false;
+          edit.onclick = () => editSkill({ ...source, revision: doc.revision }, doc.content);
+          status.textContent = "";
+        } else {
+          status.textContent = doc.reason || "Read-only copy. Only personal skills can be edited here.";
+        }
+      } catch {
+        if (current === attempt) status.textContent = "Could not open this copy. Check your local session and try again.";
+      }
+    };
+  }
+}
+
+function editSkill(source = null, original = "") {
+  const dialog = document.getElementById("skill-editor");
+  const form = dialog.querySelector("form");
+  const name = form.querySelector("#skill-name");
+  const description = form.querySelector("#skill-description");
+  const folder = form.querySelector("#skill-folder");
+  const text = form.querySelector("#skill-text");
+  const create = !source;
+  form.reset();
+  for (const field of [text, name, description]) {
+    field.setCustomValidity("");
+    field.oninput = () => field.setCustomValidity("");
+  }
+  dialog.querySelector("h2").textContent = create ? "New skill" : "Edit " + source.name;
+  form.querySelector(".skill-create").hidden = !create;
+  name.disabled = description.disabled = folder.disabled = !create;
+  form.querySelector("[for=skill-text]").textContent = create ? "Instructions" : "SKILL.md";
+  form.querySelector("#skill-editor-note").textContent = create
+    ? "Studio adds the name and description to SKILL.md. Review the destination before saving."
+    : "Only the copy in " + source.location + " will change. Keep the name and description at the top.";
+  text.value = original;
+  const initial = text.value;
+  const dirty = () => text.value !== initial || (create && (name.value || description.value));
+  const leave = (event) => {
+    if (dirty()) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  };
+  window.addEventListener("beforeunload", leave);
+  dialog.oncancel = (event) => {
+    if (dirty() && !window.confirm("Discard your unsaved skill changes?")) event.preventDefault();
+  };
+  form.querySelector("[data-skill-cancel]").onclick = () => {
+    if (!dirty() || window.confirm("Discard your unsaved skill changes?")) dialog.close();
+  };
+  dialog.onclose = () => {
+    window.removeEventListener("beforeunload", leave);
+    form.reset();
+    form.onsubmit = dialog.oncancel = dialog.onclose = null;
+    form.querySelector("[data-skill-cancel]").onclick = null;
+  };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    text.setCustomValidity(text.value.trim() ? "" : "Enter instructions.");
+    if (create) {
+      name.setCustomValidity(["managed", "synced"].includes(name.value) ? "This folder name is reserved." : "");
+      description.setCustomValidity(description.value.trim() ? "" : "Enter a description.");
+    }
+    if (!form.reportValidity()) return;
+    const body = create ? {
+      action: "create", name: name.value, folder: folder.value,
+      content: "---\nname: " + name.value + "\ndescription: " + JSON.stringify(description.value.trim()) + "\n---\n\n" + text.value + "\n",
+    } : { action: "edit", ...source, content: original.includes("\r\n") ? text.value.replaceAll("\n", "\r\n") : text.value };
+    if (new TextEncoder().encode(body.content).length > 65536) {
+      text.setCustomValidity("Keep the full file under 64 KiB, including its name and description.");
+      text.reportValidity();
+      return;
+    }
+    openStudioActionReview({
+      action: body.action, title: "Review skill changes", focusCancel: true,
+      preparePath: "skills/prepare", confirmPath: "skills/confirm",
+      prepareBody: body, confirmBody: body,
+      onConfirmed: (_, { active }) => {
+        if (!active || !dialog.open) return;
+        dialog.close();
+        const search = document.getElementById("skills-q");
+        if (search) search.value = "";
+        navigate("skills?skill=" + encodeURIComponent(body.name), true);
+      },
+    });
+  };
+  dialog.showModal();
+  (create ? name : text).focus();
+}
+
 function filterSkillsLive(board, rawQuery) {
   const needle = String(rawQuery || "").trim().toLowerCase();
   const items = [...board.querySelectorAll(".skill-list li.skill")];
@@ -2494,10 +2718,14 @@ function revealSelectedAccount() {
 
 document.addEventListener("DOMContentLoaded", () => {
   applyTheme(storedTheme());
+  if (view() === "skills") mountSkills();
   detectMode();
   review.dialog = document.getElementById("review");
   review.dialog.addEventListener("close", () => {
     if (review.dialog.open) return;
+    if (review.preparePath === "skills/prepare") {
+      review.prepareBody = review.confirmBody = review.onConfirmed = null;
+    }
     clearReauthBox();
     hideSwitchingRemedy();
     hideConnectForm();
