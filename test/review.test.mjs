@@ -1514,3 +1514,29 @@ test("device activity requires a seven-day UTC period and consistent coverage", 
     { activityPartial: 0 }, { resetsPartial: undefined }, { detail: "example" },
   ]) assert.equal(valid({ ...doc, counts: { ...counts, ...change } }), false);
 });
+
+test("device activity accepts 512 bytes and cancels an overflowing stream before EOF", async () => {
+  const { ui } = fixture();
+  ui.TextDecoder = TextDecoder;
+  const doc = { schemaVersion: 2, from: "2028-02-24T00:00:00Z", readAt: "2028-03-01T10:00:00Z", registered: 0, counted: 0 };
+  for (const size of [512, 513]) {
+    const bytes = new TextEncoder().encode(JSON.stringify(doc).padEnd(size));
+    const chunks = [bytes.subarray(0, 256), bytes.subarray(256)];
+    const events = [];
+    const reader = {
+      async read() {
+        events.push("read");
+        return chunks.length ? { done: false, value: chunks.shift() } : { done: true };
+      },
+      async cancel() { events.push("cancel"); },
+    };
+    const result = ui.deviceActivityDocument({ body: { getReader: () => reader } });
+    if (size === 512) {
+      assert.deepEqual({ ...await result }, doc);
+      assert.deepEqual(events, ["read", "read", "read"]);
+    } else {
+      await assert.rejects(result);
+      assert.deepEqual(events, ["read", "read", "cancel"]);
+    }
+  }
+});
