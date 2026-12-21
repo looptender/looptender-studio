@@ -42,6 +42,15 @@ func TestBBLoopDiagnosticsDays(t *testing.T) {
 	usage["days"] = []any{}
 	check(json.Marshal(doc))
 
+	const max = "9,223,372,036,854,775,807"
+	const over = "9,223,372,036,854,775,808"
+	limit := maps.Clone(days[0].(map[string]any))
+	for _, field := range []string{"lowest", "highest", "last", "window"} {
+		limit[field] = max
+	}
+	usage["days"] = []any{limit}
+	check(json.Marshal(doc))
+
 	s := schema(t)
 	for _, tc := range []struct {
 		name, field string
@@ -50,6 +59,10 @@ func TestBBLoopDiagnosticsDays(t *testing.T) {
 		{"null", "", nil},
 		{"eight days", "", []any{days[0], days[1], days[0], days[1], days[0], days[1], days[0], days[1]}},
 		{"zero window", "window", "0"},
+		{"lowest overflow", "lowest", over},
+		{"highest overflow", "highest", over},
+		{"last overflow", "last", over},
+		{"window overflow", "window", over},
 		{"ungrouped high", "highest", "150000"},
 		{"string estimate", "estimated", "true"},
 		{"extra field", "target", "example"},

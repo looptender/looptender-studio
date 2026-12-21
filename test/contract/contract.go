@@ -9,6 +9,7 @@ import (
 	"math"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -166,12 +167,17 @@ func (s *Schema) check(node map[string]any, value any, path string, problems *[]
 			if !ok {
 				continue
 			}
-			if arg != "date-time" {
+			switch arg {
+			case "date-time":
+				if _, err := time.Parse(time.RFC3339Nano, str); err != nil {
+					fail("%q is not a date-time", str)
+				}
+			case "grouped-token-count":
+				if _, err := strconv.ParseUint(strings.ReplaceAll(str, ",", ""), 10, 63); err != nil {
+					fail("%q is outside the token count range", str)
+				}
+			default:
 				fail("unsupported format %q", arg)
-				continue
-			}
-			if _, err := time.Parse(time.RFC3339Nano, str); err != nil {
-				fail("%q is not a date-time", str)
 			}
 		case "pattern":
 			str, ok := value.(string)
