@@ -196,3 +196,36 @@ test("refresh discards old totals after an invalid reply and allows recovery", a
   await expect(section).toContainText("No loops are registered");
   await expect(totals).toHaveCount(0);
 });
+
+for (const first of ["activity", "board"]) {
+  test("a read during loop selection clears when " + first + " arrives first", async ({ page, request }) => {
+    let takeBoard, takeActivity;
+    const board = new Promise((resolve) => { takeBoard = resolve; });
+    const report = new Promise((resolve) => { takeActivity = resolve; });
+    const { read, result, hide, totals } = await open(page, request, null, takeActivity);
+    await page.route(/\/board\?.*loop=k-api/, takeBoard);
+    await page.locator('.loop-link[href="?loop=k-api"]').first().click();
+    const navigation = await board;
+    await read.press("Enter");
+    const scan = await report;
+    if (first === "activity") {
+      await scan.fulfill({ json: { ...summary, counts } });
+      await expect(totals).toHaveText(expected);
+    }
+    await navigation.continue();
+    await expect(page.locator(".loop-detail")).toBeVisible();
+    if (first === "board") await scan.fulfill({ json: { ...summary, counts } });
+    await expect(read).toHaveAttribute("aria-expanded", "false");
+    await expect(hide).toBeHidden();
+    await expect(result).toBeEmpty();
+  });
+}
+
+test("an oversized activity reply leaves no totals", async ({ page, request }) => {
+  const body = JSON.stringify({ ...summary, counts }).padEnd(513);
+  const { read, section, totals } = await open(page, request, null, (route) =>
+    route.fulfill({ contentType: "application/json", body }));
+  await read.click();
+  await expect(section.locator("[role=status]")).toContainText("Try again");
+  await expect(totals).toHaveCount(0);
+});

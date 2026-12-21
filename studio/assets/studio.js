@@ -135,7 +135,7 @@ function swapBoard(html, force = false) {
   const scrollTop = previous?.closest(".loop-detail").scrollTop;
   board.innerHTML = html;
   const slot = board.querySelector("[data-device-activity]");
-  if (slot && activity && !activity.hidden && localActivity()) slot.replaceWith(activity);
+  if (!force && slot && activity && !activity.hidden && localActivity()) slot.replaceWith(activity);
   else if (slot || activity) clearDeviceActivity();
   syncLoopDiagnostics(previous);
   if (previous?.isConnected) previous.closest(".loop-detail").scrollTop = scrollTop;
@@ -7441,6 +7441,23 @@ function clearDeviceActivity() {
   root.querySelector("#device-activity-hide").hidden = true;
 }
 
+async function deviceActivityDocument(response) {
+  const reader = response.body.getReader();
+  const bytes = new Uint8Array(512);
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (size + value.length > bytes.length) {
+      await reader.cancel();
+      throw new Error();
+    }
+    bytes.set(value, size);
+    size += value.length;
+  }
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size)));
+}
+
 async function readDeviceActivity(root) {
   if (!localActivity() || !root.isConnected || root.hidden || activityRead) return;
   const controller = new AbortController();
@@ -7469,10 +7486,8 @@ async function readDeviceActivity(root) {
       if (response.status === 403) error = "Reopen Studio on this device to read activity.";
       throw new Error();
     }
-    const raw = await response.text();
-    if (!current() || controller.signal.aborted || raw.length > 512) throw new Error();
-    const doc = JSON.parse(raw);
-    if (!validDeviceActivity(doc)) throw new Error();
+    const doc = await deviceActivityDocument(response);
+    if (!current() || controller.signal.aborted || !validDeviceActivity(doc)) throw new Error();
     renderDeviceActivity(result, doc);
     read.textContent = "Refresh";
     status.classList.add("visually-hidden");
