@@ -234,7 +234,10 @@ test("a narrow drawer labels each value and returns to columns when it fits @lay
   await expectCompleteDays(region);
   const low = region.locator("tbody tr").last().locator("td").first();
   await expect(low).toHaveText(days[1].lowest);
-  await expect.poll(() => low.evaluate((cell) => getComputedStyle(cell, "::before").content)).toContain("Low");
+  const labels = ["Low", "High", "Last", "Window"];
+  await expect.poll(() => region.locator("tbody td").evaluateAll((cells) =>
+    cells.map((cell) => getComputedStyle(cell, "::before").content.split('"')[1])
+  )).toEqual([...labels, ...labels]);
   await page.setViewportSize({ width: 620, height: 720 });
   await expect.poll(() => low.evaluate((cell) => getComputedStyle(cell, "::before").content)).toBe("none");
   await expectCompleteDays(region);
@@ -254,6 +257,7 @@ test("wide daily readings show complete values and keep focus through a live upd
   await region.focus();
   await page.evaluate(() => refreshBoard());
   await expect(region).toBeFocused();
+  await expect(region).toHaveCSS("outline-width", "2px");
   await expectCompleteDays(region);
   expect(await page.locator(".loop-detail").evaluate((box) => box.scrollWidth <= box.clientWidth + 1)).toBe(true);
   const audit = await new AxeBuilder({ page }).include("[data-loop-diagnostics]").analyze();
