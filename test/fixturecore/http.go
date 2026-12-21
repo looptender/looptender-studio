@@ -25,6 +25,10 @@ func (c *Core) API() http.Handler {
 			return
 		}
 		path := strings.TrimPrefix(r.URL.Path, "/")
+		if path == "activity" {
+			c.activity(w, r)
+			return
+		}
 		if r.Method == http.MethodPost {
 			c.change(w, r, path)
 			return
@@ -98,6 +102,46 @@ func (c *Core) API() http.Handler {
 			http.NotFound(w, r)
 		}
 	})
+}
+
+func (c *Core) activity(w http.ResponseWriter, r *http.Request) {
+	c.mu.Lock()
+	remote := c.changes == "remote"
+	registered := len(c.loops)
+	c.mu.Unlock()
+
+	if remote {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "activity_get_required", http.StatusMethodNotAllowed)
+		return
+	}
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		http.Error(w, "activity_query_refused", http.StatusBadRequest)
+		return
+	}
+	if registered > 128 {
+		http.Error(w, "activity_unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
+	now := c.now().UTC().Truncate(time.Second)
+	doc := map[string]any{
+		"schemaVersion": studio.SchemaVersion,
+		"readAt":        now,
+		"from":          now.Truncate(24*time.Hour).AddDate(0, 0, -6),
+		"registered":    registered,
+		"counted":       registered,
+	}
+	if registered > 0 {
+		doc["counts"] = map[string]any{
+			"silent": 36, "withheld": 4, "sent": 7, "resets": 1,
+			"activityPartial": false, "resetsPartial": false,
+		}
+	}
+	respond(w)(json.Marshal(doc))
 }
 
 func sameOrigin(r *http.Request) bool {

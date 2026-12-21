@@ -130,9 +130,13 @@ function swapBoard(html, force = false) {
     workChat.draftText = wtInput.value;
   }
   clearDragState();
+  const activity = board.querySelector("[data-device-activity]");
   const previous = board.querySelector("[data-loop-diagnostics]");
   const scrollTop = previous?.closest(".loop-detail").scrollTop;
   board.innerHTML = html;
+  const slot = board.querySelector("[data-device-activity]");
+  if (!force && slot && activity && !activity.hidden && localActivity()) slot.replaceWith(activity);
+  else if (slot || activity) clearDeviceActivity();
   syncLoopDiagnostics(previous);
   if (previous?.isConnected) previous.closest(".loop-detail").scrollTop = scrollTop;
   mountWorkTable();
@@ -154,7 +158,7 @@ function swapBoard(html, force = false) {
     if (view() === "work" && (!again || again.disabled || again.closest("[hidden]"))) {
       const fallback = again?.closest("tr:not([hidden])")?.querySelector(".loop-link");
       (fallback || board.querySelector(".filters [aria-current]") || board).focus();
-    } else if (again) again.focus({ preventScroll: Boolean(previous?.contains(again)) });
+    } else if (again) again.focus({ preventScroll: Boolean(previous?.contains(again) || activity?.contains(again)) });
   }
   askDecorateAccounts();
   syncSheetModal();
@@ -534,6 +538,7 @@ async function navigate(href, push) {
   const closing = document.querySelector(".loop-detail")?.dataset.key;
   const workOpener = document.querySelector(".work-table tr.selected .loop-link")?.getAttribute("href");
   clearLoopDiagnostics();
+  clearDeviceActivity();
   const seq = ++navigationSequence;
   const skillQuery = document.querySelector("#skills-q")?.value;
   const response = await fetch(`board?${liveQuery(target)}`, {
@@ -1705,6 +1710,7 @@ async function detectMode() {
     if (info.changes) {
       document.body.dataset.changes = info.changes;
     }
+    clearDeviceActivity();
     await identifiersReady;
     syncLoopDiagnostics();
     if (info.changes === "remote") {
@@ -2847,6 +2853,16 @@ document.addEventListener("DOMContentLoaded", () => {
   setupNavMore();
   setupReadingSpace();
   window.addEventListener("pagehide", clearLoopDiagnostics);
+  window.addEventListener("pagehide", clearDeviceActivity);
+  document.addEventListener("click", (event) => {
+    const root = event.target.closest("[data-device-activity]");
+    if (!root) return;
+    if (event.target.id === "device-activity-read") readDeviceActivity(root);
+    if (event.target.id === "device-activity-hide") {
+      clearDeviceActivity();
+      root.querySelector("#device-activity-read").focus();
+    }
+  });
   window.addEventListener("pageshow", syncIdentifierPreference);
   window.addEventListener("storage", (event) => {
     if (!event.key || event.key === identifiersKey) syncIdentifierPreference();
@@ -7345,6 +7361,151 @@ function showIdentifierChoice(toggle, shown) {
   }
   state.className = `chip ${shown ? "good" : "muted"}`;
   state.textContent = shown === null ? "Unconfirmed" : shown ? "Shown" : "Withheld";
+}
+
+function validDeviceActivity(doc) {
+  const count = (n) => Number.isSafeInteger(n) && n >= 0;
+  if (doc?.schemaVersion !== 2 || !count(doc.registered) || doc.registered > 128
+    || !count(doc.counted) || doc.counted > doc.registered) return false;
+  if (typeof doc.readAt !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(doc.readAt)) return false;
+  const stamp = new Date(doc.readAt.slice(0, 19) + "Z");
+  if (!Number.isFinite(stamp.getTime()) || !doc.readAt.startsWith(stamp.toISOString().slice(0, 19))) return false;
+  stamp.setUTCHours(0, 0, 0, 0);
+  stamp.setUTCDate(stamp.getUTCDate() - 6);
+  if (doc.from !== stamp.toISOString().replace(".000Z", "Z")) return false;
+  if (!doc.counted) return Object.keys(doc).length === 5 && !("counts" in doc);
+  const values = doc.counts;
+  return Object.keys(doc).length === 6 && values != null && Object.keys(values).length === 6
+    && ["silent", "withheld", "sent", "resets"].every((key) => count(values[key]))
+    && values.withheld <= values.silent
+    && typeof values.activityPartial === "boolean" && typeof values.resetsPartial === "boolean";
+}
+
+function renderDeviceActivity(result, { from, readAt, counted, registered, counts }) {
+  const dates = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const range = dates.formatRange(new Date(from), new Date(readAt)) + " · " + readAt.slice(11, 16) + " UTC";
+  const coverage = counted + " of " + registered + (registered === 1 ? " loop counted" : " loops counted");
+  const period = el("p", "activity-period");
+  period.append(el("span", "", coverage), el("span", "", range));
+  result.append(period);
+  if (!registered) {
+    result.append(el("p", "", "No loops are registered on this device."));
+    return;
+  }
+  if (!counts) {
+    result.append(el("p", "", "Totals unavailable. No loop history could be read."));
+    return;
+  }
+  const list = el("dl", "activity-totals");
+  for (const [key, label] of [
+    ["silent", "Checks that sent nothing"], ["withheld", "Wakes withheld"],
+    ["sent", "Messages sent"], ["resets", "Session resets"],
+  ]) {
+    const partial = key === "resets" ? counts.resetsPartial : counts.activityPartial;
+    const n = counts[key].toLocaleString("en-US");
+    const value = partial ? (counts[key] ? "At least " + n : "0 recorded") : n;
+    const item = el("div");
+    item.append(el("dt", "", label), el("dd", "", value));
+    list.append(item);
+  }
+  result.append(list);
+  const notes = [];
+  if (counted < registered) notes.push("Loops with unavailable history are excluded.");
+  if (counts.activityPartial || counts.resetsPartial) {
+    const what = counts.activityPartial ? (counts.resetsPartial ? "Check and reset" : "Check") : "Reset";
+    notes.push(what + " history is incomplete.");
+  }
+  if (notes.length) result.append(el("p", "activity-gap", notes.join(" ")));
+  result.append(el("p", "", "Checks that sent nothing include withheld wakes. Totals include inactive and archived loops still registered here."));
+}
+
+let activityRead = null;
+
+function localActivity() {
+  return view() === "overview" && document.body.dataset.mode !== "remote"
+    && ["all", "controls", "off"].includes(document.body.dataset.changes);
+}
+
+function clearDeviceActivity() {
+  activityRead?.abort();
+  activityRead = null;
+  const root = document.querySelector("[data-device-activity]");
+  if (!root) return;
+  root.hidden = !localActivity();
+  root.querySelector("[data-activity-result]").replaceChildren();
+  root.querySelector("[role=status]").textContent = "";
+  const read = root.querySelector("#device-activity-read");
+  read.textContent = "Read activity";
+  read.setAttribute("aria-expanded", "false");
+  read.removeAttribute("aria-disabled");
+  root.querySelector("#device-activity-hide").hidden = true;
+}
+
+async function deviceActivityDocument(response) {
+  const reader = response.body.getReader();
+  const bytes = new Uint8Array(512);
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (size + value.length > bytes.length) {
+      await reader.cancel();
+      throw new Error();
+    }
+    bytes.set(value, size);
+    size += value.length;
+  }
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size)));
+}
+
+async function readDeviceActivity(root) {
+  if (!localActivity() || !root.isConnected || root.hidden || activityRead) return;
+  const controller = new AbortController();
+  activityRead = controller;
+  const current = () => activityRead === controller && root.isConnected && localActivity();
+  const read = root.querySelector("#device-activity-read");
+  const hide = root.querySelector("#device-activity-hide");
+  const status = root.querySelector("[role=status]");
+  const result = root.querySelector("[data-activity-result]");
+  read.setAttribute("aria-disabled", "true");
+  read.setAttribute("aria-expanded", "true");
+  hide.hidden = false;
+  hide.textContent = "Cancel";
+  status.classList.remove("visually-hidden");
+  status.textContent = "Reading loop histories…";
+  result.replaceChildren();
+  let error = "Activity unavailable. Try again.";
+  const timer = setTimeout(() => controller.abort(), 25000);
+  try {
+    const response = await fetch(new URL("activity", api), {
+      credentials: "same-origin", cache: "no-store", signal: controller.signal, redirect: "error",
+    });
+    if (!response.ok) {
+      if (response.status === 404) error = "This version of Looptender does not offer device activity.";
+      if (response.status === 409) error = "The reader is busy or the loop list changed. Try again.";
+      if (response.status === 403) error = "Reopen Studio on this device to read activity.";
+      throw new Error();
+    }
+    const doc = await deviceActivityDocument(response);
+    if (!current() || controller.signal.aborted || !validDeviceActivity(doc)) throw new Error();
+    renderDeviceActivity(result, doc);
+    read.textContent = "Refresh";
+    status.classList.add("visually-hidden");
+    status.textContent = doc.counts ? "Device activity loaded." : "No activity totals available.";
+  } catch {
+    if (current()) {
+      result.replaceChildren();
+      status.textContent = error;
+      read.textContent = "Retry";
+    }
+  } finally {
+    clearTimeout(timer);
+    if (current()) {
+      activityRead = null;
+      read.removeAttribute("aria-disabled");
+      hide.textContent = "Hide";
+    } else if (activityRead === controller) clearDeviceActivity();
+  }
 }
 
 const savedPRStates = new Map([
