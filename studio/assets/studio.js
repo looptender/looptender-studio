@@ -7518,6 +7518,12 @@ const savedPRStates = new Map([
   ["historical", "Only earlier captures are available."],
 ]);
 
+function diagnosticCount(value) {
+  if (typeof value !== "string" || !/^(0|[1-9]\d{0,2}(,\d{3}){0,6})$/.test(value)) return null;
+  const count = BigInt(value.replaceAll(",", ""));
+  return count <= 9223372036854775807n ? count : null;
+}
+
 function validContextDays(usage, readAt) {
   const { days } = usage;
   if (days === undefined) return true;
@@ -7538,10 +7544,72 @@ function validContextDays(usage, readAt) {
     next = index + 1;
     const estimate = Object.hasOwn(row, "estimated");
     if (Object.keys(row).length !== (estimate ? 6 : 5) || (estimate && typeof row.estimated !== "boolean")) return false;
-    const values = [row.lowest, row.highest, row.last, row.window];
-    if (!values.every((v) => typeof v === "string" && /^(0|[1-9]\d{0,2}(,\d{3}){0,6})$/.test(v))) return false;
-    const [low, high, last, windowSize] = values.map((v) => BigInt(v.replaceAll(",", "")));
-    if (low > last || last > high || windowSize === 0n || high > 9223372036854775807n || windowSize > 9223372036854775807n) return false;
+    const values = [row.lowest, row.highest, row.last, row.window].map(diagnosticCount);
+    if (values.includes(null)) return false;
+    const [low, high, last, windowSize] = values;
+    if (low > last || last > high || windowSize === 0n) return false;
+  }
+  return true;
+}
+
+const withheldLabels = {
+  idle_unchanged: "Idle and unchanged",
+  idle: "Session idle",
+  child_busy: "Lanes working",
+  child_input: "Lane waiting for an answer",
+  child_error: "Lane failed",
+  child_unverified: "Lane status unknown",
+  limit_wait: "Waiting for a limit to reset",
+  limit_no_fallback: "Limit reached with no other route",
+  network_down: "Network unavailable",
+  nudge_held: "Nudge held back",
+  retrying: "Provider retrying",
+  input: "Waiting for a person",
+  other: "Other reasons",
+};
+
+const sentLabels = {
+  wake: "Wakes",
+  nudge: "Nudges",
+  reprompt: "Re-prompts",
+  turn_retry: "Retries",
+  handoff: "Handoffs",
+  switch_back: "Switches back",
+};
+
+function validActivityBreakdown(usage) {
+  if (!Object.hasOwn(usage, "breakdown")) return true;
+  const { breakdown } = usage;
+  if (!breakdown || Object.keys(breakdown).length !== 2) return false;
+  const { withheld, sent } = breakdown;
+  const order = Object.keys(sentLabels);
+  if (!Array.isArray(withheld) || withheld.length > 7 || !Array.isArray(sent) || sent.length > order.length) return false;
+  if (!withheld.length && !sent.length) return false;
+  const prefix = usage.silent.startsWith("At least ") ? "At least " : "";
+  const totals = [usage.silent, usage.withheld, usage.sent].map((value) =>
+    value.startsWith(prefix) ? diagnosticCount(value.slice(prefix.length)) : null);
+  if (totals.includes(null) || totals[1] > totals[0]) return false;
+
+  for (const [rows, labels, total] of [[withheld, withheldLabels, totals[1]], [sent, sentLabels, totals[2]]]) {
+    const seen = new Set();
+    let sum = 0n;
+    let previous;
+    for (const row of rows) {
+      const kind = row?.kind;
+      if (typeof kind !== "string" || !Object.hasOwn(labels, kind) || seen.has(kind) || Object.keys(row).length !== 2) return false;
+      const count = diagnosticCount(row.count);
+      if (!count) return false;
+      if (rows === sent) {
+        if (previous && order.indexOf(kind) <= order.indexOf(previous.kind)) return false;
+      } else if (kind !== "other") {
+        if (seen.size >= 6 || seen.has("other")) return false;
+        if (previous && (count > previous.count || (count === previous.count && kind < previous.kind))) return false;
+      }
+      previous = { kind, count };
+      seen.add(kind);
+      sum += count;
+    }
+    if (sum !== total) return false;
   }
   return true;
 }
@@ -7561,7 +7629,7 @@ function validLoopDiagnostics(doc, key) {
   } else if (history > (["cached", "pending"].includes(pr.state) ? 1 : 0)) return false;
   return doc?.schemaVersion === 2 && doc.loop === key && time(doc.readAt)
     && ["period", "silent", "withheld", "sent", "context"].every((name) => text(usage?.[name]))
-    && text(usage.history, 0) && validContextDays(usage, doc.readAt)
+    && text(usage.history, 0) && validContextDays(usage, doc.readAt) && validActivityBreakdown(usage)
     && text(pr.repo, 0) && pr.repo.length <= 201 && text(pr.number, 0)
     && (unbound
       ? !pr.repo && !pr.number
@@ -7627,6 +7695,34 @@ function renderContextDays(result, days) {
   }
 }
 
+function diagnosticCounts(rows) {
+  const counts = el("dl", "diagnostic-counts");
+  for (const [name, value] of rows) {
+    const pair = el("div");
+    pair.append(el("dt", "", name), el("dd", "", value));
+    counts.append(pair);
+  }
+  return counts;
+}
+
+function renderActivityBreakdown(usage) {
+  const details = el("details", "diagnostic-breakdown");
+  const summary = el("summary", "", "Activity breakdown");
+  summary.id = "loop-activity-breakdown";
+  details.append(summary);
+  function group(key, title, labels, note) {
+    const rows = usage.breakdown[key];
+    if (!rows.length) return;
+    const prefix = usage[key].startsWith("At least ") ? "At least " : "";
+    details.append(el("h5", "", title), diagnosticCounts(rows.map(({ kind, count }) => [labels[kind], prefix + count])));
+    if (note) details.append(el("p", "ld-meta-detail", note));
+  }
+  group("withheld", "Why wakes were withheld", withheldLabels, "These wakes already count toward checks that sent nothing.");
+  const retries = usage.breakdown.sent.some(({ kind }) => kind === "turn_retry");
+  group("sent", "Messages by type", sentLabels, retries ? "Retries include queued re-prompts." : "");
+  return details;
+}
+
 function renderLoopDiagnostics(result, { readAt, usage, pr }) {
   const stamp = (iso) => new Date(iso).toISOString().slice(0, 19).replace("T", " ") + " UTC";
   const note = (text) => el("p", "ld-meta-detail", text);
@@ -7639,10 +7735,9 @@ function renderLoopDiagnostics(result, { readAt, usage, pr }) {
   if (usage.history && activity.every(([, value]) => value === "Unavailable")) {
     result.append(el("p", "", usage.history));
   } else {
-    const counts = el("dl", "diagnostic-counts");
-    for (const [name, value] of activity) counts.append(el("dt", "", name), el("dd", "", value));
-    result.append(counts);
+    result.append(diagnosticCounts(activity));
     if (usage.history) result.append(note(usage.history));
+    if (usage.breakdown) result.append(renderActivityBreakdown(usage));
   }
   if (usage.context === "Unavailable") result.append(note("Context window unavailable."));
   else result.append(el("h4", "", "Context window"), el("p", "", usage.context));

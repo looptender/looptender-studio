@@ -1565,3 +1565,43 @@ test("daily context must belong to the week and preserve exact token counts", ()
     { estimated: "true" }, { estimated: null }, { source: "extra" },
   ]) assert.equal(valid([{ ...day, ...change }]), false, JSON.stringify(change));
 });
+
+test("activity breakdown requires ordered, unique rows and exact totals", () => {
+  const { ui } = fixture();
+  const loop = "l0123456789ab";
+  const pr = { state: "not_recorded", repo: "", number: "", historical: [] };
+  const usage = { period: "7 days", silent: "10", withheld: "9", sent: "6", context: "Unavailable", history: "" };
+  const valid = (changes) => ui.validLoopDiagnostics({
+    schemaVersion: 2, loop, readAt: "2028-03-01T00:00:00Z", usage: { ...usage, ...changes }, pr,
+  }, loop);
+  const row = (kind, count = "1") => ({ kind, count });
+  const named = ["child_busy", "child_error", "child_input", "idle", "idle_unchanged", "input"].map((kind) => row(kind));
+  const withheld = [...named, row("other", "3")];
+  const sent = ["wake", "nudge", "reprompt", "turn_retry", "handoff", "switch_back"].map((kind) => row(kind));
+  const breakdown = { withheld, sent };
+  assert.ok(valid({}));
+  assert.ok(valid({ breakdown, history: "Some records are missing." }));
+  assert.ok(valid({ breakdown, silent: "At least 10", withheld: "At least 9", sent: "At least 6" }));
+  assert.ok(valid({ withheld: "0", breakdown: { withheld: [], sent } }));
+  assert.ok(valid({ sent: "0", breakdown: { withheld: [row("other", "9")], sent: [] } }));
+  for (const bad of [
+    null, [], {}, { withheld }, { sent }, { ...breakdown, extra: [] }, { withheld: null, sent }, { withheld, sent: {} },
+    { withheld: [null], sent }, { withheld: [row("__proto__", "9")], sent }, { withheld: [row(["idle"], "9")], sent },
+    { withheld: [row("network_down", "3"), ...named], sent }, { withheld: [row("other", "3"), ...named], sent },
+    { withheld: [row("idle", "5"), row("input", "3"), row("idle")], sent }, { withheld: [row("idle"), row("input", "8")], sent },
+    { withheld: [row("input", "4"), row("idle", "4"), row("other")], sent },
+    { withheld, sent: sent.toReversed() }, { withheld, sent: [row("wake", "5"), row("wake")] },
+    { withheld, sent: [row("wake", "6"), row("nudge", "0")] }, { withheld, sent: [row("idle", "6")] },
+    { withheld, sent: [{ ...row("wake", "6"), extra: "" }] },
+    ...[6, null, "06", "6 ", "At least 6", "5", "7"].map((count) => ({ withheld, sent: [row("wake", count)] })),
+  ]) assert.equal(valid({ breakdown: bad }), false, JSON.stringify(bad));
+  for (const changes of [
+    { silent: "8" }, { silent: "Unavailable" }, { silent: "1000" }, { sent: "At least 6" },
+    { silent: "At least 10", withheld: "At least 9" }, { withheld: "8" },
+    { sent: "0", withheld: "0", breakdown: { withheld: [], sent: [] } },
+  ]) assert.equal(valid({ breakdown, ...changes }), false);
+  const large = (total, count) => valid({ sent: total, breakdown: { withheld, sent: [row("wake", count), row("handoff")] } });
+  assert.ok(large("9,223,372,036,854,775,807", "9,223,372,036,854,775,806"));
+  assert.equal(large("9,223,372,036,854,775,808", "9,223,372,036,854,775,807"), false);
+  assert.equal(large("9,007,199,254,740,992", "9,007,199,254,740,992"), false);
+});

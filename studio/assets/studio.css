@@ -1959,16 +1959,51 @@ td.limit,
 
 .diagnostic-counts {
   margin: 10px 0 0;
-  display: grid;
-  grid-template-columns: 1fr fit-content(45%);
-  gap: 6px 12px;
+}
+
+.diagnostic-counts > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-top: 6px;
 }
 
 .diagnostic-counts dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
-  text-align: right;
   font-weight: 600;
+}
+
+.diagnostic-breakdown {
+  margin-top: 8px;
+  border-block: 1px solid var(--line-soft);
+}
+
+.diagnostic-breakdown summary {
+  padding-block: 12px;
+  color: var(--accent-ink);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.diagnostic-breakdown summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.diagnostic-breakdown[open] {
+  padding-bottom: 14px;
+}
+
+.diagnostic-breakdown h5 {
+  margin: 0;
+  font-size: inherit;
+}
+
+.diagnostic-breakdown h5:not(:first-of-type) {
+  margin-top: 16px;
 }
 
 .diagnostic-days {

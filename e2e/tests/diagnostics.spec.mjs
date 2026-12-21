@@ -17,6 +17,14 @@ const usage = {
   context: "48,000 of 200,000 tokens (24%), reported by BB, read 1 h ago",
   history: "Some check history is missing.",
 };
+const breakdown = {
+  withheld: [
+    { kind: "idle_unchanged", count: "7" },
+    { kind: "child_busy", count: "5" },
+    { kind: "other", count: "1" },
+  ],
+  sent: [{ kind: "wake", count: "27" }, { kind: "turn_retry", count: "2" }],
+};
 const days = [
   { day: "Wed 6 May", lowest: "0", highest: "153,729", last: "12,345", window: "100,000", estimated: true },
   { day: "Tue 12 May", lowest: "24,000", highest: "56,000", last: "48,000", window: "200,000" },
@@ -59,7 +67,10 @@ async function open(page, request, path, shown = true, respond = (route) => rout
 
 async function expectPrivate(page) {
   const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
-  for (const value of [usage.silent, usage.sent, days[0].day, days[0].highest, json.pr.repo, latest.head, latest.checks]) {
+  for (const value of [
+    usage.silent, usage.sent, days[0].day, days[0].highest, json.pr.repo, latest.head, latest.checks,
+    "idle_unchanged", "turn_retry", "Idle and unchanged", "At least 5", "At least 27",
+  ]) {
     expect(stored).not.toContain(value);
   }
 }
@@ -101,6 +112,7 @@ for (const [view, path] of [["Overview", ""], ["Work", "work"]]) {
       await expect(result).toContainText(value);
     }
     expect(reads).toEqual([`GET ${endpoint}`]);
+    await expect(result.locator("details")).toHaveCount(0);
     await expect(table).toBeVisible();
     await expect(table.locator("caption")).toBeVisible();
     await expect(table.locator("caption")).toHaveText(/\S/);
@@ -120,6 +132,53 @@ for (const [view, path] of [["Overview", ""], ["Work", "work"]]) {
     await expect(result).toBeEmpty();
     await expect(read).toBeFocused();
     expect(reads).toEqual([`GET ${endpoint}`]);
+  });
+
+  test(`${view} expands activity from the same read and clears it on hide or failed refresh @layout`, async ({ page, request }) => {
+    const report = { ...json, usage: { ...json.usage, breakdown } };
+    const replies = [report, report, { ...report, usage: { ...report.usage, sent: "At least 30" } }];
+    const reads = await open(page, request, path, true, (route) => route.fulfill({ json: replies.shift() }));
+    const section = page.locator("[data-loop-diagnostics]");
+    const read = section.locator("#loop-diagnostics-read");
+    const result = section.locator("[data-diagnostic-result]");
+    const details = result.locator("details.diagnostic-breakdown");
+    const summary = details.locator("summary");
+    const lists = details.locator("dl");
+    await read.press("Enter");
+    await expect(summary).toHaveText("Activity breakdown");
+    await expect(details).toHaveJSProperty("open", false);
+    await summary.press("Enter");
+    await expect(details.getByRole("heading", { name: "Why wakes were withheld", exact: true })).toBeVisible();
+    await expect(details.getByRole("heading", { name: "Messages by type", exact: true })).toBeVisible();
+    await expect(lists).toHaveCount(2);
+    await expect(lists.first().locator("dt")).toHaveText(["Idle and unchanged", "Lanes working", "Other reasons"]);
+    await expect(lists.first().locator("dd")).toHaveText(["At least 7", "At least 5", "At least 1"]);
+    await expect(lists.last().locator("dt")).toHaveText(["Wakes", "Retries"]);
+    await expect(lists.last().locator("dd")).toHaveText(["At least 27", "At least 2"]);
+    await page.evaluate(() => refreshBoard());
+    await expect(summary).toBeFocused();
+    await expect(details).toHaveJSProperty("open", true);
+    await expect(lists.first()).toBeVisible();
+    await expect(lists.last()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect(await details.evaluate((box) => [box, ...box.querySelectorAll("summary, dt, dd")].every(
+      (node) => node.scrollWidth <= node.clientWidth + 1
+    ))).toBe(true);
+    await expectPrivate(page);
+    const audit = await new AxeBuilder({ page }).include("[data-loop-diagnostics]").analyze();
+    expect(audit.violations).toEqual([]);
+    await summary.press("Space");
+    await expect(details).toHaveJSProperty("open", false);
+    await section.locator("#loop-diagnostics-hide").click();
+    await expect(result).toBeEmpty();
+    expect(reads).toEqual([`GET ${endpoint}`]);
+    await read.click();
+    await expect(summary).toBeVisible();
+    await read.click();
+    await expect(section.locator("[role=status]")).toContainText("Could not read");
+    await expect(result).toBeEmpty();
+    expect(reads).toEqual(Array(3).fill(`GET ${endpoint}`));
+    await expectPrivate(page);
   });
 
   test(`${view} keeps keyboard focus and reading position through a live update`, async ({ page, request }) => {
@@ -171,7 +230,7 @@ test("a pending read cannot show the previous loop's diagnostics after navigatio
   await expect(site.locator("#loop-diagnostics-read")).toBeEnabled();
   if (!req.failure()) {
     try {
-      await route.fulfill({ json });
+      await route.fulfill({ json: { ...json, usage: { ...json.usage, breakdown } } });
       const response = await req.response();
       if (response) await response.finished();
     } catch (error) {
@@ -180,6 +239,7 @@ test("a pending read cannot show the previous loop's diagnostics after navigatio
   }
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await expect(site).toBeVisible();
+  await expect(site.locator(".diagnostic-breakdown")).toHaveCount(0);
   await expect(site).not.toContainText(usage.silent);
   await expect(site).not.toContainText(json.pr.repo);
   await expect(site).not.toContainText(days[0].highest);
@@ -242,6 +302,30 @@ test("a narrow drawer labels each value and returns to columns when it fits @lay
   await expect.poll(() => low.evaluate((cell) => getComputedStyle(cell, "::before").content)).toBe("none");
   await expectCompleteDays(region);
   expect(reads).toEqual([`GET ${endpoint}`]);
+});
+
+test("a narrow activity breakdown keeps the full count and its coverage @layout", async ({ page, request }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  const max = "9,223,372,036,854,775,807";
+  const withheld = [{ kind: "limit_no_fallback", count: max }];
+  const exact = { ...usage, silent: max, withheld: max, sent: "0", breakdown: { withheld, sent: [] } };
+  const partial = { ...usage, silent: "At least 0", withheld: "At least 0", sent: "At least " + max, history: "",
+    breakdown: { withheld: [], sent: [{ kind: "handoff", count: max }] } };
+  const reports = [exact, partial];
+  const reads = await open(page, request, "work", true, (route) =>
+    route.fulfill({ json: { ...json, usage: reports.shift() } }));
+  const section = page.locator("[data-loop-diagnostics]");
+  const details = section.locator(".diagnostic-breakdown");
+  for (const [label, value] of [["Limit reached with no other route", max], ["Handoffs", partial.sent]]) {
+    await section.locator("#loop-diagnostics-read").click();
+    await details.locator("summary").press("Enter");
+    await expect(details.locator("dt")).toHaveText([label]);
+    await expect(details.locator("dd")).toHaveText([value]);
+    await page.evaluate(() => document.fonts.ready);
+    expect(await section.evaluate((box) => [box, ...box.querySelectorAll("dt, dd")].every((node) =>
+      node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1))).toBe(true);
+  }
+  expect(reads).toEqual([`GET ${endpoint}`, `GET ${endpoint}`]);
 });
 
 test("wide daily readings show complete values and keep focus through a live update @layout", async ({ page, request }) => {
