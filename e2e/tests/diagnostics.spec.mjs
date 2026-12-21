@@ -229,15 +229,17 @@ test("wide daily readings keep the date visible and keyboard position through a 
   expect(reads).toEqual([`GET ${endpoint}`]);
 });
 
-test("older cores without daily readings still show the latest context and PR", async ({ page, request }) => {
-  const reads = await open(page, request, "work", true, (route) => route.fulfill({ json: { ...json, usage } }));
-  await page.locator("#loop-diagnostics-read").click();
-  const result = page.locator("[data-diagnostic-result]");
-  await expect(result).toContainText(usage.context);
-  await expect(result).toContainText(latest.head);
-  await expect(result.locator("table")).toHaveCount(0);
-  expect(reads).toEqual([`GET ${endpoint}`]);
-});
+for (const [form, report] of [["omitted", usage], ["empty", { ...usage, days: [] }]]) {
+  test(`${form} daily readings still show the latest context and PR without a table`, async ({ page, request }) => {
+    const reads = await open(page, request, "work", true, (route) => route.fulfill({ json: { ...json, usage: report } }));
+    await page.locator("#loop-diagnostics-read").click();
+    const result = page.locator("[data-diagnostic-result]");
+    await expect(result).toContainText(usage.context);
+    await expect(result).toContainText(latest.head);
+    await expect(result.locator("table")).toHaveCount(0);
+    expect(reads).toEqual([`GET ${endpoint}`]);
+  });
+}
 
 test("diagnostics accept 16 KiB of UTF-8 and clear the report one byte over", async ({ page, request }) => {
   const raw = JSON.stringify(json);
