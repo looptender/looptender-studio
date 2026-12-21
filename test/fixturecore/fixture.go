@@ -12,7 +12,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/looptender/looptender-studio/studio"
 )
@@ -1292,8 +1291,8 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 			return refused("refused", "Connecting another account is not available for that provider.", false)
 		}
 		label := strings.TrimSpace(req.Label)
-		if label == "" || utf8.RuneCountInString(label) > 120 {
-			return refused("refused", "Enter an account label between 1 and 120 characters.", false)
+		if label == "" || len(label) > 120 {
+			return refused("refused", "Enter an account label between 1 and 120 UTF-8 bytes.", false)
 		}
 		for _, a := range c.accounts {
 			if strings.EqualFold(strings.TrimSpace(a.Label), label) {

@@ -899,6 +899,43 @@ for (const [label, bodyDataset, sessionInfo] of [
   });
 }
 
+test("account connect checks UTF-8 bytes after trimming and keeps rejected labels editable", async () => {
+  const f = fixture();
+  f.ui.openConnectAccountReview([{ id: "codex", name: "Codex" }]);
+  const input = f.get("review-connect-label");
+  const label = "ก".repeat(40);
+  for (const value of [label + "a", "a".repeat(121), "🌱".repeat(31)]) {
+    input.value = value;
+    f.effects.length = 0;
+    await f.save();
+    await settle();
+    assert.equal(f.calls.length, 0);
+    assert.equal(f.result.dataset.outcome, "refused");
+    assert.match(f.result.textContent, /120 UTF-8 bytes/);
+    assert.equal(input.value, value);
+    assert.equal(f.effects.at(-1), "review-connect-label");
+    assert.equal(f.confirm.hidden, false);
+  }
+
+  input.value = `  ${label}  `;
+  f.replies.push({
+    preview: {
+      form: "ticket",
+      key: "codex",
+      attemptId: "a".repeat(32),
+      title: "Connect account?",
+      confirm: "Start sign-in",
+      action: "connect_another_account",
+    },
+  });
+  await f.save();
+  await settle();
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0][0], "accounts/prepare");
+  assert.deepEqual({ ...f.calls[0][1] }, { action: "connect_another_account", provider: "codex", label });
+  assert.equal(f.confirm.textContent, "Start sign-in");
+});
+
 test("account connect validates input, prepares, confirms, polls connect/status and refreshes on connected", async () => {
   let pollFn = null;
   const f = fixture();

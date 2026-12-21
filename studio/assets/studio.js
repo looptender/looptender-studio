@@ -1326,8 +1326,8 @@ function submitConnectAccountInput(event) {
     if (labelInput) labelInput.focus();
     return;
   }
-  if (Array.from(label).length > 120) {
-    showResult({ outcome: "refused", text: "The account label can be at most 120 characters." });
+  if (new TextEncoder().encode(label).length > 120) {
+    showResult({ outcome: "refused", text: "Shorten the account label to 120 UTF-8 bytes or fewer." });
     showConnectForm();
     if (labelInput) labelInput.focus();
     return;

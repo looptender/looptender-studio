@@ -1595,6 +1595,45 @@ func TestAccountRemoveLifecycle(t *testing.T) {
 	}
 }
 
+func TestAccountConnectLabelByteLimit(t *testing.T) {
+	c := New(nil)
+	prepare := func(label string) studio.ChangeReply {
+		t.Helper()
+		body := fmt.Sprintf(`{"action":"connect_another_account","provider":"codex","label":%q}`, label)
+		raw, err := c.PrepareAccount(context.Background(), "", json.RawMessage(body), c.form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reply studio.ChangeReply
+		if err := json.Unmarshal(raw, &reply); err != nil {
+			t.Fatal(err)
+		}
+		return reply
+	}
+	accounts := func() string {
+		t.Helper()
+		raw, err := json.Marshal(c.accounts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+
+	label := strings.Repeat("ก", 40)
+	accepted := prepare(label)
+	if accepted.Preview == nil || c.pending[accepted.Preview.Form].label != label {
+		t.Fatalf("120-byte label did not produce a matching review: %+v", accepted)
+	}
+	before, nextForm := accounts(), c.nextForm
+	rejected := prepare(label + "a")
+	if rejected.Preview != nil || rejected.Connect != nil || rejected.Result == nil || rejected.Result.Outcome != "refused" || !strings.Contains(rejected.Result.Text, "120 UTF-8 bytes") {
+		t.Fatalf("121-byte label should be refused with the byte limit: %+v", rejected.Result)
+	}
+	if accounts() != before || c.nextForm != nextForm || len(c.pending) != 1 || c.pending[accepted.Preview.Form].label != label || len(c.connectAttempts) != 0 {
+		t.Fatal("refused label changed accounts, reviews or sign-in attempts")
+	}
+}
+
 func TestAccountConnectFlowAndGuards(t *testing.T) {
 	c := New(nil)
 	srv := httptest.NewServer(c.API())
