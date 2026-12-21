@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 const studio = "/s/dev/studio/";
@@ -11,6 +12,10 @@ const usage = {
   context: "48,000 of 200,000 tokens (24%), reported by BB, read 1 h ago",
   history: "Some check history is missing.",
 };
+const days = [
+  { day: "Wed 6 May", lowest: "0", highest: "153,729", last: "12,345", window: "100,000", estimated: true },
+  { day: "Tue 12 May", lowest: "24,000", highest: "56,000", last: "48,000", window: "200,000" },
+];
 const latest = {
   finishedAt: "2026-05-12T09:10:00Z",
   freshness: "fresh",
@@ -22,7 +27,7 @@ const json = {
   schemaVersion: 2,
   loop: "k-api",
   readAt: "2026-05-12T09:15:00Z",
-  usage,
+  usage: { ...usage, days },
   pr: { state: "cached", repo: "example/orchard", number: "9007199254740993", latest, historical: [] },
 };
 
@@ -49,7 +54,7 @@ async function open(page, request, path, shown = true, respond = (route) => rout
 
 async function expectPrivate(page) {
   const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
-  for (const value of [usage.silent, usage.sent, json.pr.repo, latest.head, latest.checks]) {
+  for (const value of [usage.silent, usage.sent, days[0].day, days[0].highest, json.pr.repo, latest.head, latest.checks]) {
     expect(stored).not.toContain(value);
   }
 }
@@ -80,20 +85,36 @@ for (const [view, path] of [["Overview", ""], ["Work", "work"]]) {
     const reads = await open(page, request, path);
     const section = page.locator("[data-loop-diagnostics]");
     const read = section.locator("#loop-diagnostics-read");
+    const result = section.locator("[data-diagnostic-result]");
+    const table = result.locator("table");
     await expect(read).toBeEnabled();
+    await expect(table).toHaveCount(0);
     expect(reads).toEqual([]);
     await read.click();
-    const result = section.locator("[data-diagnostic-result]");
     await expect(result).toBeVisible();
     for (const value of [usage.silent, usage.withheld, usage.sent, usage.history, usage.context, json.pr.repo, json.pr.number, latest.checks, latest.reviews]) {
       await expect(result).toContainText(value);
     }
     expect(reads).toEqual([`GET ${endpoint}`]);
+    await expect(table).toBeVisible();
+    await expect(table.locator("caption")).toBeVisible();
+    await expect(table.locator("caption")).toHaveText(/\S/);
+    await expect(table.locator('th[scope="col"]')).toContainText([/Day/i, /Low/i, /High/i, /Last/i, /Window/i]);
+    const rows = table.locator('tr:has(th[scope="row"])');
+    await expect(rows).toHaveCount(days.length);
+    for (const [index, day] of days.entries()) {
+      const row = rows.nth(index);
+      await expect(row.locator('th[scope="row"]')).toContainText(day.day);
+      await expect(row.locator("td")).toHaveText([day.lowest, day.highest, day.last, day.window]);
+      if (day.estimated) await expect(row.getByText(/\bEstimated\b/)).toBeVisible();
+      else await expect(row).not.toContainText(/estimated/i);
+    }
     await expectPrivate(page);
     expect(await result.evaluate((box) => box.scrollWidth <= box.clientWidth + 1)).toBe(true);
     await section.locator("#loop-diagnostics-hide").click();
     await expect(result).toBeEmpty();
     await expect(read).toBeFocused();
+    expect(reads).toEqual([`GET ${endpoint}`]);
   });
 
   test(`${view} keeps keyboard focus and reading position through a live update`, async ({ page, request }) => {
@@ -156,6 +177,8 @@ test("a pending read cannot show the previous loop's diagnostics after navigatio
   await expect(site).toBeVisible();
   await expect(site).not.toContainText(usage.silent);
   await expect(site).not.toContainText(json.pr.repo);
+  await expect(site).not.toContainText(days[0].highest);
+  await expect(site.locator("[data-diagnostic-result] table")).toHaveCount(0);
   expect(reads).toEqual([`GET ${endpoint}`]);
   await expectPrivate(page);
 });
@@ -178,6 +201,74 @@ test("only a local session can read diagnostics, including with changes off", as
   await expect(result).toBeEmpty();
   await expect(page.locator("#loop-diagnostics-read")).toBeHidden();
   expect(reads).toEqual([`GET ${endpoint}`]);
+});
+
+test("wide daily readings keep the date visible and keyboard position through a live update @layout", async ({ page, request }) => {
+  const max = "9,223,372,036,854,775,807";
+  const daily = { ...days[0], lowest: max, highest: max, last: max, window: max };
+  const readings = { ...usage, days: [daily, days[1]] };
+  const reads = await open(page, request, "work", true, (route) => route.fulfill({ json: { ...json, usage: readings } }));
+  await page.locator("#loop-diagnostics-read").press("Enter");
+  const region = page.getByRole("region", { name: "Daily context readings" });
+  await expect(region).toBeVisible();
+  await expect(region.locator("tbody tr").first().locator("td")).toHaveText([max, max, max, max]);
+  expect(await region.evaluate((box) => box.scrollWidth > box.clientWidth)).toBe(true);
+  const date = region.locator('th[scope="row"]').first();
+  const left = await date.evaluate((cell) => cell.getBoundingClientRect().left);
+  await region.focus();
+  await region.press("ArrowRight");
+  await expect.poll(() => region.evaluate((box) => box.scrollLeft)).toBeGreaterThan(0);
+  const end = await region.evaluate((box) => box.scrollLeft = box.scrollWidth - box.clientWidth);
+  await page.evaluate(() => refreshBoard());
+  await expect(region).toBeFocused();
+  expect(await region.evaluate((box) => box.scrollLeft)).toBeCloseTo(end, 0);
+  expect(await date.evaluate((cell) => cell.getBoundingClientRect().left)).toBeCloseTo(left, 0);
+  expect(await page.locator(".loop-detail").evaluate((box) => box.scrollWidth <= box.clientWidth + 1)).toBe(true);
+  const audit = await new AxeBuilder({ page }).include("[data-loop-diagnostics]").analyze();
+  expect(audit.violations).toEqual([]);
+  expect(reads).toEqual([`GET ${endpoint}`]);
+});
+
+for (const [form, report] of [["omitted", usage], ["empty", { ...usage, days: [] }]]) {
+  test(`${form} daily readings still show the latest context and PR without a table`, async ({ page, request }) => {
+    const reads = await open(page, request, "work", true, (route) => route.fulfill({ json: { ...json, usage: report } }));
+    await page.locator("#loop-diagnostics-read").click();
+    const result = page.locator("[data-diagnostic-result]");
+    await expect(result).toContainText(usage.context);
+    await expect(result).toContainText(latest.head);
+    await expect(result.locator("table")).toHaveCount(0);
+    expect(reads).toEqual([`GET ${endpoint}`]);
+  });
+}
+
+test("diagnostics accept 16 KiB of UTF-8 and clear the report one byte over", async ({ page, request }) => {
+  const raw = JSON.stringify(json);
+  const full = raw + " ".repeat(16384 - Buffer.byteLength(raw));
+  const replies = [full, full + " "];
+  const reads = await open(page, request, "work", true, (route) => route.fulfill({ contentType: "application/json", body: replies.shift() }));
+  const read = page.locator("#loop-diagnostics-read");
+  const result = page.locator("[data-diagnostic-result]");
+  await read.click();
+  await expect(result.locator("table")).toContainText(days[0].highest);
+  await read.click();
+  await expect(page.locator("[data-loop-diagnostics] [role=status]")).toContainText("Could not read");
+  await expect(result).toBeEmpty();
+  expect(reads).toEqual([`GET ${endpoint}`, `GET ${endpoint}`]);
+});
+
+test("a malformed daily reading clears the previous diagnostics on refresh", async ({ page, request }) => {
+  const malformed = { ...usage, days: [days[0], { ...days[1], window: "0" }] };
+  const replies = [json, { ...json, usage: malformed }];
+  const reads = await open(page, request, "work", true, (route) => route.fulfill({ json: replies.shift() }));
+  const read = page.locator("#loop-diagnostics-read");
+  const result = page.locator("[data-diagnostic-result]");
+  await read.click();
+  await expect(result.locator("table")).toContainText(days[0].highest);
+  await read.click();
+  await expect(page.locator("[data-loop-diagnostics] [role=status]")).toContainText("Could not read");
+  await expect(result).toBeEmpty();
+  expect(reads).toEqual([`GET ${endpoint}`, `GET ${endpoint}`]);
+  await expectPrivate(page);
 });
 
 test("a mismatched response or busy reader clears the previous capture", async ({ page, request }) => {
@@ -223,5 +314,6 @@ test("withholding identifiers invalidates even an unaborted late reply", async (
   }, json);
   await expect(read).toBeEnabled();
   await expect(page.locator("[data-diagnostic-result]")).toBeEmpty();
+  await expect(page.locator("[data-loop-diagnostics]")).not.toContainText(days[0].highest);
   await expectPrivate(page);
 });

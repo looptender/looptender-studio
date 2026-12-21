@@ -133,12 +133,17 @@ function swapBoard(html, force = false) {
   const activity = board.querySelector("[data-device-activity]");
   const previous = board.querySelector("[data-loop-diagnostics]");
   const scrollTop = previous?.closest(".loop-detail").scrollTop;
+  const days = previous?.querySelector("#loop-context-days");
+  const scrollLeft = days?.scrollLeft;
   board.innerHTML = html;
   const slot = board.querySelector("[data-device-activity]");
   if (!force && slot && activity && !activity.hidden && localActivity()) slot.replaceWith(activity);
   else if (slot || activity) clearDeviceActivity();
   syncLoopDiagnostics(previous);
-  if (previous?.isConnected) previous.closest(".loop-detail").scrollTop = scrollTop;
+  if (previous?.isConnected) {
+    previous.closest(".loop-detail").scrollTop = scrollTop;
+    if (days) days.scrollLeft = scrollLeft;
+  }
   mountWorkTable();
   if (view() === "skills") mountSkills();
   mountMovePicks();
@@ -7441,9 +7446,9 @@ function clearDeviceActivity() {
   root.querySelector("#device-activity-hide").hidden = true;
 }
 
-async function deviceActivityDocument(response) {
+async function boundedReport(response, limit) {
   const reader = response.body.getReader();
-  const bytes = new Uint8Array(512);
+  const bytes = new Uint8Array(limit);
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
@@ -7486,7 +7491,7 @@ async function readDeviceActivity(root) {
       if (response.status === 403) error = "Reopen Studio on this device to read activity.";
       throw new Error();
     }
-    const doc = await deviceActivityDocument(response);
+    const doc = await boundedReport(response, 512);
     if (!current() || controller.signal.aborted || !validDeviceActivity(doc)) throw new Error();
     renderDeviceActivity(result, doc);
     read.textContent = "Refresh";
@@ -7518,6 +7523,34 @@ const savedPRStates = new Map([
   ["historical", "Only earlier captures are available."],
 ]);
 
+function validContextDays(usage, readAt) {
+  const { days } = usage;
+  if (days === undefined) return true;
+  if (!Array.isArray(days) || days.length > 7) return false;
+  if (!days.length) return true;
+  if (usage.context === "Unavailable") return false;
+  const date = new Date(readAt);
+  const labels = [];
+  for (let i = 0; i < 7; i++) {
+    const [weekday, , month] = date.toUTCString().split(" ");
+    labels.unshift(weekday.slice(0, 3) + " " + date.getUTCDate() + " " + month);
+    date.setUTCDate(date.getUTCDate() - 1);
+  }
+  let next = 0;
+  for (const row of days) {
+    const index = labels.indexOf(row?.day, next);
+    if (index < 0) return false;
+    next = index + 1;
+    const estimate = Object.hasOwn(row, "estimated");
+    if (Object.keys(row).length !== (estimate ? 6 : 5) || (estimate && typeof row.estimated !== "boolean")) return false;
+    const values = [row.lowest, row.highest, row.last, row.window];
+    if (!values.every((v) => typeof v === "string" && /^(0|[1-9]\d{0,2}(,\d{3}){0,6})$/.test(v))) return false;
+    const [low, high, last, windowSize] = values.map((v) => BigInt(v.replaceAll(",", "")));
+    if (low > last || last > high || windowSize === 0n || high > 9223372036854775807n || windowSize > 9223372036854775807n) return false;
+  }
+  return true;
+}
+
 function validLoopDiagnostics(doc, key) {
   const text = (value, min = 1) => typeof value === "string" && value.length >= min && value.length <= 256;
   const time = (value) => text(value) && Number.isFinite(Date.parse(value));
@@ -7533,12 +7566,40 @@ function validLoopDiagnostics(doc, key) {
   } else if (history > (["cached", "pending"].includes(pr.state) ? 1 : 0)) return false;
   return doc?.schemaVersion === 2 && doc.loop === key && time(doc.readAt)
     && ["period", "silent", "withheld", "sent", "context"].every((name) => text(usage?.[name]))
-    && text(usage.history, 0)
+    && text(usage.history, 0) && validContextDays(usage, doc.readAt)
     && text(pr.repo, 0) && pr.repo.length <= 201 && text(pr.number, 0)
     && (unbound
       ? !pr.repo && !pr.number
       : /^[\w.-]+\/[\w.-]+$/.test(pr.repo) && /^[1-9]\d{0,18}$/.test(pr.number))
     && (pr.state === "cached" ? capture(pr.latest) && pr.latest.freshness === "fresh" : pr.latest === undefined);
+}
+
+function renderContextDays(result, days) {
+  const region = el("div", "scroll diagnostic-days");
+  region.id = "loop-context-days";
+  region.tabIndex = 0;
+  region.setAttribute("role", "region");
+  region.setAttribute("aria-label", "Daily context readings");
+  const table = el("table");
+  table.append(el("caption", "", "Daily readings in tokens"));
+  const headings = table.createTHead().insertRow();
+  for (const label of ["Day (UTC)", "Low", "High", "Last", "Window"]) {
+    const heading = el("th", "", label);
+    heading.scope = "col";
+    headings.append(heading);
+  }
+  const body = table.createTBody();
+  for (const day of days) {
+    const row = body.insertRow();
+    const heading = el("th");
+    heading.scope = "row";
+    heading.append(el("span", "", day.day), el("small", "", day.estimated ? "Estimated" : "Reported"));
+    row.append(heading);
+    for (const value of [day.lowest, day.highest, day.last, day.window]) row.insertCell().textContent = value;
+  }
+  region.append(table);
+  const estimate = days.some((day) => day.estimated) ? " Estimated days include at least one BB estimate." : "";
+  result.append(region, el("p", "ld-meta-detail", "Window size is from the last reading of the day." + estimate));
 }
 
 function renderLoopDiagnostics(result, { readAt, usage, pr }) {
@@ -7560,6 +7621,7 @@ function renderLoopDiagnostics(result, { readAt, usage, pr }) {
   }
   if (usage.context === "Unavailable") result.append(note("Context window unavailable."));
   else result.append(el("h4", "", "Context window"), el("p", "", usage.context));
+  if (usage.days?.length) renderContextDays(result, usage.days);
   result.append(el("h4", "", "Saved pull request"));
   if (pr.repo) result.append(el("strong", "", pr.repo + " #" + pr.number));
   result.append(note(savedPRStates.get(pr.state)));
@@ -7640,10 +7702,8 @@ async function readLoopDiagnostics(root) {
       if (response.status === 403) error = "Reopen Studio on this device to read diagnostics.";
       throw new Error();
     }
-    const raw = await response.text();
-    if (!current() || raw.length > 16384) throw new Error();
-    const doc = JSON.parse(raw);
-    if (!validLoopDiagnostics(doc, key)) throw new Error();
+    const doc = await boundedReport(response, 16384);
+    if (!current() || !validLoopDiagnostics(doc, key)) throw new Error();
     renderLoopDiagnostics(result, doc);
     button.textContent = "Refresh diagnostics";
     status.textContent = "Diagnostics loaded.";
