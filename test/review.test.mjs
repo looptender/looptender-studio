@@ -1493,3 +1493,24 @@ test("a diagnostic capture must match the selected loop and its saved state", ()
     { ...unbound, repo: "example-org/example" },
   ]) assert.equal(valid(invalid), false);
 });
+
+test("device activity requires a seven-day UTC period and consistent coverage", () => {
+  const { ui } = fixture();
+  const period = { schemaVersion: 2, from: "2028-02-24T00:00:00Z", readAt: "2028-03-01T10:00:00.123456789Z", registered: 128 };
+  const counts = { silent: 3, withheld: 2, sent: 0, resets: Number.MAX_SAFE_INTEGER, activityPartial: true, resetsPartial: false };
+  const doc = { ...period, counted: 3, counts };
+  const valid = ui.validDeviceActivity;
+  assert.ok(valid(doc));
+  assert.ok(valid({ ...period, counted: 0 }));
+  assert.ok(valid({ ...period, registered: 0, counted: 0 }));
+  for (const change of [
+    { schemaVersion: 1 }, { readAt: "2028-03-01T10:00:00+00:00" }, { readAt: "2028-02-30T00:00:00Z" },
+    { from: "2028-02-24T00:00:01Z" }, { from: "2028-02-25T00:00:00Z" },
+    { counted: 0 }, { counted: -1 }, { counted: 1.5 }, { registered: 2 }, { registered: 129 },
+    { counts: null }, { counts: undefined }, { name: "example" },
+  ]) assert.equal(valid({ ...doc, ...change }), false);
+  for (const change of [
+    { silent: 1 }, { withheld: -1 }, { sent: "1" }, { resets: 0.1 }, { sent: 2 ** 53 },
+    { activityPartial: 0 }, { resetsPartial: undefined }, { detail: "example" },
+  ]) assert.equal(valid({ ...doc, counts: { ...counts, ...change } }), false);
+});
