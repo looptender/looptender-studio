@@ -1023,11 +1023,11 @@ select:dir(rtl) {
   mask-image: linear-gradient(to right, #000 calc(100% - var(--cue-end, 72px)), rgb(0 0 0 / 0.12));
 }
 
-.scroll[data-cue-start]:where(:not(.diagnostic-days)) {
+.scroll[data-cue-start] {
   mask-image: linear-gradient(to left, #000 calc(100% - var(--cue-start, 72px)), rgb(0 0 0 / 0.12));
 }
 
-.scroll[data-cue-start][data-cue-end]:where(:not(.diagnostic-days)) {
+.scroll[data-cue-start][data-cue-end] {
   mask-image: linear-gradient(to right, rgb(0 0 0 / 0.12), #000 var(--cue-start, 72px), #000 calc(100% - var(--cue-end, 72px)), rgb(0 0 0 / 0.12));
 }
 
@@ -1970,11 +1970,10 @@ td.limit,
   font-weight: 600;
 }
 
-.scroll.diagnostic-days {
+.diagnostic-days {
   margin-block: 14px 8px;
   overflow-x: auto;
-  border: 0;
-  border-radius: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .diagnostic-days table {
@@ -2000,9 +1999,6 @@ td.limit,
 }
 
 .diagnostic-days th:first-child {
-  position: sticky;
-  left: 0;
-  background: var(--surface);
   text-align: left;
   padding-left: 0;
 }
@@ -2021,6 +2017,41 @@ td.limit,
 
 .diagnostic-days small {
   display: block;
+}
+
+.diagnostic-days.stacked :is(table, caption, tbody, tr) {
+  display: block;
+  white-space: normal;
+}
+
+.diagnostic-days.stacked thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.diagnostic-days.stacked tbody tr {
+  border-block-start: 1px solid var(--rule);
+  padding-block: 8px;
+}
+
+.diagnostic-days.stacked tbody :is(th, td) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 2px 0;
+  border: 0;
+}
+
+.diagnostic-days.stacked td::before {
+  content: attr(data-label);
+  content: attr(data-label) / "";
+  color: var(--muted);
+  text-align: left;
 }
 
 .diagnostic-capture {

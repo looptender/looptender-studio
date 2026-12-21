@@ -1,5 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { useFont } from "./fonts.mjs";
+
+test.beforeEach(async ({ page }, testInfo) => {
+  if (testInfo.project.use.wideFont) await useFont(page, "wide");
+});
 
 const studio = "/s/dev/studio/";
 const endpoint = "/s/dev/api/v2/work/k-api/diagnostics?identifiers=1";
@@ -203,7 +208,40 @@ test("only a local session can read diagnostics, including with changes off", as
   expect(reads).toEqual([`GET ${endpoint}`]);
 });
 
-test("wide daily readings keep the date visible and keyboard position through a live update @layout", async ({ page, request }) => {
+async function expectCompleteDays(region) {
+  await expect.poll(() => region.evaluate((box) => {
+    const bounds = box.getBoundingClientRect();
+    return box.scrollWidth <= box.clientWidth && [...box.querySelectorAll("caption, tbody th, td")].every((cell) => {
+      const rect = cell.getBoundingClientRect();
+      return cell.scrollWidth <= cell.clientWidth && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+    });
+  })).toBe(true);
+  await expect(region.getByRole("table")).toHaveCount(1);
+  await expect(region.getByRole("columnheader")).toHaveCount(5);
+  await expect(region.getByRole("rowheader")).toHaveCount(2);
+  await expect(region.getByRole("cell")).toHaveCount(8);
+}
+
+test("a narrow drawer labels each value and returns to columns when it fits @layout", async ({ page, request }, info) => {
+  if (!info.project.use.wideFont) await useFont(page, "wide");
+  await page.setViewportSize({ width: 320, height: 720 });
+  const reads = await open(page, request, "work");
+  await page.locator("#loop-diagnostics-read").press("Enter");
+  const region = page.getByRole("region", { name: "Daily context readings" });
+  await expect(region).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => [...document.fonts].some((font) => font.family.includes("Manrope") && font.status === "loaded"))).toBe(true);
+  await expectCompleteDays(region);
+  const low = region.locator("tbody tr").last().locator("td").first();
+  await expect(low).toHaveText(days[1].lowest);
+  await expect.poll(() => low.evaluate((cell) => getComputedStyle(cell, "::before").content)).toContain("Low");
+  await page.setViewportSize({ width: 620, height: 720 });
+  await expect.poll(() => low.evaluate((cell) => getComputedStyle(cell, "::before").content)).toBe("none");
+  await expectCompleteDays(region);
+  expect(reads).toEqual([`GET ${endpoint}`]);
+});
+
+test("wide daily readings show complete values and keep focus through a live update @layout", async ({ page, request }) => {
   const max = "9,223,372,036,854,775,807";
   const daily = { ...days[0], lowest: max, highest: max, last: max, window: max };
   const readings = { ...usage, days: [daily, days[1]] };
@@ -212,17 +250,11 @@ test("wide daily readings keep the date visible and keyboard position through a 
   const region = page.getByRole("region", { name: "Daily context readings" });
   await expect(region).toBeVisible();
   await expect(region.locator("tbody tr").first().locator("td")).toHaveText([max, max, max, max]);
-  expect(await region.evaluate((box) => box.scrollWidth > box.clientWidth)).toBe(true);
-  const date = region.locator('th[scope="row"]').first();
-  const left = await date.evaluate((cell) => cell.getBoundingClientRect().left);
+  await expectCompleteDays(region);
   await region.focus();
-  await region.press("ArrowRight");
-  await expect.poll(() => region.evaluate((box) => box.scrollLeft)).toBeGreaterThan(0);
-  const end = await region.evaluate((box) => box.scrollLeft = box.scrollWidth - box.clientWidth);
   await page.evaluate(() => refreshBoard());
   await expect(region).toBeFocused();
-  expect(await region.evaluate((box) => box.scrollLeft)).toBeCloseTo(end, 0);
-  expect(await date.evaluate((cell) => cell.getBoundingClientRect().left)).toBeCloseTo(left, 0);
+  await expectCompleteDays(region);
   expect(await page.locator(".loop-detail").evaluate((box) => box.scrollWidth <= box.clientWidth + 1)).toBe(true);
   const audit = await new AxeBuilder({ page }).include("[data-loop-diagnostics]").analyze();
   expect(audit.violations).toEqual([]);
