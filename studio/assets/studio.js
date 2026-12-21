@@ -133,17 +133,12 @@ function swapBoard(html, force = false) {
   const activity = board.querySelector("[data-device-activity]");
   const previous = board.querySelector("[data-loop-diagnostics]");
   const scrollTop = previous?.closest(".loop-detail").scrollTop;
-  const days = previous?.querySelector("#loop-context-days");
-  const scrollLeft = days?.scrollLeft;
   board.innerHTML = html;
   const slot = board.querySelector("[data-device-activity]");
   if (!force && slot && activity && !activity.hidden && localActivity()) slot.replaceWith(activity);
   else if (slot || activity) clearDeviceActivity();
   syncLoopDiagnostics(previous);
-  if (previous?.isConnected) {
-    previous.closest(".loop-detail").scrollTop = scrollTop;
-    if (days) days.scrollLeft = scrollLeft;
-  }
+  if (previous?.isConnected) previous.closest(".loop-detail").scrollTop = scrollTop;
   mountWorkTable();
   if (view() === "skills") mountSkills();
   mountMovePicks();
@@ -7575,31 +7570,61 @@ function validLoopDiagnostics(doc, key) {
 }
 
 function renderContextDays(result, days) {
-  const region = el("div", "scroll diagnostic-days");
+  const region = el("div", "diagnostic-days");
   region.id = "loop-context-days";
   region.tabIndex = 0;
   region.setAttribute("role", "region");
   region.setAttribute("aria-label", "Daily context readings");
   const table = el("table");
+  table.setAttribute("role", "table");
   table.append(el("caption", "", "Daily readings in tokens"));
   const headings = table.createTHead().insertRow();
-  for (const label of ["Day (UTC)", "Low", "High", "Last", "Window"]) {
+  table.tHead.setAttribute("role", "rowgroup");
+  headings.setAttribute("role", "row");
+  const labels = ["Low", "High", "Last", "Window"];
+  for (const label of ["Day (UTC)", ...labels]) {
     const heading = el("th", "", label);
+    heading.setAttribute("role", "columnheader");
     heading.scope = "col";
     headings.append(heading);
   }
   const body = table.createTBody();
+  body.setAttribute("role", "rowgroup");
   for (const day of days) {
     const row = body.insertRow();
+    row.setAttribute("role", "row");
     const heading = el("th");
+    heading.setAttribute("role", "rowheader");
     heading.scope = "row";
     heading.append(el("span", "", day.day), el("small", "", day.estimated ? "Estimated" : "Reported"));
     row.append(heading);
-    for (const value of [day.lowest, day.highest, day.last, day.window]) row.insertCell().textContent = value;
+    for (const [i, value] of [day.lowest, day.highest, day.last, day.window].entries()) {
+      const cell = row.insertCell();
+      cell.setAttribute("role", "cell");
+      cell.dataset.label = labels[i];
+      cell.textContent = value;
+    }
   }
   region.append(table);
   const estimate = days.some((day) => day.estimated) ? " Estimated days include at least one BB estimate." : "";
   result.append(region, el("p", "ld-meta-detail", "Window size is from the last reading of the day." + estimate));
+  const fit = () => {
+    if (!region.isConnected) return;
+    region.classList.remove("stacked");
+    if (table.scrollWidth > region.clientWidth) region.classList.add("stacked");
+  };
+  fit();
+  document.fonts?.ready.then(fit);
+  if ("ResizeObserver" in window) {
+    let width = region.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (!region.isConnected) return observer.disconnect();
+      if (width === region.clientWidth) return;
+      width = region.clientWidth;
+      fit();
+    });
+    observer.observe(region);
+  }
 }
 
 function renderLoopDiagnostics(result, { readAt, usage, pr }) {
