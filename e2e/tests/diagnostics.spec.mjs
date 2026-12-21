@@ -155,9 +155,17 @@ for (const [view, path] of [["Overview", ""], ["Work", "work"]]) {
     await expect(lists.first().locator("dd")).toHaveText(["At least 7", "At least 5", "At least 1"]);
     await expect(lists.last().locator("dt")).toHaveText(["Wakes", "Retries"]);
     await expect(lists.last().locator("dd")).toHaveText(["At least 27", "At least 2"]);
+    await expect(details).toContainText("These wakes already count toward checks that sent nothing.");
+    await expect(details).toContainText("Retries include queued re-prompts.");
     await page.evaluate(() => refreshBoard());
     await expect(summary).toBeFocused();
     await expect(details).toHaveJSProperty("open", true);
+    await expect(summary).toHaveCSS("outline-style", "solid");
+    expect(await summary.evaluate((node) => {
+      const style = getComputedStyle(node);
+      const edge = node.getBoundingClientRect().bottom + parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+      return node.nextElementSibling.getBoundingClientRect().top - edge;
+    })).toBeGreaterThan(0);
     await expect(lists.first()).toBeVisible();
     await expect(lists.last()).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
@@ -316,11 +324,12 @@ test("a narrow activity breakdown keeps the full count and its coverage @layout"
     route.fulfill({ json: { ...json, usage: reports.shift() } }));
   const section = page.locator("[data-loop-diagnostics]");
   const details = section.locator(".diagnostic-breakdown");
-  for (const [label, value] of [["Limit reached with no other route", max], ["Handoffs", partial.sent]]) {
+  for (const [label, value] of [["Limit reached with no confirmed fallback", max], ["Handoffs", partial.sent]]) {
     await section.locator("#loop-diagnostics-read").click();
     await details.locator("summary").press("Enter");
     await expect(details.locator("dt")).toHaveText([label]);
     await expect(details.locator("dd")).toHaveText([value]);
+    await expect(details).not.toContainText("Retries include queued re-prompts.");
     await page.evaluate(() => document.fonts.ready);
     expect(await section.evaluate((box) => [box, ...box.querySelectorAll("dt, dd")].every((node) =>
       node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1))).toBe(true);
