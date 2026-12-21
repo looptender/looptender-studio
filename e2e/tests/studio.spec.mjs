@@ -2684,6 +2684,39 @@ for (const scheme of ["light", "dark"]) {
   });
 }
 
+test("accounts connect keeps overlong labels intact and reviews exactly 120 UTF-8 bytes", async ({ page, request }) => {
+  await open(page, request, "accounts");
+  const prepares = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().endsWith("/api/v2/accounts/prepare")) prepares.push(req.postDataJSON());
+  });
+  const confirms = confirmsOf(page, "connect_another_account");
+  await page.locator("[data-account-connect]").click();
+  const dialog = page.locator("#review");
+  await dialog.locator("#review-connect-provider").selectOption("codex");
+  const label = dialog.locator("#review-connect-label");
+  await expect(dialog.locator("#review-connect-hint")).toContainText("120 UTF-8 bytes");
+  const exact = "ก".repeat(40);
+  for (const value of ["a".repeat(121), exact + "a"]) {
+    await label.fill("");
+    await page.keyboard.insertText(value);
+    await expect(label).toHaveValue(value);
+    await dialog.locator("#review-confirm").click();
+    await expect(dialog.locator("#review-result")).toContainText("120 UTF-8 bytes");
+    await expect(label).toBeFocused();
+    await expect(label).toHaveValue(value);
+    expect(prepares).toHaveLength(0);
+  }
+  await label.fill(exact);
+  await dialog.locator("#review-confirm").click();
+  await expect(dialog.locator("#review-title")).toHaveText(`Connect ${exact}?`);
+  await expect(dialog.locator("#review-confirm")).toHaveText("Start sign-in");
+  await dialog.locator("#review-cancel").click();
+  await expect(dialog).toBeHidden();
+  expect(prepares).toEqual([{ action: "connect_another_account", provider: "codex", label: exact }]);
+  expect(confirms).toHaveLength(0);
+});
+
 test("accounts connect waiting sign-in can be cancelled via button or Escape", async ({ page, request }) => {
   await open(page, request, "accounts");
   const dialog = page.locator("#review");
