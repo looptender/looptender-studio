@@ -57,6 +57,8 @@ The `loopDiagnostics` and `loopDiagnosticCapture` definitions describe the local
 
 A compatible core can include up to seven `usage.days` in the same 16 KiB response. The drawer accepts responses without this field and keeps the latest context reading visible when the array is absent or empty. The [contract fixture](../test/fixturecore/diagnostics_test.go) covers a day when the window shrank. The last reading can be zero and the high can exceed the final window. The browser tests cover daily readings in Overview and Work, keyboard scrolling across wide counts, and clearing a report on refresh failure or a selection change.
 
+For daily readings, the schema patterns check comma grouping and require a positive window size. The shared contract checker also enforces the `grouped-token-count` format on all four counts. It removes the commas and checks the range from zero through `9,223,372,036,854,775,807` using integer arithmetic. Validators that ignore custom formats need a separate range check. The browser uses `BigInt` so that it can distinguish the maximum from the next integer.
+
 The fixture core also serves the read-only memory documents at `/s/dev/api/v2/memory/index`, `memory/recall?q=`, `memory/due`, `memory/decisions`, `memory/shared` and `memory/record/<id>`, from a small fictional store.
 
 ## Contract

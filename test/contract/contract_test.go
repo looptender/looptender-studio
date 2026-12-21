@@ -163,6 +163,16 @@ func TestValidateReportsEachKindOfMistake(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsUnknownStringFormat(t *testing.T) {
+	s := &Schema{defs: map[string]any{
+		"example": map[string]any{"type": "string", "format": "unknown-format"},
+	}}
+	err := s.Validate("example", []byte(`"123"`))
+	if err == nil || !strings.Contains(err.Error(), `unsupported format "unknown-format"`) {
+		t.Fatalf("want an unsupported format error, got %v", err)
+	}
+}
+
 func TestEveryKeywordInTheSchemaIsSupported(t *testing.T) {
 	s := mustLoad(t)
 	supported := map[string]bool{
