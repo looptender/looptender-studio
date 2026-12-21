@@ -1530,7 +1530,7 @@ test("device activity accepts 512 bytes and cancels an overflowing stream before
       },
       async cancel() { events.push("cancel"); },
     };
-    const result = ui.deviceActivityDocument({ body: { getReader: () => reader } });
+    const result = ui.boundedReport({ body: { getReader: () => reader } }, 512);
     if (size === 512) {
       assert.deepEqual({ ...await result }, doc);
       assert.deepEqual(events, ["read", "read", "read"]);
@@ -1539,4 +1539,29 @@ test("device activity accepts 512 bytes and cancels an overflowing stream before
       assert.deepEqual(events, ["read", "read", "cancel"]);
     }
   }
+});
+
+test("daily context must belong to the week and preserve exact token counts", () => {
+  const { ui } = fixture();
+  const loop = "l0123456789ab";
+  const readAt = "2028-03-01T00:00:00Z";
+  const usage = { period: "2028-02-24 – 2028-03-01 UTC", silent: "0", withheld: "0", sent: "0", context: "0 of 200,000 tokens", history: "" };
+  const pr = { state: "not_recorded", repo: "", number: "", historical: [] };
+  const valid = (days, changes) => ui.validLoopDiagnostics({ schemaVersion: 2, loop, readAt, usage: { ...usage, days, ...changes }, pr }, loop);
+  const day = { day: "Thu 24 Feb", lowest: "0", highest: "150,000", last: "0", window: "100,000", estimated: true };
+  const later = { day: "Tue 29 Feb", lowest: "0", highest: "9,223,372,036,854,775,807", last: "0", window: "200,000" };
+  const today = { ...later, day: "Wed 1 Mar", estimated: false };
+  assert.ok(valid(undefined));
+  assert.ok(valid([]));
+  assert.ok(valid([day, later, today]));
+  assert.ok(valid(["Thu 24 Feb", "Fri 25 Feb", "Sat 26 Feb", "Sun 27 Feb", "Mon 28 Feb", "Tue 29 Feb", "Wed 1 Mar"].map((label) => ({ ...day, day: label }))));
+  assert.equal(valid([day], { context: "Unavailable" }), false);
+  for (const days of [null, {}, [null], [day, day], [later, day], Array(8).fill(day)]) assert.equal(valid(days), false);
+  for (const change of [
+    { day: "Wed 23 Feb" }, { day: "Thu 2 Mar" }, { day: "Mon 29 Feb" }, { day: "Thu 24 Feb\n" },
+    { window: "0" }, { window: null }, { lowest: "-1" }, { highest: "150000" }, { last: "00" },
+    { last: 0 }, { last: "1,00" }, { lowest: "1" }, { last: "150,001" }, { highest: "9,223,372,036,854,775,808" },
+    { highest: "9,007,199,254,740,992", last: "9,007,199,254,740,993" },
+    { estimated: "true" }, { estimated: null }, { source: "extra" },
+  ]) assert.equal(valid([{ ...day, ...change }]), false, JSON.stringify(change));
 });

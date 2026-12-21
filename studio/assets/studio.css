@@ -1023,11 +1023,11 @@ select:dir(rtl) {
   mask-image: linear-gradient(to right, #000 calc(100% - var(--cue-end, 72px)), rgb(0 0 0 / 0.12));
 }
 
-.scroll[data-cue-start] {
+.scroll[data-cue-start]:where(:not(.diagnostic-days)) {
   mask-image: linear-gradient(to left, #000 calc(100% - var(--cue-start, 72px)), rgb(0 0 0 / 0.12));
 }
 
-.scroll[data-cue-start][data-cue-end] {
+.scroll[data-cue-start][data-cue-end]:where(:not(.diagnostic-days)) {
   mask-image: linear-gradient(to right, rgb(0 0 0 / 0.12), #000 var(--cue-start, 72px), #000 calc(100% - var(--cue-end, 72px)), rgb(0 0 0 / 0.12));
 }
 
@@ -1968,6 +1968,59 @@ td.limit,
   font-variant-numeric: tabular-nums;
   text-align: right;
   font-weight: 600;
+}
+
+.scroll.diagnostic-days {
+  margin-block: 14px 8px;
+  overflow-x: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+.diagnostic-days table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.diagnostic-days caption {
+  text-align: left;
+  font-size: 14px;
+  font-weight: 600;
+  padding-bottom: 6px;
+}
+
+.diagnostic-days th,
+.diagnostic-days td {
+  padding: 7px 0 7px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: right;
+}
+
+.diagnostic-days th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+  text-align: left;
+  padding-left: 0;
+}
+
+.diagnostic-days thead th,
+.diagnostic-days small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.diagnostic-days thead th {
+  padding-block: 3px 6px;
+  border-color: var(--rule);
+}
+
+.diagnostic-days small {
+  display: block;
 }
 
 .diagnostic-capture {
