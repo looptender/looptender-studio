@@ -312,7 +312,7 @@ const boardVersion = { seq: 0 };
 
 async function refreshBoard() {
   const seq = ++boardVersion.seq;
-  const response = await fetch(`board?${liveQuery(location.href)}`, {
+  const response = await fetch(`board?${liveQuery(shownPage.at)}`, {
     credentials: "same-origin",
   });
   if (!response.ok) return;
@@ -384,7 +384,41 @@ setInterval(renderLive, 5000);
 
 const shownPage = { at: "" };
 
-let memoryRecordRequestSeq = 0;
+const pageIntent = { seq: 0, address: "", recovering: false };
+
+function beginPageIntent() {
+  if (pageIntent.recovering) window.stop();
+  pageIntent.recovering = false;
+  return ++pageIntent.seq;
+}
+
+function cancelPageIntent() {
+  pageIntent.seq++;
+}
+
+function commitPageIntent(target, push) {
+  if (push) history.pushState(null, "", target.pathname + target.search);
+  shownPage.at = target.pathname + target.search;
+  pageIntent.address = shownPage.at;
+}
+
+function recoverPage(target, push) {
+  cancelPageIntent();
+  pageIntent.recovering = true;
+  if (push) location.assign(target.href);
+  else location.reload();
+}
+
+async function readPage(url, seq, target, push) {
+  let html = null;
+  try {
+    const response = await fetch(url, { credentials: "same-origin" });
+    if (response.ok) html = await response.text();
+  } catch {}
+  if (seq !== pageIntent.seq) return null;
+  if (html === null) recoverPage(target, push);
+  return html;
+}
 
 function syncMemorySelection(recordId) {
   for (const item of document.querySelectorAll(".mem-l [data-record]")) {
@@ -400,32 +434,20 @@ function syncMemorySelection(recordId) {
 
 async function openMemoryRecord(href, push, opener) {
   const target = new URL(href, location.href);
-  const seq = ++memoryRecordRequestSeq;
+  const seq = beginPageIntent();
   const fragURL = new URL("memory/record", location.href);
   fragURL.search = target.search;
   if (!fragURL.searchParams.get("record") && fragURL.searchParams.get("q")) {
     const first = document.querySelector(".results .result[data-record]")?.dataset.record;
     if (first) fragURL.searchParams.set("record", first);
   }
-  let response;
-  try {
-    response = await fetch(fragURL.toString(), { credentials: "same-origin" });
-  } catch {
-    location.href = target.href;
-    return;
-  }
-  if (seq !== memoryRecordRequestSeq) return;
-  if (!response.ok) {
-    location.href = target.href;
-    return;
-  }
-  const html = await response.text();
-  if (seq !== memoryRecordRequestSeq) return;
+  const html = await readPage(fragURL, seq, target, push);
+  if (html === null) return;
   const parsed = new DOMParser().parseFromString(html, "text/html");
   const nextAside = parsed.querySelector("aside.mem-r");
   const currentAside = document.querySelector("aside.mem-r");
   if (!nextAside || !currentAside) {
-    location.href = target.href;
+    recoverPage(target, push);
     return;
   }
   const listPosition = opener?.closest(".mem-l") ? window.scrollY : null;
@@ -455,15 +477,14 @@ async function openMemoryRecord(href, push, opener) {
   }
   const recordId = imported.dataset.recordId || fragURL.searchParams.get("record") || "";
   syncMemorySelection(recordId);
-  if (push) history.pushState(null, "", target.pathname + target.search);
-  shownPage.at = target.pathname + target.search;
+  commitPageIntent(target, push);
 }
 
 const reconnect = { delay: 1000, max: 60000, source: null };
 
 function connect() {
   if (reconnect.source) reconnect.source.close();
-  const source = new EventSource(`events?${liveQuery(location.href)}`);
+  const source = new EventSource(`events?${liveQuery(shownPage.at)}`);
   reconnect.source = source;
   source.addEventListener("open", () => {
     reconnect.delay = 1000;
@@ -531,25 +552,17 @@ function setupSheetModal() {
   window.matchMedia("(min-width: 1180px)").addEventListener("change", syncSheetModal);
 }
 
-let navigationSequence = 0;
-
 async function navigate(href, push) {
   const target = new URL(href, location.href);
   const closing = document.querySelector(".loop-detail")?.dataset.key;
   const workOpener = document.querySelector(".work-table tr.selected .loop-link")?.getAttribute("href");
   clearLoopDiagnostics();
   clearDeviceActivity();
-  const seq = ++navigationSequence;
+  const seq = beginPageIntent();
   const skillQuery = document.querySelector("#skills-q")?.value;
-  const response = await fetch(`board?${liveQuery(target)}`, {
-    credentials: "same-origin",
-  });
-  if (!response.ok) {
-    location.href = target.href;
-    return;
-  }
-  const html = await response.text();
-  if (seq !== navigationSequence) return;
+  const html = await readPage(`board?${liveQuery(target)}`, seq, target, push);
+  if (html === null) return;
+  boardVersion.seq++;
   swapBoard(html, true);
   if (view() === "skills" && target.searchParams.has("skill")) {
     const query = document.querySelector("#skills-q");
@@ -559,8 +572,7 @@ async function navigate(href, push) {
     }
     document.getElementById("skill-detail-title")?.focus();
   }
-  if (push) history.pushState(null, "", target.pathname + target.search);
-  shownPage.at = target.pathname + target.search;
+  commitPageIntent(target, push);
   syncLoopDiagnostics();
   if (view() !== "skills") {
     connect();
@@ -3268,9 +3280,22 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   board.addEventListener("dragend", clearDragState);
   shownPage.at = location.pathname + location.search;
+  pageIntent.address = shownPage.at;
+  window.addEventListener("beforeunload", cancelPageIntent);
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && location.pathname + location.search !== shownPage.at) location.reload();
+  });
   window.addEventListener("popstate", () => {
     const now = location.pathname + location.search;
-    if (now === shownPage.at) return;
+    const moved = now !== pageIntent.address;
+    pageIntent.address = now;
+    if (now === shownPage.at) {
+      if (moved) {
+        beginPageIntent();
+        syncLoopDiagnostics();
+      }
+      return;
+    }
     if (view() === "memory") {
       const prev = new URL(shownPage.at, location.href);
       const curr = new URL(location.href);
@@ -3282,7 +3307,7 @@ document.addEventListener("DOMContentLoaded", () => {
         openMemoryRecord(location.href, false);
         return;
       }
-      location.reload();
+      recoverPage(curr, false);
       return;
     }
     navigate(location.href, false);
