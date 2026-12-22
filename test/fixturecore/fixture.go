@@ -2008,6 +2008,17 @@ func (c *Core) Touch(key string) error {
 	return nil
 }
 
+func (c *Core) SetParentModel(key, model string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := c.loopIndex(key)
+	if i < 0 {
+		return errors.New("no such loop")
+	}
+	c.loops[i].Model = model
+	return nil
+}
+
 func (c *Core) Advance() {
 	c.mu.Lock()
 	for i := range c.accounts {
