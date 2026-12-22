@@ -73,7 +73,7 @@ The fixture core also serves the read-only memory documents at `/s/dev/api/v2/me
 
 ## Contract
 
-`test/contract/schema.json` is the core's Studio API schema (JSON Schema 2020-12, schema 2), copied from `docs/studio-api.schema.json` in the Looptender repository; Studio reads snapshots of schema 1 and 2, and on schema 1 the Work page says the core does not list work yet. `test/contract` validates documents against it; the fixture tests validate every payload the fixture produces. The validator supports exactly the keywords the schema uses and fails on any other, so a schema change that needs more is noticed. Update the copy when the core's schema changes.
+`test/contract/schema.json` is the core's Studio API schema (JSON Schema 2020-12, schema 2), copied from `docs/studio-api.schema.json` in the Looptender repository; Studio reads snapshots of schema 1 and 2, and on schema 1 the Work page says the core does not list work yet. `test/contract` validates documents against it; the fixture tests validate every payload the fixture produces. The validator supports exactly the keywords the schema uses and fails on any other, so a schema change that needs more is noticed. Update the copy when the core's schema changes. The core requires its copy to equal the one in the Studio build it pins, so a field the core starts serving first, such as `toReview`, is described here first and reaches the core's copy with the pin.
 
 ## Checks
 

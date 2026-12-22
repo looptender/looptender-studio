@@ -442,6 +442,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 	for i, l := range s.Loops {
 		s.Loops[i].AtLimit = c.atLimitLocked(l)
 	}
+	s.ToReview = loopsToReview(s.Loops)
 	for _, l := range c.loops {
 		switch {
 		case l.Archived:
@@ -461,6 +462,22 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 	}
 	s.Summary.NeedsYou = len(needs)
 	return s
+}
+
+const wakeLimitPercent = 90
+
+func loopsToReview(loops []studio.Loop) []studio.Review {
+	var out []studio.Review
+	for _, l := range loops {
+		if l.Archived || l.Inactive || l.Sends == nil || l.Sends.Max <= 0 || l.Sends.Used*100 < l.Sends.Max*wakeLimitPercent {
+			continue
+		}
+		out = append(out, studio.Review{
+			Key: l.Key, Loop: l.InternalName, Kind: "wake_limit", ThresholdPercent: wakeLimitPercent,
+			Reason: fmt.Sprintf("It is close to its wake limit (%d/%d).", l.Sends.Used, l.Sends.Max),
+		})
+	}
+	return out
 }
 
 const nonPersonReason = "this Studio session was opened from a BB thread environment, not a person's terminal; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"

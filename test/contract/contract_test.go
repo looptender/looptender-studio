@@ -274,3 +274,31 @@ func TestALaneSessionMustBeAnID(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewItemsFollowTheContract(t *testing.T) {
+	s := mustLoad(t)
+	snapshot := func(field string) []byte {
+		return []byte(`{"schemaVersion":2,"readAt":"2026-12-07T09:00:00Z","complete":true,
+	"summary":{"loops":0,"working":0,"needsYou":0,"atLimit":0,"lanes":0,"inactive":0,"archived":0},
+	"needsYou":[],` + field + `"loops":[],"accounts":{"state":"available","complete":true,"items":[]},
+	"work":{"availability":"available","usage":"not_reported","pullRequests":"not_looked_up","quietAfterSeconds":86400,"items":[]}}`)
+	}
+	for _, field := range []string{
+		"",
+		`"toReview":[{"key":"k2","loop":"example-docs","kind":"wake_limit","reason":"It is close to its wake limit (186/200).","thresholdPercent":90}],`,
+		`"toReview":[{"key":"k2","loop":"example-docs","kind":"another_kind","reason":"Have a look."}],`,
+	} {
+		if err := s.Validate("snapshot", snapshot(field)); err != nil {
+			t.Errorf("%s refused: %v", field, err)
+		}
+	}
+	for _, field := range []string{
+		`"toReview":[],`,
+		`"toReview":[{"key":"k2","loop":"example-docs","kind":"wake_limit"}],`,
+		`"toReview":[{"key":"k2","loop":"example-docs","kind":"wake_limit","reason":"r","thresholdPercent":101}],`,
+	} {
+		if err := s.Validate("snapshot", snapshot(field)); err == nil {
+			t.Errorf("%s accepted", field)
+		}
+	}
+}

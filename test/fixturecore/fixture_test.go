@@ -2004,3 +2004,34 @@ func TestAccountPauseAndResumeUsageUpdatesLifecycle(t *testing.T) {
 		}
 	}
 }
+
+func TestFixtureListsLoopsNearTheirWakeLimit(t *testing.T) {
+	loop := func(key string, used, max int) studio.Loop {
+		return studio.Loop{Key: key, InternalName: "example-" + key, Sends: &studio.Sends{Used: used, Max: max}}
+	}
+	inactive, archived := loop("inactive", 200, 200), loop("archived", 200, 200)
+	inactive.Inactive, archived.Archived = true, true
+	got := loopsToReview([]studio.Loop{
+		loop("a", 179, 200), loop("b", 180, 200), loop("c", 200, 200), loop("d", 13, 15), loop("e", 14, 15),
+		loop("f", 5, 0), {Key: "g"}, inactive, archived,
+	})
+	var keys []string
+	for _, r := range got {
+		keys = append(keys, r.Key)
+	}
+	if strings.Join(keys, " ") != "b c e" {
+		t.Errorf("listed %v, want b c e", keys)
+	}
+	var s studio.Snapshot
+	_ = json.Unmarshal(valid(t, "snapshot")(New(nil).Snapshot(ctx)), &s)
+	want := studio.Review{Key: "k-docs", Loop: "example-docs", Kind: "wake_limit", Reason: "It is close to its wake limit (186/200).", ThresholdPercent: 90}
+	if len(s.ToReview) != 1 || s.ToReview[0] != want {
+		t.Errorf("toReview = %+v, want %+v", s.ToReview, want)
+	}
+	c := New(nil)
+	c.Empty()
+	raw := valid(t, "snapshot")(c.Snapshot(ctx))
+	if strings.Contains(string(raw), "toReview") {
+		t.Error("an empty list is served; the core leaves it out")
+	}
+}

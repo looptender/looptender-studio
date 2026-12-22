@@ -92,16 +92,19 @@ test("overview shows needs, a usage strip for every account and the loops table"
   await expect(page.getByText("Sends")).toHaveCount(0);
 });
 
-test("a loop near its wake cap needs you and opens its detail", async ({ page, request }, testInfo) => {
+test("a loop near its wake limit is listed to review and opens its detail", async ({ page, request }, testInfo) => {
   await open(page, request);
   const need = page.locator('li.need[data-key="k-docs"]');
-  await expect(need).toContainText("Example docs is close to its wake limit (186/200).");
+  await expect(need.locator(".need-loop")).toHaveText("Example docs");
+  await expect(need.locator(".chip")).toHaveText("near wake limit");
+  await expect(need.locator(".reason")).toHaveText("It is close to its wake limit (186/200).");
   await need.getByRole("link", { name: "Review…" }).click();
   await expect(page).toHaveURL(/\?loop=k-docs$/);
   const detail = page.locator(".loop-detail");
   await expect(detail).toBeVisible();
   await expect(page.locator("#loop-title")).toBeFocused();
   await expect(detail.locator(".hint")).toHaveText("Wakes used 186 of 200");
+  await expect(detail.locator(".hint")).toHaveClass(/\battn\b/);
   await expect(page.locator(".loop-layer .scrim")).toBeVisible({ visible: isPhone(testInfo) });
 });
 
