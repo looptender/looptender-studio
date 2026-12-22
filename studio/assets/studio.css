@@ -8381,6 +8381,7 @@ table.accounts tbody tr:hover .ghost-refresh,
 }
 
 .away-section h3 {
+  width: fit-content;
   margin: 0 0 var(--space-2);
   font: 600 12px/1.3 var(--sans);
   text-transform: uppercase;
@@ -8626,10 +8627,8 @@ body[data-mode="remote"] #away-start {
 .away-dialog .note-pop {
   inset: auto var(--space-3) var(--space-3) auto;
   margin: 0;
-  padding: var(--space-2);
-  min-width: 20ch;
   max-width: min(32ch, calc(100vw - 2 * var(--space-3)));
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 @supports (position-area: block-end) and (anchor-name: --away-note) {
