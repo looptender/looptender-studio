@@ -375,11 +375,7 @@
 </div>
 <dl id="work-new-review-facts" class="work-new-facts"></dl>
 <ul id="work-new-review-lines" class="review-lines"></ul>
-<div id="work-new-stronger" class="work-new-stronger" role="alert" hidden>
-<p class="work-new-stronger-head">{{template "icon" "warn"}}<span>Stronger route than coordinator</span></p>
-<p id="work-new-stronger-text" class="work-new-stronger-text"></p>
-<label class="work-new-stronger-check"><input type="checkbox" id="work-new-stronger-confirm"><span>I confirm starting this lane on a stronger route than its coordinator.</span></label>
-</div>
+{{template "stronger-route" "work-new"}}
 <p id="work-new-review-result" class="review-result" role="status"></p>
 <div class="dialog-actions">
 <button type="button" class="btn" id="work-new-back">Back</button>
@@ -559,6 +555,7 @@
 <p id="wc-review-summary" class="wc-review-summary"></p>
 <dl id="wc-review-facts" class="work-new-facts"></dl>
 <ul id="wc-review-lines" class="review-lines"></ul>
+{{template "stronger-route" "wc"}}
 <p id="wc-review-passkey" class="wc-review-passkey" hidden>Remote step-up: fresh passkey verification is required.</p>
 <p id="wc-review-result" class="review-result" role="status"></p>
 <div class="dialog-actions">

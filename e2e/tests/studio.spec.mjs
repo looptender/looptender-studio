@@ -2955,6 +2955,10 @@ test("work lane checkpoint enforces remote passkey step-up with X-Looptender-For
   await expect(dialog.locator("#wc-review")).toBeVisible();
   await expect(dialog.locator("#wc-review-passkey")).toBeVisible();
   await expect(dialog.locator("#wc-confirm")).toHaveText("Confirm with passkey");
+  await expect(dialog.locator("#wc-stronger")).toBeVisible();
+  await expect(dialog.locator("#wc-confirm")).toBeDisabled();
+  expect(await page.evaluate(() => window.__chkPasskeyCalls)).toBe(0);
+  await dialog.locator("#wc-stronger-confirm").check();
 
   await page.evaluate(() => {
     window.__chkPasskeyFail = true;
@@ -2968,6 +2972,9 @@ test("work lane checkpoint enforces remote passkey step-up with X-Looptender-For
   });
   await dialog.locator("#wc-confirm").click();
   await expect(dialog.locator("#wc-confirm")).toHaveText("Confirm with passkey");
+  await expect(dialog.locator("#wc-stronger-confirm")).not.toBeChecked();
+  await expect(dialog.locator("#wc-confirm")).toBeDisabled();
+  await dialog.locator("#wc-stronger-confirm").check();
   await dialog.locator("#wc-confirm").click();
   await expect(dialog).toBeHidden();
   await expect(page.locator("#toast")).toContainText("started successor lane");
@@ -2977,6 +2984,123 @@ test("work lane checkpoint enforces remote passkey step-up with X-Looptender-For
     expect(h.remoteForm).not.toBe("");
     expect(h.localForm).toBe("");
   }
+});
+
+async function reviewHandoff(page, request, route) {
+  await open(page, request, "work?loop=k-api&lane=usage-reading");
+  const sent = [];
+  page.on("request", (req) => {
+    if (req.url().endsWith("/checkpoint/confirm")) sent.push(req.postDataJSON());
+  });
+  await page.locator("[data-wc-strip] [data-wc-open]").click();
+  const dialog = page.locator("#work-checkpoint-dialog");
+  await dialog.locator("#wc-route").fill(route);
+  await dialog.locator("#wc-spawn").check();
+  await dialog.locator("#wc-prepare").click();
+  await expect(dialog.locator("#wc-review")).toBeVisible();
+  return {
+    dialog,
+    sent,
+    warning: dialog.locator("#wc-stronger"),
+    check: dialog.getByRole("checkbox", { name: "I confirm starting this lane on a stronger route than its coordinator." }),
+    confirm: dialog.locator("#wc-confirm"),
+  };
+}
+
+for (const scheme of ["light", "dark"]) {
+  test(`a handoff to a stronger route waits for its tick in ${scheme} @layout`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const { dialog, sent, warning, check, confirm } = await reviewHandoff(page, request, "claude-opus-high");
+    await expect(warning).toContainText("Selected lane route (claude-opus-5-5 (high)) uses higher effort than the parent loop (claude-opus-5-5).");
+    await expect(check).not.toBeChecked();
+    await expect(confirm).toBeDisabled();
+    await noViolations(page);
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await warning.scrollIntoViewIfNeeded();
+    await shootView(page, testInfo, `${scheme}-work-checkpoint-stronger`);
+
+    await check.check();
+    await expect(confirm).toBeEnabled();
+    await check.uncheck();
+    await expect(confirm).toBeDisabled();
+    await check.check();
+
+    await dialog.locator("#wc-back").click();
+    await dialog.locator("#wc-prepare").click();
+    await expect(dialog.locator("#wc-review")).toBeVisible();
+    await expect(check).not.toBeChecked();
+    await expect(confirm).toBeDisabled();
+    expect(sent).toEqual([]);
+
+    await check.check();
+    await confirm.click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#toast")).toContainText("started successor lane");
+    expect(sent).toEqual([{ form: expect.any(String), confirmStrongerRoute: true }]);
+  });
+}
+
+test("a handoff that is not stronger does not ask and sends no confirmation", async ({ page, request }) => {
+  const { dialog, sent, warning, confirm } = await reviewHandoff(page, request, "claude-sonnet-high");
+  await expect(warning).toBeHidden();
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#toast")).toContainText("started successor lane");
+  expect(sent).toEqual([{ form: expect.any(String) }]);
+});
+
+test("a refused stronger handoff starts nothing and its next review is unticked", async ({ page, request }) => {
+  const { dialog, warning, check, confirm } = await reviewHandoff(page, request, "claude-opus-high");
+  await page.route("**/checkpoint/confirm", async (route) => {
+    const { confirmStrongerRoute, ...body } = route.request().postDataJSON();
+    await route.continue({ postData: JSON.stringify(body) });
+  }, { times: 1 });
+  await check.check();
+  await confirm.click();
+  await expect(dialog.locator("#wc-review-result")).toContainText("Review again; nothing was started.");
+  await expect(confirm).toHaveText("Review again");
+  await expect(check).toBeDisabled();
+  await confirm.click();
+  await expect(confirm).toHaveText("Confirm checkpoint");
+  await expect(warning).toBeVisible();
+  await expect(check).toBeEnabled();
+  await expect(check).not.toBeChecked();
+  await expect(confirm).toBeDisabled();
+});
+
+test("a handoff asks on the next review when the parent's route became weaker", async ({ page, request }) => {
+  const { dialog, sent, warning, check, confirm } = await reviewHandoff(page, request, "claude-sonnet-high");
+  await expect(warning).toBeHidden();
+  await request.post("/fixture/parent-model?key=k-api&value=claude-haiku-5-5");
+  await confirm.click();
+  await expect(dialog.locator("#wc-review-result")).toContainText("route changed since this review");
+  await expect(confirm).toHaveText("Review again");
+  await confirm.click();
+  await expect(warning).toContainText("stronger model");
+  await expect(check).not.toBeChecked();
+  await expect(confirm).toBeDisabled();
+  await check.check();
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+  expect(sent).toEqual([{ form: expect.any(String) }, { form: expect.any(String), confirmStrongerRoute: true }]);
+});
+
+test("the stronger-route tick cannot reopen a confirmation that is on its way", async ({ page, request }) => {
+  const { dialog, sent, check, confirm } = await reviewHandoff(page, request, "claude-opus-high");
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route("**/checkpoint/confirm", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await check.check();
+  await confirm.click();
+  await expect(check).toBeDisabled();
+  await expect(confirm).toBeDisabled();
+  release();
+  await expect(dialog).toBeHidden();
+  expect(sent).toHaveLength(1);
 });
 
 for (const scheme of ["light", "dark"]) {

@@ -4386,6 +4386,33 @@ function workNewRenderFacts(preview) {
   );
 }
 
+function strongerRouteAsk(prefix, preview) {
+  const asked = Boolean(preview.strongerRoute);
+  const check = workNewEl(`${prefix}-stronger-confirm`);
+  check.checked = false;
+  check.disabled = false;
+  workNewEl(`${prefix}-stronger-text`).textContent = asked
+    ? preview.strongerRouteWarning ||
+      (Array.isArray(preview.warnings) && preview.warnings[0]) ||
+      "Selected lane route is stronger than the coordinator loop. Explicit confirmation is required."
+    : "";
+  workNewEl(`${prefix}-stronger`).hidden = !asked;
+  return asked;
+}
+
+function strongerRouteAnswer(prefix, preview) {
+  const asked = Boolean(preview.strongerRoute);
+  const check = workNewEl(`${prefix}-stronger-confirm`);
+  if (asked && !check.checked) {
+    return {
+      asked,
+      refusal: { outcome: "refused", text: "Confirm the stronger-route warning before starting this lane." },
+    };
+  }
+  check.disabled = true;
+  return { asked, refusal: null };
+}
+
 function workNewRenderPreview(preview) {
   workNew.preview = preview;
   workNew.mode = "confirm";
@@ -4399,27 +4426,11 @@ function workNewRenderPreview(preview) {
       return li;
     }),
   );
-  const strongerBox = workNewEl("work-new-stronger");
-  const strongerText = workNewEl("work-new-stronger-text");
-  const strongerCheck = workNewEl("work-new-stronger-confirm");
   const confirmButton = workNewEl("work-new-confirm");
   workNewSetError(workNewEl("work-new-review-result"), null);
   confirmButton.hidden = false;
   confirmButton.textContent = preview.confirm || "Confirm on this device";
-  if (preview.strongerRoute) {
-    strongerText.textContent =
-      preview.strongerRouteWarning ||
-      (Array.isArray(preview.warnings) && preview.warnings[0]) ||
-      "Selected lane route is stronger than the coordinator loop. Explicit confirmation is required.";
-    strongerCheck.checked = false;
-    strongerBox.hidden = false;
-    confirmButton.disabled = true;
-  } else {
-    strongerText.textContent = "";
-    strongerCheck.checked = false;
-    strongerBox.hidden = true;
-    confirmButton.disabled = false;
-  }
+  confirmButton.disabled = strongerRouteAsk("work-new", preview);
   workNewShowStep("review");
   workNewEl("work-new-review-title").focus();
 }
@@ -4483,20 +4494,16 @@ async function workNewConfirm() {
     }
     return;
   }
-  const stronger = Boolean(workNew.preview.strongerRoute);
-  const checked = Boolean(workNewEl("work-new-stronger-confirm").checked);
-  if (stronger && !checked) {
-    workNewSetError(resultEl, {
-      outcome: "refused",
-      text: "Confirm the stronger-route warning before starting this lane.",
-    });
+  const stronger = strongerRouteAnswer("work-new", workNew.preview);
+  if (stronger.refusal) {
+    workNewSetError(resultEl, stronger.refusal);
     return;
   }
   confirmButton.disabled = true;
   try {
     const reply = await post(
       "work/new/confirm",
-      { action: "launch_lane", confirmStrongerRoute: stronger ? checked : false },
+      { action: "launch_lane", confirmStrongerRoute: stronger.asked },
       workNew.preview.form,
     );
     workNew.preview = null;
@@ -7383,7 +7390,7 @@ function workCheckpointRenderPreview(reply) {
   }
   const confirmBtn = wcEl("wc-confirm");
   if (confirmBtn) {
-    confirmBtn.disabled = false;
+    confirmBtn.disabled = strongerRouteAsk("wc", preview);
     confirmBtn.textContent = needPasskey ? "Confirm with passkey" : "Confirm checkpoint";
   }
   const resEl = wcEl("wc-review-result");
@@ -7480,7 +7487,13 @@ async function workCheckpointConfirm() {
   const resEl = wcEl("wc-review-result");
   const dialog = wcEl("work-checkpoint-dialog");
   const isRemote = workCheckpoint.remote || document.body.dataset.mode === "remote";
+  const stronger = strongerRouteAnswer("wc", preview);
+  if (stronger.refusal) {
+    workNewSetError(resEl, stronger.refusal);
+    return;
+  }
   const body = { form: prepReply.form || preview.form };
+  if (stronger.asked) body.confirmStrongerRoute = true;
   if (confirmBtn) confirmBtn.disabled = true;
 
   if (isRemote || prepReply.passkey) {
@@ -7594,6 +7607,11 @@ function workCheckpointInit() {
       workCheckpointConfirm();
     });
   }
+  wcEl("wc-stronger-confirm").addEventListener("change", (event) => {
+    if (workCheckpoint.preview && workCheckpoint.preview.strongerRoute && workCheckpoint.mode === "confirm") {
+      confirmBtn.disabled = !event.target.checked;
+    }
+  });
   document.addEventListener("click", (event) => {
     const dismiss = event.target.closest("[data-wc-reserve-dismiss]");
     if (dismiss) {
