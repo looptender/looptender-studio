@@ -2866,6 +2866,55 @@ dialog h2 {
   scroll-margin-block: 25vh;
 }
 
+.review-at-limit {
+  margin-top: var(--space-4);
+}
+
+.review-at-limit h3 {
+  margin: 0 0 var(--space-1);
+  font: 600 14px/1.4 var(--sans);
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--fg);
+}
+
+.review-at-limit ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-at-limit li {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--rule);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.review-at-limit-loop,
+.review-at-limit-problem {
+  display: block;
+}
+
+.review-at-limit-loop {
+  font-weight: 500;
+}
+
+.review-at-limit-detail {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.review-at-limit .at-limit {
+  align-items: center;
+  margin-top: 2px;
+}
+
+.review-at-limit-problem {
+  color: var(--attn);
+}
+
 .review-details {
   margin-top: var(--space-2);
   font-size: 13px;

@@ -765,6 +765,7 @@ func (c *Core) PrepareRoutes(_ context.Context, _ string, body json.RawMessage, 
 
 	var title, confirm, summary string
 	var lines [][]studio.TextPart
+	var loopsAtLimit []studio.ReviewAtLimit
 	p := pendingRoute{
 		action:           req.Action,
 		loopKey:          req.Loop,
@@ -790,6 +791,7 @@ func (c *Core) PrepareRoutes(_ context.Context, _ string, body json.RawMessage, 
 		}
 		p.route, p.at = rt, at
 		title, confirm, summary, lines = c.routeAddPreviewLocked(req, loopCfg, loopName, rt, at)
+		loopsAtLimit = c.routeAddAtLimitLocked(req.Loop)
 	case "timing_off":
 		title = "Turn device timing switch off"
 		confirm = "Turn off"
@@ -855,6 +857,8 @@ func (c *Core) PrepareRoutes(_ context.Context, _ string, body json.RawMessage, 
 			Confirm:   confirm,
 			Form:      token,
 			ExpiresAt: p.expires,
+
+			LoopsAtLimit: loopsAtLimit,
 		},
 	})
 }
@@ -1214,7 +1218,10 @@ func (c *Core) routeAddPreviewLocked(req studio.RouteActionRequest, loopCfg *fix
 				following++
 			}
 		}
-		lines = append(lines, []studio.TextPart{{T: fmt.Sprintf("Loops that follow the default order gain it at their next check: %d.", following)}})
+		lines = append(lines, []studio.TextPart{{T: fmt.Sprintf("Loops that follow the default order and gain this route at their next check: %d.", following+c.routeAddExtraLoopsLocked())}})
+		if c.routeAddAtLimit == "unread" {
+			lines = append(lines, []studio.TextPart{{T: "Loops whose configuration cannot be read, so it is not known whether they gain this route: 1."}})
+		}
 	}
 	lines = append(lines, []studio.TextPart{{T: "No model or probe is run, and nothing signs in. Holds and limits stay in place."}})
 	return title, "Add route", summary, lines

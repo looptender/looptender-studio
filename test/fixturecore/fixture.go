@@ -70,6 +70,7 @@ type Core struct {
 	standardMissing          bool
 	standardEmpty            bool
 	newThreadCapUsed         bool
+	routeAddAtLimit          string
 	switching                bool
 	routerService            bool
 	defaultLoginMissing      bool
@@ -191,6 +192,7 @@ func (c *Core) seed() {
 	c.standardMissing = false
 	c.standardEmpty = false
 	c.newThreadCapUsed = false
+	c.routeAddAtLimit = ""
 	c.switching = false
 	c.routerService = false
 	c.defaultLoginMissing = false
