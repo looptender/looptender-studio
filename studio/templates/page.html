@@ -17,7 +17,7 @@
 <a class="skip" href="#board">Skip to content</a>
 <header class="phone-top">
 <a class="brand" href="./">{{template "icon" "logo"}}<span>looptender</span></a>
-<div class="phone-tools"><span class="chip mode-chip" data-mode-chip hidden>Remote</span><span class="away-slot" data-away-slot>{{template "away-control" .Board.Away}}</span><button type="button" class="btn quiet theme-toggle" data-theme-toggle title="Change theme">{{template "icon" "theme"}}<span><span class="theme-prefix">Theme: </span><span data-theme-name>System</span></span></button></div>
+<div class="phone-tools"><span class="chip mode-chip" data-mode-chip hidden>Remote</span><button type="button" class="chip attn mode-chip access-open" data-access-open popovertarget="access-about" aria-haspopup="dialog" hidden></button><span class="away-slot" data-away-slot>{{template "away-control" .Board.Away}}</span><button type="button" class="btn quiet theme-toggle" data-theme-toggle title="Change theme">{{template "icon" "theme"}}<span><span class="theme-prefix">Theme: </span><span data-theme-name>System</span></span></button></div>
 </header>
 <nav class="side" aria-label="Studio">
 <a class="brand" href="./">{{template "icon" "logo"}}<span>looptender <span class="brand-sub">studio</span></span></a>
@@ -35,12 +35,20 @@
 </ul>
 <div class="side-foot">
 <div class="away-slot" data-away-slot>{{template "away-control" .Board.Away}}</div>
-<span class="chip mode-chip" data-mode-chip hidden>Remote</span>
+<span class="chip mode-chip" data-mode-chip hidden>Remote</span><button type="button" class="chip attn mode-chip access-open" data-access-open popovertarget="access-about" aria-haspopup="dialog" hidden></button>
 {{if .Board.Build}}<span class="build" data-build="{{.Board.Build}}" title="Build {{.Board.Build}}">{{.Board.BuildShort}}{{if .Board.BuildPreview}} · preview{{end}}</span>{{end}}
 <span class="live" data-live-state data-state="connecting" role="status" aria-live="polite"></span>
 <button type="button" class="btn quiet theme-toggle" data-theme-toggle title="Change theme">{{template "icon" "theme"}}<span><span class="theme-prefix">Theme: </span><span data-theme-name>System</span></span></button>
 </div>
 </nav>
+<section id="access-about" class="access-about" role="dialog" aria-labelledby="access-about-title" popover>
+<h2 id="access-about-title" data-access-label></h2>
+<p data-access-what></p>
+<p data-access-reason hidden></p>
+<p>To manage everything, choose <strong>Open Studio</strong> in the macOS menu, or run this in your own terminal:</p>
+<p class="access-command"><code>looptender studio --allow-changes</code><button type="button" class="btn small" data-copy-command="looptender studio --allow-changes">Copy<span class="visually-hidden"> command</span></button></p>
+<p>Switching disconnects open Studio pages. <span data-access-restart>You do not need to stop Studio first.</span><span data-access-stuck hidden>If the new page is still limited, run <code>looptender studio stop</code>, then run the command again.</span></p>
+</section>
 <noscript><p class="noscript">Live updates and actions need JavaScript.</p></noscript>
 <main id="board" tabindex="-1" data-live="{{.Live}}">{{template "live" .}}{{if eq .View "memory"}}{{template "memory" .}}{{end}}</main>
 {{template "ask" .}}

@@ -463,10 +463,16 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 	return s
 }
 
+const nonPersonReason = "this Studio session was opened from a BB thread environment, not a person's terminal; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+
 func (c *Core) Info(_ context.Context, _ string) (json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return json.Marshal(studio.Info{SchemaVersion: studio.SchemaVersion, Build: c.build, Changes: c.changes, Person: c.person, Presence: c.person && c.presence, Form: c.form})
+	reason := ""
+	if !c.person && c.changes != "off" && c.changes != "remote" {
+		reason = nonPersonReason
+	}
+	return json.Marshal(studio.Info{SchemaVersion: studio.SchemaVersion, Build: c.build, Changes: c.changes, Person: c.person, Presence: c.person && c.presence, Form: c.form, NonPersonReason: reason})
 }
 
 func (c *Core) Snapshot(_ context.Context) (json.RawMessage, error) {
