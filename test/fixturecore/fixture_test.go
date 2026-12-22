@@ -879,7 +879,7 @@ func TestWorkCheckpointMatchesContractAndEnforcesGuards(t *testing.T) {
 	if err := json.Unmarshal(raw, &remPrep); err != nil {
 		t.Fatal(err)
 	}
-	confirmBody := `{"form":"` + remPrep.Form + `","challenge":"` + remPrep.Challenge + `","credential":{"id":"pk-1"}}`
+	confirmBody := `{"form":"` + remPrep.Form + `","confirmStrongerRoute":true,"challenge":"` + remPrep.Challenge + `","credential":{"id":"pk-1"}}`
 	resp, raw = postJSON("/work/k-api/lanes/usage-reading/checkpoint/confirm", confirmBody, "X-Looptender-Form", "form-session-1")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("remote checkpoint confirm with passkey = %d %s", resp.StatusCode, raw)
@@ -888,6 +888,88 @@ func TestWorkCheckpointMatchesContractAndEnforcesGuards(t *testing.T) {
 	if !strings.Contains(string(raw), `"status":"handed_off"`) {
 		t.Fatalf("expected handed_off status, got %s", raw)
 	}
+}
+
+func TestWorkCheckpointAsksBeforeAStrongerSuccessor(t *testing.T) {
+	setup := func(t *testing.T) (*Core, func(string) studio.WorkCheckpointReply, func(string, string) studio.WorkCheckpointResult) {
+		c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+		decode := func(raw json.RawMessage, err error) studio.WorkCheckpointReply {
+			t.Helper()
+			valid(t, "workCheckpointReply")(raw, err)
+			var reply studio.WorkCheckpointReply
+			if err := json.Unmarshal(raw, &reply); err != nil {
+				t.Fatal(err)
+			}
+			return reply
+		}
+		prepare := func(body string) studio.WorkCheckpointReply {
+			t.Helper()
+			reply := decode(c.PrepareWorkCheckpoint(context.Background(), "", "k-api", "usage-reading", json.RawMessage(body), "form-session-1"))
+			if reply.Preview == nil {
+				t.Fatalf("no preview: %+v", reply)
+			}
+			return reply
+		}
+		confirm := func(form, extra string) studio.WorkCheckpointResult {
+			t.Helper()
+			body := `{"form":"` + form + `"` + extra + `}`
+			valid(t, "workCheckpointConfirmRequest")(json.RawMessage(body), nil)
+			reply := decode(c.ConfirmWorkCheckpoint(context.Background(), "", "k-api", "usage-reading", json.RawMessage(body), "form-session-1"))
+			if reply.Result == nil {
+				t.Fatalf("no result: %+v", reply)
+			}
+			return *reply.Result
+		}
+		return c, prepare, confirm
+	}
+
+	t.Run("refused until confirmed", func(t *testing.T) {
+		_, prepare, confirm := setup(t)
+		review := prepare(`{"route":"claude-opus-high","spawnSuccessor":true}`)
+		if !review.Preview.StrongerRoute || review.Preview.StrongerRouteWarning == "" {
+			t.Fatalf("the review does not ask: %+v", review.Preview)
+		}
+		if res := confirm(review.Form, ""); res.Outcome != "refused" || !res.Retry || res.SuccessorLane != nil {
+			t.Fatalf("unconfirmed: %+v", res)
+		}
+		if res := confirm(review.Form, `,"confirmStrongerRoute":true`); res.Outcome != "review_again" {
+			t.Fatalf("a refused review was reused: %+v", res)
+		}
+		review = prepare(`{"route":"claude-opus-high","spawnSuccessor":true}`)
+		if res := confirm(review.Form, `,"confirmStrongerRoute":true`); res.Outcome != "done" || res.SuccessorLane == nil {
+			t.Fatalf("confirmed: %+v", res)
+		}
+	})
+
+	for name, body := range map[string]string{
+		"weaker successor": `{"route":"claude-sonnet-high","spawnSuccessor":true}`,
+		"no successor":     `{"route":"claude-opus-high"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, prepare, confirm := setup(t)
+			review := prepare(body)
+			if review.Preview.StrongerRoute || review.Preview.StrongerRouteWarning != "" {
+				t.Fatalf("unexpected question: %+v", review.Preview)
+			}
+			if res := confirm(review.Form, ""); res.Outcome != "done" {
+				t.Fatalf("confirm: %+v", res)
+			}
+		})
+	}
+
+	t.Run("parent changed since the review", func(t *testing.T) {
+		c, prepare, confirm := setup(t)
+		review := prepare(`{"route":"claude-sonnet-high","spawnSuccessor":true}`)
+		if err := c.SetParentModel("k-api", "claude-haiku-5-5"); err != nil {
+			t.Fatal(err)
+		}
+		if res := confirm(review.Form, ""); res.Outcome != "review_again" || res.SuccessorLane != nil {
+			t.Fatalf("a weaker parent: %+v", res)
+		}
+		if review = prepare(`{"route":"claude-sonnet-high","spawnSuccessor":true}`); !review.Preview.StrongerRoute {
+			t.Fatalf("the new review does not ask: %+v", review.Preview)
+		}
+	})
 }
 
 func TestSchedulesAndSettingsContractAndGuards(t *testing.T) {

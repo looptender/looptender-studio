@@ -520,6 +520,11 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
+		case "parent-model":
+			if err := c.SetParentModel(r.URL.Query().Get("key"), r.URL.Query().Get("value")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
 		case "work-event":
 			loop := r.URL.Query().Get("loop")
 			lane := r.URL.Query().Get("lane")

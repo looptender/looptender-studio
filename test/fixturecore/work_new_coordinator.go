@@ -60,8 +60,8 @@ var fixtureCoordinatorFolders = map[string]string{
 }
 
 var fixtureCoordinatorRoutes = []studio.WorkNewCoordinatorRoute{
-	{ID: "claude-opus-high", Model: "claude-opus-5-5", Effort: "high", Account: "claude-a"},
-	{ID: "claude-sonnet", Model: "claude-sonnet-5-5", Effort: "medium", Account: "claude-b"},
+	{ID: "claude-opus-high", Model: "claude-opus-5-5", Effort: "high", Account: "acct-1"},
+	{ID: "claude-sonnet", Model: "claude-sonnet-5-5", Effort: "medium", Account: "acct-2"},
 }
 
 var fixtureCoordinatorAccounts = []studio.WorkNewCoordinatorAccount{
@@ -78,7 +78,7 @@ var fixtureCoordinatorAccounts = []studio.WorkNewCoordinatorAccount{
 }
 
 func (c *Core) SetCoordinatorRunsOn(value string) bool {
-	if !slices.Contains([]string{"", "accounts", "account", "none", "some-unavailable", "all-unavailable", "older", "older-none"}, value) {
+	if !slices.Contains([]string{"", "accounts", "account", "none", "some-unavailable", "all-unavailable", "route-accounts", "older", "older-none"}, value) {
 		return false
 	}
 	c.mu.Lock()
@@ -88,6 +88,9 @@ func (c *Core) SetCoordinatorRunsOn(value string) bool {
 }
 
 func (c *Core) coordinatorRoutes() []studio.WorkNewCoordinatorRoute {
+	if c.coordinatorRunsOn == "route-accounts" {
+		return append(slices.Clone(fixtureCoordinatorRoutes), studio.WorkNewCoordinatorRoute{ID: "claude-haiku", Model: "claude-haiku-5-5", Effort: "low", Account: "acct-9"})
+	}
 	if c.coordinatorRunsOn == "" || c.coordinatorRunsOn == "older" {
 		return slices.Clone(fixtureCoordinatorRoutes)
 	}
@@ -100,7 +103,7 @@ func (c *Core) coordinatorAccounts() []studio.WorkNewCoordinatorAccount {
 		return nil
 	case "none", "all-unavailable":
 		return []studio.WorkNewCoordinatorAccount{}
-	case "account", "some-unavailable":
+	case "account", "some-unavailable", "route-accounts":
 		return slices.Clone(fixtureCoordinatorAccounts[:1])
 	}
 	return slices.Clone(fixtureCoordinatorAccounts)
@@ -110,6 +113,8 @@ func (c *Core) coordinatorUnavailableAccounts() []studio.WorkNewCoordinatorUnava
 	switch c.coordinatorRunsOn {
 	case "older", "older-none":
 		return nil
+	case "route-accounts":
+		return []studio.WorkNewCoordinatorUnavailableAccount{{ID: "acct-2", Name: "claude-b", Reason: "Needs a review on Accounts."}}
 	case "some-unavailable", "all-unavailable":
 		return []studio.WorkNewCoordinatorUnavailableAccount{
 			{ID: "acct-6", Name: "claude-c", Reason: "Check its sign-in on Accounts first."},
