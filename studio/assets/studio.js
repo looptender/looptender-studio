@@ -9938,9 +9938,10 @@ const routesState = {
   showRetired: false,
 };
 
-async function loadLoopDirectory() {
+async function loadLoopDirectory(signal) {
   try {
     const response = await fetch(new URL("loops", document.baseURI), {
+      signal,
       credentials: "same-origin",
       headers: { Accept: "application/json" },
     });
@@ -11450,7 +11451,9 @@ const awayQuestionWithheldText = {
   identifiers_off: "The question's text is hidden while identifiers are off.",
 };
 
-const awayUI = { start: null, summary: null, text: "", reloadOnClose: false };
+const awayTitleWait = 2000;
+
+const awayUI = { start: null, summary: null, text: "", reloadOnClose: false, opening: 0 };
 
 function awayClock(iso) {
   const t = new Date(iso);
@@ -11659,10 +11662,52 @@ function submitAwayStart(event) {
   });
 }
 
-function awayWindowText(s) {
+function awayLoopTitle(loop, dir) {
+  const loops = (dir && dir.loops) || [];
+  const choice = loops.find((l) => (l.name || l.title) === loop);
+  if (!choice) return loop;
+  const twin = choice.title !== loop && loops.some((l) => l !== choice && l.title === choice.title && (l.detail || "") === (choice.detail || ""));
+  const extra = [choice.detail, twin ? loop : ""].filter(Boolean).join(", ");
+  return extra ? `${choice.title} (${extra})` : choice.title;
+}
+
+function awayLoopNameNote(names, dir) {
+  const titled = [...new Set(names)].filter((name) => name && awayLoopTitle(name, dir) !== name);
+  if (!titled.length) return "";
+  if (titled.length === 1) return `Loop name: ${titled[0]}`;
+  return `Loop names: ${titled.map((name) => `${awayLoopTitle(name, dir)} is ${name}`).join("; ")}`;
+}
+
+function awayLoopRow(loop, dir, row) {
+  const named = awayLoopNameNote([loop], dir);
+  const code = row.code ? `Recorded as ${row.code}` : "";
+  if (!named && !code) return row;
+  const about = code && named ? "Recorded code and loop name" : code ? "Recorded code" : "Loop name";
+  return { ...row, note: { label: `${about} for ${row.main}`, text: [code, named].filter(Boolean).join(". ") } };
+}
+
+function awayScopeLoop(scope) {
+  const text = String(scope || "");
+  return text.startsWith("loop:") ? text.slice("loop:".length) : "";
+}
+
+function awayUnreadLoop(entry, dir) {
+  const names = ((dir && dir.loops) || []).map((l) => l.name || l.title).filter((name) => name && entry.startsWith(`${name}: `));
+  return names.sort((a, b) => b.length - a.length)[0] || "";
+}
+
+function awayNamesLoops(summary, state) {
+  const s = summary || {};
+  const lists = [s.needsYou, s.questions, s.permissionNotices, s.decisions, s.failures, s.lanes, s.controls, s.sends];
+  if (lists.some((list) => (list || []).some((x) => x.loop))) return true;
+  if ((s.unread || []).some((entry) => entry.includes(": "))) return true;
+  return ((summary || state || {}).scope || []).some((x) => awayScopeLoop(x));
+}
+
+function awayWindowText(s, dir) {
   const start = awayClock(s.since);
   const end = s.ongoing ? "now" : awayClock(s.endedAt);
-  const parts = [awayLevelName(s.level, s.extras), (s.scope || []).map(awayScopeLabel).join(", "), `${start} → ${end}`];
+  const parts = [awayLevelName(s.level, s.extras), (s.scope || []).map((x) => (awayScopeLoop(x) ? `Loop ${awayLoopTitle(awayScopeLoop(x), dir)}` : awayScopeLabel(x))).join(", "), `${start} → ${end}`];
   if (!s.ongoing && s.endedBy && s.endedBy !== "person") parts.push(`ended: ${awayEndedText[s.endedBy] || s.endedBy}`);
   return parts.filter(Boolean).join(" · ");
 }
@@ -11700,14 +11745,14 @@ function awayDigestSections(digests) {
   return [{ id: "away-digests", title: "Digests", rows: [...digests].reverse().map(awayDigestRow) }];
 }
 
-function awayDecisionSection(decisions) {
+function awayDecisionSection(decisions, dir) {
   const withheld = decisions.some((d) => d.file === awayFileWithheld);
   return {
     id: "away-decided",
     title: "Decisions recorded",
     hint: withheld && document.body.dataset.mode !== "remote" ? { text: "Show file names in Settings", href: "settings#h-identifiers" } : null,
-    rows: decisions.map((d) => ({
-      main: d.loop,
+    rows: decisions.map((d) => awayLoopRow(d.loop, dir, {
+      main: awayLoopTitle(d.loop, dir),
       meta: [d.file === awayFileWithheld ? "file withheld" : d.file, awayClock(d.at), d.by ? `by ${d.by}` : "", d.away ? `under ${d.away}` : "", d.afterReturn ? "after return" : ""].filter(Boolean).join(" · "),
     })),
   };
@@ -11725,16 +11770,17 @@ function awayShellQuote(text) {
   return `'${text.replaceAll("'", "'\\''")}'`;
 }
 
-function awayQuestionRow(q) {
+function awayQuestionRow(q, dir) {
+  const title = awayLoopTitle(q.loop, dir);
   const shown = Boolean(q.text) && !q.withheld;
-  return {
-    main: `${q.loop} asks`,
+  return awayLoopRow(q.loop, dir, {
+    main: `${title} asks`,
     meta: `${awayClock(q.at)} · ${q.question}`,
-    label: `Question from ${q.loop}, in the agent's words:`,
+    label: `Question from ${title}, in the agent's words:`,
     question: shown ? q.text.split(awayLineBreak) : null,
     withheld: shown ? "" : awayQuestionWithheldText[q.withheld] || awayQuestionWithheldText.unreadable,
     command: `looptender reply --loop ${awayShellQuote(q.loop)}`,
-  };
+  });
 }
 
 function awayUnlistedQuestions(count, listed) {
@@ -11768,11 +11814,6 @@ const awayPermissionCap = 24;
 
 const awayRetryStates = ["notice_failed", "notice_unknown"];
 
-function awayLoopTitle(loop, dir) {
-  const choice = ((dir && dir.loops) || []).find((l) => (l.name || l.title) === loop);
-  if (!choice) return loop;
-  return choice.detail ? `${choice.title} (${choice.detail})` : choice.title;
-}
 
 function awayPermissionSaid(n, ongoing) {
   const prompts = `${n.prompts || 1} prompt${(n.prompts || 1) === 1 ? "" : "s"}`;
@@ -11808,7 +11849,7 @@ function awayPermissionSaid(n, ongoing) {
 function awayPermissionRow(n, ongoing, dir) {
   const said = awayPermissionSaid(n, ongoing);
   const main = n.loop ? awayLoopTitle(n.loop, dir) : "Notice records could not be read";
-  const name = n.loop && n.loop !== main ? `Loop name: ${n.loop}` : "";
+  const name = awayLoopNameNote([n.loop], dir);
   return { main, meta: said.meta, note: { label: `About ${main}: ${said.meta}`, text: [...said.note, name].filter(Boolean).join(" ") } };
 }
 
@@ -11826,11 +11867,12 @@ function awayPermissionSections(s, dir) {
   ];
 }
 
-function awayMissingModel(state, digests) {
+function awayMissingModel(state, digests, dir) {
   const st = state || {};
   const m = { counts: [], sections: awayDigestSections(digests) };
   m.title = st.active ? "So far" : "While you were away";
-  m.window = st.since ? awayWindowText({ ...st, ongoing: Boolean(st.active) }) : "";
+  m.window = st.since ? awayWindowText({ ...st, ongoing: Boolean(st.active) }, dir) : "";
+  m.windowNote = awayLoopNameNote(((st.since && st.scope) || []).map(awayScopeLoop), dir);
   m.notice = awayNoticeText(st);
   m.missing = "The summary is not available yet. Try again in a moment.";
   return m;
@@ -11848,7 +11890,8 @@ function awaySummaryModel(s, state, digests, dir) {
   const permissions = awayPermissionSections(s, dir);
   const clear = s.allClear && !unread.length && !questions.length && !c.questions && !permissions.length;
   m.title = s.ongoing ? "So far" : clear ? "All clear" : "While you were away";
-  m.window = awayWindowText(s);
+  m.window = awayWindowText(s, dir);
+  m.windowNote = awayLoopNameNote((s.scope || []).map(awayScopeLoop), dir);
   m.level = awayLevelHistory(s.levelChanges);
   if (s.ongoing) m.notice = awayNoticeText(state);
   const needs = (s.needsYou || [])
@@ -11858,8 +11901,8 @@ function awaySummaryModel(s, state, digests, dir) {
       const rb = awayHoldFirst.includes(b.n.kind) ? 0 : 1;
       return ra - rb || a.i - b.i;
     })
-    .map(({ n }) => ({ main: n.loop, meta: awayHoldText[n.kind] || awayWords(n.kind), code: n.kind, href: `./?loop=${encodeURIComponent(n.key)}`, action: "Open loop" }));
-  needs.push(...questions.map(awayQuestionRow), ...awayUnlistedQuestions(c.questions, questions.length));
+    .map(({ n }) => awayLoopRow(n.loop, dir, { main: awayLoopTitle(n.loop, dir), meta: awayHoldText[n.kind] || awayWords(n.kind), code: n.kind, href: `./?loop=${encodeURIComponent(n.key)}`, action: "Open loop" }));
+  needs.push(...questions.map((q) => awayQuestionRow(q, dir)), ...awayUnlistedQuestions(c.questions, questions.length));
   if (s.approvals) {
     needs.push({ main: `${s.approvals} approval${s.approvals === 1 ? "" : "s"} waiting`, meta: "On Overview, under To review", href: "./#h-review", action: "Open To review" });
   }
@@ -11875,13 +11918,13 @@ function awaySummaryModel(s, state, digests, dir) {
   }
   m.sections.push(...permissions);
   if ((s.decisions || []).length) {
-    m.sections.push(awayDecisionSection(s.decisions));
+    m.sections.push(awayDecisionSection(s.decisions, dir));
   }
   if ((s.failures || []).length) {
     m.sections.push({
       id: "away-failed",
       title: "Failed",
-      rows: s.failures.map((f) => ({ main: `${f.loop} · ${f.kind === "lane" ? "Lane failed" : "Check failed"}`, meta: [awayWords(f.detail), awayClock(f.at)].filter(Boolean).join(" · "), code: f.detail })),
+      rows: s.failures.map((f) => awayLoopRow(f.loop, dir, { main: `${awayLoopTitle(f.loop, dir)} · ${f.kind === "lane" ? "Lane failed" : "Check failed"}`, meta: [awayWords(f.detail), awayClock(f.at)].filter(Boolean).join(" · "), code: f.detail })),
     });
   }
   if ((s.lanes || []).length) {
@@ -11890,18 +11933,18 @@ function awaySummaryModel(s, state, digests, dir) {
       title: "Lanes",
       rows: s.lanes.map((l) => {
         const outcome = l.outcome ? awayOutcomeText[l.outcome] || awayWords(l.outcome).toLowerCase() : "";
-        return { main: `${l.loop} · ${l.id}`, meta: [awayWords(l.state), outcome, awayLaneTime(l)].filter(Boolean).join(" · "), code: [l.state, l.outcome].filter(Boolean).join(", ") };
+        return awayLoopRow(l.loop, dir, { main: `${awayLoopTitle(l.loop, dir)} · ${l.id}`, meta: [awayWords(l.state), outcome, awayLaneTime(l)].filter(Boolean).join(" · "), code: [l.state, l.outcome].filter(Boolean).join(", ") });
       }),
     });
   }
   if ((s.controls || []).length) {
-    m.sections.push({ id: "away-holds", title: "Holds and controls", rows: s.controls.map((h) => ({ main: `${h.loop} · ${awayControlText[h.action] || awayWords(h.action)}`, meta: awayClock(h.at), code: h.action })) });
+    m.sections.push({ id: "away-holds", title: "Holds and controls", rows: s.controls.map((h) => awayLoopRow(h.loop, dir, { main: `${awayLoopTitle(h.loop, dir)} · ${awayControlText[h.action] || awayWords(h.action)}`, meta: awayClock(h.at), code: h.action })) });
   }
   if ((s.sends || []).length) {
     m.sections.push({
       id: "away-sends",
       title: "Sends",
-      rows: s.sends.map((r) => ({ main: r.loop, meta: r.cap ? `${r.sent} sent while away · ${r.used} of ${r.cap} used` : `${r.sent} sent while away · ${r.used} used` })),
+      rows: s.sends.map((r) => awayLoopRow(r.loop, dir, { main: awayLoopTitle(r.loop, dir), meta: r.cap ? `${r.sent} sent while away · ${r.used} of ${r.cap} used` : `${r.sent} sent while away · ${r.used} used` })),
     });
   }
   const telegram = awayTelegramRows(s);
@@ -11918,7 +11961,12 @@ function awaySummaryModel(s, state, digests, dir) {
     tile("Sent while away", c.sends || 0, "away-sends", "", "Sends made while away; each loop's use of its cap is under Sends"),
   ];
   if (clear && !s.ongoing) m.clear = "✓ Nothing needs you and nothing failed.";
-  if (unread.length) m.unread = `Could not read: ${unread.join("; ")}. The counts may be too low.`;
+  if (unread.length) {
+    const loops = unread.map((entry) => awayUnreadLoop(entry, dir));
+    const shown = unread.map((entry, i) => (loops[i] ? awayLoopTitle(loops[i], dir) + entry.slice(loops[i].length) : entry));
+    m.unread = `Could not read: ${shown.join("; ")}. The counts may be too low.`;
+    m.unreadNote = awayLoopNameNote(loops, dir);
+  }
   m.foot = `Built from records only · ${s.id}${s.truncated ? " · longer lists show their newest 50 rows" : ""}`;
   return m;
 }
@@ -11974,6 +12022,12 @@ function awayNote(label, text) {
   return [btn, pop];
 }
 
+function awayNotedLine(cls, text, about, note) {
+  const line = el("p", cls, text);
+  if (note) line.append(" ", ...awayNote(about, note));
+  return line;
+}
+
 let awayQuestionSeq = 0;
 
 function awayQuestionParts(r) {
@@ -12008,7 +12062,7 @@ function awayQuestionParts(r) {
 
 function awayRenderModel(m) {
   const parts = [];
-  if (m.window) parts.push(el("p", "away-window", m.window));
+  if (m.window) parts.push(awayNotedLine("away-window", m.window, "Loop names in this away scope", m.windowNote));
   if (m.level) parts.push(el("p", "away-level-history", m.level));
   if (m.notice) parts.push(el("p", "away-notice", m.notice));
   if (m.missing) {
@@ -12019,7 +12073,7 @@ function awayRenderModel(m) {
     missing.append(el("p", "", m.missing), again);
     parts.push(missing);
   }
-  if (m.unread) parts.push(el("p", "away-unread", m.unread));
+  if (m.unread) parts.push(awayNotedLine("away-unread", m.unread, "Loop names in what could not be read", m.unreadNote));
   const counts = el("ul", "away-counts");
   for (const t of m.counts) {
     const li = el("li", `away-count ${t.cls}`.trim());
@@ -12049,10 +12103,9 @@ function awayRenderModel(m) {
       text.append(el("span", "away-row-main", r.main));
       if (r.meta) {
         const meta = el("span", "away-row-meta", r.meta);
-        const note = r.note || (r.code ? { label: `Recorded code for ${r.main}`, text: `Recorded as ${r.code}` } : null);
-        if (note) {
+        if (r.note) {
           const line = el("span", "away-row-meta-line");
-          line.append(meta, ...awayNote(note.label, note.text));
+          line.append(meta, ...awayNote(r.note.label, r.note.text));
           text.append(line);
         } else {
           text.append(meta);
@@ -12096,7 +12149,7 @@ function renderAwaySummary(s, state, digests, dir) {
     return;
   }
   document.getElementById("away-summary-back").hidden = s ? !s.ongoing : !state || !state.active;
-  const m = s ? awaySummaryModel(s, state, digests, dir) : awayMissingModel(state, digests);
+  const m = s ? awaySummaryModel(s, state, digests, dir) : awayMissingModel(state, digests, dir);
   title.textContent = m.title;
   body.replaceChildren(...awayRenderModel(m));
   awayAnchorNotes(body);
@@ -12105,13 +12158,16 @@ function renderAwaySummary(s, state, digests, dir) {
 
 async function openAwaySummary() {
   const dialog = awayUI.summary;
+  const opening = ++awayUI.opening;
   document.getElementById("away-summary-body").replaceChildren(el("p", "muted", "Reading…"));
   if (!dialog.open) dialog.showModal();
   try {
     const doc = await awayFetchDoc();
-    const named = ((doc.summary && doc.summary.permissionNotices) || []).some((n) => n.loop);
-    renderAwaySummary(doc.summary || null, doc.state || null, doc.digests, named ? await loadLoopDirectory() : null);
+    const dir = awayNamesLoops(doc.summary, doc.state) ? await loadLoopDirectory(AbortSignal.timeout(awayTitleWait)) : null;
+    if (opening !== awayUI.opening) return;
+    renderAwaySummary(doc.summary || null, doc.state || null, doc.digests, dir);
   } catch (err) {
+    if (opening !== awayUI.opening) return;
     document.getElementById("away-summary-body").replaceChildren(el("p", "error-line", err.message));
   }
   document.getElementById("away-summary-title").focus();

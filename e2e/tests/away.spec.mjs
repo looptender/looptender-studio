@@ -128,7 +128,7 @@ for (const scheme of ["light", "dark"]) {
       await expect(summary.locator(href)).toHaveCount(1);
     }
     await expect(summary.locator("#away-decided-h")).toHaveText("Decisions recorded");
-    await expect(summary.locator("#away-needs .away-row-main")).toHaveText(["example-api", "1 approval waiting"]);
+    await expect(summary.locator("#away-needs .away-row-main")).toHaveText(["Example API · Coordinator", "1 approval waiting"]);
     await expect(summary.locator("#away-needs a")).toHaveText(["Open loop", "Open To review"]);
     await expect(summary.locator("#away-sends .away-row-meta")).toHaveText(["9 sent while away · 47 of 120 used"]);
     await expect(summary.locator("#away-lanes .away-row-meta")).toHaveText([/^Ended without a handoff · ended \d{2}:\d{2}$/, /^Finished · complete · finished \d{2}:\d{2}$/]);
@@ -146,7 +146,7 @@ for (const scheme of ["light", "dark"]) {
     await page.keyboard.press("Space");
     const codePop = summary.locator(`#${await codeNote.getAttribute("popovertarget")}`);
     await expect(codePop).toBeVisible();
-    await expect(codePop).toHaveText("Recorded as no_handoff");
+    await expect(codePop).toHaveText("Recorded as no_handoff. Loop name: example-api");
     await page.keyboard.press("Space");
     await expect(codePop).toBeHidden();
     await expect(summary.locator(".away-foot")).toContainText("Built from records only");
@@ -180,7 +180,7 @@ test("away: so far while away offers I'm back, and Pause all opens its review", 
   await expect(page.locator("#away-needs .away-row-meta").first()).toHaveText("Held after a refusal");
   const refusedNote = page.locator("#away-needs .away-row-meta-line button.note").first();
   await refusedNote.click();
-  await expect(page.locator(`#${await refusedNote.getAttribute("popovertarget")}`)).toHaveText("Recorded as refused");
+  await expect(page.locator(`#${await refusedNote.getAttribute("popovertarget")}`)).toHaveText("Recorded as refused. Loop name: example-api");
   await shoot(page, testInfo, "away-note-open");
   await refusedNote.click();
   await expect(page.locator("#away-lanes .away-row-meta")).toHaveText([/^Running · started \d{2}:\d{2}$/]);
@@ -267,7 +267,7 @@ test("away: records that could not be read are listed, and never read as all cle
   const summary = page.locator("#away-summary");
   await slot(page, testInfo).locator('[data-away-open="summary"]').click();
   await expect(page.locator("#away-summary-title")).toHaveText("While you were away");
-  await expect(summary.locator(".away-unread")).toHaveText("Could not read: example-api: run log; the loop registry. The counts may be too low.");
+  await expect(summary.locator(".away-unread")).toHaveText(/^Could not read: Example API · Coordinator: run log; the loop registry\. The counts may be too low\./);
   await expect(summary.locator(".away-clear")).toHaveCount(0);
   await expect(summary).not.toContainText("All clear");
   await expect(summary).not.toContainText("Nothing needs you");
@@ -329,7 +329,7 @@ test("away: decisions lead with the loop, and file names follow the identifiers 
   await open(page, request, "light", "away");
   await slot(page, testInfo).locator(".away-indicator").click();
   const decided = page.locator("#away-decided");
-  await expect(decided.locator(".away-row-main")).toHaveText(["example-api"]);
+  await expect(decided.locator(".away-row-main")).toHaveText(["Example API · Coordinator"]);
   await expect(decided.locator(".away-row-meta")).toHaveText([/^file withheld · (\w{3} )?\d{2}:\d{2} · by loop$/]);
   await decided.getByRole("link", { name: "Show file names in Settings" }).click();
   await expect(page).toHaveURL(/\/settings#h-identifiers$/);
@@ -337,7 +337,7 @@ test("away: decisions lead with the loop, and file names follow the identifiers 
   await expect(page.locator("[data-ident-toggle]")).toHaveAttribute("aria-checked", "true");
   await page.goto(studio);
   await slot(page, testInfo).locator(".away-indicator").click();
-  await expect(decided.locator(".away-row-main")).toHaveText(["example-api"]);
+  await expect(decided.locator(".away-row-main")).toHaveText(["Example API · Coordinator"]);
   await expect(decided.locator(".away-row-meta")).toHaveText([/^decisions\/retry-budget\.md · (\w{3} )?\d{2}:\d{2} · by loop$/]);
   await expect(decided.locator(".away-section-hint")).toHaveCount(0);
 });
@@ -480,11 +480,11 @@ for (const scheme of ["light", "dark"]) {
     await shoot(page, testInfo, `away-routine-on-${scheme}`);
     await page.locator("[data-away-line] [data-away-back]").click();
     const summary = page.locator("#away-summary");
-    await expect(summary.locator("#away-needs .away-row-main")).toHaveText(["example-api", "example-api asks", "example-site asks", "1 approval waiting"]);
+    await expect(summary.locator("#away-needs .away-row-main")).toHaveText(["Example API · Coordinator", "Example API · Coordinator asks", "Example-site · Coordinator asks", "1 approval waiting"]);
     await expect(summary.locator(".away-count.attn .away-count-value")).toHaveText("4");
     await expect(summary.locator(".away-question")).toHaveText(/^Should example-api retry a failed upload 3 or 5 times\?\s+I will use 3 meanwhile/);
     await expect(summary.locator(".away-question-withheld")).toHaveText("The question's text could not be read.");
-    await expect(summary.locator(".away-command")).toHaveText(["looptender reply --loop 'example-api'", "looptender reply --loop 'example-site'"]);
+    await expect(summary.locator(".away-command")).toHaveText(["looptender reply --loop 'example-api'", "looptender reply --loop 'example-site-coordinator-2'"]);
     await expect(summary.locator(".away-answer-how")).toContainText("Looptender does not match answers to questions, so one you already answered stays listed.");
     await noViolations(page, "#away-summary");
     await summary.locator(".is-question").first().scrollIntoViewIfNeeded();
@@ -651,7 +651,7 @@ for (const scheme of ["light", "dark"]) {
     });
     await slot(page, testInfo).locator(".away-indicator").click();
     const row = page.locator("#away-needs .is-question");
-    await expect(row.locator(".away-question-label")).toHaveText("Question from example-api, in the agent's words:");
+    await expect(row.locator(".away-question-label")).toHaveText("Question from Example API · Coordinator, in the agent's words:");
     await expect(row.locator(".away-command-label")).toHaveText("Reply command from Studio:");
     expect(await row.locator("blockquote.away-question").evaluate((n) => n.textContent.split("\n"))).toEqual(written);
     const box = await row.locator(".away-question").evaluate((n) => {
@@ -664,7 +664,7 @@ for (const scheme of ["light", "dark"]) {
     const copied = await page.evaluate(() => window.__copied);
     expect(copied).not.toMatch(/[\r\v\f\u0085\u2028\u2029]/);
     const lines = copied.split("\n");
-    const start = lines.indexOf("Question from example-api, in the agent's words:");
+    const start = lines.indexOf("Question from Example API · Coordinator, in the agent's words:");
     expect(lines.slice(start + 1, start + 1 + written.length + 4)).toEqual([...written.map((l) => `| ${l}`), "", "Reply command from Studio:", "looptender reply --loop 'example-api'", ""]);
     expect(lines.filter((l) => l.startsWith("looptender ") || l.startsWith("curl "))).toEqual(["looptender reply --loop 'example-api'"]);
     await noViolations(page, "#away-summary");
@@ -856,12 +856,113 @@ test("away: permission notices show loop names when titles cannot be read", asyn
 
 test("away: a core without permission notices shows nothing about them", async ({ page, request }) => {
   await open(page, request, "light", "back-telegram");
-  let asked = 0;
-  page.on("request", (r) => (asked += r.url().endsWith("/studio/loops") ? 1 : 0));
   await page.evaluate(() => openAwaySummary());
   await expect(page.locator("#away-telegram")).toBeVisible();
   await expect(page.locator("#away-permissions")).toHaveCount(0);
   await expect(page.locator("#away-summary")).not.toContainText(/permission notice/i);
+});
+
+const loopSections = ["needs", "permissions", "decided", "failed", "lanes", "holds", "sends"];
+
+const sectionMains = (page) =>
+  page.evaluate((ids) => Object.fromEntries(ids.map((id) => [id, [...document.querySelectorAll(`#away-${id} .away-row-main`)].map((n) => n.textContent)])), loopSections);
+
+async function everySection(page, change = () => {}) {
+  await serveQuestions(page, (s) => {
+    s.permissionNotices = [{ loop: "example-api", state: "prompts_unread", lastAt: s.since }];
+    s.unread = ["example-api: run log", "example-gone: state", "the loop registry"];
+    s.scope = ["loop:example-api"];
+    change(s);
+  });
+}
+
+test("away: every section names a loop by its title, with the loop name in a note", async ({ page, request }) => {
+  await open(page, request, "light", "back-routine");
+  await catchCopies(page);
+  await everySection(page);
+  await page.evaluate(() => openAwaySummary());
+  const summary = page.locator("#away-summary");
+  await expect(summary.locator("#away-sends")).toBeVisible();
+  const title = "Example API · Coordinator";
+  const mains = await sectionMains(page);
+  for (const id of loopSections) {
+    expect(mains[id].length, id).toBeGreaterThan(0);
+    expect(mains[id].join("\n"), id).toContain(title);
+    expect(mains[id].join("\n"), id).not.toContain("example-api");
+    await expect(summary.locator(`#away-${id} .away-row-item`).filter({ hasText: title }).first().locator(".note-pop"), id).toContainText("Loop name: example-api");
+  }
+  await expect(summary.locator(".away-window")).toContainText(`Loop ${title} ·`);
+  await expect(summary.locator(".away-window .note-pop")).toHaveText("Loop name: example-api");
+  await expect(summary.locator(".away-unread")).toContainText(`Could not read: ${title}: run log; example-gone: state; the loop registry.`);
+  await expect(summary.locator(".away-unread .note-pop")).toHaveText("Loop name: example-api");
+  await expect(summary.locator(".away-command").first()).toHaveText("looptender reply --loop 'example-api'");
+  await expect(summary.locator("#away-needs a", { hasText: "Open loop" })).toHaveAttribute("href", "./?loop=k-api");
+  await noViolations(page, "#away-summary");
+  await page.locator("#away-copy").click();
+  await expect.poll(() => page.evaluate(() => window.__copied)).not.toBeNull();
+  const copied = await page.evaluate(() => window.__copied);
+  expect(copied).toContain(`${title} · docs-page — `);
+  expect(copied.split("\n").filter((l) => l.includes("example-api"))).toEqual(["looptender reply --loop 'example-api'"]);
+});
+
+test("away: two loops with one title are told apart by name, shown and copied", async ({ page, request }) => {
+  await open(page, request, "light", "back");
+  await catchCopies(page);
+  await page.route("**/studio/loops", (route) =>
+    route.fulfill({ json: { retired: 0, loops: [{ key: "k-1", title: "Nightly report", name: "example-first" }, { key: "k-2", title: "Nightly report", name: "example-second" }, { key: "k-3", title: "Nightly report", name: "example-third", detail: "codex-a" }] } }),
+  );
+  await serveQuestions(page, (s) => {
+    s.sends = ["example-first", "example-second", "example-third"].map((loop) => ({ loop, sent: 1, used: 1 }));
+  });
+  await page.evaluate(() => openAwaySummary());
+  const names = ["Nightly report (example-first)", "Nightly report (example-second)", "Nightly report (codex-a)"];
+  await expect(page.locator("#away-sends .away-row-main")).toHaveText(names);
+  await page.locator("#away-copy").click();
+  await expect.poll(() => page.evaluate(() => window.__copied)).toContain(names.map((n) => `${n} — 1 sent while away · 1 used`).join("\n"));
+});
+
+for (const failure of ["refused", "never answered"]) {
+  test(`away: the summary opens with loop names when the titles are ${failure}`, async ({ page, request }) => {
+    await open(page, request, "light", "back-routine");
+    await everySection(page);
+    await page.route("**/studio/loops", (route) => (failure === "refused" ? route.fulfill({ status: 503 }) : undefined));
+    await page.evaluate(() => void openAwaySummary());
+    await expect(page.locator("#away-sends")).toBeVisible({ timeout: 4000 });
+    const mains = await sectionMains(page);
+    for (const id of loopSections) expect(mains[id].join("\n"), id).toContain("example-api");
+    await expect(page.locator(".away-window")).toContainText("Loop example-api ·");
+    await expect(page.locator(".away-unread")).toHaveText("Could not read: example-api: run log; example-gone: state; the loop registry. The counts may be too low.");
+    await expect(page.locator("#away-summary .note-pop").filter({ hasText: "Loop name" })).toHaveCount(0);
+    await expect(page.locator("#away-summary-title")).toBeFocused();
+  });
+}
+
+test("away: an earlier opening still waiting for titles does not replace a later one", async ({ page, request }) => {
+  await open(page, request, "light", "back");
+  let reads = 0;
+  let sent = 4;
+  await page.route("**/studio/loops", (route) => (++reads === 1 ? undefined : route.continue()));
+  await serveQuestions(page, (s) => {
+    s.sends = [{ loop: "example-api", sent, used: 45 }];
+  });
+  const row = page.locator("#away-sends .away-row-item");
+  await page.evaluate(() => void (window.__first = openAwaySummary()));
+  await expect.poll(() => reads).toBe(1);
+  sent = 5;
+  await page.evaluate(() => openAwaySummary());
+  await expect(row).toContainText("Example API · Coordinator");
+  await page.evaluate(() => window.__first);
+  await expect(row).toContainText("Example API · Coordinator");
+  await expect(row).toContainText("5 sent while away");
+});
+
+test("away: titles are not asked for when the summary names no loop", async ({ page, request }) => {
+  await open(page, request, "light", "clear");
+  let asked = 0;
+  page.on("request", (r) => (asked += r.url().endsWith("/studio/loops") ? 1 : 0));
+  await serveQuestions(page, (s) => Object.assign(s, { needsYou: [], questions: [], decisions: [], failures: [], lanes: [], controls: [], sends: [], unread: ["the loop registry"] }));
+  await page.evaluate(() => openAwaySummary());
+  await expect(page.locator("#away-summary .away-unread")).toBeVisible();
   expect(asked).toBe(0);
 });
 

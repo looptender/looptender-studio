@@ -616,7 +616,7 @@ func fixtureAwaySummary(kind string, a *studio.AwayState, now time.Time) *AwaySu
 		s = fixtureAwaySummary("back", a, now)
 		s.Questions = []AwayQuestion{
 			fixtureQuestion("example-api", "q-1b2c3d4e5f60", t(3), fixtureAwayQuestion),
-			{Question: "q-0a1b2c3d4e5f", Loop: "example-site", At: t(5.5), Bytes: 64, Withheld: "unreadable"},
+			{Question: "q-0a1b2c3d4e5f", Loop: "example-site-coordinator-2", At: t(5.5), Bytes: 64, Withheld: "unreadable"},
 		}
 		s.Decisions[1].Away = a.ID
 		s.Decisions = append([]AwayDecision{{Loop: "example-api", File: "decisions/banner-copy.md", At: end.Add(10 * time.Minute).Truncate(time.Minute), By: "loop", Away: a.ID, AfterReturn: true}}, s.Decisions...)
