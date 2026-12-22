@@ -241,12 +241,19 @@ func TestWorkNewCoordinatorRunsOnAnAccount(t *testing.T) {
 		}
 	}
 	c.SetCoordinatorRunsOn("none")
-	if doc := options(); string(doc["accounts"]) != "[]" {
-		t.Errorf("no accounts must stay an array: %s", doc["accounts"])
+	if doc := options(); string(doc["accounts"]) != "[]" || string(doc["unavailableAccounts"]) != "[]" {
+		t.Errorf("no accounts must stay arrays: %s %s", doc["accounts"], doc["unavailableAccounts"])
+	}
+	for value, usable := range map[string]bool{"some-unavailable": true, "all-unavailable": false} {
+		c.SetCoordinatorRunsOn(value)
+		doc := options()
+		if (string(doc["accounts"]) != "[]") != usable || !strings.Contains(string(doc["unavailableAccounts"]), `"reason":"Needs a review on Accounts."`) {
+			t.Errorf("%s: %s %s", value, doc["accounts"], doc["unavailableAccounts"])
+		}
 	}
 	c.SetCoordinatorRunsOn("older")
-	if doc := options(); doc["accounts"] != nil {
-		t.Errorf("an older core sends accounts: %s", doc["accounts"])
+	if doc := options(); doc["accounts"] != nil || doc["unavailableAccounts"] != nil {
+		t.Errorf("an older core sends accounts: %s %s", doc["accounts"], doc["unavailableAccounts"])
 	}
 	if p := prepare("").Preview; p == nil || p.Route != "claude-opus-high" || p.Account != "" {
 		t.Errorf("default route: %+v", p)

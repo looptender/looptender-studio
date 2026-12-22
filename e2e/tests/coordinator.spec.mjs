@@ -712,3 +712,52 @@ test("an older core without a route points to Routes", async ({ page, request })
   await expect(page.locator("#work-coord-none-link")).toHaveAttribute("href", "routes");
   await expect(page.locator("#work-coord-prepare")).toBeDisabled();
 });
+
+const unavailableLines = ["claude-c · Check its sign-in on Accounts first.", "claude-d · Needs a review on Accounts."];
+
+test("accounts that cannot run a coordinator are named beside one that can", async ({ page, request }, testInfo) => {
+  await open(page, request, "light", runsOn("some-unavailable"));
+  await openDialog(page);
+  await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+  await expect(page.locator("#work-coord-runs")).toHaveValue("account:acct-1");
+  await expect(page.locator("#work-coord-runs option")).toHaveCount(1);
+  await expect(page.locator("#work-coord-unavailable li")).toHaveText(unavailableLines);
+  await expect(page.locator("#work-coord-unavailable a")).toHaveAttribute("href", "accounts");
+  await expect(page.locator("#work-coord-unavailable-title")).toBeHidden();
+  await noViolations(page);
+  await shoot(page, testInfo, "coordinator-some-unavailable");
+  await page.locator("#work-coord-prepare").click();
+  await expect(page.locator("#work-coord-review-lines")).toContainText("on claude-a (claude-opus-5-5, medium)");
+});
+
+test("when every account is unavailable the reasons replace the empty line", async ({ page, request }, testInfo) => {
+  await open(page, request, "light", runsOn("all-unavailable"));
+  await openDialog(page);
+  await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+  await page.locator("#work-coord-goal").fill("Publish the fictional guide");
+  await expect(page.locator("#work-coord-unavailable li")).toHaveText(unavailableLines);
+  await expect(page.locator("#work-coord-unavailable-title")).toBeVisible();
+  await expect(page.locator("#work-coord-none")).toBeHidden();
+  await expect(page.locator("#work-coord-runs")).toBeHidden();
+  await expect(page.locator("#work-coord-prepare")).toBeDisabled();
+  await noViolations(page);
+  await shoot(page, testInfo, "coordinator-all-unavailable");
+  await page.locator("#work-coord-unavailable a").click();
+  await expect(page).toHaveURL(/\/accounts$/);
+  await request.post(runsOn("account")[0]);
+  await page.goto(studio + "work");
+  await openDialog(page);
+  await expect(page.locator("#work-coord-goal")).toHaveValue("Publish the fictional guide");
+  await expect(page.locator("#work-coord-runs")).toHaveValue("account:acct-1");
+  await expect(page.locator("#work-coord-unavailable")).toBeHidden();
+});
+
+for (const value of ["older", "older-none"]) {
+  test(`an older core (${value}) shows no unavailable accounts`, async ({ page, request }) => {
+    await open(page, request, "light", runsOn(value));
+    await openDialog(page);
+    await expect(page.locator("#work-coord-unavailable")).toHaveCount(1);
+    await expect(page.locator("#work-coord-unavailable")).toBeHidden();
+    await expect(page.locator("#work-coord-none")).toBeVisible({ visible: value === "older-none" });
+  });
+}

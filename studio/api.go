@@ -977,6 +977,12 @@ type WorkNewCoordinatorAccount struct {
 	DefaultEffort string                    `json:"defaultEffort"`
 }
 
+type WorkNewCoordinatorUnavailableAccount struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
 type WorkNewCoordinatorPeer struct {
 	Key  string `json:"key"`
 	Name string `json:"name"`
@@ -996,16 +1002,17 @@ type WorkNewCoordinatorCaps struct {
 }
 
 type WorkNewCoordinatorOptions struct {
-	SchemaVersion int                         `json:"schemaVersion"`
-	Projects      []WorkNewCoordinatorProject `json:"projects"`
-	Routes        []WorkNewCoordinatorRoute   `json:"routes"`
-	Accounts      []WorkNewCoordinatorAccount `json:"accounts,omitzero"`
-	Peers         []WorkNewCoordinatorPeer    `json:"peers"`
-	Telegram      bool                        `json:"telegram"`
-	Report        string                      `json:"report"`
-	Presets       []string                    `json:"presets"`
-	Launches      WorkNewCoordinatorCaps      `json:"launches"`
-	Hold          string                      `json:"hold,omitempty"`
+	SchemaVersion       int                                    `json:"schemaVersion"`
+	Projects            []WorkNewCoordinatorProject            `json:"projects"`
+	Routes              []WorkNewCoordinatorRoute              `json:"routes"`
+	Accounts            []WorkNewCoordinatorAccount            `json:"accounts,omitzero"`
+	UnavailableAccounts []WorkNewCoordinatorUnavailableAccount `json:"unavailableAccounts,omitzero"`
+	Peers               []WorkNewCoordinatorPeer               `json:"peers"`
+	Telegram            bool                                   `json:"telegram"`
+	Report              string                                 `json:"report"`
+	Presets             []string                               `json:"presets"`
+	Launches            WorkNewCoordinatorCaps                 `json:"launches"`
+	Hold                string                                 `json:"hold,omitempty"`
 }
 
 type WorkNewCoordinatorPrepareRequest struct {

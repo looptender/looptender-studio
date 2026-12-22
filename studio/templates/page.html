@@ -241,7 +241,7 @@
 <div class="work-coord-runs" id="work-coord-runs-set">
 <div class="work-new-field work-coord-runs-pick">
 <label for="work-coord-runs">Runs on</label>
-<select id="work-coord-runs" aria-describedby="work-coord-runs-hint work-coord-route-error work-coord-account-error"></select>
+<select id="work-coord-runs" aria-describedby="work-coord-runs-hint work-coord-unavailable-list work-coord-route-error work-coord-account-error"></select>
 </div>
 <div class="work-new-field" id="work-coord-model-wrap" hidden>
 <label for="work-coord-model">Model</label>
@@ -258,6 +258,11 @@
 <p class="work-new-field-error" id="work-coord-effort-error" data-field-error="effort" aria-live="polite"></p>
 </div>
 <p class="work-coord-none" id="work-coord-none" role="status" hidden><span id="work-coord-none-text"></span> <a id="work-coord-none-link" href="accounts"></a></p>
+<div class="work-coord-unavailable" id="work-coord-unavailable" role="status" hidden>
+<p class="work-coord-unavailable-title" id="work-coord-unavailable-title">Runs on</p>
+<ul id="work-coord-unavailable-list" aria-label="Accounts that cannot run it now"></ul>
+<a href="accounts">Open Accounts</a>
+</div>
 <details class="work-new-more" id="work-coord-more">
 <summary>More options <span class="work-coord-chosen" id="work-coord-chosen"></span></summary>
 <div class="work-new-form">

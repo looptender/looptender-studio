@@ -3714,6 +3714,41 @@ body[data-mode="remote"] .ld-route-pin button {
   color: var(--fg);
 }
 
+.work-coord-unavailable {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.work-coord-unavailable-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.work-coord-unavailable ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.work-coord-unavailable strong {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.work-coord-unavailable a {
+  width: fit-content;
+  min-height: 24px;
+  color: var(--accent-ink);
+}
+
 .work-coord-none a {
   color: var(--accent-ink);
 }

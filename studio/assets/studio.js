@@ -4814,7 +4814,19 @@ function workCoordRenderRuns() {
   pick.value = chosen ? chosen.value : "";
   const older = !workCoord.options.accounts;
   workNewEl("work-coord-runs-set").hidden = !all.length;
-  workNewEl("work-coord-none").hidden = Boolean(all.length);
+  const unavailable = workCoord.options.unavailableAccounts || [];
+  workNewEl("work-coord-unavailable-list").replaceChildren(
+    ...unavailable.map((account) => {
+      const li = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = account.name;
+      li.append(name, ` · ${account.reason}`);
+      return li;
+    }),
+  );
+  workNewEl("work-coord-unavailable-title").hidden = Boolean(all.length);
+  workNewEl("work-coord-unavailable").hidden = !unavailable.length;
+  workNewEl("work-coord-none").hidden = Boolean(all.length || unavailable.length);
   workNewEl("work-coord-none-text").textContent = all.length
     ? ""
     : older
@@ -4956,7 +4968,7 @@ async function workCoordLoadOptions() {
     if (seq !== workCoord.seq) return null;
     if (!response.ok) return (await readReply(response)).result;
     const doc = await response.json();
-    if (!doc || !Array.isArray(doc.projects) || !Array.isArray(doc.routes) || !Array.isArray(doc.peers) || ("accounts" in doc && !Array.isArray(doc.accounts))) {
+    if (!doc || !Array.isArray(doc.projects) || !Array.isArray(doc.routes) || !Array.isArray(doc.peers) || ["accounts", "unavailableAccounts"].some((key) => key in doc && !Array.isArray(doc[key]))) {
       return { outcome: "error", text: "Looptender gave no coordinator options." };
     }
     workCoord.options = doc;

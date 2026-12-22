@@ -78,7 +78,7 @@ var fixtureCoordinatorAccounts = []studio.WorkNewCoordinatorAccount{
 }
 
 func (c *Core) SetCoordinatorRunsOn(value string) bool {
-	if !slices.Contains([]string{"", "accounts", "account", "none", "older", "older-none"}, value) {
+	if !slices.Contains([]string{"", "accounts", "account", "none", "some-unavailable", "all-unavailable", "older", "older-none"}, value) {
 		return false
 	}
 	c.mu.Lock()
@@ -98,12 +98,25 @@ func (c *Core) coordinatorAccounts() []studio.WorkNewCoordinatorAccount {
 	switch c.coordinatorRunsOn {
 	case "older", "older-none":
 		return nil
-	case "none":
+	case "none", "all-unavailable":
 		return []studio.WorkNewCoordinatorAccount{}
-	case "account":
+	case "account", "some-unavailable":
 		return slices.Clone(fixtureCoordinatorAccounts[:1])
 	}
 	return slices.Clone(fixtureCoordinatorAccounts)
+}
+
+func (c *Core) coordinatorUnavailableAccounts() []studio.WorkNewCoordinatorUnavailableAccount {
+	switch c.coordinatorRunsOn {
+	case "older", "older-none":
+		return nil
+	case "some-unavailable", "all-unavailable":
+		return []studio.WorkNewCoordinatorUnavailableAccount{
+			{ID: "acct-6", Name: "claude-c", Reason: "Check its sign-in on Accounts first."},
+			{ID: "acct-7", Name: "claude-d", Reason: "Needs a review on Accounts."},
+		}
+	}
+	return []studio.WorkNewCoordinatorUnavailableAccount{}
 }
 
 func (c *Core) coordinatorRuns(req studio.WorkNewCoordinatorPrepareRequest) (studio.WorkNewCoordinatorRoute, string, string, string) {
@@ -185,15 +198,16 @@ func (c *Core) WorkNewCoordinatorOptions(_ context.Context) (json.RawMessage, er
 		return nil, &Refusal{Status: http.StatusForbidden, Text: workNewRefusal}
 	}
 	out := studio.WorkNewCoordinatorOptions{
-		SchemaVersion: studio.SchemaVersion,
-		Projects:      []studio.WorkNewCoordinatorProject{},
-		Routes:        c.coordinatorRoutes(),
-		Accounts:      c.coordinatorAccounts(),
-		Peers:         c.coordinatorPeers(),
-		Report:        "off",
-		Presets:       []string{"standard", "local"},
-		Launches:      studio.WorkNewCoordinatorCaps{Today: c.coordinatorToday, MaxPerDay: workNewCoordinatorPerDay},
-		Hold:          c.coordinatorHoldText(),
+		SchemaVersion:       studio.SchemaVersion,
+		Projects:            []studio.WorkNewCoordinatorProject{},
+		Routes:              c.coordinatorRoutes(),
+		Accounts:            c.coordinatorAccounts(),
+		UnavailableAccounts: c.coordinatorUnavailableAccounts(),
+		Peers:               c.coordinatorPeers(),
+		Report:              "off",
+		Presets:             []string{"standard", "local"},
+		Launches:            studio.WorkNewCoordinatorCaps{Today: c.coordinatorToday, MaxPerDay: workNewCoordinatorPerDay},
+		Hold:                c.coordinatorHoldText(),
 	}
 	if c.coordinatorHold == "cap" {
 		out.Launches.Today = workNewCoordinatorPerDay

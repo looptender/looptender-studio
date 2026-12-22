@@ -3861,6 +3861,26 @@
       },
       "additionalProperties": false
     },
+    "workNewCoordinatorUnavailableAccount": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "reason"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
     "workNewCoordinatorPeer": {
       "type": "object",
       "required": [
@@ -3957,6 +3977,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/workNewCoordinatorAccount"
+          }
+        },
+        "unavailableAccounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workNewCoordinatorUnavailableAccount"
           }
         },
         "peers": {
