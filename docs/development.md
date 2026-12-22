@@ -108,7 +108,16 @@ Set `SCREENSHOT_DIR` to also save screenshots there.
 
 A third project, `phone-wide-font`, runs the tests tagged `@layout` on the phone viewport with DejaVu Sans standing in for Studio's font. Studio ships no font file, so Linux draws its text in a much wider fallback font than macOS does, and a layout that fits on a Mac can overflow on CI. The fonts and their license are in `e2e/fonts`. Tests that depend on a font name it with `useFont(page, "wide")` or `useFont(page, "condensed")`; the helper adds only `font-src 'self'` to the page's content security policy.
 
-In CI the browser job runs as two shards, each with its own fixture server. With `fullyParallel` off, Playwright gives each shard whole groups of one file in one project. In practice one shard runs the desktop tests and the other the phone tests, and the phone-wide-font project goes to one of them. Adding shards does not help until `studio.spec.mjs` is split into several files or `fullyParallel` is turned on with a fixture server per worker. Before running, each shard lists the suite and fails if its own shard is empty, or if the shards do not add up to the whole suite.
+In CI the browser job runs as five shards, each on its own machine with its own fixture server. `fullyParallel` is on so that Playwright can divide the suite between any two tests; with it off, `studio.spec.mjs` on the phone stays in one piece and that shard takes most of the time. `workers: 1` still runs the tests of a shard one after another, in file order, because they share a fixture server. A shard can start at any test, so every test must pass from a fresh fixture and never rely on the test before it.
+
+Playwright gives each shard the same number of tests, not the same time, and the phone tests in the last shards are the slowest. When the slowest shard comes near 8 minutes, add a number to `matrix.shard` in `.github/workflows/ci.yml`; the total follows from the list. Before running, each job runs `e2e/check-shards.sh`, which fails if its shard is empty or out of sequence, or if the tests listed by all the shards are not exactly the tests of the whole suite, each once. To check a split locally, give it a shard, that shard's position counted from 0, and the total:
+
+```sh
+cd e2e
+./check-shards.sh 5 4 5
+```
+
+The job does not run `playwright install-deps`. The GitHub runner image already has every library Chromium needs, and that step only added fallback fonts for other scripts, downloaded from a mirror that sometimes took minutes. If a new runner image lacks a library, Chromium does not start and every browser job fails.
 
 ## No comments
 
