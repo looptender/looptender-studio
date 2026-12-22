@@ -1480,6 +1480,139 @@ type ScheduleActionRequest struct {
 	Revision string `json:"revision,omitempty"`
 }
 
+type ScheduleAddRoute struct {
+	ID           string `json:"id"`
+	Provider     string `json:"provider"`
+	ProviderName string `json:"providerName"`
+	Model        string `json:"model,omitempty"`
+	Effort       string `json:"effort,omitempty"`
+	Account      string `json:"account,omitempty"`
+}
+
+type ScheduleAddUnavailableRoute struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+}
+
+type ScheduleAddFolder struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+}
+
+type ScheduleAddLimits struct {
+	NameLength        int      `json:"nameLength"`
+	PromptBytes       int      `json:"promptBytes"`
+	MinTimeout        string   `json:"minTimeout"`
+	MaxTimeout        string   `json:"maxTimeout"`
+	DefaultTimeout    string   `json:"defaultTimeout"`
+	Missed            []string `json:"missed"`
+	DefaultMissed     string   `json:"defaultMissed"`
+	MinSpacingMinutes int      `json:"minSpacingMinutes"`
+	MaxPerDay         int      `json:"maxPerDay"`
+	MaxConcurrent     int      `json:"maxConcurrent"`
+	MaxSchedules      int      `json:"maxSchedules"`
+}
+
+type ScheduleAddExecutor struct {
+	State    string     `json:"state"`
+	LastPass *time.Time `json:"lastPass,omitempty"`
+	Text     string     `json:"text"`
+	Command  string     `json:"command"`
+}
+
+type ScheduleAddProblem struct {
+	Code string `json:"code"`
+	Text string `json:"text"`
+}
+
+type ScheduleAddOptions struct {
+	SchemaVersion     int                           `json:"schemaVersion"`
+	Routes            []ScheduleAddRoute            `json:"routes"`
+	UnavailableRoutes []ScheduleAddUnavailableRoute `json:"unavailableRoutes"`
+	Folders           []ScheduleAddFolder           `json:"folders"`
+	Limits            ScheduleAddLimits             `json:"limits"`
+	Executor          *ScheduleAddExecutor          `json:"executor,omitempty"`
+	Problem           *ScheduleAddProblem           `json:"problem,omitempty"`
+}
+
+type ScheduleAddTrigger struct {
+	Kind     string     `json:"kind"`
+	Cron     string     `json:"cron,omitempty"`
+	Timezone string     `json:"timezone,omitempty"`
+	Every    string     `json:"every,omitempty"`
+	Anchor   *time.Time `json:"anchor,omitempty"`
+}
+
+type ScheduleAddPrepareRequest struct {
+	Name       string             `json:"name"`
+	Route      string             `json:"route"`
+	Workdir    string             `json:"workdir"`
+	PromptText string             `json:"promptText,omitempty"`
+	PromptFile string             `json:"promptFile,omitempty"`
+	Trigger    ScheduleAddTrigger `json:"trigger"`
+	Missed     string             `json:"missed,omitempty"`
+	Timeout    string             `json:"timeout,omitempty"`
+}
+
+type ScheduleAddConfirmRequest struct {
+	Action string `json:"action"`
+	ID     string `json:"id"`
+}
+
+type ScheduleAddPrompt struct {
+	Source string `json:"source"`
+	Text   string `json:"text,omitempty"`
+	File   string `json:"file"`
+	Bytes  int    `json:"bytes"`
+	SHA256 string `json:"sha256"`
+}
+
+type ScheduleAddCaps struct {
+	MaxConcurrent     int `json:"maxConcurrent"`
+	MinSpacingMinutes int `json:"minSpacingMinutes"`
+	MaxPerDay         int `json:"maxPerDay"`
+}
+
+type ScheduleAddPreview struct {
+	Action    string              `json:"action"`
+	ID        string              `json:"id"`
+	Title     string              `json:"title"`
+	Lines     [][]TextPart        `json:"lines"`
+	Caveats   []int               `json:"caveats,omitempty"`
+	Confirm   string              `json:"confirm"`
+	Form      string              `json:"form"`
+	ExpiresAt time.Time           `json:"expiresAt"`
+	Name      string              `json:"name"`
+	Route     ScheduleAddRoute    `json:"route"`
+	Workdir   string              `json:"workdir"`
+	Prompt    ScheduleAddPrompt   `json:"prompt"`
+	Trigger   ScheduleTrigger     `json:"trigger"`
+	NextRuns  []time.Time         `json:"nextRuns"`
+	Missed    string              `json:"missed"`
+	Timeout   string              `json:"timeout"`
+	Caps      ScheduleAddCaps     `json:"caps"`
+	Revision  string              `json:"revision"`
+	Enabled   bool                `json:"enabled"`
+	Executor  ScheduleAddExecutor `json:"executor"`
+}
+
+type ScheduleAddResult struct {
+	Outcome  string               `json:"outcome"`
+	Code     string               `json:"code"`
+	Text     string               `json:"text"`
+	Field    string               `json:"field,omitempty"`
+	Retry    bool                 `json:"retry,omitempty"`
+	ID       string               `json:"id,omitempty"`
+	Revision string               `json:"revision,omitempty"`
+	Executor *ScheduleAddExecutor `json:"executor,omitempty"`
+}
+
+type ScheduleAddReply struct {
+	SchemaVersion int                 `json:"schemaVersion"`
+	Preview       *ScheduleAddPreview `json:"preview,omitempty"`
+	Result        *ScheduleAddResult  `json:"result,omitempty"`
+}
+
 type SettingsBackend interface {
 	Settings(ctx context.Context, identifiers bool) (json.RawMessage, error)
 }

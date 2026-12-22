@@ -6,6 +6,7 @@
 <p class="page-sub" data-schedules-sub>{{if .Schedules.CapsSummary}}{{.Schedules.CapsSummary}}{{else}}Owned schedules on this device.{{end}}</p>
 </div>
 <div class="page-head-actions">
+<button type="button" class="btn primary" id="schedule-add-open" data-schedule-add aria-haspopup="dialog" hidden>Add schedule</button>
 <button type="button" class="btn quiet" id="schedules-refresh" data-schedules-refresh>{{template "icon" "refresh"}}Refresh</button>
 {{template "ask-button"}}
 </div>

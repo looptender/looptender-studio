@@ -96,6 +96,7 @@ type Core struct {
 	host                     studio.HostNotice
 	schedules                []studio.ScheduleItem
 	scheduleForms            map[string]pendingSchedule
+	scheduleAdd              scheduleAddState
 	imports                  []studio.MemoryImportItem
 	importForms              map[string]pendingImport
 	importRequested          bool
@@ -398,6 +399,7 @@ func (c *Core) seed() {
 	c.skillForm = ""
 	c.skillPending = skillFile{}
 	c.scheduleForms = map[string]pendingSchedule{}
+	c.scheduleAdd = initialScheduleAdd()
 	c.imports = initialImports()
 	c.importForms = map[string]pendingImport{}
 	c.importRequested = false
