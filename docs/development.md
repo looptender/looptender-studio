@@ -117,6 +117,8 @@ cd e2e
 ./check-shards.sh 5 4 5
 ```
 
+The job does not run `playwright install-deps`. The GitHub runner image already has every library Chromium needs, and that step only added fallback fonts for other scripts, downloaded from a mirror that sometimes took minutes. If a new runner image lacks a library, Chromium does not start and every browser job fails.
+
 ## No comments
 
 Code carries no comments: not in Go, JavaScript, CSS, HTML templates, YAML or `.gitignore`. Names and structure explain the code; explanations go in `docs/` or the pull request. Only what a tool needs is allowed: Go directives such as `//go:embed` and `//go:build`, and a shebang. `tools/commentcheck` enforces this in CI and in `go test ./...`. The Go checks in CI (`gofmt`, `go vet`) do not ask for doc comments; no linter that does is configured.
