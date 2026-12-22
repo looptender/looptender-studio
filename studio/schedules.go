@@ -85,7 +85,7 @@ func buildSchedulesFromDoc(doc SchedulesDoc, now time.Time) *SchedulesView {
 	}
 	switch doc.Executor {
 	case "recent":
-		v.ExecutorLabel = "Executor active"
+		v.ExecutorLabel = "Executor seen recently"
 		v.ExecutorClass = "good"
 	case "not_running":
 		v.ExecutorLabel = "Executor not running"
