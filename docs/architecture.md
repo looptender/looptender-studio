@@ -47,7 +47,7 @@ So the core's guard sees the person's own browser request, and its person-only c
 
 A labelled sidebar holds Overview, Accounts, Memory, Skills and Ask, with counts for what needs the person and what is due. Below 760px it becomes a tab bar along the bottom.
 
-- **Access label**: at the foot of the sidebar (in the phone header below 760px), Studio names a session that cannot manage everything, from `changes`, `person` and `nonPersonReason` in `GET ../api/v2/`. Nothing is shown for a person's session with `changes: "all"`.
+- **Access label**: at the foot of the sidebar (in the phone header below 760px), Studio names a session that cannot manage everything, from `changes`, `person` and `nonPersonReason` in `GET ../api/v2/`. Nothing is shown for a person's session with `changes: "all"`. Below 480px the label takes the place of the word beside the logo, which stays the link's accessible name.
 
   | Session | Label |
   | --- | --- |

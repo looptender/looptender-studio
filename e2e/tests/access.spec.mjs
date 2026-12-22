@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { useFont } from "./fonts.mjs";
 
 const studio = "/s/dev/studio/";
 const command = "looptender studio --allow-changes";
@@ -130,19 +131,24 @@ test("a missing changes value and a missing reason still show limited access", a
   await expect(page.locator("[data-access-reason]")).toHaveText("Looptender does not count this session as a person's.");
 });
 
-test("the label fits beside the away state in the narrow layouts", async ({ page, request }) => {
-  for (const width of [320, 390, 800]) {
-    await page.setViewportSize({ width, height: 844 });
-    for (const away of ["none", "away"]) {
-      await visit(page, request, ["changes?value=controls", `away?state=${away}`]);
-      const open = page.locator("[data-access-open]:visible");
-      await expect(open).toBeInViewport({ ratio: 1 });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px`).toBeLessThanOrEqual(width);
-      await open.click();
-      await expect(page.locator("#access-about")).toBeInViewport({ ratio: 1 });
+for (const font of ["default", "wide"]) {
+  test(`the label fits beside the away state in the narrow layouts with the ${font} font`, async ({ page, request }) => {
+    if (font === "wide") await useFont(page, "wide");
+    for (const width of [320, 390, 430, 800]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const away of ["none", "away", "away-extended"]) {
+        await visit(page, request, ["changes?value=controls", `away?state=${away}`]);
+        const open = page.locator("[data-access-open]:visible");
+        await expect(open).toBeInViewport({ ratio: 1 });
+        await expect(open).toHaveAccessibleName("Loop controls only: what this session can do and how to switch");
+        await page.evaluate(() => document.fonts.ready);
+        expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px, ${away}`).toBeLessThanOrEqual(width);
+        await open.click();
+        await expect(page.locator("#access-about")).toBeInViewport({ ratio: 1 });
+      }
     }
-  }
-});
+  });
+}
 
 test("a recent schedule executor is described as seen recently", async ({ page, request }) => {
   await visit(page, request, [], "schedules");
