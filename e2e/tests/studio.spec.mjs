@@ -5415,6 +5415,80 @@ test("a person adds a route to an empty default route order and to a loop's own 
   await noViolations(page);
 });
 
+test("a loop's detail opens its own routes, where a person adds one after a review", async ({ page, request }, testInfo) => {
+  await open(page, request, "?loop=k-batch");
+  const link = page.locator(".loop-detail [data-loop-routes-edit]");
+  await expect(link).toHaveText("Edit routes…");
+  await link.scrollIntoViewIfNeeded();
+  await shootView(page, testInfo, "loop-detail-edit-routes");
+  await link.click();
+  await expect(page).toHaveURL(/\/routes\?loop=k-batch$/);
+  const row = page.locator('[data-route-loop="k-batch"]');
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(row).toBeInViewport();
+  await expect(row.locator(".routes-loop-name")).toBeFocused();
+  await expect(page.locator("[data-route-loop][aria-current]")).toHaveCount(1);
+  await expect(page.locator("[data-no-such-loop]")).toHaveCount(0);
+  await shootView(page, testInfo, "routes-one-loop");
+  await noViolations(page);
+
+  await page.keyboard.press("Tab");
+  while (!(await page.evaluate(() => document.activeElement.matches("[data-route-add-open]")))) await page.keyboard.press("Tab");
+  await expect(row.locator("[data-route-add-open]")).toBeFocused();
+  await page.keyboard.press("Enter");
+  const form = row.locator("[data-route-add-form]");
+  await form.locator('select[name="account"]').selectOption("acct-3");
+  await form.locator('input[name="model"]').fill("gpt-5.3-codex");
+  await form.locator('input[name="limit"]').fill("codex-plus-a");
+  await form.locator("[data-route-add-review]").click();
+  await expect(page.locator("#review-title")).toContainText("Add a route to Nightly report");
+  await shootView(page, testInfo, "routes-one-loop-review");
+  await expect(row).not.toContainText("Own route list");
+  await page.locator("#review-confirm").click();
+  await expect(page.locator("#review")).toBeHidden();
+  await expect(row).toContainText("Own route list");
+  await expect(row).toHaveAttribute("aria-current", "true");
+});
+
+test("a routes address for one loop shows a retired loop, a BB loop's reason, or says there is no such loop", async ({ page, request }, testInfo) => {
+  await open(page, request, "routes?loop=k-old");
+  const old = page.locator('[data-route-loop="k-old"]');
+  await expect(old).toHaveAttribute("aria-current", "true");
+  await expect(old).toBeInViewport();
+  await page.getByRole("checkbox", { name: /Show retired/ }).click();
+  await expect(old).toHaveCount(0);
+
+  await page.goto(studio + "routes?loop=k-docs");
+  const bb = page.locator('[data-route-loop="k-docs"]');
+  await expect(bb).toHaveAttribute("aria-current", "true");
+  await expect(bb.locator('[data-route-add-reason="conversation_loop"]')).toBeVisible();
+
+  await page.goto(studio + "routes?loop=k-missing");
+  const missing = page.locator("[data-no-such-loop]");
+  await expect(missing).toHaveText("No such loop. Showing all loops.");
+  await expect(page.locator("[data-route-loop][aria-current]")).toHaveCount(0);
+  await expect(page.locator("[data-route-loop]").first()).toBeVisible();
+  await expect(missing).toBeInViewport();
+  await shootView(page, testInfo, "routes-no-such-loop");
+  await noViolations(page);
+
+  await page.goto(studio + "routes");
+  await expect(page.locator('[data-route-loop="k-batch"] [data-route-add-open]')).toBeVisible();
+  await expect(page.locator("[data-no-such-loop], [data-route-loop][aria-current]")).toHaveCount(0);
+});
+
+test("a loop's detail offers Edit routes only where a person can change them", async ({ page, request }) => {
+  for (const setup of ["person?value=false", "changes?value=remote", "changes?value=controls", "changes?value=off"]) {
+    await open(page, request, "?loop=k-batch");
+    const link = page.locator(".loop-detail [data-loop-routes-edit]");
+    await expect(link).toBeVisible();
+    await request.post(`/fixture/${setup}`);
+    await page.reload();
+    await expect(page.locator(".loop-detail .route-mode-chip")).toBeVisible();
+    await expect(link).toBeHidden();
+  }
+});
+
 test("adding a route pre-fills the limit label used on that account, and shows a refusal and a review again", async ({ page, request }, testInfo) => {
   await request.post("/fixture/reset");
   await page.goto(studio + "routes");
