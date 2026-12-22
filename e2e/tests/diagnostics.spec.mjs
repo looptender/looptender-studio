@@ -316,25 +316,39 @@ test("a narrow activity breakdown keeps the full count and its coverage @layout"
   await page.setViewportSize({ width: 320, height: 720 });
   const max = "9,223,372,036,854,775,807";
   const withheld = [{ kind: "limit_no_fallback", count: max }];
-  const exact = { ...usage, silent: max, withheld: max, sent: "0", breakdown: { withheld, sent: [] } };
-  const partial = { ...usage, silent: "At least 0", withheld: "At least 0", sent: "At least " + max, history: "",
-    breakdown: { withheld: [], sent: [{ kind: "handoff", count: max }] } };
-  const reports = [exact, partial];
+  const sent = [{ kind: "handoff", count: "3" }];
+  const exact = { ...usage, silent: max, withheld: max, sent: "3", breakdown: { withheld, sent } };
+  const partial = { ...exact, silent: "At least " + max, withheld: "At least " + max, sent: "At least 3", history: "" };
+  const reason = "Limit reached with no confirmed fallback";
+  const cases = [
+    [{ ...exact, sent: "0", breakdown: { withheld, sent: [] } }, [reason], [max]],
+    [partial, [reason, "Handoffs"], [partial.withheld, partial.sent]],
+    [exact, [reason, "Handoffs"], [max, "3"]],
+    [{ ...partial, silent: "At least 0", withheld: "At least 0", sent: "At least " + max,
+      breakdown: { withheld: [], sent: [{ kind: "handoff", count: max }] } }, ["Handoffs"], ["At least " + max]],
+  ];
+  const reports = cases.map(([report]) => report);
   const reads = await open(page, request, "work", true, (route) =>
     route.fulfill({ json: { ...json, usage: reports.shift() } }));
   const section = page.locator("[data-loop-diagnostics]");
-  const details = section.locator(".diagnostic-breakdown");
-  for (const [label, value] of [["Limit reached with no confirmed fallback", max], ["Handoffs", partial.sent]]) {
+  const result = section.locator("[data-diagnostic-result]");
+  const details = result.locator(".diagnostic-breakdown");
+  const history = result.getByText(usage.history, { exact: true });
+  for (const [report, labels, values] of cases) {
     await section.locator("#loop-diagnostics-read").click();
+    await expect(result.locator(":scope > dl dd")).toHaveText([report.silent, report.withheld, report.sent]);
+    if (report.history) await expect(history).toBeVisible();
+    else await expect(history).toHaveCount(0);
     await details.locator("summary").press("Enter");
-    await expect(details.locator("dt")).toHaveText([label]);
-    await expect(details.locator("dd")).toHaveText([value]);
+    await expect(details.locator("dt")).toHaveText(labels);
+    await expect(details.locator("dd")).toHaveText(values);
+    for (const row of await result.locator("dt, dd").all()) await expect(row).toBeVisible();
     await expect(details).not.toContainText("Retries include queued re-prompts.");
     await page.evaluate(() => document.fonts.ready);
     expect(await section.evaluate((box) => [box, ...box.querySelectorAll("dt, dd")].every((node) =>
       node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1))).toBe(true);
   }
-  expect(reads).toEqual([`GET ${endpoint}`, `GET ${endpoint}`]);
+  expect(reads).toEqual(Array(cases.length).fill(`GET ${endpoint}`));
 });
 
 test("wide daily readings show complete values and keep focus through a live update @layout", async ({ page, request }) => {
