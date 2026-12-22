@@ -80,6 +80,7 @@
 <div class="ld-route-pin">
 {{with .RouteModeLabel}}<span class="chip route-mode-chip" data-route-mode="{{$.RouteMode}}">{{.}}</span>{{end}}
 {{range .RouteActions}}<button type="button" class="btn quiet" data-action="{{.Action}}" data-key="{{$.Key}}" data-loop="{{.Loop}}"{{with $.InternalName}} data-internal-name="{{.}}"{{end}}>{{.Label}}</button>{{end}}
+{{if .RouteModeLabel}}<a class="btn quiet" href="routes?loop={{.Key}}" data-loop-routes-edit>Edit routes…</a>{{end}}
 </div>
 {{end}}
 {{template "at-limit" .AtLimit}}
