@@ -582,6 +582,47 @@ test("returning to an open dialog reads the options again", async ({ page, reque
   await expect(page.locator("#work-coord-project-pick")).toHaveValue("/workspace/example-site");
 });
 
+test("a restored page whose address changed reloads without reading the options, and keeps the draft", async ({ page, request }) => {
+  await open(page, request, "light", runsOn("none"));
+  await openDialog(page);
+  await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+  await page.locator("#work-coord-goal").fill("Publish the fictional guide");
+  await request.post(runsOn("account")[0]);
+  const reads = [];
+  page.on("request", (req) => {
+    if (req.url().endsWith("/work/new/coordinator/options")) reads.push(req.url());
+  });
+  const reloaded = page.waitForEvent("load");
+  await page.evaluate(() => {
+    history.replaceState(null, "", "work?filter=needs");
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await reloaded;
+  await expect(page).toHaveURL(/\/work\?filter=needs$/);
+  await expect(page.locator("#work-coord-dialog")).toBeHidden();
+  expect(reads).toHaveLength(0);
+  await openDialog(page);
+  await expect(page.locator("#work-coord-goal")).toHaveValue("Publish the fictional guide");
+  await expect(page.locator("#work-coord-runs")).toHaveValue("account:acct-1");
+});
+
+test("the browser's Back from Accounts finds the draft and the new account", async ({ page, request }) => {
+  await open(page, request, "light", runsOn("none"));
+  await openDialog(page);
+  await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+  await page.locator("#work-coord-goal").fill("Publish the fictional guide");
+  await page.locator("#work-coord-none-link").click();
+  await expect(page).toHaveURL(/\/accounts$/);
+  await request.post(runsOn("account")[0]);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/work$/);
+  if (!(await page.locator("#work-coord-dialog").isVisible())) await openDialog(page);
+  await expect(page.locator("#work-coord-goal")).toHaveValue("Publish the fictional guide");
+  await expect(page.locator("#work-coord-project-pick")).toHaveValue("/workspace/example-site");
+  await expect(page.locator("#work-coord-runs")).toHaveValue("account:acct-1");
+  await expect(page.locator("#work-coord-prepare")).toBeEnabled();
+});
+
 test("Back from the review keeps every field", async ({ page, request }) => {
   await open(page, request, "light", [...runsOn("accounts"), "/fixture/coordinator-telegram?value=true"]);
   await openDialog(page);

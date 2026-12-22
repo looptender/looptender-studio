@@ -5334,7 +5334,8 @@ function workCoordInit() {
     openWorkCoordDialog();
   });
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted && dialog.open && !workCoord.pending && !workNewEl("work-coord-form").hidden) openWorkCoordDialog();
+    if (!event.persisted || location.pathname + location.search !== shownPage.at) return;
+    if (dialog.open && !workCoord.pending && !workNewEl("work-coord-form").hidden) openWorkCoordDialog();
   });
   workNewEl("work-coord-project").addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.isComposing) return;
