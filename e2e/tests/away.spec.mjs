@@ -765,6 +765,106 @@ for (const scheme of ["light", "dark"]) {
   });
 }
 
+const noticeLines = (section) => section.locator(".away-row-item").evaluateAll((rows) => rows.map((r) => `${r.querySelector(".away-row-main").textContent} | ${r.querySelector(".away-row-meta").textContent}`));
+
+for (const scheme of ["light", "dark"]) {
+  test(`away: permission notices that did not arrive are told apart while away (${scheme})`, async ({ page, request }, testInfo) => {
+    await open(page, request, scheme, "away-notices");
+    await slot(page, testInfo).locator(".away-indicator").click();
+    const section = page.locator("#away-permissions");
+    await expect(section.locator("h3")).toHaveText("Permission notices");
+    expect(await noticeLines(section)).toEqual([
+      "Example API · Coordinator | Not delivered · not sent again",
+      "Example API · Coordinator | Not delivered · tries again from 15:06",
+      "Example-site · Coordinator | Delivery unknown · tries again from 15:12",
+      "Example-site · Coordinator | Delivery unknown · not sent again",
+      "Example docs | Delivery not confirmed · prompt changed · not sent again",
+      "Example docs | 2 prompts waiting to be sent",
+      "Nightly report (codex-a) | 3 prompts over the limit · not sent",
+      "Example held | Prompts could not be read",
+    ]);
+    await expect(page.locator("#away-telegram .away-row-main")).toHaveText("Telegram did not confirm 3 notices");
+    await expect(section.locator("a, input, button:not(.note)")).toHaveCount(0);
+    expect(await page.locator("#away-summary").evaluate((n) => n.scrollWidth - n.clientWidth)).toBeLessThanOrEqual(0);
+    await noViolations(page, "#away-summary");
+    await section.evaluate((n) => n.scrollIntoView({ block: "start" }));
+    await shoot(page, testInfo, `away-permissions-${scheme}`);
+
+    const note = section.locator("button.note").nth(1);
+    const pop = section.locator(".note-pop").nth(1);
+    await expect(note).toHaveAccessibleName("About Example API · Coordinator: Not delivered · tries again from 15:06");
+    await note.focus();
+    await page.keyboard.press("Enter");
+    await expect(pop).toBeVisible();
+    await expect(pop).toHaveText("The notice did not reach Telegram. Sent 2 times, last at 14:56. It is sent again only if the prompt still waits. It is not in the Telegram count yet. Loop name: example-api");
+    await expect(pop).toBeInViewport({ ratio: 1 });
+    await shoot(page, testInfo, `away-permissions-note-${scheme}`);
+    await page.keyboard.press("Enter");
+    await expect(pop).toBeHidden();
+    const last = section.locator("button.note").nth(3);
+    if (testInfo.project.name === "phone") await last.tap();
+    else await last.click();
+    await expect(section.locator(".note-pop").nth(3)).toBeVisible();
+    await expect(section.locator(".note-pop").nth(3)).toContainText("may or may not have arrived");
+    await expect(section.locator(".note-pop").nth(3)).toContainText("already in the Telegram count");
+  });
+
+  test(`away: after an absence no permission notice is still to be sent (${scheme})`, async ({ page, request }, testInfo) => {
+    await open(page, request, scheme, "back-notices");
+    await catchCopies(page);
+    await page.evaluate(() => openAwaySummary());
+    const section = page.locator("#away-permissions");
+    await expect(section.locator(".away-row-item")).toHaveCount(8);
+    const lines = await noticeLines(section);
+    expect(lines.slice(1, 3)).toEqual(["Example API · Coordinator | Not delivered · not sent again", "Example-site · Coordinator | Delivery unknown · not sent again"]);
+    expect(lines[5]).toBe("Example docs | 2 prompts not sent before the absence ended");
+    await expect(section).not.toContainText(/tries again|waiting to be sent/);
+    await expect(page.locator("#away-telegram .away-row-main")).toHaveText("Telegram did not confirm 5 notices");
+    await noViolations(page, "#away-summary");
+    await section.evaluate((n) => n.scrollIntoView({ block: "start" }));
+    await shoot(page, testInfo, `back-permissions-${scheme}`);
+    await page.locator("#away-copy").click();
+    await expect.poll(() => page.evaluate(() => window.__copied)).toContain("Permission notices\nExample API · Coordinator — Not delivered · not sent again\n");
+  });
+}
+
+test("away: a cut list says how many entries are left out, and unread records are not called clear", async ({ page, request }) => {
+  await open(page, request, "light", "clear");
+  let omitted = 1;
+  await serveQuestions(page, (s) => {
+    s.permissionNotices = [{ state: "records_unread" }, { loop: "example-gone", state: "example_new_state" }];
+    s.permissionNoticesOmitted = omitted;
+  });
+  const section = page.locator("#away-permissions");
+  await page.evaluate(() => openAwaySummary());
+  await expect(section.locator(".away-answer-how")).toHaveText("1 more entry is not listed.");
+  expect(await noticeLines(section)).toEqual(["Notice records could not be read | Any loop may be affected", "example-gone | Example new state"]);
+  await expect(page.locator("#away-summary-title")).toHaveText("While you were away");
+  await expect(page.locator("#away-summary .away-clear")).toHaveCount(0);
+  omitted = 12;
+  await page.evaluate(() => openAwaySummary());
+  await expect(section.locator(".away-answer-how")).toHaveText("12 more entries are not listed.");
+});
+
+test("away: permission notices show loop names when titles cannot be read", async ({ page, request }) => {
+  await open(page, request, "light", "back-notices");
+  await page.route("**/studio/loops", (route) => route.fulfill({ status: 503 }));
+  await page.evaluate(() => openAwaySummary());
+  await expect(page.locator("#away-permissions .away-row-main").first()).toHaveText("example-api");
+  await expect(page.locator("#away-permissions .away-row-item")).toHaveCount(8);
+});
+
+test("away: a core without permission notices shows nothing about them", async ({ page, request }) => {
+  await open(page, request, "light", "back-telegram");
+  let asked = 0;
+  page.on("request", (r) => (asked += r.url().endsWith("/studio/loops") ? 1 : 0));
+  await page.evaluate(() => openAwaySummary());
+  await expect(page.locator("#away-telegram")).toBeVisible();
+  await expect(page.locator("#away-permissions")).toHaveCount(0);
+  await expect(page.locator("#away-summary")).not.toContainText(/permission notice/i);
+  expect(asked).toBe(0);
+});
+
 test("away: Telegram counts say one notice and nothing when there are none", async ({ page, request }) => {
   await open(page, request, "light", "back");
   const said = await page.evaluate(() => [

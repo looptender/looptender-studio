@@ -11764,6 +11764,68 @@ function awayTelegramRows(s) {
   return rows;
 }
 
+const awayPermissionCap = 24;
+
+const awayRetryStates = ["notice_failed", "notice_unknown"];
+
+function awayLoopTitle(loop, dir) {
+  const choice = ((dir && dir.loops) || []).find((l) => (l.name || l.title) === loop);
+  if (!choice) return loop;
+  return choice.detail ? `${choice.title} (${choice.detail})` : choice.title;
+}
+
+function awayPermissionSaid(n, ongoing) {
+  const prompts = `${n.prompts || 1} prompt${(n.prompts || 1) === 1 ? "" : "s"}`;
+  const at = awayClock(n.lastAt);
+  const asOf = at ? `as of the check at ${at}` : "as of the last check";
+  const tries = n.tries ? `Sent ${n.tries} time${n.tries === 1 ? "" : "s"}${at ? `, last at ${at}` : ""}.` : at ? `Last tried at ${at}.` : "";
+  const retry = ongoing && awayRetryStates.includes(n.state) ? awayClock(n.retryAt) : "";
+  const next = retry ? `tries again from ${retry}` : "not sent again";
+  const after = retry
+    ? "It is sent again only if the prompt still waits. It is not in the Telegram count yet."
+    : "It is already in the Telegram count. If the prompt still waits, answer it in BB.";
+  switch (n.state) {
+    case "notice_failed":
+      return { meta: `Not delivered · ${next}`, note: ["The notice did not reach Telegram.", tries, after] };
+    case "notice_unknown":
+      return { meta: `Delivery unknown · ${next}`, note: ["Telegram did not confirm the notice, so it may or may not have arrived.", tries, after] };
+    case "notice_changed":
+      return { meta: "Delivery not confirmed · prompt changed · not sent again", note: ["The prompt changed before its notice was confirmed.", tries, after] };
+    case "not_sent_yet":
+      return ongoing
+        ? { meta: `${prompts} waiting to be sent`, note: [`Not sent ${asOf}. If it is urgent, answer in BB.`] }
+        : { meta: `${prompts} not sent before the absence ended`, note: [`Not sent ${asOf}. If a prompt still waits, answer it in BB.`] };
+    case "over_the_cap":
+      return { meta: `${prompts} over the limit · not sent`, note: [`At most ${awayPermissionCap} prompts are sent in one absence. Seen ${asOf}. If a prompt still waits, answer it in BB.`] };
+    case "prompts_unread":
+      return { meta: "Prompts could not be read", note: [`BB did not list this loop's prompts ${asOf}, so one may be waiting.`] };
+    case "records_unread":
+      return { meta: "Any loop may be affected", note: ["Studio cannot tell which notices arrived. A prompt may be waiting."] };
+  }
+  return { meta: awayWords(n.state), note: ["This Studio does not know this state. A prompt may be waiting."] };
+}
+
+function awayPermissionRow(n, ongoing, dir) {
+  const said = awayPermissionSaid(n, ongoing);
+  const main = n.loop ? awayLoopTitle(n.loop, dir) : "Notice records could not be read";
+  const name = n.loop && n.loop !== main ? `Loop name: ${n.loop}` : "";
+  return { main, meta: said.meta, note: { label: `About ${main}: ${said.meta}`, text: [...said.note, name].filter(Boolean).join(" ") } };
+}
+
+function awayPermissionSections(s, dir) {
+  const notices = s.permissionNotices || [];
+  if (!notices.length) return [];
+  const omitted = s.permissionNoticesOmitted || 0;
+  return [
+    {
+      id: "away-permissions",
+      title: "Permission notices",
+      rows: notices.map((n) => awayPermissionRow(n, s.ongoing, dir)),
+      how: omitted > 0 ? `${omitted} more entr${omitted === 1 ? "y is" : "ies are"} not listed.` : "",
+    },
+  ];
+}
+
 function awayMissingModel(state, digests) {
   const st = state || {};
   const m = { counts: [], sections: awayDigestSections(digests) };
@@ -11778,12 +11840,13 @@ function awayNoticeText(state) {
   return state && state.active && (state.notice === "none_accepted" || state.notice === "no_channel") ? "No channel took the start notice" : "";
 }
 
-function awaySummaryModel(s, state, digests) {
+function awaySummaryModel(s, state, digests, dir) {
   const c = s.counts || {};
   const m = { sections: [] };
   const unread = s.unread || [];
   const questions = s.questions || [];
-  const clear = s.allClear && !unread.length && !questions.length && !c.questions;
+  const permissions = awayPermissionSections(s, dir);
+  const clear = s.allClear && !unread.length && !questions.length && !c.questions && !permissions.length;
   m.title = s.ongoing ? "So far" : clear ? "All clear" : "While you were away";
   m.window = awayWindowText(s);
   m.level = awayLevelHistory(s.levelChanges);
@@ -11810,6 +11873,7 @@ function awaySummaryModel(s, state, digests) {
       how: questions.length ? awayAnswerHow : "",
     });
   }
+  m.sections.push(...permissions);
   if ((s.decisions || []).length) {
     m.sections.push(awayDecisionSection(s.decisions));
   }
@@ -11985,9 +12049,10 @@ function awayRenderModel(m) {
       text.append(el("span", "away-row-main", r.main));
       if (r.meta) {
         const meta = el("span", "away-row-meta", r.meta);
-        if (r.code) {
+        const note = r.note || (r.code ? { label: `Recorded code for ${r.main}`, text: `Recorded as ${r.code}` } : null);
+        if (note) {
           const line = el("span", "away-row-meta-line");
-          line.append(meta, ...awayNote(`Recorded code for ${r.main}`, `Recorded as ${r.code}`));
+          line.append(meta, ...awayNote(note.label, note.text));
           text.append(line);
         } else {
           text.append(meta);
@@ -12019,7 +12084,7 @@ function awayRenderModel(m) {
   return parts;
 }
 
-function renderAwaySummary(s, state, digests) {
+function renderAwaySummary(s, state, digests, dir) {
   const body = document.getElementById("away-summary-body");
   const title = document.getElementById("away-summary-title");
   const recorded = Boolean((state && (state.active || state.id)) || (digests && digests.length));
@@ -12031,7 +12096,7 @@ function renderAwaySummary(s, state, digests) {
     return;
   }
   document.getElementById("away-summary-back").hidden = s ? !s.ongoing : !state || !state.active;
-  const m = s ? awaySummaryModel(s, state, digests) : awayMissingModel(state, digests);
+  const m = s ? awaySummaryModel(s, state, digests, dir) : awayMissingModel(state, digests);
   title.textContent = m.title;
   body.replaceChildren(...awayRenderModel(m));
   awayAnchorNotes(body);
@@ -12044,7 +12109,8 @@ async function openAwaySummary() {
   if (!dialog.open) dialog.showModal();
   try {
     const doc = await awayFetchDoc();
-    renderAwaySummary(doc.summary || null, doc.state || null, doc.digests);
+    const named = ((doc.summary && doc.summary.permissionNotices) || []).some((n) => n.loop);
+    renderAwaySummary(doc.summary || null, doc.state || null, doc.digests, named ? await loadLoopDirectory() : null);
   } catch (err) {
     document.getElementById("away-summary-body").replaceChildren(el("p", "error-line", err.message));
   }

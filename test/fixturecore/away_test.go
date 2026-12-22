@@ -39,7 +39,7 @@ func awayStep(t *testing.T, c *Core, body, form string) studio.ChangeReply {
 
 func TestAwayDocsMatchTheContractInEveryState(t *testing.T) {
 	c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
-	for _, state := range []string{"none", "away", "back", "away-routine", "away-extended", "back-routine", "back-lowered", "back-extended", "back-telegram", "clear", "clear-unread", "quiet-only", "unreadable"} {
+	for _, state := range []string{"none", "away", "back", "away-routine", "away-extended", "away-notices", "back-routine", "back-lowered", "back-extended", "back-telegram", "back-notices", "clear", "clear-unread", "quiet-only", "unreadable"} {
 		if err := c.SetAway(state); err != nil {
 			t.Fatal(err)
 		}
@@ -58,6 +58,28 @@ func TestAwayDocsMatchTheContractInEveryState(t *testing.T) {
 	}
 	if err := c.SetAway("sideways"); err == nil {
 		t.Fatal("an unknown state was accepted")
+	}
+}
+
+func TestAwayPermissionNoticesAreCountedOnceTheyAreNotSentAgain(t *testing.T) {
+	c := New(func() time.Time { return time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC) })
+	for _, tc := range []struct {
+		state           string
+		failed, retried int
+	}{{"away-notices", 3, 2}, {"back-notices", 5, 0}} {
+		if err := c.SetAway(tc.state); err != nil {
+			t.Fatal(err)
+		}
+		s := awayDoc(t, c).Summary
+		retried := 0
+		for _, n := range s.PermissionNotices {
+			if !n.RetryAt.IsZero() {
+				retried++
+			}
+		}
+		if len(s.PermissionNotices) != 8 || s.ForwardsFailed != tc.failed || retried != tc.retried {
+			t.Fatalf("%s: %d entries, %d failed, %d to retry", tc.state, len(s.PermissionNotices), s.ForwardsFailed, retried)
+		}
 	}
 }
 
