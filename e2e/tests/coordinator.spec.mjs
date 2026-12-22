@@ -802,3 +802,23 @@ for (const value of ["older", "older-none"]) {
     await expect(page.locator("#work-coord-none")).toBeVisible({ visible: value === "older-none" });
   });
 }
+
+for (const [value, labels] of [
+  ["route-accounts", [
+    "claude-opus-high — claude-opus-5-5 · high — claude-a",
+    "claude-sonnet — claude-sonnet-5-5 · medium — claude-b",
+    "claude-haiku — claude-haiku-5-5 · low",
+  ]],
+  ["older", [
+    "claude-opus-high — claude-opus-5-5 · high",
+    "claude-sonnet — claude-sonnet-5-5 · medium",
+  ]],
+]) {
+  test(`Runs on names a route's account and never shows its ID with ${value}`, async ({ page, request }) => {
+    await open(page, request, "light", runsOn(value));
+    await openDialog(page);
+    await expect(page.locator('#work-coord-runs option[value^="route:"]')).toHaveText(labels);
+    await expect(page.locator("#work-coord-runs")).toHaveValue("route:claude-opus-high");
+    await expect(page.locator("#work-coord-runs")).not.toContainText("acct-");
+  });
+}
