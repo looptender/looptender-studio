@@ -531,7 +531,7 @@ test("a session that may not change things is never offered the form", async ({ 
     page.on("request", (req) => req.url().includes("/schedules/add/") && asked.push(req.url()));
     await page.goto(studio + "schedules");
     await expect(page.locator("[data-schedules-list] .schedule-row")).toHaveCount(4);
-    await expect(page.locator("[data-schedules-meta] .chip").first()).toHaveText("Executor active");
+    await expect(page.locator("[data-schedules-meta] .chip").first()).toHaveText("Executor seen recently");
     await expect(page.getByRole("button", { name: "Add schedule", exact: true })).toHaveCount(0);
     expect(asked).toHaveLength(0);
   }

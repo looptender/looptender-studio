@@ -1711,6 +1711,60 @@ function openReview(button) {
   prepare();
 }
 
+function accessLimit(info) {
+  if (info.changes === "remote") return null;
+  if (info.changes === "off") {
+    return { label: "Read-only", what: "This session shows everything and changes nothing." };
+  }
+  const controls = info.changes === "controls";
+  if (!controls && info.changes !== "all") {
+    return {
+      label: "Access unknown",
+      what: "This Studio does not recognize this session's access, so some actions may be refused.",
+      reason: info.person === true ? "" : info.nonPersonReason,
+    };
+  }
+  const controlsOnly = "Account and route management is off.";
+  if (info.person !== true) {
+    return {
+      label: "Limited session",
+      what: `Some actions are refused in this session.${controls ? ` ${controlsOnly}` : ""}`,
+      reason: info.nonPersonReason || "Looptender does not count this session as a person's.",
+      stuck: true,
+    };
+  }
+  if (controls) {
+    return { label: "Loop controls only", what: `You can pause, stop and resume loops. ${controlsOnly}` };
+  }
+  return null;
+}
+
+function reasonSentence(reason) {
+  const text = typeof reason === "string" ? reason.trim() : "";
+  if (!text) return "";
+  return text[0].toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
+}
+
+function showAccess(info) {
+  const limit = accessLimit(info);
+  const about = document.getElementById("access-about");
+  if (limit) {
+    const reason = reasonSentence(limit.reason);
+    about.querySelector("[data-access-label]").textContent = limit.label;
+    about.querySelector("[data-access-what]").textContent = limit.what;
+    about.querySelector("[data-access-reason]").textContent = reason;
+    about.querySelector("[data-access-reason]").hidden = !reason;
+    about.querySelector("[data-access-restart]").hidden = Boolean(limit.stuck);
+    about.querySelector("[data-access-stuck]").hidden = !limit.stuck;
+  }
+  for (const button of document.querySelectorAll("[data-access-open]")) {
+    button.hidden = !limit;
+    if (!limit) continue;
+    button.textContent = limit.label;
+    button.setAttribute("aria-label", `${limit.label}: what this session can do and how to switch`);
+  }
+}
+
 async function detectMode() {
   try {
     const response = await fetch(api, {
@@ -1722,6 +1776,7 @@ async function detectMode() {
     if (info.changes) {
       document.body.dataset.changes = info.changes;
     }
+    showAccess(info);
     clearDeviceActivity();
     await identifiersReady;
     syncLoopDiagnostics();
@@ -8264,7 +8319,7 @@ function renderSchedules(doc, canEdit) {
   const execChip = el("span", "chip");
   if (doc.executor === "recent") {
     execChip.classList.add("good");
-    execChip.textContent = "Executor active";
+    execChip.textContent = "Executor seen recently";
   } else if (doc.executor === "not_running") {
     execChip.classList.add("warn");
     execChip.textContent = "Executor not running";

@@ -34,7 +34,8 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 | `POST /fixture/schedule-add?value=uncertain` | change how adding a schedule answers. For the choices: `older` (a core without it), `no-route`, `routes-unreadable`, `store` (the schedules cannot be read), `full` (200 schedules, also at confirm) or `route-gone` (`claude-sonnet` left the route list, so an open review of it must be redone). For `confirm`: `expired`, `changed`, `uncertain` (saved, with an error reported), `prompt-failed` or `failed`. An empty value restores normal answers |
 | `POST /fixture/new-thread-cap` | Example API has used its new-thread cap, so at a limit it holds for you (`reset` restores it) |
 | `POST /fixture/switching?value=true` | subscription switching on, as after its review, so Claude Code loops' at-limit tooltips name the router (`value=false` turns it off) |
-| `POST /fixture/person?value=false` | treat the session as not a person's, so resume is refused |
+| `POST /fixture/person?value=false` | treat the session as not a person's, so resume is refused; unless changes are `off` or `remote`, the session info also carries the core's `nonPersonReason` |
+| `POST /fixture/changes?value=controls` | set what the session may change: `all`, `controls`, `off` or `remote`; any other value stands in for one a newer core might send |
 | `POST /fixture/touch?key=k-site` | change a loop's control record, so an open review must be redone |
 | `POST /fixture/parent-model?key=k-api&value=claude-haiku-5-5` | change a loop's model, so an open checkpoint review whose successor is now on a stronger route must be redone |
 | `POST /fixture/move-check?key=k-api&outcome=moved` | stand in for the loop's next check taking a waiting move: `moved`, `not_moved`, `held`, `failed` or `refused` |
