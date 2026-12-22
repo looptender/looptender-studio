@@ -520,6 +520,16 @@ type Preview struct {
 	Form      string       `json:"form"`
 	ExpiresAt time.Time    `json:"expiresAt"`
 	AttemptID string       `json:"attemptId,omitempty"`
+
+	LoopsAtLimit []ReviewAtLimit `json:"loopsAtLimit,omitempty"`
+}
+
+type ReviewAtLimit struct {
+	Key     string   `json:"key"`
+	Loop    string   `json:"loop"`
+	AtLimit *AtLimit `json:"atLimit,omitempty"`
+	Problem string   `json:"problem,omitempty"`
+	Text    string   `json:"text,omitempty"`
 }
 
 type AccountConnect struct {
