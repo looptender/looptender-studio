@@ -1337,24 +1337,27 @@ type WorkCheckpointPrepareRequest struct {
 }
 
 type WorkCheckpointConfirmRequest struct {
-	Form       string          `json:"form"`
-	Challenge  string          `json:"challenge,omitempty"`
-	Credential json.RawMessage `json:"credential,omitempty"`
+	Form                 string          `json:"form"`
+	ConfirmStrongerRoute bool            `json:"confirmStrongerRoute,omitempty"`
+	Challenge            string          `json:"challenge,omitempty"`
+	Credential           json.RawMessage `json:"credential,omitempty"`
 }
 
 type WorkCheckpointPreview struct {
-	Action          string               `json:"action"`
-	Loop            string               `json:"loop"`
-	Lane            string               `json:"lane"`
-	Elevated        bool                 `json:"elevated"`
-	Summary         string               `json:"summary"`
-	Digest          string               `json:"digest"`
-	Form            string               `json:"form"`
-	ExpiresAt       time.Time            `json:"expiresAt"`
-	SpawnSuccessor  bool                 `json:"spawnSuccessor,omitempty"`
-	SuccessorID     string               `json:"successorId,omitempty"`
-	SuccessorBranch string               `json:"successorBranch,omitempty"`
-	Packet          WorkCheckpointPacket `json:"packet"`
+	Action               string               `json:"action"`
+	Loop                 string               `json:"loop"`
+	Lane                 string               `json:"lane"`
+	Elevated             bool                 `json:"elevated"`
+	Summary              string               `json:"summary"`
+	Digest               string               `json:"digest"`
+	Form                 string               `json:"form"`
+	ExpiresAt            time.Time            `json:"expiresAt"`
+	SpawnSuccessor       bool                 `json:"spawnSuccessor,omitempty"`
+	SuccessorID          string               `json:"successorId,omitempty"`
+	SuccessorBranch      string               `json:"successorBranch,omitempty"`
+	StrongerRoute        bool                 `json:"strongerRoute,omitempty"`
+	StrongerRouteWarning string               `json:"strongerRouteWarning,omitempty"`
+	Packet               WorkCheckpointPacket `json:"packet"`
 }
 
 type WorkCheckpointResult struct {

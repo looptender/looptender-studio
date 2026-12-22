@@ -23,6 +23,7 @@ type pendingWorkCheckpoint struct {
 	spawnSuccessor  bool
 	successorID     string
 	successorBranch string
+	strongerRoute   bool
 	lastEventSeq    int64
 	passkey         bool
 	challenge       string
@@ -238,6 +239,11 @@ func (c *Core) PrepareWorkCheckpoint(_ context.Context, _, loop, lane string, bo
 		}
 	}
 
+	stronger, strongerWarning := false, ""
+	if req.SpawnSuccessor {
+		stronger, strongerWarning = c.successorStrongerLocked(loop, dest.model, dest.effort)
+	}
+
 	diffSummary := studio.WorkCheckpointDiffSummary{
 		Available: false,
 		Branch:    "cb/" + lane,
@@ -382,6 +388,7 @@ func (c *Core) PrepareWorkCheckpoint(_ context.Context, _, loop, lane string, bo
 		spawnSuccessor:  req.SpawnSuccessor,
 		successorID:     succID,
 		successorBranch: succBranch,
+		strongerRoute:   stronger,
 		lastEventSeq:    tb.LastEventSeq,
 		passkey:         needPasskey,
 		challenge:       challenge,
@@ -391,18 +398,20 @@ func (c *Core) PrepareWorkCheckpoint(_ context.Context, _, loop, lane string, bo
 	reply := studio.WorkCheckpointReply{
 		SchemaVersion: studio.SchemaVersion,
 		Preview: &studio.WorkCheckpointPreview{
-			Action:          "checkpoint",
-			Loop:            loop,
-			Lane:            lane,
-			Elevated:        true,
-			Summary:         fmt.Sprintf("Checkpoint %s and hand off to %s", lane, dest.route),
-			Digest:          digest,
-			Form:            token,
-			ExpiresAt:       expires,
-			SpawnSuccessor:  req.SpawnSuccessor,
-			SuccessorID:     succID,
-			SuccessorBranch: succBranch,
-			Packet:          pkt,
+			Action:               "checkpoint",
+			Loop:                 loop,
+			Lane:                 lane,
+			Elevated:             true,
+			Summary:              fmt.Sprintf("Checkpoint %s and hand off to %s", lane, dest.route),
+			Digest:               digest,
+			Form:                 token,
+			ExpiresAt:            expires,
+			SpawnSuccessor:       req.SpawnSuccessor,
+			SuccessorID:          succID,
+			SuccessorBranch:      succBranch,
+			StrongerRoute:        stronger,
+			StrongerRouteWarning: strongerWarning,
+			Packet:               pkt,
 		},
 		Form:      token,
 		Passkey:   needPasskey,
@@ -410,6 +419,21 @@ func (c *Core) PrepareWorkCheckpoint(_ context.Context, _, loop, lane string, bo
 		Options:   options,
 	}
 	return json.Marshal(reply)
+}
+
+func (c *Core) successorStrongerLocked(loop, model, effort string) (bool, string) {
+	i := c.loopIndex(loop)
+	if i < 0 || c.loops[i].Model == "" {
+		return false, ""
+	}
+	return fixtureStrongerRoute(model, effort, c.loops[i].Model)
+}
+
+func checkpointResult(outcome, text string) (json.RawMessage, error) {
+	return json.Marshal(studio.WorkCheckpointReply{
+		SchemaVersion: studio.SchemaVersion,
+		Result:        &studio.WorkCheckpointResult{Outcome: outcome, Text: text, Retry: true},
+	})
 }
 
 func (c *Core) checkpointConflictLocked(text string) (json.RawMessage, error) {
@@ -469,6 +493,16 @@ func (c *Core) ConfirmWorkCheckpoint(_ context.Context, _, loop, lane string, bo
 		if json.Unmarshal(req.Credential, &cred) != nil || cred["id"] == nil {
 			c.mu.Unlock()
 			return nil, &Refusal{Status: http.StatusForbidden, Text: "Passkey verification failed. Nothing was changed."}
+		}
+	}
+	if p.strongerRoute && !req.ConfirmStrongerRoute {
+		c.mu.Unlock()
+		return checkpointResult("refused", strongerRouteUnconfirmed+" If this review shows no such confirmation, use New lane in Studio on the loop's own device instead.")
+	}
+	if p.spawnSuccessor && !p.strongerRoute {
+		if now, _ := c.successorStrongerLocked(loop, p.packet.Destination.Model, p.packet.Destination.Effort); now {
+			c.mu.Unlock()
+			return checkpointResult("review_again", strongerRouteSinceReview)
 		}
 	}
 	var fl *fixtureLane

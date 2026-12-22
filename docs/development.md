@@ -37,6 +37,7 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 | `POST /fixture/person?value=false` | treat the session as not a person's, so resume is refused; unless changes are `off` or `remote`, the session info also carries the core's `nonPersonReason` |
 | `POST /fixture/changes?value=controls` | set what the session may change: `all`, `controls`, `off` or `remote`; any other value stands in for one a newer core might send |
 | `POST /fixture/touch?key=k-site` | change a loop's control record, so an open review must be redone |
+| `POST /fixture/parent-model?key=k-api&value=claude-haiku-5-5` | change a loop's model, so an open checkpoint review whose successor is now on a stronger route must be redone |
 | `POST /fixture/move-check?key=k-api&outcome=moved` | stand in for the loop's next check taking a waiting move: `moved`, `not_moved`, `held`, `failed` or `refused` |
 | `POST /fixture/move-block?key=k-api&reason=network_down` | make core refuse the next move review for a reason the snapshot did not show yet: `network_down` or `held` (an empty reason clears it) |
 | `POST /fixture/person-moves?key=k-api&used=3&unreadable=false` | set a loop's count of threads started by a person's move, or mark it unreadable, as core reports it |

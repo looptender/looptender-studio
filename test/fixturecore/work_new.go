@@ -158,6 +158,11 @@ func fixtureModelTier(model string) int {
 	}
 }
 
+const (
+	strongerRouteUnconfirmed = "This lane uses a stronger route than its parent loop, or one Looptender cannot compare with it, and requires explicit confirmation (confirmStrongerRoute: true). Review again; nothing was started."
+	strongerRouteSinceReview = "The parent loop's route changed since this review so the lane route is now stronger or cannot be compared. Review again; nothing was started."
+)
+
 func fixtureResolveRoute(loop studio.Loop, requested string) (routeID, source, model, effort string, stronger bool, warning string, errText string) {
 	req := strings.TrimSpace(requested)
 	parentModel := loop.Model
@@ -184,6 +189,11 @@ func fixtureResolveRoute(loop studio.Loop, requested string) (routeID, source, m
 			return "", "", "", "", false, "", fmt.Sprintf("Route unavailable: route %q is not in the standard route list or an enabled route on this loop. Nothing was started.", req)
 		}
 	}
+	stronger, warning = fixtureStrongerRoute(model, effort, parentModel)
+	return routeID, source, model, effort, stronger, warning, ""
+}
+
+func fixtureStrongerRoute(model, effort, parentModel string) (stronger bool, warning string) {
 	lt := fixtureModelTier(model)
 	pt := fixtureModelTier(parentModel)
 	if lt > pt {
@@ -193,7 +203,7 @@ func fixtureResolveRoute(loop studio.Loop, requested string) (routeID, source, m
 		stronger = true
 		warning = fmt.Sprintf("Selected lane route (%s (%s)) uses higher effort than the parent loop (%s). Explicit confirmation is required.", model, effort, parentModel)
 	}
-	return routeID, source, model, effort, stronger, warning, ""
+	return stronger, warning
 }
 
 func (c *Core) PrepareWorkNew(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
@@ -378,7 +388,7 @@ func (c *Core) ConfirmWorkNew(_ context.Context, _ string, body json.RawMessage,
 	wn := p.workNew
 	if wn.strongerRoute && !req.ConfirmStrongerRoute {
 		c.mu.Unlock()
-		return workNewRefused("This lane uses a stronger route than its parent loop and requires explicit confirmation (confirmStrongerRoute: true). Review again; nothing was started.", true)
+		return workNewRefused(strongerRouteUnconfirmed, true)
 	}
 	if c.revisions[wn.parent] != p.revision {
 		c.mu.Unlock()
