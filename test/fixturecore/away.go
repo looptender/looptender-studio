@@ -124,6 +124,18 @@ type AwaySummary struct {
 	ForwardsFailed  int       `json:"forwardsFailed,omitempty"`
 	ForwardFailedAt time.Time `json:"forwardFailedAt,omitzero"`
 	ForwardsFolded  int       `json:"forwardsFolded,omitempty"`
+
+	PermissionNotices        []AwayPermissionNotice `json:"permissionNotices,omitempty"`
+	PermissionNoticesOmitted int                    `json:"permissionNoticesOmitted,omitempty"`
+}
+
+type AwayPermissionNotice struct {
+	Loop    string    `json:"loop,omitempty"`
+	State   string    `json:"state"`
+	Tries   int       `json:"tries,omitempty"`
+	Prompts int       `json:"prompts,omitempty"`
+	LastAt  time.Time `json:"lastAt,omitzero"`
+	RetryAt time.Time `json:"retryAt,omitzero"`
 }
 
 type AwayLevel struct {
@@ -172,7 +184,7 @@ const awayFixtureID = "aw-7f3c"
 
 const awayWithheld = "withheld"
 
-var errAwayState = errors.New("state must be none, away, away-clear, away-unnoticed, away-no-summary, back, back-no-summary, away-routine, away-extended, back-routine, back-lowered, back-extended, clear, clear-unread, quiet-only or unreadable")
+var errAwayState = errors.New("state must be none, away, away-clear, away-unnoticed, away-no-summary, back, back-no-summary, away-routine, away-extended, away-notices, back-routine, back-lowered, back-extended, back-telegram, back-notices, clear, clear-unread, quiet-only or unreadable")
 
 var awayLevelNames = map[string]string{"quiet": "Quiet", "routine": "Routine"}
 
@@ -451,7 +463,7 @@ var awayFixtureExtras = []string{"answer-coordinators", "deploy-on-merge", "publ
 
 func awayFixtureKind(state string) string {
 	switch state {
-	case "back-lowered", "back-extended", "back-telegram":
+	case "back-lowered", "back-extended", "back-telegram", "back-notices":
 		return "back"
 	}
 	return strings.TrimSuffix(state, "-unread")
@@ -468,7 +480,7 @@ func (c *Core) SetAway(state string) error {
 	switch state {
 	case "", "none", "quiet-only":
 		c.away, c.awaySummary, c.awayDigests = nil, nil, nil
-	case "away", "away-clear", "away-unnoticed", "away-routine", "away-extended":
+	case "away", "away-clear", "away-unnoticed", "away-routine", "away-extended", "away-notices":
 		c.awayEndClear = state == "away-clear"
 		notice := "accepted"
 		if state == "away-unnoticed" {
@@ -485,8 +497,11 @@ func (c *Core) SetAway(state string) error {
 			c.away.Level, c.away.Extras = "extended", slices.Clone(awayFixtureExtras)
 		}
 		c.awaySummary = fixtureAwaySummary(kind, c.away, now)
+		if state == "away-notices" {
+			c.awaySummary.withPermissionNotices(fixturePermissionNotices(now), true)
+		}
 		c.awayDigests = []AwayDigest{{At: since.Add(2 * time.Hour), N: 1, NeedsYou: 1, Decided: 1, Held: 1}, {At: since.Add(4 * time.Hour), N: 2, NeedsYou: 1, Decided: 1, Held: 2, Accepted: true}}
-	case "back", "back-routine", "back-lowered", "back-extended", "back-telegram", "clear", "clear-unread":
+	case "back", "back-routine", "back-lowered", "back-extended", "back-telegram", "back-notices", "clear", "clear-unread":
 		since := now.Add(-8 * time.Hour)
 		c.away = &studio.AwayState{Active: false, ID: awayFixtureID, Level: "quiet", Scope: []string{"project:example-api"}, Since: since, Ceiling: now.Add(16 * time.Hour), EndedAt: now, EndedBy: "person",
 			Digest: &studio.AwayDigestState{Every: "2h", Sent: 2, LastAt: since.Add(4 * time.Hour)}}
@@ -504,6 +519,9 @@ func (c *Core) SetAway(state string) error {
 			c.awaySummary.ForwardsFailed, c.awaySummary.ForwardFailedAt = 2, since.Add(5*time.Hour)
 			c.awaySummary.ForwardsFolded = 3
 		}
+		if state == "back-notices" {
+			c.awaySummary.withPermissionNotices(fixturePermissionNotices(now), false)
+		}
 		if state == "clear-unread" {
 			c.awaySummary.Unread = []string{"example-api: run log", "the loop registry"}
 		}
@@ -518,6 +536,36 @@ func (c *Core) SetAway(state string) error {
 	c.mu.Unlock()
 	c.broadcast()
 	return nil
+}
+
+func fixturePermissionNotices(now time.Time) []AwayPermissionNotice {
+	ago := func(minutes int) time.Time { return now.Add(-time.Duration(minutes) * time.Minute) }
+	return []AwayPermissionNotice{
+		{Loop: "example-api", State: "notice_failed", Tries: 6, Prompts: 1, LastAt: ago(95)},
+		{Loop: "example-api", State: "notice_failed", Tries: 2, Prompts: 1, LastAt: ago(4), RetryAt: now.Add(6 * time.Minute)},
+		{Loop: "example-site-coordinator-2", State: "notice_unknown", Tries: 1, Prompts: 1, LastAt: ago(3), RetryAt: now.Add(12 * time.Minute)},
+		{Loop: "example-site-coordinator-2", State: "notice_unknown", Tries: 2, Prompts: 1, LastAt: ago(70)},
+		{Loop: "example-docs", State: "notice_changed", Tries: 1, Prompts: 1, LastAt: ago(50)},
+		{Loop: "example-docs", State: "not_sent_yet", Prompts: 2, LastAt: ago(2)},
+		{Loop: "example-batch", State: "over_the_cap", Prompts: 3, LastAt: ago(2)},
+		{Loop: "example-held", State: "prompts_unread", LastAt: ago(8)},
+	}
+}
+
+func (s *AwaySummary) withPermissionNotices(notices []AwayPermissionNotice, active bool) {
+	for i := range notices {
+		n := &notices[i]
+		if !active {
+			n.RetryAt = time.Time{}
+		}
+		if strings.HasPrefix(n.State, "notice_") && n.RetryAt.IsZero() {
+			s.ForwardsFailed++
+			if n.LastAt.After(s.ForwardFailedAt) {
+				s.ForwardFailedAt = n.LastAt
+			}
+		}
+	}
+	s.PermissionNotices = notices
 }
 
 const fixtureAwayQuestion = "Should example-api retry a failed upload 3 or 5 times?\n\nI will use 3 meanwhile and carry on with the docs page."
