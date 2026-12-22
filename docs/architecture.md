@@ -75,6 +75,14 @@ A labelled sidebar holds Overview, Accounts, Memory, Skills and Ask, with counts
 
 Every value comes from the core. A missing reading is a dash with the core's reason in a note, never a zero. Lane rows show a dash for burn while the core reports `lanes.usage` as `not_reported`.
 
+## Moving between pages
+
+Overview, Work and Skills open a link by reading `/board` and swapping the live content; Memory reads `/memory/record` and swaps the record pane. The address changes when the content does, except on Back and Forward, where the browser changes it first.
+
+- **The latest move wins.** A click, Back, Forward or leaving for another page replaces any move still being read. The earlier read can neither show its page nor fall back to it, whether it succeeds or fails. Changing only the fragment, as opening Ask does, is not a move.
+- **A failed read loads the page.** A dropped connection, an error status or a response that breaks off are treated alike: a click loads the page it asked for, with one history entry, and Back or Forward reloads the address the browser is already at, with none, so Forward still works. If Studio is unreachable, the browser shows its own error for that address.
+- **Refreshes follow the page shown.** Live updates and refreshes read the page on screen, not an address whose page is still loading, and a refresh from the previous page is dropped.
+
 ## Look
 
 The sidebar footer shows the version only, such as "v0.5.0", and adds "· preview" for any build that is not a plain release (a pre-release, or a build with metadata such as `+main.<commit>`); a build that does not start with a version reads "development build". The full build is in the footer's tooltip and in Settings, under About, with Copy for bug reports. A loop's build line still compares the full builds. When the page is current, the footer shows nothing else. When it is not receiving updates (the event stream dropped, or no board has arrived for 45 seconds, though Studio sends one every 15), one short line says so in a polite status region: "Not updating", with the age once it is a minute or more ("Not updating · 2m"), a small mark and a **Reload** button. What to do (reconnecting, check that Looptender is running, reload) is in its tooltip and read to screen readers. Below 960px wide that line floats at the bottom of the page. Staleness is judged from the page's own stream, not from the snapshot's read time, because the core sends a new snapshot only when something other than that time changed. Accounts keeps its own "read … ago", which dates its numbers.
