@@ -962,6 +962,21 @@ type WorkNewCoordinatorRoute struct {
 	Account string `json:"account,omitempty"`
 }
 
+type WorkNewCoordinatorModel struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type WorkNewCoordinatorAccount struct {
+	ID            string                    `json:"id"`
+	Name          string                    `json:"name"`
+	Provider      string                    `json:"provider"`
+	Models        []WorkNewCoordinatorModel `json:"models"`
+	DefaultModel  string                    `json:"defaultModel"`
+	Efforts       []string                  `json:"efforts"`
+	DefaultEffort string                    `json:"defaultEffort"`
+}
+
 type WorkNewCoordinatorPeer struct {
 	Key  string `json:"key"`
 	Name string `json:"name"`
@@ -984,6 +999,7 @@ type WorkNewCoordinatorOptions struct {
 	SchemaVersion int                         `json:"schemaVersion"`
 	Projects      []WorkNewCoordinatorProject `json:"projects"`
 	Routes        []WorkNewCoordinatorRoute   `json:"routes"`
+	Accounts      []WorkNewCoordinatorAccount `json:"accounts,omitzero"`
 	Peers         []WorkNewCoordinatorPeer    `json:"peers"`
 	Telegram      bool                        `json:"telegram"`
 	Report        string                      `json:"report"`
@@ -995,6 +1011,9 @@ type WorkNewCoordinatorOptions struct {
 type WorkNewCoordinatorPrepareRequest struct {
 	Project    string   `json:"project"`
 	Route      string   `json:"route"`
+	Account    string   `json:"account,omitempty"`
+	Model      string   `json:"model,omitempty"`
+	Effort     string   `json:"effort,omitempty"`
 	Agreement  string   `json:"agreement"`
 	Goal       string   `json:"goal"`
 	Lanes      bool     `json:"lanes"`
@@ -1020,6 +1039,9 @@ type WorkNewCoordinatorPreview struct {
 	Name         string                 `json:"name"`
 	Project      string                 `json:"project"`
 	Route        string                 `json:"route"`
+	Account      string                 `json:"account,omitempty"`
+	Model        string                 `json:"model,omitempty"`
+	Effort       string                 `json:"effort,omitempty"`
 	Base         string                 `json:"base"`
 	BaseCommit   string                 `json:"baseCommit"`
 	BaseAt       time.Time              `json:"baseAt"`

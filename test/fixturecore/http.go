@@ -411,6 +411,11 @@ func (c *Core) Controls() http.Handler {
 			c.EmptyWrittenStandardRoutes()
 		case "coordinator-hold":
 			c.SetCoordinatorHold(r.URL.Query().Get("reason"))
+		case "coordinator-runs-on":
+			if !c.SetCoordinatorRunsOn(r.URL.Query().Get("value")) {
+				http.Error(w, "unknown value", http.StatusBadRequest)
+				return
+			}
 		case "coordinator-outcome":
 			c.SetCoordinatorOutcome(r.URL.Query().Get("value"))
 		case "coordinator-changed":

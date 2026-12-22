@@ -48,10 +48,13 @@ for (const scheme of ["light", "dark"]) {
     await expect(page.locator("#work-coord-clone-hint")).toBeVisible();
     await expect(page.locator("#work-coord-clone-hint")).toHaveText("Not on this device? Clone it with gh repo clone OWNER/NAME, then choose it with Another folder…");
     await expect(page.locator("#work-coord-slice-wrap")).toBeHidden();
-    await expect(page.locator("#work-coord-route")).toHaveValue("claude-opus-high");
+    await expect(page.locator("#work-coord-runs")).toHaveValue("route:claude-opus-high");
     await expect(page.locator("#work-coord-launches")).toHaveText("2 of 6 coordinator launches in the last 24 hours on this device.");
+    await expect(page.locator("#work-coord-chosen")).toHaveText("Standard agreement · Lanes on · Talks to 1 · Reports off");
+    await page.locator("#work-coord-more summary").click();
     await expect(page.locator("#work-coord-report option[value=telegram]")).toBeDisabled();
     await page.locator("#work-coord-form input[name=agreement][value=local]").check();
+    await expect(page.locator("#work-coord-chosen")).toContainText("Local only agreement");
     await page.locator("#work-coord-goal").fill("The example site ships its sign-in page.");
     await noViolations(page);
     await shoot(page, testInfo, `${scheme}-coordinator-form`);
@@ -80,6 +83,7 @@ test("a typed project path cannot silently select another checkout", async ({ pa
   const folder = page.getByRole("textbox", { name: "Project folder" });
   const project = "/workspace/example-app";
   await typeFolder(page, project);
+  await page.locator("#work-coord-more summary").click();
   await page.locator("#work-coord-form input[name=agreement][value=local]").check();
   const requests = [];
   page.on("request", (req) => {
@@ -427,3 +431,284 @@ for (const [name, answer] of unreadable) {
     await expect(page.locator("#work-coord-back")).toBeHidden();
   });
 }
+
+const runsOn = (value) => [`/fixture/coordinator-runs-on?value=${value}`];
+
+function preparedPayloads(page) {
+  const payloads = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().endsWith("/work/new/coordinator/prepare")) payloads.push(req.postDataJSON());
+  });
+  return payloads;
+}
+
+for (const scheme of ["light", "dark"]) {
+  test(`an account without any route reaches the review by keyboard in ${scheme}`, async ({ page, request }, testInfo) => {
+    await open(page, request, scheme, runsOn("account"));
+    const payloads = preparedPayloads(page);
+    await openDialog(page);
+    const dialog = page.getByRole("dialog", { name: "New coordinator" });
+    await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+    await expect(dialog.getByRole("combobox", { name: "Runs on", exact: true })).toHaveValue("account:acct-1");
+    await expect(dialog.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("claude-opus-5-5");
+    await expect(dialog.getByRole("combobox", { name: "Effort", exact: true })).toHaveValue("medium");
+    await expect(page.locator("#work-coord-none")).toBeHidden();
+    await expect(page.locator("#work-coord-runs-hint")).toHaveText("For this coordinator only. The standard routes stay as they are.");
+    expect(await page.locator("#work-coord-dialog").evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-coordinator-account`);
+    await page.locator("#work-coord-goal").focus();
+    await page.keyboard.type("Publish the fictional guide");
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#work-coord-runs")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#work-coord-model")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#work-coord-effort")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#work-coord-more summary")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#work-coord-lanes")).toBeVisible();
+    await noViolations(page);
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#work-coord-lanes")).toBeHidden();
+    await page.locator("#work-coord-goal").press("Enter");
+    const lines = page.locator("#work-coord-review-lines");
+    await expect(lines).toContainText("Starts one headless Claude Code session on claude-a (claude-opus-5-5, medium), for this coordinator only. The standard routes stay as they are.");
+    await expect(lines).toContainText("the working agreement Standard");
+    await expect(lines).toContainText("Lanes: on");
+    await expect(lines).toContainText("Talks to: Example API · Coordinator");
+    await expect(lines).toContainText("Reports: off.");
+    expect(payloads).toEqual([
+      {
+        project: "/workspace/example-site",
+        account: "acct-1",
+        model: "claude-opus-5-5",
+        effort: "medium",
+        agreement: "standard",
+        goal: "Publish the fictional guide",
+        lanes: true,
+        talksTo: ["k-api"],
+        report: "off",
+        slice: "",
+      },
+    ]);
+    await page.locator("#work-coord-confirm").click();
+    await expect(page.locator("#work-coord-dialog")).toBeHidden();
+  });
+}
+
+test("a standard route is sent alone, as before", async ({ page, request }) => {
+  await open(page, request, "light");
+  const payloads = preparedPayloads(page);
+  await openDialog(page);
+  await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+  await expect(page.locator("#work-coord-runs optgroup")).toHaveCount(2);
+  await page.locator("#work-coord-runs").selectOption("account:acct-2");
+  await expect(page.locator("#work-coord-model option")).toHaveText(["Sonnet 5.5"]);
+  await page.locator("#work-coord-runs").selectOption("route:claude-sonnet");
+  await expect(page.locator("#work-coord-model")).toBeHidden();
+  await expect(page.locator("#work-coord-effort")).toBeHidden();
+  await page.locator("#work-coord-prepare").click();
+  await expect(page.locator("#work-coord-review-lines")).toContainText("on route claude-sonnet (claude-sonnet-5-5, medium)");
+  expect(payloads).toEqual([
+    { project: "/workspace/example-site", route: "claude-sonnet", agreement: "standard", goal: "", lanes: true, talksTo: ["k-api"], report: "off", slice: "" },
+  ]);
+});
+
+test("several accounts and no route ask for a choice", async ({ page, request }) => {
+  await open(page, request, "light", runsOn("accounts"));
+  await openDialog(page);
+  await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+  await expect(page.locator("#work-coord-runs option:checked")).toHaveText("Choose an account");
+  await page.locator("#work-coord-prepare").click();
+  await expect(page.locator("#work-coord-account-error")).toHaveText("Choose where this coordinator runs.");
+  await expect(page.locator("#work-coord-runs")).toBeFocused();
+  await page.locator("#work-coord-runs").selectOption("account:acct-2");
+  await expect(page.locator("#work-coord-account-error")).toBeEmpty();
+  await expect(page.locator("#work-coord-runs")).not.toHaveAttribute("aria-invalid", "true");
+  await page.locator("#work-coord-prepare").click();
+  await expect(page.locator("#work-coord-review-lines")).toContainText("on claude-b (claude-sonnet-5-5, medium)");
+});
+
+test("the draft survives leaving to set up an account and coming back", async ({ page, request }, testInfo) => {
+  await open(page, request, "light", runsOn("none"));
+  await openDialog(page);
+  await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+  await page.locator("#work-coord-goal").fill("Publish the fictional guide");
+  await page.locator("#work-coord-more summary").click();
+  await page.locator("#work-coord-form input[name=agreement][value=local]").check();
+  await page.locator("#work-coord-lanes").uncheck();
+  await page.locator("#work-coord-peers input").first().uncheck();
+  await page.locator("#work-coord-more summary").click();
+  await expect(page.locator("#work-coord-none")).toHaveText("No account or route can run a coordinator yet. Set one up in Accounts");
+  await expect(page.locator("#work-coord-runs")).toBeHidden();
+  await expect(page.locator("#work-coord-prepare")).toBeDisabled();
+  await noViolations(page);
+  await shoot(page, testInfo, "coordinator-nothing-to-run-on");
+  await page.locator("#work-coord-none-link").click();
+  await expect(page).toHaveURL(/\/accounts$/);
+  await request.post(runsOn("account")[0]);
+  await page.goto(studio + "work");
+  await openDialog(page);
+  await expect(page.locator("#work-coord-draft")).toContainText("Kept from earlier in this tab.");
+  await expect(page.locator("#work-coord-project-pick")).toHaveValue("/workspace/example-site");
+  await expect(page.locator("#work-coord-goal")).toHaveValue("Publish the fictional guide");
+  await expect(page.locator("#work-coord-chosen")).toHaveText("Local only agreement · Lanes off · Talks to none · Reports off");
+  await expect(page.locator("#work-coord-runs")).toHaveValue("account:acct-1");
+  await page.locator("#work-coord-prepare").click();
+  await expect(page.locator("#work-coord-review")).toBeVisible();
+  await page.locator("#work-coord-back").click();
+  await expect(page.locator("#work-coord-goal")).toHaveValue("Publish the fictional guide");
+  await page.locator("#work-coord-draft-clear").click();
+  await expect(page.locator("#work-coord-draft")).toBeHidden();
+  await expect(page.locator("#work-coord-goal")).toHaveValue("");
+  await expect(page.locator("#work-coord-chosen")).toHaveText("Standard agreement · Lanes on · Talks to 1 · Reports off");
+  await page.reload();
+  await openDialog(page);
+  await expect(page.locator("#work-coord-draft")).toBeHidden();
+});
+
+test("returning to an open dialog reads the options again", async ({ page, request }) => {
+  await open(page, request, "light", runsOn("none"));
+  await openDialog(page);
+  await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+  await page.locator("#work-coord-goal").fill("Publish the fictional guide");
+  await request.post(runsOn("account")[0]);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await expect(page.locator("#work-coord-runs")).toHaveValue("account:acct-1");
+  await expect(page.locator("#work-coord-prepare")).toBeEnabled();
+  await expect(page.locator("#work-coord-goal")).toHaveValue("Publish the fictional guide");
+  await expect(page.locator("#work-coord-project-pick")).toHaveValue("/workspace/example-site");
+});
+
+test("Back from the review keeps every field", async ({ page, request }) => {
+  await open(page, request, "light", [...runsOn("accounts"), "/fixture/coordinator-telegram?value=true"]);
+  await openDialog(page);
+  await typeFolder(page, "/workspace/example-app");
+  await page.locator("#work-coord-goal").fill("Publish the fictional guide");
+  await page.locator("#work-coord-runs").selectOption("account:acct-1");
+  await page.locator("#work-coord-model").selectOption("claude-sonnet-5-5");
+  await page.locator("#work-coord-effort").selectOption("high");
+  await page.locator("#work-coord-more summary").click();
+  await page.locator("#work-coord-form input[name=agreement][value=local]").check();
+  await page.locator("#work-coord-lanes").uncheck();
+  await page.locator("#work-coord-peers input").first().uncheck();
+  await page.locator("#work-coord-report").selectOption("off");
+  const kept = async () => {
+    await expect(page.locator("#work-coord-project")).toHaveValue("/workspace/example-app");
+    await expect(page.locator("#work-coord-goal")).toHaveValue("Publish the fictional guide");
+    await expect(page.locator("#work-coord-runs")).toHaveValue("account:acct-1");
+    await expect(page.locator("#work-coord-model")).toHaveValue("claude-sonnet-5-5");
+    await expect(page.locator("#work-coord-effort")).toHaveValue("high");
+    await expect(page.locator("#work-coord-chosen")).toHaveText("Local only agreement · Lanes off · Talks to none · Reports off");
+  };
+  await page.locator("#work-coord-prepare").click();
+  await expect(page.locator("#work-coord-review-lines")).toContainText("on claude-a (claude-sonnet-5-5, high)");
+  await page.locator("#work-coord-back").click();
+  await kept();
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await openDialog(page);
+  await kept();
+});
+
+test("a goal and agreement come back after looking at a project that already has them", async ({ page, request }) => {
+  await open(page, request, "light");
+  await openDialog(page);
+  const pick = page.locator("#work-coord-project-pick");
+  await pick.selectOption("/workspace/example-site");
+  await page.locator("#work-coord-goal").fill("Publish the fictional guide");
+  await page.locator("#work-coord-more summary").click();
+  await page.locator("#work-coord-form input[name=agreement][value=local]").check();
+  await pick.selectOption("/workspace/example-api");
+  await expect(page.locator("#work-coord-goal")).toBeHidden();
+  await expect(page.locator("#work-coord-chosen")).toContainText("Standard agreement");
+  await pick.selectOption("/workspace/example-site");
+  await expect(page.locator("#work-coord-goal")).toHaveValue("Publish the fictional guide");
+  await expect(page.locator("#work-coord-form input[name=agreement][value=local]")).toBeChecked();
+});
+
+test("a kept account that is gone is not replaced silently", async ({ page, request }) => {
+  await open(page, request, "light", runsOn("accounts"));
+  await openDialog(page);
+  await page.locator("#work-coord-runs").selectOption("account:acct-2");
+  await page.keyboard.press("Escape");
+  await request.post(runsOn("account")[0]);
+  await openDialog(page);
+  await expect(page.locator("#work-coord-runs option:checked")).toHaveText("Your earlier choice is gone. Choose again");
+  await expect(page.locator("#work-coord-model")).toBeHidden();
+});
+
+test("a started coordinator leaves no draft", async ({ page, request }) => {
+  await open(page, request, "light", ["/fixture/coordinator-outcome?value=uncertain"]);
+  await openDialog(page);
+  await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+  await page.locator("#work-coord-goal").fill("Publish the fictional guide");
+  await page.locator("#work-coord-prepare").click();
+  await page.locator("#work-coord-confirm").click();
+  await page.locator("#work-coord-done").click();
+  await openDialog(page);
+  await expect(page.locator("#work-coord-draft")).toBeHidden();
+  await expect(page.locator("#work-coord-goal")).toHaveValue("");
+});
+
+for (const [field, input, advice] of [
+  ["account", "#work-coord-runs", "check that account under Accounts"],
+  ["model", "#work-coord-model", "Choose another model"],
+  ["effort", "#work-coord-effort", "Choose another effort"],
+  ["goal", "#work-coord-goal", "one line"],
+  ["agreement", "#work-coord-form input[name=agreement][value=standard]", "Standard or Local only"],
+  ["toolchains", "#work-coord-lanes", "Leave out the toolchains"],
+  ["talksTo", "#work-coord-peers input", "read the coordinators running now"],
+  ["report", "#work-coord-report", "pair Telegram"],
+]) {
+  test(`a refusal about ${field} lands on its field`, async ({ page, request }) => {
+    await open(page, request, "light", runsOn("account"));
+    await openDialog(page);
+    await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+    await page.route("**/work/new/coordinator/prepare", (route) =>
+      route.fulfill({ json: { schemaVersion: 2, result: { outcome: "refused", field, text: "Example refusal. Nothing was started." } } }),
+    );
+    await page.locator("#work-coord-prepare").click();
+    await expect(page.locator(`#work-coord-${field}-error`)).toBeVisible();
+    await expect(page.locator(`#work-coord-${field}-error`)).toContainText("Example refusal. Nothing was started.");
+    await expect(page.locator(`#work-coord-${field}-error`)).toContainText(advice);
+    await expect(page.locator(input).first()).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator(input).first()).toBeFocused();
+    await noViolations(page);
+  });
+}
+
+test("the core's own account refusal is shown when the account goes away before the review", async ({ page, request }) => {
+  await open(page, request, "light", runsOn("accounts"));
+  await openDialog(page);
+  await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+  await page.locator("#work-coord-runs").selectOption("account:acct-2");
+  await request.post(runsOn("account")[0]);
+  await page.locator("#work-coord-prepare").click();
+  await expect(page.locator("#work-coord-account-error")).toContainText("That account cannot start a headless Claude Code session now.");
+});
+
+test("an older core offers its routes and is sent no account", async ({ page, request }) => {
+  await open(page, request, "light", runsOn("older"));
+  const payloads = preparedPayloads(page);
+  await openDialog(page);
+  await page.locator("#work-coord-project-pick").selectOption("/workspace/example-site");
+  await expect(page.locator("#work-coord-runs option")).toHaveCount(2);
+  await expect(page.locator("#work-coord-runs")).toHaveValue("route:claude-opus-high");
+  await expect(page.locator("#work-coord-model")).toBeHidden();
+  await page.locator("#work-coord-prepare").click();
+  await expect(page.locator("#work-coord-review")).toBeVisible();
+  expect(payloads).toHaveLength(1);
+  expect(payloads[0].route).toBe("claude-opus-high");
+  for (const key of ["account", "model", "effort"]) expect(payloads[0]).not.toHaveProperty(key);
+});
+
+test("an older core without a route points to Routes", async ({ page, request }) => {
+  await open(page, request, "light", runsOn("older-none"));
+  await openDialog(page);
+  await expect(page.locator("#work-coord-none")).toHaveText("No headless Claude Code route is turned on. Turn one on in Routes");
+  await expect(page.locator("#work-coord-none-link")).toHaveAttribute("href", "routes");
+  await expect(page.locator("#work-coord-prepare")).toBeDisabled();
+});
