@@ -8626,7 +8626,10 @@ body[data-mode="remote"] #away-start {
 .away-dialog .note-pop {
   inset: auto var(--space-3) var(--space-3) auto;
   margin: 0;
+  padding: var(--space-2);
+  min-width: 20ch;
   max-width: min(32ch, calc(100vw - 2 * var(--space-3)));
+  overflow-wrap: anywhere;
 }
 
 @supports (position-area: block-end) and (anchor-name: --away-note) {
