@@ -4542,14 +4542,14 @@ function workNewInit() {
 
 document.addEventListener("DOMContentLoaded", workNewInit);
 
-const workCoord = { options: null, preview: null, lastPayload: null, mode: "confirm", seq: 0, session: 0, request: 0, pending: false, sliceAsked: false, check: "" };
+const workCoord = { options: null, preview: null, lastPayload: null, mode: "confirm", seq: 0, session: 0, request: 0, pending: false, sliceAsked: false, check: "", agreement: "standard", runs: "", model: "", effort: "", report: "", draft: null };
 
 function workCoordCurrent(session, request) {
   const dialog = workNewEl("work-coord-dialog");
   return Boolean(dialog && dialog.open) && session === workCoord.session && request === workCoord.request;
 }
 const workCoordOther = workNewOther;
-const workCoordFields = ["project", "route", "agreement", "goal", "slice", "talksTo", "report", "toolchains"];
+const workCoordFields = ["project", "route", "account", "model", "effort", "agreement", "goal", "slice", "talksTo", "report", "toolchains"];
 const workCoordLimits = { goal: 300, slice: 200 };
 const workCoordStart = "looptender init";
 
@@ -4570,16 +4570,20 @@ const workCoordAdviceRules = [
   [["goal", "slice"], /^The (goal|slice) must be/i, "Keep it to one line; letters outside English can take more than one byte each."],
   [["report"], /telegram is not set up/i, "Choose no reports, or pair Telegram on this device and open New coordinator again."],
   [["talksTo"], /no longer running here/i, "Close New coordinator and open it again to read the coordinators running now."],
-  [["route", "toolchains"], /not found on this device's PATH/i, "Install it, or put it on the PATH Looptender's service runs with, then review again."],
+  [["route", "account", "toolchains"], /not found on this device's PATH/i, "Install it, or put it on the PATH Looptender's service runs with, then review again."],
   [["toolchains"], /presence check/i, "Leave that toolchain out: Studio offers only the toolchains whose files are in the project's root."],
   [["project"], /no commit yet/i, "Make a first commit in the project, then review again."],
   [["project"], /choose the top folder/i, "Choose the checkout's top folder named above."],
   [["route"], /account folder cannot be found/i, "The route's account folder is missing: check that account under Accounts, or choose another route."],
+  [["account"], /folder cannot be found/i, "Check that account under Accounts, or choose something else under Runs on."],
   [["project"], /cannot be found|full path/i, "Type the full path of the project's top folder, or choose a known project."],
 ];
 
 const workCoordFieldAdvice = {
-  route: "Choose another route, or turn on a headless Claude Code route under Routes.",
+  route: "Choose something else under Runs on, or turn on a headless Claude Code route under Routes.",
+  account: "Choose something else under Runs on, or check that account under Accounts.",
+  model: "Choose another model, or close New coordinator and open it again to read the models offered now.",
+  effort: "Choose another effort, or close New coordinator and open it again to read the efforts offered now.",
   agreement: "Choose Standard or Local only and review again.",
   goal: "Keep the goal to one line of at most 300 bytes.",
   slice: "Keep the share of the work to one line of at most 200 bytes.",
@@ -4590,6 +4594,7 @@ const workCoordFieldAdvice = {
 
 function workCoordAdvice(result) {
   if (!result) return "";
+  if (typeof result.advice === "string") return result.advice;
   switch (result.outcome) {
     case "uncertain":
       return `Whether it started is unknown. Do what the message says first, then check this loop on Work or with ${workCoord.check || "looptender status"}. Do not start it again, from here or anywhere else, until you know.`;
@@ -4621,6 +4626,9 @@ function workCoordFieldInputs(field) {
       return [...document.querySelectorAll("#work-coord-peers input")];
     case "toolchains":
       return [workNewEl("work-coord-lanes")];
+    case "route":
+    case "account":
+      return [workNewEl("work-coord-runs")];
     default:
       return [workNewEl(`work-coord-${field}`)];
   }
@@ -4654,14 +4662,18 @@ function workCoordShowResult(result) {
   if (result && result.field === "goal") workNewEl("work-coord-goal-wrap").hidden = false;
   const note = result && result.field ? workNewEl(`work-coord-${result.field}-error`) : null;
   if (note) {
-    note.textContent = `${formatResultText(result)} ${workCoordAdvice(result)}`;
     const fields = result.field === "project" && workNewEl("work-coord-project-pick").value === workCoordOther
       ? [workNewEl("work-coord-project")]
       : workCoordFieldInputs(result.field);
     const inputs = fields.filter((input) => input && !input.hidden && !input.closest("[hidden]"));
-    for (const input of inputs) input.setAttribute("aria-invalid", "true");
-    inputs[0]?.focus();
-    return;
+    if (inputs.length) {
+      note.textContent = `${formatResultText(result)} ${workCoordAdvice(result)}`.trim();
+      const more = workNewEl("work-coord-more");
+      if (more.contains(inputs[0])) more.open = true;
+      for (const input of inputs) input.setAttribute("aria-invalid", "true");
+      (inputs.find((input) => !input.disabled) || more.querySelector("summary")).focus();
+      return;
+    }
   }
   workCoordSetProblem(workNewEl("work-coord-problem"), workNewEl("work-coord-error"), workNewEl("work-coord-advice"), result);
 }
@@ -4727,10 +4739,204 @@ function workCoordRenderProject() {
       agreementHint.textContent = `This project's agreement is ${project.agreement}. Confirm it in a terminal with looptender project agreement set before starting a coordinator here.`;
     }
   }
+  if (!locked) for (const radio of radios) radio.checked = radio.value === workCoord.agreement;
   for (const radio of radios) radio.disabled = locked;
   goal.disabled = locked;
   goalWrap.hidden = locked;
-  if (locked) goal.value = "";
+  workCoordRenderChosen();
+}
+
+function workCoordRenderChosen() {
+  const project = workCoordCurrentProject();
+  const agreement = document.querySelector("#work-coord-form input[name=agreement]:checked");
+  const peers = document.querySelectorAll("#work-coord-peers input:checked").length;
+  const review = project && project.agreement !== "confirmed" && project.agreement !== "unset";
+  workNewEl("work-coord-chosen").textContent = [
+    review ? "Agreement needs confirming" : `${workCoordAgreementName(agreement?.value)} agreement`,
+    workNewEl("work-coord-lanes").checked ? "Lanes on" : "Lanes off",
+    peers ? `Talks to ${peers}` : "Talks to none",
+    workNewEl("work-coord-report").value === "telegram" ? "Reports to Telegram" : "Reports off",
+  ].join(" · ");
+}
+
+function workCoordRoutes() {
+  return workCoord.options?.routes || [];
+}
+
+function workCoordAccounts() {
+  return workCoord.options?.accounts || [];
+}
+
+function workCoordCurrentAccount() {
+  const value = workNewEl("work-coord-runs").value;
+  return workCoordAccounts().find((account) => `account:${account.id}` === value) || null;
+}
+
+function workCoordCurrentRoute() {
+  const value = workNewEl("work-coord-runs").value;
+  return workCoordRoutes().find((route) => `route:${route.id}` === value) || null;
+}
+
+function workCoordBlocked() {
+  return !workCoord.options || Boolean(workCoord.options.hold) || workCoordRoutes().length + workCoordAccounts().length === 0;
+}
+
+function workCoordOption(value, text) {
+  const option = document.createElement("option");
+  option.value = value;
+  option.textContent = text;
+  return option;
+}
+
+function workCoordRenderRunner() {
+  const account = workCoordCurrentAccount();
+  const model = workNewEl("work-coord-model");
+  const effort = workNewEl("work-coord-effort");
+  const models = account ? account.models : [];
+  const efforts = account ? account.efforts : [];
+  model.replaceChildren(...models.map((m) => workCoordOption(m.id, m.name)));
+  effort.replaceChildren(...efforts.map((e) => workCoordOption(e, e.charAt(0).toUpperCase() + e.slice(1))));
+  if (account) {
+    model.value = models.some((m) => m.id === workCoord.model) ? workCoord.model : account.defaultModel;
+    effort.value = efforts.includes(workCoord.effort) ? workCoord.effort : account.defaultEffort;
+  }
+  workNewEl("work-coord-model-wrap").hidden = !account;
+  workNewEl("work-coord-effort-wrap").hidden = !account;
+  workNewEl("work-coord-runs-hint").textContent = account
+    ? "For this coordinator only. The standard routes stay as they are."
+    : workCoordCurrentRoute()
+      ? "A headless Claude Code route from the standard route list."
+      : "";
+}
+
+function workCoordRenderRuns() {
+  const pick = workNewEl("work-coord-runs");
+  const routes = workCoordRoutes().map((r) =>
+    workCoordOption(`route:${r.id}`, [r.id, [r.model, r.effort].filter(Boolean).join(" · "), r.account].filter(Boolean).join(" — ")),
+  );
+  const accounts = workCoordAccounts().map((a) => workCoordOption(`account:${a.id}`, `${a.name} · ${workProviderLabels[a.provider] || a.provider}`));
+  const all = [...accounts, ...routes];
+  const obvious = routes[0] || (accounts.length === 1 ? accounts[0] : null);
+  const kept = all.find((option) => option.value === workCoord.runs);
+  const chosen = kept || (workCoord.runs ? null : obvious);
+  const nodes = [];
+  if (!chosen && all.length) {
+    const prompt = workCoordOption("", workCoord.runs ? "Your earlier choice is gone. Choose again" : "Choose an account");
+    prompt.disabled = true;
+    nodes.push(prompt);
+  }
+  if (accounts.length && routes.length) {
+    for (const [label, options] of [["Accounts", accounts], ["Standard routes", routes]]) {
+      const group = document.createElement("optgroup");
+      group.label = label;
+      group.append(...options);
+      nodes.push(group);
+    }
+  } else {
+    nodes.push(...all);
+  }
+  pick.replaceChildren(...nodes);
+  pick.value = chosen ? chosen.value : "";
+  const older = !workCoord.options.accounts;
+  workNewEl("work-coord-runs-set").hidden = !all.length;
+  const unavailable = workCoord.options.unavailableAccounts || [];
+  workNewEl("work-coord-unavailable-list").replaceChildren(
+    ...unavailable.map((account) => {
+      const li = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = account.name;
+      li.append(name, ` · ${account.reason}`);
+      return li;
+    }),
+  );
+  workNewEl("work-coord-unavailable-title").hidden = Boolean(all.length);
+  workNewEl("work-coord-unavailable").hidden = !unavailable.length;
+  workNewEl("work-coord-none").hidden = Boolean(all.length || unavailable.length);
+  workNewEl("work-coord-none-text").textContent = all.length
+    ? ""
+    : older
+      ? "No headless Claude Code route is turned on."
+      : "No account or route can run a coordinator yet.";
+  const link = workNewEl("work-coord-none-link");
+  link.textContent = all.length ? "" : older ? "Turn one on in Routes" : "Set one up in Accounts";
+  link.setAttribute("href", older ? "routes" : "accounts");
+  workCoordRenderRunner();
+}
+
+const workCoordDraftKey = "looptender-new-coordinator";
+
+function workCoordStoredDraft() {
+  if (workCoord.draft) return workCoord.draft;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(workCoordDraftKey) || "null");
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function workCoordForgetDraft() {
+  workCoord.draft = null;
+  try {
+    sessionStorage.removeItem(workCoordDraftKey);
+  } catch {
+    return;
+  }
+}
+
+function workCoordKeepDraft() {
+  const draft = {
+    ...workCoordStoredDraft(),
+    goal: workNewEl("work-coord-goal").value,
+    slice: workNewEl("work-coord-slice").value,
+    folder: workNewEl("work-coord-project").value,
+    lanes: workNewEl("work-coord-lanes").checked,
+    agreement: workCoord.agreement,
+  };
+  if (workCoord.options) {
+    const pick = workNewEl("work-coord-project-pick").value;
+    Object.assign(draft, {
+      project: pick === workCoordOther ? "" : pick,
+      sliceAsked: workCoord.sliceAsked,
+      runs: workCoord.runs,
+      model: workCoord.model,
+      effort: workCoord.effort,
+      report: workCoord.report,
+      silent: [...document.querySelectorAll("#work-coord-peers input:not(:checked)")].map((box) => box.value),
+    });
+  }
+  workCoord.draft = draft;
+  try {
+    sessionStorage.setItem(workCoordDraftKey, JSON.stringify(draft));
+  } catch {
+    return;
+  }
+}
+
+function workCoordFillDraft() {
+  const draft = workCoordStoredDraft() || {};
+  const text = (value) => (typeof value === "string" ? value : "");
+  workNewEl("work-coord-form").reset();
+  workNewEl("work-coord-goal").value = text(draft.goal);
+  workNewEl("work-coord-slice").value = text(draft.slice);
+  workNewEl("work-coord-project").value = text(draft.folder);
+  workNewEl("work-coord-lanes").checked = draft.lanes !== false;
+  workCoord.agreement = draft.agreement === "local" ? "local" : "standard";
+  workCoord.sliceAsked = draft.sliceAsked === true;
+  for (const key of ["runs", "model", "effort", "report"]) workCoord[key] = text(draft[key]);
+  workNewEl("work-coord-draft").hidden = !workCoordStoredDraft();
+}
+
+function workCoordPickDraftProject() {
+  const draft = workCoordStoredDraft();
+  if (!draft || typeof draft.project !== "string") return;
+  const pick = workNewEl("work-coord-project-pick");
+  if (workCoordProjects().some((p) => p.path === draft.project)) {
+    pick.value = draft.project;
+    return;
+  }
+  pick.value = workCoordOther;
+  if (draft.project) workNewEl("work-coord-project").value = draft.project;
 }
 
 function workCoordRenderOptions() {
@@ -4742,18 +4948,9 @@ function workCoordRenderOptions() {
     "Another folder…",
   );
   if (pick.options.length) pick.selectedIndex = 0;
-  const route = workNewEl("work-coord-route");
-  route.replaceChildren(
-    ...opts.routes.map((r) => {
-      const option = document.createElement("option");
-      option.value = r.id;
-      option.textContent = [r.id, [r.model, r.effort].filter(Boolean).join(" · "), r.account].filter(Boolean).join(" — ");
-      return option;
-    }),
-  );
-  workNewEl("work-coord-route-hint").textContent = opts.routes.length
-    ? "Headless Claude Code routes from the standard route list. Lanes use the same route."
-    : "No headless Claude Code route is turned on. Turn one on under Routes, then open New coordinator again.";
+  workCoordPickDraftProject();
+  workCoordRenderRuns();
+  const silent = workCoordStoredDraft()?.silent;
   const peers = workNewEl("work-coord-peers");
   peers.replaceChildren(
     ...opts.peers.map((peer) => {
@@ -4762,7 +4959,7 @@ function workCoordRenderOptions() {
       const box = document.createElement("input");
       box.type = "checkbox";
       box.value = peer.key;
-      box.checked = true;
+      box.checked = !(Array.isArray(silent) && silent.includes(peer.key));
       const span = document.createElement("span");
       span.textContent = peer.name;
       label.append(box, span);
@@ -4772,7 +4969,7 @@ function workCoordRenderOptions() {
   workNewEl("work-coord-peers-set").hidden = opts.peers.length === 0;
   const report = workNewEl("work-coord-report");
   report.querySelector("option[value=telegram]").disabled = !opts.telegram;
-  report.value = opts.report === "telegram" && opts.telegram ? "telegram" : "off";
+  report.value = (workCoord.report || opts.report) === "telegram" && opts.telegram ? "telegram" : "off";
   workNewEl("work-coord-report-hint").textContent = opts.telegram
     ? "Reports go to the Telegram chat paired on this device, from the first turn."
     : "Telegram is not paired on this device, so reports are off.";
@@ -4781,7 +4978,7 @@ function workCoordRenderOptions() {
   hold.hidden = !opts.hold;
   workNewEl("work-coord-hold-text").textContent = opts.hold || "";
   workNewEl("work-coord-hold-advice").textContent = opts.hold ? workCoordAdvice({ outcome: "refused", text: opts.hold }) : "";
-  workNewEl("work-coord-prepare").disabled = Boolean(opts.hold) || opts.routes.length === 0;
+  workNewEl("work-coord-prepare").disabled = workCoordBlocked();
   workCoordRenderProject();
 }
 
@@ -4796,7 +4993,7 @@ async function workCoordLoadOptions() {
     if (seq !== workCoord.seq) return null;
     if (!response.ok) return (await readReply(response)).result;
     const doc = await response.json();
-    if (!doc || !Array.isArray(doc.projects) || !Array.isArray(doc.routes) || !Array.isArray(doc.peers)) {
+    if (!doc || !Array.isArray(doc.projects) || !Array.isArray(doc.routes) || !Array.isArray(doc.peers) || ["accounts", "unavailableAccounts"].some((key) => key in doc && !Array.isArray(doc[key]))) {
       return { outcome: "error", text: "Looptender gave no coordinator options." };
     }
     workCoord.options = doc;
@@ -4821,12 +5018,13 @@ async function openWorkCoordDialog() {
   workCoord.session++;
   workCoord.request++;
   workCoord.pending = false;
-  workCoord.sliceAsked = false;
   workCoord.lastPayload = null;
   workCoord.options = null;
   workNewEl("work-coord-project-pick").replaceChildren();
-  workNewEl("work-coord-route").replaceChildren();
+  workNewEl("work-coord-runs").replaceChildren();
   workNewEl("work-coord-peers").replaceChildren();
+  workNewEl("work-coord-more").open = false;
+  workCoordFillDraft();
   workCoordClear();
   workCoordShowStep("form");
   if (!dialog.open) dialog.showModal();
@@ -4838,7 +5036,7 @@ async function openWorkCoordDialog() {
   }
   if (!workCoord.options) return;
   workCoordRenderOptions();
-  workNewEl("work-coord-title").focus();
+  if (!document.activeElement?.closest("#work-coord-form .work-new-field")) workNewEl("work-coord-title").focus();
 }
 
 function workCoordPayload() {
@@ -4846,11 +5044,14 @@ function workCoordPayload() {
   const project = pick.value === workCoordOther ? workNewEl("work-coord-project").value : pick.value;
   const known = workCoordCurrentProject();
   const locked = Boolean(known && known.agreement === "confirmed");
-  const checked = document.querySelector("#work-coord-form input[name=agreement]:checked");
+  const account = workCoordCurrentAccount();
+  const runs = account
+    ? { account: account.id, model: workNewEl("work-coord-model").value, effort: workNewEl("work-coord-effort").value }
+    : { route: workCoordCurrentRoute()?.id || "" };
   const payload = {
     project,
-    route: workNewEl("work-coord-route").value || "",
-    agreement: locked ? "" : checked ? checked.value : "standard",
+    ...runs,
+    agreement: locked ? "" : workCoord.agreement,
     goal: locked ? "" : (workNewEl("work-coord-goal").value || "").trim(),
     lanes: workNewEl("work-coord-lanes").checked,
     talksTo: [...document.querySelectorAll("#work-coord-peers input:checked")].map((box) => box.value),
@@ -4865,7 +5066,7 @@ function workCoordCheckLocally(payload) {
   if (workNewEl("work-coord-project-pick").value === workCoordOther && /^[\s\u0085]|[\s\u0085]$|[\r\n]/.test(payload.project)) {
     return { outcome: "refused", field: "project", text: "The full path must be on one line with no leading or trailing whitespace." };
   }
-  if (!payload.route) return { outcome: "refused", field: "route", text: "No route is chosen." };
+  if (!payload.route && !payload.account) return { outcome: "refused", field: "account", text: "Choose where this coordinator runs.", advice: "" };
   if (!workNewEl("work-coord-slice-wrap").hidden && !payload.slice) {
     return { outcome: "refused", field: "slice", text: "This project already has a coordinator. Say in one line which slice of the work the new coordinator takes." };
   }
@@ -4962,7 +5163,7 @@ async function workCoordPrepare(payload) {
     workCoordShowResult({ outcome: "error", text: "Looptender did not answer." });
   } finally {
     if (session === workCoord.session && request === workCoord.request) {
-      button.disabled = Boolean(workCoord.options && workCoord.options.hold);
+      button.disabled = workCoordBlocked();
     }
   }
 }
@@ -4990,7 +5191,7 @@ function workCoordFinish(result) {
 }
 
 const workCoordOutcomes = new Set(["done", "refused", "review_again", "failed", "uncertain"]);
-const workCoordResultFields = new Set(["project", "route", "agreement", "goal", "toolchains", "talksTo", "report", "slice"]);
+const workCoordResultFields = new Set(["project", "route", "account", "model", "effort", "agreement", "goal", "toolchains", "talksTo", "report", "slice"]);
 const workCoordConfirmWait = 180000;
 
 function workCoordValidReply(data) {
@@ -5068,6 +5269,7 @@ async function workCoordConfirm() {
     workCoord.pending = false;
     for (const button of document.querySelectorAll("[data-work-coord-close]")) button.disabled = false;
   }
+  if (finished.has(result.outcome) || result.outcome === "uncertain") workCoordForgetDraft();
   if (!workCoordCurrent(session, request)) {
     if (!finished.has(result.outcome)) showMessage(`${formatResultText(result)} ${workCoordAdvice(result)}`);
     return;
@@ -5102,6 +5304,38 @@ function workCoordInit() {
     workCoordClear();
     workCoordRenderProject();
     if (event.target.value === workCoordOther) workNewEl("work-coord-project").focus();
+  });
+  workNewEl("work-coord-runs").addEventListener("change", (event) => {
+    workCoord.runs = event.target.value;
+    for (const field of ["route", "account", "model", "effort"]) {
+      workNewEl(`work-coord-${field}-error`).textContent = "";
+      for (const input of workCoordFieldInputs(field)) input.removeAttribute("aria-invalid");
+    }
+    workCoordRenderRunner();
+  });
+  for (const field of ["model", "effort", "report"]) {
+    workNewEl(`work-coord-${field}`).addEventListener("change", (event) => {
+      workCoord[field] = event.target.value;
+    });
+  }
+  for (const radio of workCoordFieldInputs("agreement")) {
+    radio.addEventListener("change", () => {
+      if (radio.checked) workCoord.agreement = radio.value;
+    });
+  }
+  for (const kind of ["input", "change"]) {
+    workNewEl("work-coord-form").addEventListener(kind, () => {
+      workCoordKeepDraft();
+      workCoordRenderChosen();
+    });
+  }
+  workNewEl("work-coord-draft-clear").addEventListener("click", () => {
+    workCoordForgetDraft();
+    openWorkCoordDialog();
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted || location.pathname + location.search !== shownPage.at) return;
+    if (dialog.open && !workCoord.pending && !workNewEl("work-coord-form").hidden) openWorkCoordDialog();
   });
   workNewEl("work-coord-project").addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.isComposing) return;

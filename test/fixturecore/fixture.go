@@ -130,6 +130,7 @@ type Core struct {
 	pending                  map[string]pending
 	coordinatorForms         map[string]pendingCoordinatorForm
 	coordinatorHold          string
+	coordinatorRunsOn        string
 	coordinatorToday         int
 	coordinatorOutcome       string
 	coordinatorTelegram      bool
@@ -198,6 +199,7 @@ func (c *Core) seed() {
 	c.accountsRevision = 0
 	c.form = "form-session-1"
 	c.coordinatorForms = map[string]pendingCoordinatorForm{}
+	c.coordinatorRunsOn = ""
 	c.coordinatorHomes = map[string]bool{}
 	c.coordinatorHold, c.coordinatorToday, c.coordinatorOutcome, c.coordinatorTelegram, c.coordinatorChanged = "", 2, "", false, false
 	c.revisions = map[string]int{}

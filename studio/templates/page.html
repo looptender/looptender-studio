@@ -216,7 +216,8 @@
 <h2 id="work-coord-title" tabindex="-1">New coordinator</h2>
 <button type="button" class="icon-btn" data-work-coord-close aria-label="Close New coordinator">{{template "icon" "close"}}</button>
 </div>
-<p class="work-new-lead">A coordinator plans the work for one project and hands tasks to lanes. Studio starts it as a headless Claude Code session under Looptender's supervision, after you review exactly what it gets.</p>
+<p class="work-new-lead">A coordinator plans one project's work and hands tasks to lanes. You review exactly what it gets before it starts.</p>
+<p class="work-new-hint" id="work-coord-draft" hidden>Kept from earlier in this tab. <button type="button" class="work-coord-clear" id="work-coord-draft-clear" aria-label="Clear the kept entries">Clear</button></p>
 <div id="work-coord-hold" class="work-coord-hold" role="status" hidden><p id="work-coord-hold-text"></p><p id="work-coord-hold-advice" class="work-coord-advice"></p></div>
 <div class="work-new-field">
 <label for="work-coord-project-pick">Project</label>
@@ -232,12 +233,39 @@
 <p class="work-new-hint" id="work-coord-slice-hint"></p>
 <p class="work-new-field-error" id="work-coord-slice-error" data-field-error="slice" aria-live="polite"></p>
 </div>
-<div class="work-new-field">
-<label for="work-coord-route">Route</label>
-<select id="work-coord-route" name="route" aria-describedby="work-coord-route-hint work-coord-route-error"></select>
-<p class="work-new-hint" id="work-coord-route-hint"></p>
-<p class="work-new-field-error" id="work-coord-route-error" data-field-error="route" aria-live="polite"></p>
+<div class="work-new-field" id="work-coord-goal-wrap">
+<label for="work-coord-goal">Goal <span class="work-new-opt">optional</span></label>
+<input id="work-coord-goal" name="goal" type="text" maxlength="300" placeholder="What done looks like, in one line" autocomplete="off" aria-describedby="work-coord-goal-error">
+<p class="work-new-field-error" id="work-coord-goal-error" data-field-error="goal" aria-live="polite"></p>
 </div>
+<div class="work-coord-runs" id="work-coord-runs-set">
+<div class="work-new-field work-coord-runs-pick">
+<label for="work-coord-runs">Runs on</label>
+<select id="work-coord-runs" aria-describedby="work-coord-runs-hint work-coord-unavailable-list work-coord-route-error work-coord-account-error"></select>
+</div>
+<div class="work-new-field" id="work-coord-model-wrap" hidden>
+<label for="work-coord-model">Model</label>
+<select id="work-coord-model" aria-describedby="work-coord-model-error"></select>
+</div>
+<div class="work-new-field" id="work-coord-effort-wrap" hidden>
+<label for="work-coord-effort">Effort</label>
+<select id="work-coord-effort" aria-describedby="work-coord-effort-error"></select>
+</div>
+<p class="work-new-hint" id="work-coord-runs-hint"></p>
+<p class="work-new-field-error" id="work-coord-route-error" data-field-error="route" aria-live="polite"></p>
+<p class="work-new-field-error" id="work-coord-account-error" data-field-error="account" aria-live="polite"></p>
+<p class="work-new-field-error" id="work-coord-model-error" data-field-error="model" aria-live="polite"></p>
+<p class="work-new-field-error" id="work-coord-effort-error" data-field-error="effort" aria-live="polite"></p>
+</div>
+<p class="work-coord-none" id="work-coord-none" role="status" hidden><span id="work-coord-none-text"></span> <a id="work-coord-none-link" href="accounts"></a></p>
+<div class="work-coord-unavailable" id="work-coord-unavailable" role="status" hidden>
+<p class="work-coord-unavailable-title" id="work-coord-unavailable-title">Runs on</p>
+<ul id="work-coord-unavailable-list" aria-label="Accounts that cannot run it now"></ul>
+<a href="accounts">Open Accounts</a>
+</div>
+<details class="work-new-more" id="work-coord-more">
+<summary>More options <span class="work-coord-chosen" id="work-coord-chosen"></span></summary>
+<div class="work-new-form">
 <fieldset class="work-new-field work-coord-choices" id="work-coord-agreement-set" aria-describedby="work-coord-agreement-hint work-coord-agreement-error">
 <legend>Working agreement</legend>
 <label class="work-coord-choice"><input type="radio" name="agreement" value="standard" checked><span><strong>Standard</strong> <span class="work-coord-note">own branch, pushes at most every 4 hours, you merge</span></span></label>
@@ -245,14 +273,9 @@
 <p class="work-new-hint" id="work-coord-agreement-hint"></p>
 <p class="work-new-field-error" id="work-coord-agreement-error" data-field-error="agreement" aria-live="polite"></p>
 </fieldset>
-<div class="work-new-field" id="work-coord-goal-wrap">
-<label for="work-coord-goal">Goal <span class="work-new-opt">optional</span></label>
-<input id="work-coord-goal" name="goal" type="text" maxlength="300" placeholder="What done looks like, in one line" autocomplete="off" aria-describedby="work-coord-goal-error">
-<p class="work-new-field-error" id="work-coord-goal-error" data-field-error="goal" aria-live="polite"></p>
-</div>
 <fieldset class="work-new-field work-coord-choices" aria-describedby="work-coord-toolchains-error">
 <legend>Lanes</legend>
-<label class="work-coord-choice"><input type="checkbox" id="work-coord-lanes" name="lanes" checked><span>Turn lanes on: same route, at most 2 running and 6 a day</span></label>
+<label class="work-coord-choice"><input type="checkbox" id="work-coord-lanes" name="lanes" checked><span>Turn lanes on: same account or route, at most 2 running and 6 a day</span></label>
 <p class="work-new-field-error" id="work-coord-toolchains-error" data-field-error="toolchains" aria-live="polite"></p>
 </fieldset>
 <fieldset class="work-new-field work-coord-choices" id="work-coord-peers-set" aria-describedby="work-coord-talksTo-hint work-coord-talksTo-error">
@@ -270,6 +293,8 @@
 <p class="work-new-hint" id="work-coord-report-hint"></p>
 <p class="work-new-field-error" id="work-coord-report-error" data-field-error="report" aria-live="polite"></p>
 </div>
+</div>
+</details>
 <p class="work-new-hint" id="work-coord-launches"></p>
 <div id="work-coord-problem" class="work-coord-problem" role="alert" hidden><p id="work-coord-error" class="review-result"></p><p id="work-coord-advice" class="work-coord-advice"></p></div>
 <div class="dialog-actions">

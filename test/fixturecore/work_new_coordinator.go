@@ -64,6 +64,97 @@ var fixtureCoordinatorRoutes = []studio.WorkNewCoordinatorRoute{
 	{ID: "claude-sonnet", Model: "claude-sonnet-5-5", Effort: "medium", Account: "claude-b"},
 }
 
+var fixtureCoordinatorAccounts = []studio.WorkNewCoordinatorAccount{
+	{
+		ID: "acct-1", Name: "claude-a", Provider: "claude-code",
+		Models:       []studio.WorkNewCoordinatorModel{{ID: "claude-opus-5-5", Name: "Opus 5.5"}, {ID: "claude-sonnet-5-5", Name: "Sonnet 5.5"}},
+		DefaultModel: "claude-opus-5-5", Efforts: []string{"low", "medium", "high"}, DefaultEffort: "medium",
+	},
+	{
+		ID: "acct-2", Name: "claude-b", Provider: "claude-code",
+		Models:       []studio.WorkNewCoordinatorModel{{ID: "claude-sonnet-5-5", Name: "Sonnet 5.5"}},
+		DefaultModel: "claude-sonnet-5-5", Efforts: []string{"low", "medium", "high"}, DefaultEffort: "medium",
+	},
+}
+
+func (c *Core) SetCoordinatorRunsOn(value string) bool {
+	if !slices.Contains([]string{"", "accounts", "account", "none", "some-unavailable", "all-unavailable", "older", "older-none"}, value) {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.coordinatorRunsOn = value
+	return true
+}
+
+func (c *Core) coordinatorRoutes() []studio.WorkNewCoordinatorRoute {
+	if c.coordinatorRunsOn == "" || c.coordinatorRunsOn == "older" {
+		return slices.Clone(fixtureCoordinatorRoutes)
+	}
+	return []studio.WorkNewCoordinatorRoute{}
+}
+
+func (c *Core) coordinatorAccounts() []studio.WorkNewCoordinatorAccount {
+	switch c.coordinatorRunsOn {
+	case "older", "older-none":
+		return nil
+	case "none", "all-unavailable":
+		return []studio.WorkNewCoordinatorAccount{}
+	case "account", "some-unavailable":
+		return slices.Clone(fixtureCoordinatorAccounts[:1])
+	}
+	return slices.Clone(fixtureCoordinatorAccounts)
+}
+
+func (c *Core) coordinatorUnavailableAccounts() []studio.WorkNewCoordinatorUnavailableAccount {
+	switch c.coordinatorRunsOn {
+	case "older", "older-none":
+		return nil
+	case "some-unavailable", "all-unavailable":
+		return []studio.WorkNewCoordinatorUnavailableAccount{
+			{ID: "acct-6", Name: "claude-c", Reason: "Check its sign-in on Accounts first."},
+			{ID: "acct-7", Name: "claude-d", Reason: "Needs a review on Accounts."},
+		}
+	}
+	return []studio.WorkNewCoordinatorUnavailableAccount{}
+}
+
+func (c *Core) coordinatorRuns(req studio.WorkNewCoordinatorPrepareRequest) (studio.WorkNewCoordinatorRoute, string, string, string) {
+	none := studio.WorkNewCoordinatorRoute{}
+	if req.Account == "" && req.Model == "" && req.Effort == "" {
+		routes := c.coordinatorRoutes()
+		if len(routes) == 0 {
+			return none, "", "route", "No headless Claude Code route is turned on in the standard route list."
+		}
+		id := strings.TrimSpace(req.Route)
+		if id == "" {
+			id = routes[0].ID
+		}
+		i := slices.IndexFunc(routes, func(r studio.WorkNewCoordinatorRoute) bool { return r.ID == id })
+		if i < 0 {
+			return none, "", "route", fmt.Sprintf("Route %s is not in the standard route list.", id)
+		}
+		rt := routes[i]
+		return rt, fmt.Sprintf("Starts one headless Claude Code session on route %s (%s, %s), handed to this device's service manager so it outlives Studio.", rt.ID, rt.Model, rt.Effort), "", ""
+	}
+	if req.Route != "" {
+		return none, "", "account", "Choose either a standard route or an account, not both."
+	}
+	accounts := c.coordinatorAccounts()
+	i := slices.IndexFunc(accounts, func(a studio.WorkNewCoordinatorAccount) bool { return a.ID == req.Account })
+	if i < 0 {
+		return none, "", "account", "That account cannot start a headless Claude Code session now."
+	}
+	a := accounts[i]
+	if !slices.ContainsFunc(a.Models, func(m studio.WorkNewCoordinatorModel) bool { return m.ID == req.Model }) {
+		return none, "", "model", fmt.Sprintf("%s does not offer that model.", a.Name)
+	}
+	if !slices.Contains(a.Efforts, req.Effort) {
+		return none, "", "effort", fmt.Sprintf("%s does not offer that effort.", a.Name)
+	}
+	return studio.WorkNewCoordinatorRoute{Account: a.ID, Model: req.Model, Effort: req.Effort}, fmt.Sprintf("Starts one headless Claude Code session on %s (%s, %s), for this coordinator only. The standard routes stay as they are.", a.Name, req.Model, req.Effort), "", ""
+}
+
 func (c *Core) SetCoordinatorHold(reason string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -107,14 +198,16 @@ func (c *Core) WorkNewCoordinatorOptions(_ context.Context) (json.RawMessage, er
 		return nil, &Refusal{Status: http.StatusForbidden, Text: workNewRefusal}
 	}
 	out := studio.WorkNewCoordinatorOptions{
-		SchemaVersion: studio.SchemaVersion,
-		Projects:      []studio.WorkNewCoordinatorProject{},
-		Routes:        slices.Clone(fixtureCoordinatorRoutes),
-		Peers:         c.coordinatorPeers(),
-		Report:        "off",
-		Presets:       []string{"standard", "local"},
-		Launches:      studio.WorkNewCoordinatorCaps{Today: c.coordinatorToday, MaxPerDay: workNewCoordinatorPerDay},
-		Hold:          c.coordinatorHoldText(),
+		SchemaVersion:       studio.SchemaVersion,
+		Projects:            []studio.WorkNewCoordinatorProject{},
+		Routes:              c.coordinatorRoutes(),
+		Accounts:            c.coordinatorAccounts(),
+		UnavailableAccounts: c.coordinatorUnavailableAccounts(),
+		Peers:               c.coordinatorPeers(),
+		Report:              "off",
+		Presets:             []string{"standard", "local"},
+		Launches:            studio.WorkNewCoordinatorCaps{Today: c.coordinatorToday, MaxPerDay: workNewCoordinatorPerDay},
+		Hold:                c.coordinatorHoldText(),
 	}
 	if c.coordinatorHold == "cap" {
 		out.Launches.Today = workNewCoordinatorPerDay
@@ -188,6 +281,9 @@ func (c *Core) PrepareWorkNewCoordinator(_ context.Context, _ string, body json.
 	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF {
 		return nil, &Refusal{Status: http.StatusBadRequest, Text: "The body is not a coordinator launch request."}
 	}
+	if strings.HasPrefix(c.coordinatorRunsOn, "older") && (req.Account != "" || req.Model != "" || req.Effort != "") {
+		return nil, &Refusal{Status: http.StatusBadRequest, Text: "The body is not a coordinator launch request."}
+	}
 	if hold := c.coordinatorAdmission(false); hold != "" {
 		return workNewCoordinatorRefused("", hold)
 	}
@@ -210,13 +306,9 @@ func (c *Core) PrepareWorkNewCoordinator(_ context.Context, _ string, body json.
 			return workNewCoordinatorRefused("project", refusal)
 		}
 	}
-	route := strings.TrimSpace(req.Route)
-	if route == "" {
-		route = fixtureCoordinatorRoutes[0].ID
-	}
-	routeIdx := slices.IndexFunc(fixtureCoordinatorRoutes, func(r studio.WorkNewCoordinatorRoute) bool { return r.ID == route })
-	if routeIdx < 0 {
-		return workNewCoordinatorRefused("route", fmt.Sprintf("Route %s is not in the standard route list.", route))
+	rt, runsLine, runsField, runsRefusal := c.coordinatorRuns(req)
+	if runsRefusal != "" {
+		return workNewCoordinatorRefused(runsField, runsRefusal)
 	}
 	goal, refused, err := fixtureCoordinatorOneLine("goal", "The goal", req.Goal, workNewCoordinatorGoalLimit)
 	if refused != nil || err != nil {
@@ -294,7 +386,6 @@ func (c *Core) PrepareWorkNewCoordinator(_ context.Context, _ string, body json.
 	expires := now.Add(2 * time.Minute)
 	baseAt := now.Add(-3 * time.Hour)
 	home := "/home/example/.config/looptender/coordinators/" + loop
-	rt := fixtureCoordinatorRoutes[routeIdx]
 	writable := []string{home + "/worktree", "/home/example/.config/looptender/cortex/projects/" + slug, home + "/setup/briefs"}
 	c.nextForm++
 	token := "review-" + strconv.Itoa(c.nextForm)
@@ -323,7 +414,7 @@ func (c *Core) PrepareWorkNewCoordinator(_ context.Context, _ string, body json.
 	lines := [][]studio.TextPart{
 		line(fmt.Sprintf("Creates %s, and the loop %s (%s): at most 120 wakes, deadline 7 days.", memory, name, loop)),
 		line(fmt.Sprintf("Creates one detached worktree of %s at main (commit 4f2a9c1, %s), with no fetch: %s/worktree.", project, baseAt.Format("2006-01-02 15:04 UTC"), home)),
-		line(fmt.Sprintf("Starts one headless Claude Code session on route %s (%s, %s), handed to this device's service manager so it outlives Studio.", rt.ID, rt.Model, rt.Effort)),
+		line(runsLine),
 		line(lanes),
 		line("Can run: looptender, git, gh, node, npm. Permission mode: accept edits. Can write: " + strings.Join(writable, ", ") + ", and its lanes' handoff and report files."),
 		line("Cannot: skip permission checks, or edit files outside those folders with its edit tools. The commands above run as you, with your access."),
@@ -344,7 +435,7 @@ func (c *Core) PrepareWorkNewCoordinator(_ context.Context, _ string, body json.
 	if talks == nil {
 		talks = []string{}
 	}
-	return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Preview: &studio.WorkNewCoordinatorPreview{
+	preview := &studio.WorkNewCoordinatorPreview{
 		Action:       workNewCoordinatorAction,
 		Title:        fmt.Sprintf("Start %s?", name),
 		Lines:        lines,
@@ -368,7 +459,11 @@ func (c *Core) PrepareWorkNewCoordinator(_ context.Context, _ string, body json.
 		TalksTo:      talks,
 		Lanes:        req.Lanes,
 		Launches:     studio.WorkNewCoordinatorCaps{Today: c.coordinatorToday, MaxPerDay: workNewCoordinatorPerDay},
-	}})
+	}
+	if rt.ID == "" {
+		preview.Account, preview.Model, preview.Effort = rt.Account, rt.Model, rt.Effort
+	}
+	return workNewCoordinatorReply(studio.WorkNewCoordinatorReply{Preview: preview})
 }
 
 type pendingCoordinatorForm struct {
