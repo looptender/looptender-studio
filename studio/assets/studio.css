@@ -3450,7 +3450,11 @@ body[data-mode="remote"] .ld-open-pick,
 body[data-person="false"] .ld-open-pick,
 body[data-changes="controls"] .ld-open-pick,
 body[data-changes="off"] .ld-open-pick,
-body[data-mode="remote"] .ld-route-pin button {
+body[data-mode="remote"] .ld-route-pin button,
+body[data-mode="remote"] [data-loop-routes-edit],
+body[data-person="false"] [data-loop-routes-edit],
+body[data-changes="controls"] [data-loop-routes-edit],
+body[data-changes="off"] [data-loop-routes-edit] {
   display: none;
 }
 
@@ -7239,6 +7243,23 @@ table.accounts tbody tr:hover .ghost-refresh,
   background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: var(--radius-panel);
+}
+
+.routes-loop-missing {
+  margin-bottom: 16px;
+}
+
+.routes-loop-row.selected {
+  scroll-margin-block: var(--space-6);
+  background: var(--good-soft);
+  border-color: var(--good);
+  box-shadow: inset 0 0 0 1px var(--good);
+}
+
+.routes-loop-name[tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 3px;
 }
 
 .routes-loop-head {

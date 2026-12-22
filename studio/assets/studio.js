@@ -9936,7 +9936,22 @@ const routesState = {
   canEdit: false,
   isRemote: false,
   showRetired: false,
+  revealed: false,
 };
+
+function linkedRouteLoop() {
+  return new URL(location.href).searchParams.get("loop") || "";
+}
+
+function revealLinkedRouteLoop() {
+  if (routesState.revealed) return;
+  routesState.revealed = true;
+  if (location.hash || (document.activeElement && document.activeElement !== document.body)) return;
+  const target = document.querySelector("[data-route-loop].selected, [data-no-such-loop]");
+  if (!target) return;
+  target.scrollIntoView({ block: "center", inline: "nearest" });
+  target.querySelector(".routes-loop-name")?.focus({ preventScroll: true });
+}
 
 async function loadLoopDirectory(signal) {
   try {
@@ -10878,6 +10893,9 @@ function renderRoutes(doc, canEdit, isRemote) {
   if (loopsBody) {
     const entries = orderedLoops(Array.isArray(doc.loops) ? doc.loops : [], routesState.dir);
     const retiredCount = entries.filter((entry) => entry.retired).length;
+    const linkedKey = linkedRouteLoop();
+    const linked = entries.find((entry) => entry.loop.key === linkedKey);
+    if (!routesState.revealed && linked && linked.retired) routesState.showRetired = true;
     const retiredSlot = document.querySelector("[data-routes-retired]");
     if (retiredSlot) {
       retiredSlot.replaceChildren(...(retiredCount > 0 ? [retiredToggle(retiredCount, setShowRetired)] : []));
@@ -10908,9 +10926,14 @@ function renderRoutes(doc, canEdit, isRemote) {
         }
         const li = el("li", entry.retired ? "routes-loop-row retired" : "routes-loop-row");
         li.dataset.routeLoop = lp.key;
+        if (entry === linked) {
+          li.classList.add("selected");
+          li.setAttribute("aria-current", "true");
+        }
         const head = el("div", "routes-loop-head");
         const title = el("div", "routes-loop-title");
         const nameEl = el("span", "routes-loop-name", cardTitle(entry));
+        if (entry === linked) nameEl.tabIndex = -1;
         if (entry.name) nameEl.title = `${entry.title} · Loop name: ${entry.name}`;
         title.append(nameEl);
         if (entry.detail) title.append(el("span", "routes-loop-detail", entry.detail));
@@ -11106,6 +11129,12 @@ function renderRoutes(doc, canEdit, isRemote) {
       }
       loopsBody.replaceChildren(...children);
     }
+    if (linkedKey && !linked) {
+      const missing = el("p", "calm-line routes-loop-missing", doc.omitted > 0 ? "That loop is not among those shown." : "No such loop. Showing all loops.");
+      missing.dataset.noSuchLoop = "";
+      loopsBody.prepend(missing);
+    }
+    revealLinkedRouteLoop();
   }
 }
 
