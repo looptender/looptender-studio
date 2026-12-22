@@ -4866,10 +4866,15 @@ function workCoordRenderRunner() {
       : "";
 }
 
+function workCoordAccountName(id) {
+  const listed = [...workCoordAccounts(), ...(workCoord.options?.unavailableAccounts || [])];
+  return listed.find((account) => account.id === id)?.name || "";
+}
+
 function workCoordRenderRuns() {
   const pick = workNewEl("work-coord-runs");
   const routes = workCoordRoutes().map((r) =>
-    workCoordOption(`route:${r.id}`, [r.id, [r.model, r.effort].filter(Boolean).join(" · "), r.account].filter(Boolean).join(" — ")),
+    workCoordOption(`route:${r.id}`, [r.id, [r.model, r.effort].filter(Boolean).join(" · "), workCoordAccountName(r.account)].filter(Boolean).join(" — ")),
   );
   const accounts = workCoordAccounts().map((a) => workCoordOption(`account:${a.id}`, `${a.name} · ${workProviderLabels[a.provider] || a.provider}`));
   const all = [...accounts, ...routes];
