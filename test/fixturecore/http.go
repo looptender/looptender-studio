@@ -29,6 +29,10 @@ func (c *Core) API() http.Handler {
 			c.activity(w, r)
 			return
 		}
+		if r.Method == http.MethodPost && path == "schedules/add/options" {
+			http.Error(w, "The choices for a new schedule are read-only.", http.StatusMethodNotAllowed)
+			return
+		}
 		if r.Method == http.MethodPost {
 			c.change(w, r, path)
 			return
@@ -60,6 +64,8 @@ func (c *Core) API() http.Handler {
 			respond(w)(c.sessionSkills(r.URL.Query().Get("identifiers") == "1"))
 		case "schedules":
 			respond(w)(c.Schedules(r.Context(), r.URL.Query().Get("identifiers") == "1"))
+		case "schedules/add/options":
+			respond(w)(c.ScheduleAddOptions(r.Context()))
 		case "settings":
 			respond(w)(c.Settings(r.Context(), r.URL.Query().Get("identifiers") == "1"))
 		case "routes":
@@ -194,12 +200,13 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isWorkCheckpoint := len(parts) == 6 && parts[0] == "work" && parts[2] == "lanes" && parts[4] == "checkpoint" && (parts[5] == "prepare" || parts[5] == "confirm")
 	isSkills := path == "skills/read" || path == "skills/prepare" || path == "skills/confirm"
 	isSchedules := len(parts) == 2 && parts[0] == "schedules" && (parts[1] == "prepare" || parts[1] == "confirm")
+	isScheduleAdd := path == "schedules/add/prepare" || path == "schedules/add/confirm"
 	isSettings := len(parts) == 2 && parts[0] == "settings" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isRoutes := len(parts) == 2 && parts[0] == "routes" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isApprovals := len(parts) == 2 && parts[0] == "approvals" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isImports := len(parts) == 2 && parts[0] == "memory-imports" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isAway := len(parts) == 2 && parts[0] == "away" && (parts[1] == "prepare" || parts[1] == "confirm")
-	if !isSkills && !isWorkNewCoordinator && !isAway && !isLoop && !isAccounts && !isAccountRefresh && !isAccountCheck && !isAccountReauth && !isAccountConnect && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
+	if !isScheduleAdd && !isSkills && !isWorkNewCoordinator && !isAway && !isLoop && !isAccounts && !isAccountRefresh && !isAccountCheck && !isAccountReauth && !isAccountConnect && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
@@ -218,6 +225,8 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	limit := int64(4096)
 	if isSkills {
 		limit = 512 << 10
+	} else if path == "schedules/add/prepare" {
+		limit = 6*scheduleAddPromptBytes + 16<<10
 	} else if isWorkNew && parts[2] == "prepare" {
 		limit = 72 << 10
 	} else if isWorkNewCoordinator && parts[3] == "prepare" {
@@ -306,6 +315,14 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 			return
 		}
 		respond(w)(c.ConfirmAway(r.Context(), session, body, form))
+		return
+	}
+	if isScheduleAdd {
+		if parts[2] == "prepare" {
+			respond(w)(c.PrepareScheduleAdd(r.Context(), session, body, form))
+			return
+		}
+		respond(w)(c.ConfirmScheduleAdd(r.Context(), session, body, form))
 		return
 	}
 	if isSchedules {
@@ -422,6 +439,18 @@ func (c *Core) Controls() http.Handler {
 			c.SetCoordinatorChanged(r.URL.Query().Get("value") != "false")
 		case "coordinator-telegram":
 			c.SetCoordinatorTelegram(r.URL.Query().Get("value") != "false")
+		case "schedules-empty":
+			c.EmptySchedules()
+		case "schedule-executor":
+			if !c.SetScheduleExecutor(r.URL.Query().Get("state")) {
+				http.Error(w, "unknown state", http.StatusBadRequest)
+				return
+			}
+		case "schedule-add":
+			if !c.SetScheduleAdd(r.URL.Query().Get("value")) {
+				http.Error(w, "unknown value", http.StatusBadRequest)
+				return
+			}
 		case "new-thread-cap":
 			c.UseNewThreadCap()
 		case "switching":

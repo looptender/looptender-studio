@@ -124,6 +124,175 @@
 </dialog>
 <template id="away-idle-control"><button type="button" class="btn quiet away-open" data-away-open="start" aria-haspopup="dialog">{{template "icon" "away"}}<span>Away…</span></button><button type="button" class="btn quiet small away-last" data-away-open="summary" aria-haspopup="dialog">Last away</button></template>
 {{end}}
+{{if and (eq .View "schedules") .Schedules}}
+<dialog id="sched-add-dialog" class="work-new-dialog sched-add-dialog" aria-labelledby="sched-add-title">
+<form id="sched-add-form" class="work-new-form" novalidate>
+<div class="work-new-head">
+<h2 id="sched-add-title" tabindex="-1">Add schedule</h2>
+<button type="button" class="icon-btn" data-sched-add-close aria-label="Close Add schedule">{{template "icon" "close"}}</button>
+</div>
+<p class="work-new-lead">Each run starts a new agent session with your prompt. A schedule is saved disabled: nothing runs until you enable it.</p>
+<div class="sched-add-executor" data-sched-add-executor role="status" hidden></div>
+<p class="work-new-hint" id="sched-add-draft" hidden>Kept from earlier in this tab. <button type="button" class="work-coord-clear" id="sched-add-draft-clear" aria-label="Clear the kept entries">Clear</button></p>
+<div class="work-new-field">
+<label for="sched-add-name">Name</label>
+<input id="sched-add-name" name="name" type="text" placeholder="e.g. Morning digest" autocomplete="off" aria-describedby="sched-add-name-error">
+<p class="work-new-field-error" id="sched-add-name-error" data-field-error="name" aria-live="polite"></p>
+</div>
+<div class="work-new-field">
+<label for="sched-add-prompt" id="sched-add-prompt-label">Prompt</label>
+<textarea id="sched-add-prompt" name="prompt" rows="5" placeholder="What each run should do" autocomplete="off" aria-describedby="sched-add-prompt-error"></textarea>
+<p class="work-new-hint" id="sched-add-prompt-from" hidden>Read from the file under More options.</p>
+<p class="work-new-field-error" id="sched-add-prompt-error" data-field-error="prompt" aria-live="polite"></p>
+</div>
+<div class="work-new-field">
+<label for="sched-add-folder-pick" id="sched-add-folder-label">Folder</label>
+<select id="sched-add-folder-pick" aria-describedby="sched-add-folder-hint sched-add-workdir-error"></select>
+<textarea id="sched-add-folder" class="sched-add-path" name="folder" rows="1" placeholder="/full/path/to/the/folder" autocomplete="off" spellcheck="false" aria-label="Folder path" aria-describedby="sched-add-workdir-error" hidden></textarea>
+<p class="work-new-hint" id="sched-add-folder-hint"></p>
+<p class="work-new-field-error" id="sched-add-workdir-error" data-field-error="workdir" aria-live="polite"></p>
+</div>
+<div class="work-new-field">
+<label for="sched-add-route">Route</label>
+<select id="sched-add-route" aria-describedby="sched-add-route-hint sched-add-route-error"></select>
+<p class="work-new-hint" id="sched-add-route-hint"></p>
+<p class="work-new-field-error" id="sched-add-route-error" data-field-error="route" aria-live="polite"></p>
+<details class="sched-add-other-routes" id="sched-add-other-routes">
+<summary>Route missing?</summary>
+<ul data-sched-add-unavailable aria-label="Routes a schedule cannot use"></ul>
+<p><a href="routes">Open Routes</a> to add or turn on one. What you typed is kept in this tab.</p>
+</details>
+</div>
+<fieldset class="work-coord-choices sched-add-when" aria-describedby="sched-add-words sched-add-trigger-error">
+<legend>When it runs</legend>
+<div class="sched-add-timing">
+<div class="work-new-field">
+<label for="sched-add-repeat">Repeats</label>
+<select id="sched-add-repeat">
+<option value="daily">Daily</option>
+<option value="weekdays">Weekdays</option>
+<option value="weekly">Weekly</option>
+<option value="hours">Every few hours</option>
+<option value="cron">Cron expression</option>
+</select>
+</div>
+<div class="work-new-field" data-sched-add-for="weekly" hidden>
+<label for="sched-add-day">Day</label>
+<select id="sched-add-day">
+<option value="1">Monday</option>
+<option value="2">Tuesday</option>
+<option value="3">Wednesday</option>
+<option value="4">Thursday</option>
+<option value="5">Friday</option>
+<option value="6">Saturday</option>
+<option value="0">Sunday</option>
+</select>
+</div>
+<div class="work-new-field" data-sched-add-for="daily weekdays weekly">
+<label for="sched-add-time">Time</label>
+<input id="sched-add-time" type="time" value="09:00" aria-describedby="sched-add-trigger-error">
+</div>
+<div class="work-new-field" data-sched-add-for="hours" hidden>
+<label for="sched-add-hours">Hours between runs</label>
+<input id="sched-add-hours" type="number" min="1" step="1" value="6" inputmode="numeric" aria-describedby="sched-add-trigger-error">
+</div>
+<div class="work-new-field" data-sched-add-for="cron" hidden>
+<label for="sched-add-cron">Cron expression</label>
+<input id="sched-add-cron" class="mono" type="text" placeholder="0 9 * * 1-5" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="sched-add-trigger-error">
+</div>
+<div class="work-new-field" data-sched-add-for="daily weekdays weekly cron">
+<label for="sched-add-zone">Time zone</label>
+<input id="sched-add-zone" type="text" list="sched-add-zones" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="sched-add-timezone-error">
+<datalist id="sched-add-zones"></datalist>
+</div>
+</div>
+<p class="sched-add-words" id="sched-add-words" aria-live="polite"></p>
+<p class="work-new-field-error" id="sched-add-trigger-error" data-field-error="trigger" aria-live="polite"></p>
+<p class="work-new-field-error" id="sched-add-timezone-error" data-field-error="timezone" aria-live="polite"></p>
+</fieldset>
+<details class="work-new-more" id="sched-add-more">
+<summary>More options <span class="work-coord-chosen" id="sched-add-chosen"></span></summary>
+<div class="work-new-form">
+<div class="work-new-row">
+<div class="work-new-field">
+<label for="sched-add-missed">Missed runs</label>
+<select id="sched-add-missed" aria-describedby="sched-add-missed-error"></select>
+<p class="work-new-field-error" id="sched-add-missed-error" data-field-error="missed" aria-live="polite"></p>
+</div>
+<div class="work-new-field">
+<label for="sched-add-timeout">Time limit, in minutes</label>
+<input id="sched-add-timeout" type="number" min="1" step="1" inputmode="numeric" aria-describedby="sched-add-timeout-hint sched-add-timeout-error">
+<p class="work-new-hint" id="sched-add-timeout-hint"></p>
+<p class="work-new-field-error" id="sched-add-timeout-error" data-field-error="timeout" aria-live="polite"></p>
+</div>
+</div>
+<div class="work-new-field" data-sched-add-for="hours" hidden>
+<label for="sched-add-anchor">Start time <span class="work-new-opt">optional</span></label>
+<input id="sched-add-anchor" type="datetime-local" aria-describedby="sched-add-anchor-hint sched-add-trigger-error">
+<p class="work-new-hint" id="sched-add-anchor-hint"></p>
+</div>
+<fieldset class="work-new-field work-coord-choices">
+<legend>Prompt from</legend>
+<label class="work-coord-choice"><input type="radio" name="source" value="typed" checked><span>The text you type</span></label>
+<label class="work-coord-choice"><input type="radio" name="source" value="file"><span>A file on this device</span></label>
+<textarea id="sched-add-file" class="sched-add-path" rows="1" placeholder="/full/path/to/prompt.md" autocomplete="off" spellcheck="false" aria-label="Prompt file path" aria-describedby="sched-add-file-hint sched-add-file-error" hidden></textarea>
+<p class="work-new-hint" id="sched-add-file-hint" hidden>Read at each run. If the file changes, the schedule stops until you review it again.</p>
+<p class="work-new-field-error" id="sched-add-file-error" aria-live="polite"></p>
+</fieldset>
+</div>
+</details>
+<p id="sched-add-error" class="review-result" role="alert"></p>
+<div class="dialog-actions">
+<button type="button" class="btn" data-sched-add-close>Cancel</button>
+<button type="submit" class="btn primary" id="sched-add-prepare">Review…</button>
+</div>
+</form>
+<div id="sched-add-review" class="work-new-review" hidden>
+<div class="work-new-head">
+<h2 id="sched-add-review-title" tabindex="-1">Review schedule</h2>
+<button type="button" class="icon-btn" data-sched-add-close aria-label="Close review">{{template "icon" "close"}}</button>
+</div>
+<dl id="sched-add-review-facts" class="work-new-facts sched-add-facts"></dl>
+<ul id="sched-add-review-lines" class="review-lines"></ul>
+<div class="sched-add-executor" data-sched-add-executor hidden></div>
+<section class="sched-add-prompt" aria-labelledby="sched-add-review-prompt-title">
+<h3 id="sched-add-review-prompt-title"></h3>
+<pre id="sched-add-review-prompt" class="work-coord-first-text" tabindex="0" aria-labelledby="sched-add-review-prompt-title"></pre>
+<dl id="sched-add-review-file" class="work-new-facts sched-add-facts"></dl>
+</section>
+<p id="sched-add-review-status" class="work-new-hint" role="status"></p>
+<div class="dialog-actions">
+<button type="button" class="btn" id="sched-add-back">Back</button>
+<button type="button" class="btn primary" id="sched-add-confirm">Add disabled schedule</button>
+</div>
+</div>
+<div id="sched-add-result" hidden>
+<div class="work-new-head">
+<h2 id="sched-add-result-title" tabindex="-1"></h2>
+<button type="button" class="icon-btn" data-sched-add-close aria-label="Close result">{{template "icon" "close"}}</button>
+</div>
+<p id="sched-add-result-text" class="review-result"></p>
+<div class="sched-add-executor" data-sched-add-executor hidden></div>
+<div class="dialog-actions">
+<button type="button" class="btn" data-sched-add-close>Close</button>
+<button type="button" class="btn primary" id="sched-add-enable">Review and enable…</button>
+</div>
+</div>
+<div id="sched-add-stopped" hidden>
+<div class="work-new-head">
+<h2 id="sched-add-stopped-title" tabindex="-1">Add schedule</h2>
+<button type="button" class="icon-btn" data-sched-add-close aria-label="Close Add schedule">{{template "icon" "close"}}</button>
+</div>
+<p id="sched-add-stopped-text" class="sched-add-stopped-text"></p>
+<ul class="sched-add-unavailable" data-sched-add-unavailable aria-label="Routes a schedule cannot use"></ul>
+<div class="sched-add-executor" data-sched-add-executor hidden></div>
+<div class="dialog-actions">
+<button type="button" class="btn" data-sched-add-close>Close</button>
+<a class="btn primary" id="sched-add-stopped-routes" href="routes">Open Routes</a>
+</div>
+</div>
+</dialog>
+{{end}}
 {{if and (eq .View "work") .Work .Work.Supported}}
 <dialog id="work-new-dialog" class="work-new-dialog" aria-labelledby="work-new-title">
 <form id="work-new-form" class="work-new-form" novalidate>

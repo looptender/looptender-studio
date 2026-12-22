@@ -3315,11 +3315,13 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (event) => {
     const workDialog = document.getElementById("work-new-dialog");
     const coordDialog = document.getElementById("work-coord-dialog");
+    const schedDialog = document.getElementById("sched-add-dialog");
     if (
       event.key === "Escape" &&
       !review.dialog.open &&
       !(workDialog && workDialog.open) &&
       !(coordDialog && coordDialog.open) &&
+      !(schedDialog && schedDialog.open) &&
       !document.querySelector(":popover-open") &&
       closeOverlay()
     ) {
@@ -8304,20 +8306,7 @@ function renderSchedules(doc, canEdit) {
         btn.dataset.scheduleAction = "enable";
         btn.dataset.scheduleId = item.id;
         btn.addEventListener("click", () => {
-          const rev = item.currentRevision || item.revision || "";
-          const prepBody = { action: "enable", id: item.id };
-          if (/^r[0-9a-f]{16}$/.test(rev)) prepBody.revision = rev;
-          openStudioActionReview({
-            key: item.id,
-            action: "enable",
-            target: item.name || item.id,
-            title: `Enable schedule "${item.name || item.id}"`,
-            preparePath: "schedules/prepare",
-            confirmPath: "schedules/confirm",
-            prepareBody: prepBody,
-            confirmBody: { action: "enable", id: item.id },
-            onConfirmed: () => loadSchedules(),
-          });
+          openScheduleEnableReview(item.id, item.name || item.id, item.currentRevision || item.revision || "");
         });
         actions.append(btn);
       }
@@ -8488,6 +8477,780 @@ function renderSchedules(doc, canEdit) {
   root.replaceChildren(...children);
 }
 
+const schedAdd = { options: null, preview: null, seq: 0, session: 0, request: 0, pending: false, route: "", saved: null, probe: 0, offered: false };
+const schedAddDraftKey = "looptender-add-schedule";
+const schedAddOther = workNewOther;
+const schedAddFields = ["name", "prompt", "workdir", "route", "trigger", "timezone", "missed", "timeout"];
+const schedAddText = ["name", "prompt", "folder", "repeat", "day", "time", "hours", "cron", "zone", "missed", "timeout", "anchor", "file"];
+const schedAddOutcomes = new Set(["done", "refused", "review_again", "failed", "uncertain"]);
+const schedAddConfirmWait = 60000;
+const schedAddMissedWords = {
+  coalesce: { option: "Run the latest one, late", chosen: "Runs the latest missed one" },
+  skip: { option: "Skip them", chosen: "Skips missed runs" },
+};
+
+function schedAddEl(name) {
+  return document.getElementById(`sched-add-${name}`);
+}
+
+function schedAddCurrent(session, request) {
+  return Boolean(schedAddEl("dialog")?.open) && session === schedAdd.session && request === schedAdd.request;
+}
+
+function schedAddShowStep(step) {
+  for (const name of ["form", "review", "result", "stopped"]) schedAddEl(name).hidden = name !== step;
+  schedAddEl("dialog").setAttribute("aria-labelledby", step === "form" ? "sched-add-title" : `sched-add-${step}-title`);
+}
+
+function schedAddCommand(command) {
+  const wrap = el("div", "sched-add-command");
+  const button = el("button", "btn small", "Copy command");
+  button.type = "button";
+  const status = el("span", "visually-hidden");
+  status.setAttribute("role", "status");
+  button.addEventListener("click", async () => {
+    const copied = await copyText(command);
+    button.textContent = copied ? "Copied" : "Copy command";
+    status.textContent = copied ? "Command copied. Run it in your own terminal." : "Could not copy the command.";
+  });
+  wrap.append(el("code", "", command), button, status);
+  return wrap;
+}
+
+function schedAddExecutorParts(executor, withText) {
+  const parts = [];
+  if (withText) parts.push(el("p", "", executor.text));
+  if (executor.lastPass) parts.push(el("p", "muted", `Last seen ${new Date(executor.lastPass).toLocaleString()}.`));
+  parts.push(schedAddCommand(executor.command));
+  return parts;
+}
+
+function schedAddShowExecutor(place, executor, withText) {
+  const box = document.querySelector(`${place} [data-sched-add-executor]`);
+  if (!box) return;
+  const show = Boolean(executor && executor.state !== "recent");
+  box.hidden = !show;
+  box.replaceChildren(...(show ? schedAddExecutorParts(executor, withText) : []));
+}
+
+function schedAddBrowserZone() {
+  let zone = "";
+  try {
+    zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  } catch {}
+  return zone.includes("/") ? zone : "UTC";
+}
+
+function schedAddZoneOffset(zone, at) {
+  const parts = new Intl.DateTimeFormat("en", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(at);
+  return parts.find((part) => part.type === "timeZoneName")?.value || "";
+}
+
+function schedAddClockChanges(zone) {
+  try {
+    const year = new Date().getFullYear();
+    return schedAddZoneOffset(zone, new Date(Date.UTC(year, 0, 1))) !== schedAddZoneOffset(zone, new Date(Date.UTC(year, 6, 1)));
+  } catch {
+    return false;
+  }
+}
+
+function schedAddInZone(value, zone) {
+  const shape = { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" };
+  try {
+    return new Date(value).toLocaleString([], { ...shape, timeZone: zone });
+  } catch {
+    return new Date(value).toLocaleString([], { ...shape, timeZone: "UTC" });
+  }
+}
+
+function schedAddSource() {
+  return document.querySelector("#sched-add-form input[name=source]:checked")?.value === "file" ? "file" : "typed";
+}
+
+function schedAddMinutes(duration) {
+  const found = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(String(duration || ""));
+  return found ? Number(found[1] || 0) * 60 + Number(found[2] || 0) : 0;
+}
+
+function schedAddTrigger() {
+  const repeat = schedAddEl("repeat").value;
+  if (repeat === "hours") {
+    const trigger = { kind: "every", every: `${schedAddEl("hours").value.trim()}h` };
+    const anchor = schedAddEl("anchor").value;
+    if (anchor) trigger.anchor = new Date(anchor).toISOString().replace(/\.\d+Z$/, "Z");
+    return trigger;
+  }
+  const timezone = schedAddEl("zone").value.trim();
+  if (repeat === "cron") return { kind: "cron", cron: schedAddEl("cron").value.trim(), timezone };
+  const [hour, minute] = schedAddEl("time").value.split(":").map(Number);
+  const days = { daily: "*", weekdays: "1-5", weekly: schedAddEl("day").value }[repeat];
+  return { kind: "cron", cron: `${minute} ${hour} * * ${days}`, timezone };
+}
+
+function schedAddTriggerWords(trigger) {
+  if (trigger.kind === "every") {
+    const whole = /^(\d+)h(?:0m)?(?:0s)?$/.exec(trigger.every || "");
+    if (!whole) return `Every ${trigger.every}`;
+    return whole[1] === "1" ? "Every hour" : `Every ${whole[1]} hours`;
+  }
+  const known = scheduleCadenceWords({ cron: trigger.cron });
+  const zone = trigger.timezone === "UTC" ? "UTC" : `${trigger.timezone} time`;
+  if (!known) return `Cron ${trigger.cron}, ${zone}`;
+  const time = known.slice(-5);
+  const days = { "*": "Every day", "1-5": "Monday to Friday", "0,6": "Every Saturday and Sunday", "6,0": "Every Saturday and Sunday" }[trigger.cron.split(/\s+/)[4]];
+  return `${days || `Every ${known.slice(0, -7)}`} at ${time}, ${zone}`;
+}
+
+function schedAddRenderTiming() {
+  const repeat = schedAddEl("repeat").value;
+  for (const field of document.querySelectorAll("#sched-add-form [data-sched-add-for]")) {
+    field.hidden = !field.dataset.schedAddFor.split(" ").includes(repeat);
+  }
+  const words = schedAddEl("words");
+  const anchor = schedAddEl("anchor").value;
+  const zone = schedAddBrowserZone();
+  schedAddEl("anchor-hint").textContent = `In ${zone} time. Runs are counted from here; blank counts from your review.`;
+  if (repeat === "hours") {
+    const hours = schedAddEl("hours").value;
+    const from = anchor ? `counted from ${schedAddInZone(anchor, zone)} (${zone})` : "counted from your review";
+    words.textContent = /^[1-9]\d*$/.test(hours) ? `${schedAddTriggerWords({ kind: "every", every: `${hours}h` })}, ${from}.` : "";
+    return;
+  }
+  const trigger = schedAddTrigger();
+  if (!trigger.timezone || (repeat === "cron" ? !trigger.cron : !schedAddEl("time").value)) {
+    words.textContent = "";
+    return;
+  }
+  const parts = [`${schedAddTriggerWords(trigger)}.`];
+  if (repeat === "cron") parts.push("The review shows the next runs.");
+  else if (schedAddClockChanges(trigger.timezone)) parts.push("Keeps this local time when the clocks change.");
+  words.textContent = parts.join(" ");
+}
+
+function schedAddRenderChosen() {
+  const missed = schedAddMissedWords[schedAddEl("missed").value]?.chosen;
+  const minutes = schedAddEl("timeout").value;
+  const parts = [missed, minutes ? `Stops after ${minutes} min` : "", schedAddSource() === "file" ? "Prompt from a file" : "Typed prompt"];
+  if (schedAddEl("repeat").value === "hours") parts.push(schedAddEl("anchor").value ? "Start time set" : "Starts from your review");
+  schedAddEl("chosen").textContent = parts.filter(Boolean).join(" · ");
+}
+
+function schedAddRenderPrompt() {
+  const file = schedAddSource() === "file";
+  schedAddEl("prompt").hidden = file;
+  schedAddEl("prompt-from").hidden = !file;
+  schedAddEl("file").hidden = !file;
+  schedAddEl("file-hint").hidden = !file;
+}
+
+function schedAddRenderFolder() {
+  const pick = schedAddEl("folder-pick");
+  const other = pick.hidden || pick.value === schedAddOther;
+  schedAddEl("folder").hidden = !other;
+  schedAddEl("folder-hint").textContent = other ? "An existing folder on this device, as a full path." : pick.value;
+}
+
+function schedAddRenderRoute() {
+  const route = schedAdd.options?.routes.find((r) => r.id === schedAddEl("route").value);
+  schedAddEl("route-hint").textContent = route
+    ? [route.providerName, route.model, route.effort, route.account].filter(Boolean).join(" · ")
+    : "";
+}
+
+function schedAddRender() {
+  schedAddRenderTiming();
+  schedAddRenderPrompt();
+  schedAddRenderFolder();
+  schedAddRenderRoute();
+  schedAddRenderChosen();
+}
+
+function schedAddInputs(field) {
+  switch (field) {
+    case "prompt":
+      return [schedAddEl(schedAddSource() === "file" ? "file" : "prompt")];
+    case "workdir":
+      return [schedAddEl("folder").hidden ? schedAddEl("folder-pick") : schedAddEl("folder")];
+    case "trigger":
+      return [schedAddEl({ hours: "hours", cron: "cron" }[schedAddEl("repeat").value] || "time")];
+    case "timezone":
+      return [schedAddEl("zone")];
+    default:
+      return [schedAddEl(field)];
+  }
+}
+
+function schedAddNote(field) {
+  return schedAddEl(field === "prompt" && schedAddSource() === "file" ? "file-error" : `${field}-error`);
+}
+
+function schedAddClear() {
+  for (const note of document.querySelectorAll("#sched-add-form .work-new-field-error")) note.textContent = "";
+  for (const input of document.querySelectorAll("#sched-add-form [aria-invalid]")) input.removeAttribute("aria-invalid");
+  workNewSetError(schedAddEl("error"), null);
+}
+
+function schedAddShowProblem(result, atField) {
+  schedAddShowStep("form");
+  schedAddClear();
+  if (atField && schedAddFields.includes(result.field)) {
+    schedAddNote(result.field).textContent = formatResultText(result);
+    const inputs = schedAddInputs(result.field);
+    const more = schedAddEl("more");
+    if (more.contains(inputs[0])) more.open = true;
+    for (const input of inputs) input.setAttribute("aria-invalid", "true");
+    inputs[0].focus();
+    return;
+  }
+  workNewSetError(schedAddEl("error"), result);
+  schedAddEl("prepare").focus();
+  schedAddEl("error").scrollIntoView({ block: "nearest" });
+}
+
+function schedAddStoredDraft() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(schedAddDraftKey) || "null");
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function schedAddForgetDraft() {
+  try {
+    sessionStorage.removeItem(schedAddDraftKey);
+  } catch {}
+}
+
+function schedAddKeepDraft() {
+  const draft = { source: schedAddSource(), route: schedAdd.route };
+  for (const name of schedAddText) draft[name] = schedAddEl(name).value;
+  if (schedAdd.options) draft.pick = schedAddEl("folder-pick").value === schedAddOther ? "" : schedAddEl("folder-pick").value;
+  else draft.pick = schedAddStoredDraft()?.pick;
+  try {
+    sessionStorage.setItem(schedAddDraftKey, JSON.stringify(draft));
+  } catch {}
+}
+
+function schedAddFillDraft() {
+  const draft = schedAddStoredDraft();
+  schedAddEl("form").reset();
+  schedAddEl("missed").replaceChildren();
+  schedAddEl("zone").value = schedAddBrowserZone();
+  for (const name of schedAddText) {
+    if (draft && typeof draft[name] === "string") schedAddEl(name).value = draft[name];
+  }
+  if (!schedAddEl("repeat").value) schedAddEl("repeat").value = "daily";
+  if (!schedAddEl("day").value) schedAddEl("day").value = "1";
+  for (const radio of document.querySelectorAll("#sched-add-form input[name=source]")) {
+    radio.checked = radio.value === (draft?.source === "file" ? "file" : "typed");
+  }
+  schedAdd.route = typeof draft?.route === "string" ? draft.route : "";
+  schedAddEl("draft").hidden = !draft;
+  schedAddRender();
+}
+
+function schedAddRenderRoutes() {
+  const pick = schedAddEl("route");
+  const routes = schedAdd.options.routes;
+  const kept = routes.some((r) => r.id === schedAdd.route);
+  const gone = Boolean(schedAdd.route) && !kept;
+  const nodes = routes.map((r) => workCoordOption(r.id, r.id));
+  if (gone) {
+    const prompt = workCoordOption("", "Your earlier choice is gone. Choose again");
+    prompt.disabled = true;
+    nodes.unshift(prompt);
+  }
+  pick.replaceChildren(...nodes);
+  pick.value = kept ? schedAdd.route : gone ? "" : routes[0]?.id || "";
+  for (const list of document.querySelectorAll("[data-sched-add-unavailable]")) {
+    list.replaceChildren(
+      ...schedAdd.options.unavailableRoutes.map((r) => {
+        const li = el("li");
+        li.append(el("strong", "", r.id), ` · ${r.reason}`);
+        return li;
+      }),
+    );
+    list.hidden = !schedAdd.options.unavailableRoutes.length;
+  }
+}
+
+function schedAddRenderOptions() {
+  const { folders, limits, executor } = schedAdd.options;
+  const draft = schedAddStoredDraft();
+  const pick = schedAddEl("folder-pick");
+  const names = folders.map((f) => f.name);
+  workNewFillSelect(
+    pick,
+    folders.map((f) => ({ value: f.path, label: names.filter((n) => n === f.name).length > 1 ? `${f.name} — ${f.path}` : f.name })),
+    "Another folder…",
+  );
+  pick.selectedIndex = 0;
+  if (draft && typeof draft.pick === "string") {
+    pick.value = draft.pick && folders.some((f) => f.path === draft.pick) ? draft.pick : schedAddOther;
+    if (draft.pick && pick.value === schedAddOther) schedAddEl("folder").value = draft.pick;
+  }
+  pick.hidden = !folders.length;
+  schedAddEl("folder-label").htmlFor = folders.length ? "sched-add-folder-pick" : "sched-add-folder";
+  const missed = schedAddEl("missed");
+  missed.replaceChildren(...limits.missed.map((value) => workCoordOption(value, schedAddMissedWords[value]?.option || value)));
+  missed.value = limits.missed.includes(draft?.missed) ? draft.missed : limits.defaultMissed;
+  const timeout = schedAddEl("timeout");
+  const least = schedAddMinutes(limits.minTimeout);
+  const most = schedAddMinutes(limits.maxTimeout);
+  timeout.min = least;
+  timeout.max = most;
+  if (!timeout.value) timeout.value = schedAddMinutes(limits.defaultTimeout);
+  schedAddEl("timeout-hint").textContent = `From ${least} to ${most}.`;
+  schedAddRenderRoutes();
+  schedAddShowExecutor("#sched-add-form", executor, true);
+  schedAddRender();
+}
+
+async function schedAddReadOptions() {
+  try {
+    const response = await fetch(new URL("schedules/add/options", api), { credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (!response.ok) return { status: response.status, problem: (await readReply(response)).result };
+    const doc = await response.json();
+    const lists = [doc?.routes, doc?.unavailableRoutes, doc?.folders, doc?.limits?.missed];
+    if (!lists.every(Array.isArray)) return { status: 200, problem: { outcome: "error", text: "Looptender gave no choices for a schedule." } };
+    return { status: 200, options: doc };
+  } catch {
+    return { status: 0, problem: { outcome: "error", text: "Looptender did not answer." } };
+  }
+}
+
+async function schedAddLoadOptions() {
+  const seq = ++schedAdd.seq;
+  const reply = await schedAddReadOptions();
+  if (seq !== schedAdd.seq) return false;
+  schedAdd.options = reply.options || null;
+  const problem = reply.problem || reply.options.problem;
+  if (!problem) {
+    schedAddRenderOptions();
+    return true;
+  }
+  if (schedAdd.options) schedAddRenderRoutes();
+  else for (const list of document.querySelectorAll("[data-sched-add-unavailable]")) list.hidden = true;
+  schedAddEl("stopped-text").textContent = formatResultText(problem);
+  schedAddEl("stopped-routes").hidden = !["no_usable_route", "routes_unreadable"].includes(problem.code);
+  if (problem.code !== "no_usable_route") document.querySelector("#sched-add-stopped [data-sched-add-unavailable]").hidden = true;
+  schedAddShowExecutor("#sched-add-stopped", reply.options?.executor, true);
+  schedAddShowStep("stopped");
+  schedAddEl("stopped-title").focus();
+  return false;
+}
+
+async function openScheduleAdd() {
+  const dialog = schedAddEl("dialog");
+  if (!dialog || schedAdd.pending) return;
+  const session = ++schedAdd.session;
+  schedAdd.request++;
+  schedAdd.preview = null;
+  schedAdd.saved = null;
+  schedAdd.options = null;
+  schedAddEl("more").open = false;
+  schedAddEl("other-routes").open = false;
+  schedAddEl("folder-pick").replaceChildren();
+  schedAddEl("route").replaceChildren();
+  schedAddShowExecutor("#sched-add-form", null, true);
+  schedAddFillDraft();
+  schedAddClear();
+  schedAddShowStep("form");
+  if (!schedAddEl("zones").childElementCount && typeof Intl.supportedValuesOf === "function") {
+    schedAddEl("zones").replaceChildren(...["UTC", ...Intl.supportedValuesOf("timeZone").filter((z) => z !== "UTC")].map((z) => workCoordOption(z, z)));
+  }
+  schedAddEl("prepare").disabled = true;
+  if (!dialog.open) dialog.showModal();
+  schedAddEl("title").focus();
+  const ready = await schedAddLoadOptions();
+  if (ready && session === schedAdd.session) schedAddEl("prepare").disabled = false;
+}
+
+function schedAddPayload() {
+  const pick = schedAddEl("folder-pick");
+  const payload = {
+    name: schedAddEl("name").value.trim(),
+    route: schedAddEl("route").value,
+    workdir: schedAddEl("folder").hidden ? pick.value : schedAddEl("folder").value,
+    trigger: schedAddTrigger(),
+    missed: schedAddEl("missed").value,
+    timeout: `${schedAddEl("timeout").value}m`,
+  };
+  if (schedAddSource() === "file") payload.promptFile = schedAddEl("file").value;
+  else payload.promptText = schedAddEl("prompt").value;
+  return payload;
+}
+
+function schedAddPathProblem(path) {
+  if (!path) return "Type the full path.";
+  if (/^[\s\u0085]|[\s\u0085]$|[\r\n]/.test(path)) return "The full path must be on one line with no leading or trailing whitespace.";
+  return path.startsWith("~") ? "Type the full path; ~ is not read here." : "";
+}
+
+function schedAddCheck() {
+  const refuse = (field, text) => ({ outcome: "refused", field, text });
+  const limits = schedAdd.options.limits;
+  const repeat = schedAddEl("repeat").value;
+  if (!schedAddEl("name").value.trim()) return refuse("name", "Give the schedule a name.");
+  if (schedAddSource() === "file") {
+    const why = schedAddPathProblem(schedAddEl("file").value);
+    if (why) return refuse("prompt", why);
+  } else {
+    const text = schedAddEl("prompt").value;
+    if (!text.trim()) return refuse("prompt", "Type what each run should do.");
+    const bytes = workCoordBytes(text);
+    if (bytes > limits.promptBytes) {
+      return refuse("prompt", `The prompt is ${bytes.toLocaleString()} bytes; the most is ${limits.promptBytes.toLocaleString()}. Shorten it, or keep it in smaller files the prompt names.`);
+    }
+  }
+  if (!schedAddEl("folder").hidden) {
+    const why = schedAddPathProblem(schedAddEl("folder").value);
+    if (why) return refuse("workdir", why);
+  }
+  if (!schedAddEl("route").value) return refuse("route", "Choose a route.");
+  if (repeat === "hours") {
+    if (!/^[1-9]\d*$/.test(schedAddEl("hours").value)) return refuse("trigger", "Give a whole number of hours, 1 or more.");
+  } else {
+    if (repeat === "cron" && !schedAddEl("cron").value.trim()) return refuse("trigger", "Type a cron expression, such as 0 9 * * 1-5.");
+    if (repeat !== "cron" && !schedAddEl("time").value) return refuse("trigger", "Choose a time.");
+    if (!schedAddEl("zone").value.trim()) return refuse("timezone", "Choose a time zone, such as Europe/Berlin or UTC.");
+  }
+  const minutes = schedAddEl("timeout").value;
+  const least = schedAddMinutes(limits.minTimeout);
+  const most = schedAddMinutes(limits.maxTimeout);
+  if (!/^\d+$/.test(minutes) || Number(minutes) < least || Number(minutes) > most) {
+    return refuse("timeout", `Give a whole number of minutes from ${least} to ${most}.`);
+  }
+  return null;
+}
+
+function schedAddFacts(list, facts) {
+  list.replaceChildren(...facts.map(([label, value]) => scheduleFact(label, value)));
+  list.hidden = !facts.length;
+}
+
+function schedAddRenderPreview(preview) {
+  schedAdd.preview = preview;
+  schedAddEl("review-title").textContent = preview.title || "Review schedule";
+  const zone = preview.trigger.kind === "cron" ? preview.trigger.timezone : schedAddBrowserZone();
+  const runs = el("ul", "sched-add-runs");
+  runs.append(...(preview.nextRuns || []).map((at) => el("li", "", schedAddInZone(at, zone))));
+  schedAddFacts(schedAddEl("review-facts"), [
+    ["When", schedAddTriggerWords(preview.trigger)],
+    [`Next, if enabled now (${zone})`, runs],
+  ]);
+  const caveats = Array.isArray(preview.caveats) ? preview.caveats : [];
+  schedAddEl("review-lines").replaceChildren(
+    ...preview.lines.map((line, i) => {
+      const li = el("li");
+      if (caveats.includes(i)) {
+        li.dataset.caveat = "true";
+        li.append(el("strong", "", "Caution: "));
+      }
+      li.append(line.map(formatPart).join(""));
+      return li;
+    }),
+  );
+  schedAddShowExecutor("#sched-add-review", preview.executor, false);
+  const typed = preview.prompt.source === "typed";
+  schedAddEl("review-prompt-title").textContent = typed ? "Prompt" : "Prompt file";
+  schedAddEl("review-prompt").hidden = !typed;
+  schedAddEl("review-prompt").textContent = typed ? preview.prompt.text : "";
+  schedAddFacts(
+    schedAddEl("review-file"),
+    typed ? [] : [["Path", preview.prompt.file], ["Size", `${preview.prompt.bytes.toLocaleString()} bytes`], ["SHA-256", preview.prompt.sha256]],
+  );
+  schedAddEl("review-status").textContent = "";
+  schedAddEl("confirm").textContent = preview.confirm || "Add disabled schedule";
+  schedAddEl("confirm").disabled = false;
+  schedAddEl("back").disabled = false;
+  schedAddShowStep("review");
+  schedAddEl("dialog").scrollTop = 0;
+  schedAddEl("review-title").focus();
+}
+
+function schedAddValidPreview(preview) {
+  return Boolean(
+    preview && preview.form && /^sch_[0-9a-f]{12}$/.test(preview.id) && preview.enabled === false && preview.trigger && preview.prompt &&
+      Array.isArray(preview.lines) && preview.lines.every(Array.isArray) && (preview.prompt.source === "file" || typeof preview.prompt.text === "string"),
+  );
+}
+
+async function schedAddPrepare() {
+  if (schedAdd.pending || !schedAdd.options) return;
+  const session = schedAdd.session;
+  const request = ++schedAdd.request;
+  schedAdd.preview = null;
+  schedAddClear();
+  const local = schedAddCheck();
+  if (local) {
+    schedAddShowProblem(local, true);
+    return;
+  }
+  const payload = schedAddPayload();
+  const button = schedAddEl("prepare");
+  button.disabled = true;
+  try {
+    const infoResponse = await fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    const info = infoResponse.ok ? await infoResponse.json() : null;
+    let result = info ? null : (await readReply(infoResponse)).result;
+    if (info && (info.person !== true || info.changes !== "all" || !info.form)) {
+      result = { outcome: "refused", text: info.nonPersonReason || "Only a person's local Studio session with changes enabled can add a schedule." };
+    }
+    if (!result) {
+      const reply = await post("schedules/add/prepare", payload, info.form);
+      if (!schedAddCurrent(session, request)) return;
+      if (schedAddValidPreview(reply.preview)) {
+        schedAddRenderPreview(reply.preview);
+        return;
+      }
+      result = reply.result || { outcome: "error", text: "Looptender gave no review. No schedule was added." };
+      if (result.code === "route_unavailable" && !(await schedAddLoadOptions())) return;
+    }
+    if (schedAddCurrent(session, request)) schedAddShowProblem(result, true);
+  } catch {
+    if (schedAddCurrent(session, request)) schedAddShowProblem({ outcome: "error", text: "Looptender did not answer. No schedule was added." }, false);
+  } finally {
+    if (session === schedAdd.session && request === schedAdd.request) button.disabled = !schedAdd.options;
+  }
+}
+
+function schedAddValidResult(data, id) {
+  const r = data && data.schemaVersion === 2 ? data.result : null;
+  if (!r || typeof r !== "object" || !schedAddOutcomes.has(r.outcome) || typeof r.code !== "string" || typeof r.text !== "string" || !r.text.trim()) return null;
+  if (r.outcome === "done" && (r.id !== id || !/^r[0-9a-f]{16}$/.test(r.revision))) return null;
+  return r;
+}
+
+async function schedAddSend(preview) {
+  try {
+    const response = await fetch(new URL("schedules/add/confirm", api), {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Keepgoing-Form": preview.form },
+      body: JSON.stringify({ action: "add_schedule", id: preview.id }),
+      signal: AbortSignal.timeout(schedAddConfirmWait),
+    });
+    const raw = (await response.text()).trim();
+    if (response.status >= 400 && response.status < 500) {
+      return { outcome: "refused", text: `${raw || `The request was refused (HTTP ${response.status}).`} No schedule was added.` };
+    }
+    return response.ok ? schedAddValidResult(parseReplyBody(raw), preview.id) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function schedAddFind(id) {
+  try {
+    const response = await fetch(new URL("schedules", api), { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
+    const doc = response.ok ? await response.json() : null;
+    if (!Array.isArray(doc?.schedules)) return { read: false };
+    return { read: true, item: doc.schedules.find((s) => s.id === id) };
+  } catch {
+    return { read: false };
+  }
+}
+
+async function schedAddSave(preview) {
+  const first = await schedAddSend(preview);
+  if (first && first.outcome !== "uncertain") return first;
+  let last = first;
+  if (!first) {
+    schedAddEl("review-status").textContent = "No answer yet. Checking whether it was saved…";
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    last = await schedAddSend(preview);
+    if (last && last.outcome === "done") return last;
+  }
+  const { read, item } = await schedAddFind(preview.id);
+  const where = !read ? "The list could not be read." : item ? "It is in the list now." : "It is not in the list now.";
+  if (last && last.outcome === "uncertain") return { ...last, where };
+  if (item) {
+    return { outcome: "done", code: "found", text: "Looptender's answer was lost, but this schedule is in the list.", id: preview.id, revision: item.currentRevision || item.revision, executor: preview.executor };
+  }
+  if (read && last) return last;
+  return { outcome: "uncertain", code: "no_answer", id: preview.id, where, text: `Looptender did not answer, so it is not known whether "${preview.name}" was saved. Look for it on Schedules before adding it again. It is not enabled.` };
+}
+
+function schedAddShowResult(result, preview) {
+  const done = result.outcome === "done";
+  const executor = result.executor || preview.executor;
+  schedAdd.saved = done ? { id: result.id, name: preview.name, revision: result.revision } : null;
+  schedAddEl("result-title").textContent = !done ? "Check this schedule" : result.code === "added" ? "Saved, disabled" : "Already saved";
+  const text = schedAddEl("result-text");
+  const alone = result.code === "found" && executor && executor.state !== "recent" ? ` ${executor.text}` : "";
+  text.textContent = done ? `${result.text}${alone}` : [result.text, result.where, `ID: ${result.id || preview.id}`].filter(Boolean).join("\n");
+  text.dataset.outcome = result.outcome;
+  schedAddShowExecutor("#sched-add-result", executor, false);
+  schedAddEl("enable").hidden = !done;
+  schedAddShowStep("result");
+  schedAddEl("result-title").focus();
+}
+
+async function schedAddConfirm() {
+  const preview = schedAdd.preview;
+  if (schedAdd.pending || !preview) return;
+  const session = schedAdd.session;
+  const request = ++schedAdd.request;
+  const locked = [schedAddEl("confirm"), schedAddEl("back"), ...document.querySelectorAll("[data-sched-add-close]")];
+  schedAdd.pending = true;
+  for (const button of locked) button.disabled = true;
+  let result;
+  try {
+    result = await schedAddSave(preview);
+  } finally {
+    schedAdd.pending = false;
+    schedAdd.preview = null;
+    for (const button of locked) button.disabled = false;
+  }
+  if (result.outcome === "done") {
+    schedAddForgetDraft();
+    schedAddEl("form").reset();
+  }
+  if (result.outcome === "done" || result.outcome === "uncertain") loadSchedules();
+  if (!schedAddCurrent(session, request)) {
+    showMessage([formatResultText(result), result.where].filter(Boolean).join(" "));
+    return;
+  }
+  if (result.outcome === "done" || result.outcome === "uncertain") {
+    schedAddShowResult(result, preview);
+    return;
+  }
+  schedAddShowStep("form");
+  if (result.code === "definition_changed") {
+    schedAddEl("prepare").disabled = true;
+    const ready = await schedAddLoadOptions();
+    if (!ready || !schedAddCurrent(session, request)) return;
+    schedAddEl("prepare").disabled = false;
+  }
+  schedAddShowProblem(result, false);
+}
+
+function openScheduleEnableReview(id, name, revision) {
+  const prepareBody = { action: "enable", id };
+  if (/^r[0-9a-f]{16}$/.test(revision)) prepareBody.revision = revision;
+  openStudioActionReview({
+    key: id,
+    action: "enable",
+    target: name,
+    title: `Enable schedule "${name}"`,
+    preparePath: "schedules/prepare",
+    confirmPath: "schedules/confirm",
+    prepareBody,
+    confirmBody: { action: "enable", id },
+    onConfirmed: () => loadSchedules(),
+  });
+}
+
+function schedAddOffer() {
+  const head = document.querySelector(".page-head-actions [data-schedule-add]");
+  const empty = document.querySelector("[data-schedules-root] [data-schedule-add]");
+  if (head) head.hidden = !schedAdd.offered || Boolean(empty);
+}
+
+async function schedAddProbe(canAdd) {
+  const probe = ++schedAdd.probe;
+  const reply = canAdd ? await schedAddReadOptions() : { status: 403 };
+  if (probe !== schedAdd.probe) return;
+  const root = document.querySelector("[data-schedules-root]");
+  schedAdd.offered = reply.status === 200 || reply.status >= 500;
+  root.querySelector("[data-schedules-executor]")?.remove();
+  root.querySelector("[data-schedules-empty-add]")?.remove();
+  const calm = root.querySelector(".calm-line");
+  if (schedAdd.offered && calm) {
+    const wrap = el("div", "schedules-empty-add");
+    wrap.dataset.schedulesEmptyAdd = "";
+    const button = el("button", "btn primary", "Add schedule");
+    button.type = "button";
+    button.dataset.scheduleAdd = "";
+    button.setAttribute("aria-haspopup", "dialog");
+    wrap.append(button);
+    calm.after(wrap);
+  }
+  const executor = reply.options?.executor;
+  if (executor && executor.state !== "recent") {
+    const box = el("div", "sched-add-executor");
+    box.dataset.schedulesExecutor = "";
+    box.append(...schedAddExecutorParts(executor, true));
+    root.querySelector("[data-schedules-meta]")?.after(box);
+  }
+  schedAddOffer();
+}
+
+function schedAddInit() {
+  const dialog = schedAddEl("dialog");
+  if (!dialog) return;
+  const form = schedAddEl("form");
+  document.addEventListener("click", (event) => {
+    if (event.target.closest("[data-schedule-add]")) openScheduleAdd();
+  });
+  for (const button of document.querySelectorAll("[data-sched-add-close]")) {
+    button.addEventListener("click", () => {
+      if (!schedAdd.pending) dialog.close();
+    });
+  }
+  dialog.addEventListener("cancel", (event) => {
+    if (schedAdd.pending) event.preventDefault();
+  });
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    schedAdd.session++;
+    schedAdd.request++;
+    schedAdd.seq++;
+    if (!document.querySelector("dialog[open]") && !document.activeElement?.closest("[data-schedule-add]")) {
+      [...document.querySelectorAll("[data-schedule-add]")].find((button) => !button.hidden)?.focus();
+    }
+  });
+  for (const kind of ["input", "change"]) {
+    form.addEventListener(kind, (event) => {
+      if (event.target.id === "sched-add-route") schedAdd.route = event.target.value;
+      if (event.target.hasAttribute("aria-invalid") || event.target.id === "sched-add-repeat" || event.target.name === "source" || event.target.id === "sched-add-folder-pick") schedAddClear();
+      schedAddKeepDraft();
+      schedAddRender();
+    });
+  }
+  schedAddEl("folder-pick").addEventListener("change", (event) => {
+    if (event.target.value === schedAddOther) schedAddEl("folder").focus();
+  });
+  for (const path of form.querySelectorAll(".sched-add-path")) {
+    path.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      schedAddEl("prepare").click();
+    });
+  }
+  schedAddEl("draft-clear").addEventListener("click", () => {
+    schedAddForgetDraft();
+    openScheduleAdd();
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!schedAddEl("prepare").disabled) schedAddPrepare();
+  });
+  schedAddEl("back").addEventListener("click", () => {
+    if (schedAdd.pending) return;
+    schedAdd.preview = null;
+    schedAddShowStep("form");
+    schedAddEl("prepare").focus();
+  });
+  schedAddEl("confirm").addEventListener("click", schedAddConfirm);
+  schedAddEl("enable").addEventListener("click", () => {
+    const saved = schedAdd.saved;
+    if (!saved) return;
+    dialog.close();
+    openScheduleEnableReview(saved.id, saved.name, saved.revision);
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    loadSchedules();
+    if (dialog.open && !schedAdd.pending && (!form.hidden || !schedAddEl("stopped").hidden)) openScheduleAdd();
+  });
+}
+
+document.addEventListener("DOMContentLoaded", schedAddInit);
+
 async function loadSchedules() {
   const root = document.querySelector("[data-schedules-root]");
   if (!root) return;
@@ -8511,6 +9274,7 @@ async function loadSchedules() {
     const doc = await schedRes.json();
     const canEdit = Boolean(info && info.person === true && info.changes === "all");
     renderSchedules(doc, canEdit);
+    await schedAddProbe(canEdit);
   } catch {
     root.replaceChildren(el("p", "error-line", "Looptender did not answer."));
   }
