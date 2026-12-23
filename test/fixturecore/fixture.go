@@ -101,6 +101,7 @@ type Core struct {
 	imports                  []studio.MemoryImportItem
 	importForms              map[string]pendingImport
 	importRequested          bool
+	memoryUnread             string
 	notifyBrowser            bool
 	notifyKinds              map[string]bool
 	settingsRevision         int
@@ -193,6 +194,7 @@ func (c *Core) seed() {
 	c.standardEmpty = false
 	c.newThreadCapUsed = false
 	c.routeAddAtLimit = ""
+	c.memoryUnread = ""
 	c.switching = false
 	c.routerService = false
 	c.defaultLoginMissing = false

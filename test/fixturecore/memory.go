@@ -3,7 +3,6 @@ package fixturecore
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -324,12 +323,13 @@ func (c *Core) MemoryIndex(context.Context) (json.RawMessage, error) {
 	idx := studio.MemoryIndex{
 		SchemaVersion: studio.SchemaVersion,
 		ReadAt:        c.now().UTC().Truncate(time.Second),
-		Store:         studio.MemoryStore{Name: "example-project", Records: len(memoryRecords), Reach: "loopback"},
+		Store:         studio.MemoryStore{Name: memoryProject, Records: len(c.readableMemory()), Reach: "loopback"},
 		File:          "MEMORY.md",
 		Entries:       []studio.IndexEntry{},
 		SharedRules:   &studio.SharedRulesLink{Title: "Shared owner rules — every project", Line: "read in full at takeover; one file for every project"},
+		Unread:        c.memoryNotices(2, memoryLargeForIndex),
 	}
-	for _, m := range memoryRecords {
+	for _, m := range c.readableMemory() {
 		if m.indexed {
 			idx.Entries = append(idx.Entries, studio.IndexEntry{ID: m.record.ID, Title: m.record.Title, Line: m.line})
 		}
@@ -344,7 +344,7 @@ func (c *Core) MemoryRecall(_ context.Context, query string) (json.RawMessage, e
 		result studio.RecallResult
 	}
 	var found []scored
-	for _, m := range memoryRecords {
+	for _, m := range c.readableMemory() {
 		text := strings.ToLower(m.record.ID + " " + m.record.Title + " " + m.summary)
 		score := 0
 		for _, w := range words {
@@ -365,7 +365,7 @@ func (c *Core) MemoryRecall(_ context.Context, query string) (json.RawMessage, e
 		}})
 	}
 	slices.SortStableFunc(found, func(a, b scored) int { return b.score - a.score })
-	out := studio.MemoryRecall{SchemaVersion: studio.SchemaVersion, Query: query, Results: []studio.RecallResult{}}
+	out := studio.MemoryRecall{SchemaVersion: studio.SchemaVersion, Query: query, Results: []studio.RecallResult{}, Unread: c.memoryNotices(3, memoryLargeForFind)}
 	for _, f := range found {
 		out.Results = append(out.Results, f.result)
 	}
@@ -373,6 +373,9 @@ func (c *Core) MemoryRecall(_ context.Context, query string) (json.RawMessage, e
 }
 
 func (c *Core) MemoryDue(context.Context) (json.RawMessage, error) {
+	if _, refused := c.memoryRecordsRefused(); refused {
+		return nil, c.memoryRefusal("")
+	}
 	now := c.now().UTC().Truncate(time.Second)
 	acts := []string{"resolve", "defer"}
 	return memoryReply(studio.MemoryDue{
@@ -387,8 +390,8 @@ func (c *Core) MemoryDue(context.Context) (json.RawMessage, error) {
 }
 
 func (c *Core) MemoryDecisions(context.Context) (json.RawMessage, error) {
-	var items []studio.DecisionItem
-	for _, m := range memoryRecords {
+	items := []studio.DecisionItem{}
+	for _, m := range c.readableMemory() {
 		if m.record.Kind == "decision" && m.record.Status == "current" {
 			items = append(items, studio.DecisionItem{ID: m.record.ID, Title: m.record.Title, DecidedAt: m.record.Provenance.RecordedAt})
 		}
@@ -399,25 +402,17 @@ func (c *Core) MemoryDecisions(context.Context) (json.RawMessage, error) {
 		omitted = len(items) - 4
 		items = items[:4]
 	}
-	return memoryReply(studio.MemoryDecisions{SchemaVersion: studio.SchemaVersion, Items: items, Omitted: omitted})
+	return memoryReply(studio.MemoryDecisions{SchemaVersion: studio.SchemaVersion, Items: items, Omitted: omitted, Unread: c.memoryRefusedNotices()})
 }
 
 func (c *Core) MemoryRecord(_ context.Context, id string) (json.RawMessage, error) {
-	for _, m := range memoryRecords {
+	for _, m := range c.readableMemory() {
 		if m.record.ID == id {
 			r := m.record
 			r.SchemaVersion = studio.SchemaVersion
-			if r.Supersedes == nil {
-				r.Supersedes = []studio.RecordRef{}
-			}
-			if r.SupersededBy == nil {
-				r.SupersededBy = []studio.RecordRef{}
-			}
-			if r.Related == nil {
-				r.Related = []studio.RecordRef{}
-			}
+			r.Supersedes, r.SupersededBy, r.Related = c.readableRefs(r.Supersedes), c.readableRefs(r.SupersededBy), c.readableRefs(r.Related)
 			return memoryReply(r)
 		}
 	}
-	return nil, &Refusal{Status: http.StatusNotFound, Text: "No such record."}
+	return nil, c.memoryRefusal("No such record.")
 }
