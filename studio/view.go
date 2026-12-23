@@ -187,6 +187,7 @@ type LoopView struct {
 	RouteMode      string
 	RouteModeLabel string
 	RouteActions   []ActionView
+	Billing        *BillingView
 	AtLimit        *AtLimitView
 	MoveTargets    []MoveTargetView
 	MoveToProvider bool
@@ -1282,6 +1283,7 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 		v.Checked = Cell{Value: age(now, *l.CheckedAt)}
 	}
 	buildMove(&v, l, now)
+	v.Billing = buildBilling(l, notes)
 	if l.Sends != nil {
 		v.Wakes = &Wakes{Used: l.Sends.Used, Max: l.Sends.Max, Note: notes.note(wakesHint)}
 	}

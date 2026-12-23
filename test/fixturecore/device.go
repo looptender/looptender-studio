@@ -33,14 +33,17 @@ func (c *Core) snapshotRead(r *http.Request) (json.RawMessage, error) {
 	if err != nil || r.URL.Query().Get("identifiers") == "1" {
 		return raw, err
 	}
-	return withoutDevice(raw)
+	return withoutIdentifiers(raw)
 }
 
-func withoutDevice(raw json.RawMessage) (json.RawMessage, error) {
+func withoutIdentifiers(raw json.RawMessage) (json.RawMessage, error) {
 	var snap studio.Snapshot
 	if err := json.Unmarshal(raw, &snap); err != nil {
 		return nil, err
 	}
 	snap.Device = ""
+	for i := range snap.Loops {
+		withoutRouteIDs(&snap.Loops[i])
+	}
 	return json.Marshal(snap)
 }

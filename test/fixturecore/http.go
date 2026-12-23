@@ -387,7 +387,7 @@ func (c *Core) events(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if !identifiers {
-				raw, _ = withoutDevice(raw)
+				raw, _ = withoutIdentifiers(raw)
 			}
 			_, _ = fmt.Fprintf(w, "event: snapshot\ndata: %s\n\n", raw)
 			flusher.Flush()
@@ -501,6 +501,11 @@ func (c *Core) Controls() http.Handler {
 			}
 		case "device":
 			if !c.SetDevice(r.URL.Query().Get("value")) {
+				http.Error(w, "unknown value", http.StatusBadRequest)
+				return
+			}
+		case "route-billing":
+			if !c.SetRouteBilling(r.URL.Query().Get("value")) {
 				http.Error(w, "unknown value", http.StatusBadRequest)
 				return
 			}

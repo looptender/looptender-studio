@@ -2073,6 +2073,32 @@ td.limit,
   color: var(--muted);
 }
 
+.ld-billing-unknown {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.ld-billing .ld-limit-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ld-spend {
+  flex-basis: 100%;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.ld-spend-text.muted {
+  color: var(--muted);
+}
+
+.ld-spend-held {
+  display: block;
+  margin-top: 4px;
+}
+
 .ld-meta-block {
   display: grid;
   gap: 6px;

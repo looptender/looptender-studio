@@ -110,6 +110,7 @@ type Core struct {
 	memoryMissing            string
 	readFailed               string
 	device                   string
+	routeBilling             string
 	laneFiles                string
 	notifyBrowser            bool
 	notifyKinds              map[string]bool
@@ -212,6 +213,7 @@ func (c *Core) seed() {
 	c.memoryMissing = ""
 	c.readFailed = ""
 	c.device = ""
+	c.routeBilling = ""
 	c.laneFiles = ""
 	c.switching = false
 	c.routerService = false
@@ -464,6 +466,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 	}
 	for i, l := range s.Loops {
 		s.Loops[i].AtLimit = c.atLimitLocked(l)
+		c.billLocked(&s.Loops[i])
 	}
 	s.ToReview = loopsToReview(s.Loops)
 	for _, l := range c.loops {
