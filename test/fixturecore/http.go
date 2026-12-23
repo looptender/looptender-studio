@@ -463,6 +463,11 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, "unknown value", http.StatusBadRequest)
 				return
 			}
+		case "memory-failed":
+			if !c.SetMemoryFailed(r.URL.Query().Get("value")) {
+				http.Error(w, "unknown value", http.StatusBadRequest)
+				return
+			}
 		case "switching":
 			c.SetSwitching(r.URL.Query().Get("value") != "false")
 		case "person":

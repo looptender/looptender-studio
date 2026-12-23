@@ -48,6 +48,7 @@ type handler struct {
 	live      bool
 	tmpl      *template.Template
 	assets    http.Handler
+	kept      keptReads
 }
 
 func New(b Backend, opts ...Option) http.Handler {
@@ -291,7 +292,7 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 		p.Routes = buildRoutes(ctx, h.backend, snap.Loops)
 	}
 	if req.view == "memory" && !req.metaOnly {
-		p.Memory = buildMemory(ctx, h.backend, req.memory, h.now())
+		p.Memory = buildMemory(ctx, h.backend, req.memory, h.now(), &h.kept)
 		p.DueNow = p.Memory.DueNow()
 	} else {
 		p.DueNow = dueCount(ctx, h.backend)

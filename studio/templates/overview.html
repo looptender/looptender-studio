@@ -58,7 +58,7 @@
 </li>
 {{end}}
 </ul>
-{{else}}<p class="calm-line">No accounts yet. Loops use your agents' current sign-in. Accounts you add with <code>looptender accounts connect</code> show their usage here.</p>{{end}}
+{{else if not .Board.Error}}<p class="calm-line">No accounts yet. Loops use your agents' current sign-in. Accounts you add with <code>looptender accounts connect</code> show their usage here.</p>{{end}}
 </section>
 
 <section aria-labelledby="h-loops">
@@ -66,7 +66,7 @@
 <h2 id="h-loops">Loops and lanes</h2>
 {{if .Board.CanBulk}}<div class="bulk-actions" role="group" aria-label="All loops controls">{{if .Board.CanPauseAll}}<button type="button" class="btn quiet small" data-action="pause" data-key="all" data-loop="all loops">Pause all…</button>{{end}}{{if .Board.CanStopAll}}<button type="button" class="btn quiet small" data-action="stop" data-key="all" data-loop="all loops">Stop all…</button>{{end}}</div>{{end}}
 </div>
-{{if .Board.Loops}}{{template "loops-table" (dict "Label" "Loops and lanes" "Loops" .Board.Loops)}}{{else if .Board.Resting}}<p class="calm-line">No active loops.</p>{{else}}<div class="calm-line first-run" id="first-run"><p><b>No loops yet.</b> A loop keeps one agent session working on a task until the task is done, and holds for you when a person is needed.</p><p>To start one, run <code>looptender init</code> in a Git project and then the <code>start</code> command it prints, or choose <b>Add to Looptender</b> in a BB thread and press <b>Start background supervision</b> on its card. The loop then shows here.</p></div>{{end}}
+{{if .Board.Loops}}{{template "loops-table" (dict "Label" "Loops and lanes" "Loops" .Board.Loops)}}{{else if .Board.Resting}}<p class="calm-line">No active loops.</p>{{else if not .Board.Error}}<div class="calm-line first-run" id="first-run"><p><b>No loops yet.</b> A loop keeps one agent session working on a task until the task is done, and holds for you when a person is needed.</p><p>To start one, run <code>looptender init</code> in a Git project and then the <code>start</code> command it prints, or choose <b>Add to Looptender</b> in a BB thread and press <b>Start background supervision</b> on its card. The loop then shows here.</p></div>{{end}}
 {{if .Board.Resting}}
 <details id="resting" class="resting">
 <summary>Retired {{len .Board.Resting}}</summary>

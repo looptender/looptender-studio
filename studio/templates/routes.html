@@ -3,7 +3,7 @@
 <header class="page-head">
 <div>
 <h1>Routes</h1>
-<p class="page-sub" data-routes-sub>{{len .Routes.StandardRoutes}} standard routes · {{.Routes.FollowersCount}} following · {{len .Routes.Loops}} loops</p>
+<p class="page-sub" data-routes-sub>{{if not .Routes.Error}}{{len .Routes.StandardRoutes}} standard routes · {{.Routes.FollowersCount}} following · {{len .Routes.Loops}} loops{{end}}</p>
 </div>
 <div class="page-head-actions">
 <span class="chip muted" data-routes-mode-note hidden></span>
@@ -54,7 +54,7 @@
 </tbody>
 </table>
 </div>
-{{else}}
+{{else if not (or .Routes.Error .Routes.StandardProblem)}}
 <p class="calm-line">{{if eq .Routes.StandardLabel "Empty"}}No routes yet.{{else}}No standard routes configured.{{end}}</p>
 {{end}}
 </div>
@@ -127,7 +127,7 @@
 </li>
 {{end}}
 </ul>
-{{else}}
+{{else if not .Routes.Error}}
 <p class="calm-line">{{if .Routes.Retired}}No live loops.{{else}}No registered loops.{{end}}</p>
 {{end}}
 </div>

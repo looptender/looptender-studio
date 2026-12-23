@@ -2,11 +2,12 @@ package studio
 
 import (
 	"context"
+	"slices"
 	"strings"
 )
 
 type ImportsView struct {
-	Error     string
+	Failed    *FailedRead
 	Project   string
 	Notices   []string
 	Items     []ImportItemView
@@ -42,16 +43,19 @@ var importKindLabels = map[string]string{
 	"lane_obligation": "Open work",
 }
 
-func buildImports(ctx context.Context, b Backend, project string) *ImportsView {
+func buildImports(ctx context.Context, b Backend, project string, read memoryReader) *ImportsView {
 	ib, ok := b.(MemoryImportsBackend)
 	if !ok {
 		return nil
 	}
-	var doc MemoryImports
-	if err := decodeInto(&doc)(ib.MemoryImports(ctx, project)); err != nil {
-		return &ImportsView{Error: err.Error(), Project: project}
+	raw, err := ib.MemoryImports(ctx, project)
+	doc, failed := readKept(read, "imports", project, raw, err,
+		func(d MemoryImports) bool { return d.Items != nil && d.Runs != nil },
+		func(d MemoryImports) bool { return importsToShow(d.Items) })
+	v := &ImportsView{Project: firstNonEmpty(doc.Project, project), Failed: failed}
+	if failed != nil {
+		doc.Loops, doc.Runs = nil, nil
 	}
-	v := &ImportsView{Project: firstNonEmpty(doc.Project, project)}
 	compacted := map[string]bool{}
 	for _, r := range doc.Runs {
 		compacted[r.RunID] = r.Compacted
@@ -102,6 +106,10 @@ func buildImports(ctx context.Context, b Backend, project string) *ImportsView {
 		v.Loops = append(v.Loops, ImportLoopView{Name: l.Name, CanRequest: l.CanRequest, Refusal: l.Refusal})
 	}
 	return v
+}
+
+func importsToShow(items []MemoryImportItem) bool {
+	return slices.ContainsFunc(items, func(it MemoryImportItem) bool { return it.State != "accepted" && it.State != "rejected" })
 }
 
 func refsText(label string, ids []string) string {

@@ -17,29 +17,33 @@ const maxQuery = 200
 var recordID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 type MemoryView struct {
-	Available   bool
-	Error       string
-	Project     string
-	Store       string
-	Stores      []StoreTabView
-	Records     int
-	Reach       string
-	Query       string
-	Searched    bool
-	Results     []ResultView
-	SearchError string
-	Due         []DueView
-	DueError    string
-	Decisions   []LinkView
-	IndexFile   string
-	Index       []LinkView
-	Record      *RecordView
-	RecordError string
-	SharedHref  string
-	SharedOn    bool
-	Shared      *SharedView
-	SharedLink  *LinkView
-	Imports     *ImportsView
+	Available       bool
+	Failed          *FailedRead
+	Project         string
+	Store           string
+	Stores          []StoreTabView
+	Records         int
+	Reach           string
+	Query           string
+	Searched        bool
+	Results         []ResultView
+	SearchFailed    *FailedRead
+	Due             []DueView
+	DueFailed       *FailedRead
+	DueLeftOut      bool
+	Decisions       []LinkView
+	DecisionsFailed *FailedRead
+	IndexFile       string
+	Index           []LinkView
+	IndexFailed     *FailedRead
+	Record          *RecordView
+	RecordError     string
+	RecordFailed    *FailedRead
+	SharedHref      string
+	SharedOn        bool
+	Shared          *SharedView
+	SharedLink      *LinkView
+	Imports         *ImportsView
 
 	Unread       []UnreadView
 	SearchUnread []UnreadView
@@ -47,7 +51,7 @@ type MemoryView struct {
 }
 
 type SharedView struct {
-	Error    string
+	Failed   *FailedRead
 	Title    string
 	File     string
 	Revision string
@@ -269,16 +273,22 @@ func memoryOpsFor(b Backend, project string) (memoryOps, bool) {
 	return memoryOps{}, false
 }
 
-func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *MemoryView {
+func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time, kept *keptReads) *MemoryView {
 	m, ok := memoryOpsFor(b, q.project)
 	if !ok {
 		return &MemoryView{}
 	}
 	v := &MemoryView{Available: true, Project: q.project, Query: q.q}
-	var idx MemoryIndex
-	if err := decodeInto(&idx)(m.index(ctx)); err != nil {
-		v.Error = err.Error()
-	} else {
+	read := memoryReader{kept: kept, now: now}
+	raw, err := m.index(ctx)
+	idx, failed := readKept(read, "index", q.project, raw, err,
+		func(d MemoryIndex) bool { return d.Entries != nil },
+		func(d MemoryIndex) bool { return len(d.Entries) > 0 })
+	v.Failed, v.IndexFailed = failed, failed
+	if failed != nil {
+		v.IndexFailed = v.showOnce(failed)
+	}
+	if failed == nil || failed.LastRead != "" {
 		v.Project = firstNonEmpty(idx.Store.Slug, q.project)
 		v.Store, v.Records, v.Reach, v.IndexFile = idx.Store.Name, idx.Store.Records, idx.Store.Reach, idx.File
 		v.addUnread(idx.Unread)
@@ -299,9 +309,12 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *
 		}
 	}
 	if sb, ok := b.(MemorySharedBackend); ok {
-		var shared MemoryShared
-		err := decodeInto(&shared)(sb.MemoryShared(ctx))
-		if err == nil {
+		raw, err := sb.MemoryShared(ctx)
+		shared, failed := readKept(read, "shared", "", raw, err,
+			func(d MemoryShared) bool { return d.Rules != nil },
+			func(d MemoryShared) bool { return len(d.Rules) > 0 })
+		readable := failed == nil || failed.LastRead != ""
+		if readable {
 			v.SharedOn = true
 			v.SharedHref = sharedHref(v.Project, 0)
 			if len(v.Stores) == 0 && v.Store != "" {
@@ -309,39 +322,55 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *
 			}
 		}
 		if q.shared {
-			if err != nil {
-				v.Shared = &SharedView{Error: err.Error()}
-			} else {
+			v.Shared = &SharedView{}
+			if readable {
 				v.Shared = sharedView(shared, v.Project, q.rule, idx.Stores, now)
 			}
+			v.Shared.Failed = failed
 			for i := range v.Stores {
 				v.Stores[i].Selected = false
 			}
 			return v
 		}
 	}
-	v.Imports = buildImports(ctx, b, v.Project)
-	var due MemoryDue
-	if err := decodeInto(&due)(m.due(ctx)); err != nil {
-		v.DueError = err.Error()
-	} else {
-		for _, d := range due.Items {
-			v.Due = append(v.Due, dueView(d, now))
+	v.Imports = buildImports(ctx, b, v.Project, read)
+	if v.Imports != nil {
+		v.Imports.Failed = v.showOnce(v.Imports.Failed)
+	}
+	raw, err = m.decisions(ctx)
+	decisions, decisionsFailed := readKept(read, "decisions", v.Project, raw, err,
+		func(d MemoryDecisions) bool { return d.Items != nil },
+		func(d MemoryDecisions) bool { return len(d.Items) > 0 })
+	v.addUnread(decisions.Unread)
+	raw, err = m.due(ctx)
+	due, dueFailed := readKept(read, "due", v.Project, raw, err,
+		func(d MemoryDue) bool { return d.Items != nil },
+		func(d MemoryDue) bool { return len(d.Items) > 0 })
+	if v.RecordsLeftOut() {
+		if decisionsFailed != nil {
+			decisions.Items, decisionsFailed.LastRead = nil, ""
+		}
+		if dueFailed != nil {
+			due.Items, dueFailed.LastRead = nil, ""
 		}
 	}
-	var decisions MemoryDecisions
-	if decodeInto(&decisions)(m.decisions(ctx)) == nil {
-		v.addUnread(decisions.Unread)
-		for _, d := range decisions.Items {
-			v.Decisions = append(v.Decisions, LinkView{ID: d.ID, Href: memoryHref(v.Project, q.q, d.ID), Title: d.Title, Date: dateText(d.DecidedAt)})
-		}
+	v.DueLeftOut = len(due.Items) == 0 && v.RecordsLeftOut()
+	if dueFailed != nil {
+		v.DueLeftOut = v.unreadSays(dueFailed.Reason)
+	}
+	v.DueFailed, v.DecisionsFailed = v.showOnce(dueFailed), v.showOnce(decisionsFailed)
+	for _, d := range due.Items {
+		v.Due = append(v.Due, dueView(d, now))
+	}
+	for _, d := range decisions.Items {
+		v.Decisions = append(v.Decisions, LinkView{ID: d.ID, Href: memoryHref(v.Project, q.q, d.ID), Title: d.Title, Date: dateText(d.DecidedAt)})
 	}
 	selected := q.record
 	if q.q != "" {
 		v.Searched = true
-		var recall MemoryRecall
-		if err := decodeInto(&recall)(m.recall(ctx, q.q)); err != nil {
-			v.SearchError = err.Error()
+		raw, err := m.recall(ctx, q.q)
+		if recall, err := decodeMemory(raw, err, func(d MemoryRecall) bool { return d.Results != nil }); err != nil {
+			v.SearchFailed = v.showOnce(&FailedRead{Reason: err.Error()})
 		} else {
 			v.addSearchUnread(recall.Unread)
 			if selected == "" && len(recall.Results) > 0 {
@@ -367,12 +396,7 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *
 		for i := range v.Decisions {
 			v.Decisions[i].Selected = v.Decisions[i].ID == selected
 		}
-		var rec MemoryRecord
-		if err := decodeInto(&rec)(m.record(ctx, selected)); err != nil {
-			v.RecordError = missingRecord(selected, v.RecordsLeftOut())
-		} else {
-			v.Record = recordView(rec, v.Project, q.q)
-		}
+		v.readRecord(ctx, m, selected, q.q, v.RecordsLeftOut)
 	}
 	return v
 }
@@ -384,14 +408,25 @@ func buildMemoryRecord(ctx context.Context, b Backend, q memoryQuery) *MemoryVie
 	}
 	v := &MemoryView{Available: true, Project: q.project, Query: q.q}
 	if q.record != "" {
-		var rec MemoryRecord
-		if err := decodeInto(&rec)(m.record(ctx, q.record)); err != nil {
-			v.RecordError = missingRecord(q.record, recordsLeftOut(ctx, m))
-		} else {
-			v.Record = recordView(rec, v.Project, q.q)
-		}
+		v.readRecord(ctx, m, q.record, q.q, func() bool { return recordsLeftOut(ctx, m) })
 	}
 	return v
+}
+
+func (v *MemoryView) readRecord(ctx context.Context, m memoryOps, id, query string, leftOut func() bool) {
+	raw, err := m.record(ctx, id)
+	rec, err := decodeMemory(raw, err, func(d MemoryRecord) bool { return d.ID != "" })
+	switch {
+	case err == nil:
+		v.Record = recordView(rec, v.Project, query)
+	case leftOut():
+		v.RecordError = "Can't look up " + id + ": this project's records are not shown because they could not all be read."
+	case err.Error() == noSuchRecord:
+		v.RecordError = "No record " + id + "."
+	default:
+		v.RecordError = "Can't read " + id + "."
+		v.RecordFailed = &FailedRead{Reason: err.Error()}
+	}
 }
 
 func sharedView(d MemoryShared, project string, rule int, stores []MemoryStoreOption, now time.Time) *SharedView {
@@ -554,6 +589,9 @@ func dateText(t time.Time) string {
 }
 
 func (v *MemoryView) ResultsLine() string {
+	if v.SearchFailed != nil {
+		return "“" + v.Query + "”"
+	}
 	if !v.RecordsLeftOut() {
 		return plural(len(v.Results), "result") + " for “" + v.Query + "”"
 	}

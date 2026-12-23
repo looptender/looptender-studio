@@ -11,7 +11,7 @@
 {{if not $m.Available}}
 <p class="calm-line">This Looptender core does not serve memory reads yet.</p>
 {{else}}
-{{if $m.Error}}<p class="error-line" role="alert">Can't read memory. <span class="sub">{{$m.Error}}</span></p>{{end}}
+{{with $m.Failed}}<p class="error-line" role="alert">Can't read memory.{{template "read-failed" .}}</p>{{end}}
 {{if or (gt (len $m.Stores) 1) $m.SharedOn}}
 <nav class="mem-stores" aria-label="Memory stores">
 {{range $m.Stores}}<a class="mem-store{{if .Selected}} active{{end}}" href="{{.Href}}"{{if .Selected}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
@@ -33,10 +33,11 @@
 <div class="mem-grid">
 <div class="mem-l" id="memory-list">
 <section aria-labelledby="h-due">
-<div class="section-head"><h2 id="h-due">Due{{if not $m.DueLeftOut}} <span class="count-badge{{if $m.DueNow}} attn{{end}}">{{len $m.Due}}</span>{{end}}</h2><span class="hint-line">cortex due · resolve and defer ask you to confirm</span></div>
+<div class="section-head"><h2 id="h-due">Due{{if and (not $m.DueLeftOut) (or $m.Due (not $m.DueFailed))}} <span class="count-badge{{if $m.DueNow}} attn{{end}}">{{len $m.Due}}</span>{{end}}</h2><span class="hint-line">cortex due · resolve and defer ask you to confirm</span></div>
 {{if $m.DueLeftOut}}<p class="calm-line">Can't read due items. <a href="#memory-unread">See above.</a></p>
-{{else if $m.DueError}}<p class="error-line" role="alert">Can't read due items. <span class="sub">{{$m.DueError}}</span></p>
-{{else if $m.Due}}
+{{else}}
+{{with $m.DueFailed}}<p class="error-line" role="alert">Can't read due items.{{template "read-failed" .}}</p>{{end}}
+{{if $m.Due}}
 <ul class="due-list">
 {{range $d := $m.Due}}
 <li class="due {{$d.Class}}" data-due="{{$d.ID}}">
@@ -52,19 +53,21 @@
 </li>
 {{end}}
 </ul>
-{{else}}<p class="calm-line">Nothing is due.</p>{{end}}
+{{else if not $m.DueFailed}}<p class="calm-line">Nothing is due.</p>{{end}}
+{{end}}
 </section>
 
 {{with $m.Imports}}
 <section aria-labelledby="h-imports" data-imports-root data-project="{{.Project}}" data-import-reviewed="{{.Reviewed}}">
-<div class="section-head"><h2 id="h-imports">Imported, to review <span class="count-badge{{if .ToReview}} attn{{end}}">{{.ToReview}}</span></h2><span class="hint-line">cortex import · accept and reject ask you to confirm</span></div>
+<div class="section-head"><h2 id="h-imports">Imported, to review{{if or .Items (not .Failed)}} <span class="count-badge{{if .ToReview}} attn{{end}}">{{.ToReview}}</span>{{end}}</h2><span class="hint-line">cortex import · accept and reject ask you to confirm</span></div>
 <p class="calm-line import-said" role="status" aria-live="polite" data-import-said></p>
-{{if .Error}}<p class="error-line" role="alert">Can't read imports. <span class="sub">{{.Error}}</span></p>{{end}}
+{{with .Failed}}<p class="error-line" role="alert">Can't read imports.{{template "read-failed" .}}</p>{{end}}
 {{range .Notices}}<p class="calm-line" data-import-notice>{{.}}</p>{{end}}
+{{$current := not .Failed}}
 {{if .Items}}
 <ul class="import-list">
 {{range .Items}}
-<li class="import-item{{if .Rejected}} rejected{{end}}" data-import-item data-import-run="{{.Run}}" data-import-name="{{.Name}}"{{if .Rejected}} data-import-rejected{{end}}>
+<li class="import-item{{if .Rejected}} rejected{{end}}"{{if $current}} data-import-item data-import-run="{{.Run}}" data-import-name="{{.Name}}"{{if .Rejected}} data-import-rejected{{end}}{{end}}>
 <div class="import-body">
 <p class="import-title">{{.Claim}}</p>
 {{if .Words}}<p class="import-meta">Your words: “{{.Words}}”</p>{{end}}
@@ -73,11 +76,11 @@
 {{if .Reasons}}<p class="import-meta">{{.Reasons}}</p>{{end}}
 </div>
 <span class="chip">{{.Kind}}</span>
-<div class="import-actions" data-import-actions></div>
+{{if $current}}<div class="import-actions" data-import-actions></div>{{end}}
 </li>
 {{end}}
 </ul>
-{{else if not .Error}}<p class="calm-line">Nothing to review.{{if .Reviewed}} {{.Reviewed}} reviewed.{{end}}</p>{{end}}
+{{else if not .Failed}}<p class="calm-line">Nothing to review.{{if .Reviewed}} {{.Reviewed}} reviewed.{{end}}</p>{{end}}
 {{if .Loops}}<div class="import-request" data-import-request>{{range .Loops}}<span hidden data-import-loop="{{.Name}}" data-can-request="{{.CanRequest}}" data-refusal="{{.Refusal}}"></span>{{end}}</div>{{end}}
 </section>
 {{end}}
@@ -85,7 +88,7 @@
 {{if $m.Searched}}
 <section aria-labelledby="h-results">
 <div class="section-head"><h2 id="h-results">Results</h2><span class="hint-line">{{$m.ResultsLine}}</span></div>
-{{if $m.SearchError}}<p class="error-line" role="alert">Search failed. <span class="sub">{{$m.SearchError}}</span></p>
+{{if $m.SearchFailed}}<p class="error-line" role="alert">Search failed.{{template "read-failed" $m.SearchFailed}}</p>
 {{else if $m.Results}}
 <ul class="results">
 {{range $m.Results}}
@@ -101,12 +104,16 @@
 </section>
 {{end}}
 
-<section class="mem-decisions{{if not $m.Decisions}} empty{{end}}" aria-labelledby="h-decisions">
+<section class="mem-decisions{{if not (or $m.Decisions $m.DecisionsFailed)}} empty{{end}}" aria-labelledby="h-decisions">
 {{if $m.Decisions}}
 <h2 id="h-decisions">Recent decisions</h2>
+{{with $m.DecisionsFailed}}<p class="error-line" role="alert">Can't read decisions.{{template "read-failed" .}}</p>{{end}}
 <ul class="decisions">
 {{range $m.Decisions}}<li class="decision-item{{if .Selected}} selected{{end}}" data-record="{{.ID}}"><a class="decision-link" href="{{.Href}}" data-memory-record="{{.ID}}"{{if .Selected}} aria-current="true"{{end}}><span class="date">{{.Date}}</span><span class="decision-title">{{.Title}}</span></a></li>{{end}}
 </ul>
+{{else if $m.DecisionsFailed}}
+<h2 id="h-decisions">Recent decisions</h2>
+<p class="error-line" role="alert">Can't read decisions.{{template "read-failed" $m.DecisionsFailed}}</p>
 {{else}}
 <div class="section-head compact"><h2 id="h-decisions">Recent decisions</h2><span class="hint-line">{{if $m.RecordsLeftOut}}Decisions are not shown; <a href="#memory-unread">see above</a>.{{else}}No decisions recorded.{{end}}</span></div>
 {{end}}
@@ -114,12 +121,13 @@
 
 <section aria-labelledby="h-index">
 <div class="section-head"><h2 id="h-index">Index</h2><span class="hint-line">{{$m.IndexFile}}</span></div>
+{{with $m.IndexFailed}}<p class="error-line" role="alert">Can't read the index.{{template "read-failed" .}}</p>{{end}}
 {{if or $m.Index $m.SharedLink}}
 <ul class="index">
 {{with $m.SharedLink}}<li class="index-item"><a class="index-card" href="{{.Href}}"><span class="index-title">{{.Title}} <span class="chip">Shared</span></span>{{if .Line}}<span class="index-line">{{.Line}}</span>{{end}}</a></li>{{end}}
 {{range $m.Index}}<li class="index-item{{if .Selected}} selected{{end}}" data-record="{{.ID}}"><a class="index-card" href="{{.Href}}" data-memory-record="{{.ID}}"{{if .Selected}} aria-current="true"{{end}}><span class="index-title">{{.Title}}</span>{{if .Line}}<span class="index-line">{{.Line}}</span>{{end}}</a></li>{{end}}
 </ul>
-{{else if $m.Unread}}<p class="calm-line">No index entries to show; <a href="#memory-unread">see above</a>.</p>
+{{else if $m.IndexFailed}}{{else if $m.Unread}}<p class="calm-line">No index entries to show; <a href="#memory-unread">see above</a>.</p>
 {{else}}<p class="calm-line">The index is empty.</p>{{end}}
 </section>
 </div>
@@ -131,6 +139,8 @@
 {{end}}
 </div>
 {{end}}
+
+{{define "read-failed"}}{{if .LastRead}} Not current; last read {{.LastRead}} ago.{{end}} <a class="open-link" href="">Try again</a>{{with .Reason}} <span class="sub">{{.}}</span>{{end}}{{end}}
 
 {{define "memory-unread"}}
 <div class="partial-banner" data-memory-unread>
@@ -144,8 +154,8 @@
 <div class="mem-l" id="memory-list">
 <section aria-labelledby="h-shared">
 <div class="section-head"><h2 id="h-shared">Shared rules</h2>{{if .Meta}}<span class="hint-line" title="Read-only{{if .File}} · {{.File}}{{end}}">{{.Meta}}</span>{{end}}</div>
-{{if .Error}}<p class="error-line" role="alert">Can't read the shared rules. <span class="sub">{{.Error}}</span></p>
-{{else}}
+{{with .Failed}}<p class="error-line" role="alert">Can't read the shared rules.{{template "read-failed" .}}</p>{{end}}
+{{if or .Rules (not .Failed)}}
 {{if .Receipts}}<div class="receipts" role="group" aria-label="Read receipts"><span class="receipts-label">Receipts</span>{{range .Receipts}}<span class="chip {{.Class}}" title="{{.Tip}}">{{.Project}}<span class="receipt-detail">{{.Detail}}</span></span>{{end}}</div>
 {{else if .NoRecord}}<p class="hint-line" title="Receipts come from shared-owner-rules-record.md in a project's memory">No receipts record</p>{{end}}
 {{if .Rules}}
@@ -196,7 +206,7 @@
 {{if .Related}}<h3>Related</h3><p class="chips">{{range .Related}}<a class="chip mono" href="{{.Href}}" data-memory-record="{{.ID}}">{{.Title}}</a>{{end}}</p>{{end}}
 {{end}}{{else}}
 <h2 id="record-title" class="record-title">Record</h2>
-<p class="muted">{{if $m.RecordError}}{{$m.RecordError}}{{else}}Search, or pick a decision or an index entry, to see its claim, provenance and supersession.{{end}}</p>
+<p class="muted">{{if $m.RecordError}}{{$m.RecordError}}{{with $m.RecordFailed}}{{template "read-failed" .}}{{end}}{{else}}Search, or pick a decision or an index entry, to see its claim, provenance and supersession.{{end}}</p>
 {{end}}
 </aside>
 {{end}}

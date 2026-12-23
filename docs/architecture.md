@@ -39,6 +39,15 @@ A backend that also implements `studio.MemoryBackend` (`MemoryIndex`, `MemoryRec
 - Without it, as for `byte_limit`, records are complete. The index's notice is above the search box, and the search's own notice is under the results.
 - A code Studio does not know gets a general sentence and the core's text.
 
+A read that fails is a third state, apart from an empty answer and from a page that is still loading (the browser draws nothing until every read has answered). A read has failed when the core returns an error, or when its answer is not the document the contract describes: not JSON, a schema version this Studio does not read, or a required list that is missing or null.
+
+- The section says what could not be read, the core's reason and **Try again**, a link to the page's own address. It shows no count and no "none". A reason already shown at the top of the page is not repeated.
+- After an earlier good read of the same project's index, due items, decisions or imports, or of the shared rules, the section keeps that list and adds "Not current; last read 5m ago." Studio holds the last good answer of each in the server's memory only, at most 64 in all, and drops them when it stops. An answer with nothing in it is not kept on show: the section then gives the error alone.
+- Imports that are not current offer no Accept, Reject or request. With `recordsLeftOut`, no earlier list of decisions or due items is shown.
+- A search is a new question each time, so a failed one shows no earlier results. A record is called missing only when the core answers "No such record."; any other error says it can't be read.
+
+Overview, Accounts, Work, Routes and Schedules also leave out their "none" lines when their own read failed.
+
 ## Changing: straight to the core
 
 Approve (a resume, in schema 1) goes from the browser to the core's own API at `../api/v2/`, never through a Studio route:

@@ -72,13 +72,6 @@ func (v *MemoryView) unreadSays(text string) bool {
 	return false
 }
 
-func (v *MemoryView) DueLeftOut() bool {
-	if v.DueError != "" {
-		return v.unreadSays(v.DueError)
-	}
-	return len(v.Due) == 0 && v.RecordsLeftOut()
-}
-
 func (v *MemoryView) CountLine() string {
 	if v.notesOnly {
 		return plural(v.Records, "note") + " · records not shown"
@@ -94,13 +87,6 @@ func (v *MemoryView) NothingFound() string {
 		return "Nothing found in the files that were searched."
 	}
 	return "Nothing found."
-}
-
-func missingRecord(id string, recordsLeftOut bool) string {
-	if recordsLeftOut {
-		return "Can't look up " + id + ": this project's records are not shown because they could not all be read."
-	}
-	return "No record " + id + "."
 }
 
 func recordsLeftOut(ctx context.Context, m memoryOps) bool {
