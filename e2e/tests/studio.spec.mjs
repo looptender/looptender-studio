@@ -3464,6 +3464,8 @@ for (const [mode, show] of [["all", false], ["all", true], ["remote", false]]) {
       await expect(trigger).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(items).toHaveText([
+        "api/v2/snapshot",
+        "api/v2/events",
         "api/v2/skills",
         "api/v2/schedules",
         "api/v2/routes",
