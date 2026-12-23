@@ -5370,7 +5370,7 @@ test("a person adds a route to an empty default route order and to a loop's own 
   await form.locator('select[name="account"]').selectOption("acct-2");
   await form.locator('input[name="model"]').fill("claude-sonnet-5-5");
   await expect(form.locator('input[name="model"]')).not.toHaveAttribute("aria-invalid", "true");
-  await form.locator('input[name="effort"]').fill("medium");
+  await form.locator('select[name="effort"]').selectOption("medium");
   await form.locator('input[name="limit"]').fill("claude-pro-b");
   const selects = await form.locator("select").evaluateAll((list) =>
     list.map((select) => {
@@ -5383,7 +5383,10 @@ test("a person adds a route to an empty default route order and to a loop's own 
       };
     }),
   );
-  expect(selects).toEqual([{ name: "account", endSpace: 34, inside: true }]);
+  expect(selects).toEqual([
+    { name: "account", endSpace: 34, inside: true },
+    { name: "effort", endSpace: 34, inside: true },
+  ]);
   await form.scrollIntoViewIfNeeded();
   await form.evaluate((node) => window.scrollTo(0, node.getBoundingClientRect().top + window.scrollY - 80));
   await shootPart(form, testInfo, "routes-add-form");
@@ -5401,7 +5404,7 @@ test("a person adds a route to an empty default route order and to a loop's own 
   const loopForm = page.locator('[data-route-add-form="k-batch"]');
   await expect(loopForm).toBeVisible();
   await expect(loopForm.locator(".routes-add-title")).toHaveText("Add a route to Nightly report's own list");
-  await expect(loopForm.locator('input[name="effort"]')).toBeHidden();
+  await expect(loopForm.locator('select[name="effort"]')).toHaveValue("");
   await loopForm.locator('select[name="account"]').selectOption("acct-3");
   await loopForm.locator('input[name="model"]').fill("gpt-5.3-codex");
   await loopForm.locator('input[name="limit"]').fill("codex-plus-a");
@@ -5592,6 +5595,7 @@ test("add route keeps a slash in the reviewed and saved model on both lists", as
 
 test("add route form rejects invalid inputs before review via keyboard and pointer", async ({ page, request }) => {
   await request.post("/fixture/reset");
+  await request.post("/fixture/route-add-efforts?value=older");
   await page.goto(studio + "routes");
   await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   let prepareCalls = 0;
