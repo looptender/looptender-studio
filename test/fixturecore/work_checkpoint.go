@@ -120,6 +120,60 @@ func (c *Core) checkpointRouteLocked(loop, name string) (fixtureCheckpointRoute,
 	return fixtureCheckpointRoute{}, false
 }
 
+func (c *Core) successorRefusalLocked(loop string, dest fixtureCheckpointRoute) string {
+	if !dest.startsLane {
+		return fmt.Sprintf("route %q cannot spawn a headless successor lane in this build", dest.route)
+	}
+	if lanes := c.laneProviders[loop]; lanes != "" && dest.provider != lanes {
+		return fmt.Sprintf("native lanes: route provider %q is not this loop's lane provider %q; a person names another lane provider with `looptender lanes enable --provider`", dest.provider, lanes)
+	}
+	return ""
+}
+
+func (c *Core) routeStartsLaneLocked(loop, id string) *bool {
+	if c.startsLaneOlder {
+		return nil
+	}
+	dest, ok := c.checkpointRouteLocked(loop, id)
+	if ok && loop != "" && dest.source != "loop" {
+		return nil
+	}
+	starts := ok && c.successorRefusalLocked(loop, dest) == ""
+	return &starts
+}
+
+func (c *Core) SetStartsLane(value string) bool {
+	if value != "" && value != "older" {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.startsLaneOlder = value == "older"
+	return true
+}
+
+func (c *Core) SetHeadlessCoordinator(loop string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cfg := c.loopRoutes[loop]
+	if cfg == nil {
+		return false
+	}
+	cfg.headless = true
+	cfg.revision++
+	return true
+}
+
+func (c *Core) SetLaneProvider(loop, provider string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.loopRoutes[loop] == nil || (provider != "" && provider != "claude-code" && provider != "codex") {
+		return false
+	}
+	c.laneProviders[loop] = provider
+	return true
+}
+
 var fixtureSuccessorIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
 func isDeclinedErrorClass(errorClass string) bool {
@@ -269,8 +323,8 @@ func (c *Core) PrepareWorkCheckpoint(_ context.Context, _, loop, lane string, bo
 	succID := ""
 	succBranch := ""
 	if req.SpawnSuccessor {
-		if !dest.startsLane {
-			return nil, &Refusal{Status: http.StatusBadRequest, Text: fmt.Sprintf("route %q cannot spawn a headless successor lane in this build", dest.route)}
+		if refusal := c.successorRefusalLocked(loop, dest); refusal != "" {
+			return nil, &Refusal{Status: http.StatusBadRequest, Text: refusal}
 		}
 		succID = strings.TrimSpace(req.SuccessorID)
 		if succID == "" {
@@ -558,6 +612,17 @@ func (c *Core) ConfirmWorkCheckpoint(_ context.Context, _, loop, lane string, bo
 	if p.strongerRoute && !req.ConfirmStrongerRoute {
 		c.mu.Unlock()
 		return checkpointResult("refused", strongerRouteUnconfirmed+" If this review shows no such confirmation, use New lane in Studio on the loop's own device instead.")
+	}
+	if p.spawnSuccessor {
+		dest, ok := c.checkpointRouteLocked(loop, p.packet.Destination.Route)
+		if !ok || !dest.startsLane {
+			c.mu.Unlock()
+			return checkpointResult("review_again", "The destination route can no longer spawn a headless successor lane. Review it again.")
+		}
+		if c.successorRefusalLocked(loop, dest) != "" {
+			c.mu.Unlock()
+			return checkpointResult("review_again", "The loop's lane settings no longer allow the destination route. Review it again.")
+		}
 	}
 	if p.spawnSuccessor && !p.strongerRoute {
 		if now, _ := c.successorStrongerLocked(loop, p.packet.Destination.Model, p.packet.Destination.Effort); now {

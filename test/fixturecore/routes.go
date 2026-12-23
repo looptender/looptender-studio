@@ -286,6 +286,7 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 			AccountLabel: rt.accountLabel,
 			SwitchAt:     rt.switchAt,
 			Disabled:     rt.disabled,
+			StartsLane:   c.routeStartsLaneLocked("", rt.id),
 		}
 		if identifiers {
 			row.ID = rt.id
@@ -313,6 +314,7 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 			followers = append(followers, l.Key)
 		}
 		first := cfg.first
+		first.StartsLane = c.routeStartsLaneLocked(l.Key, first.ID)
 		if !identifiers {
 			first.ID = ""
 			first.Group = ""
@@ -342,6 +344,7 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 				Current:      rt.id == cfg.current,
 				Disabled:     rt.disabled,
 				Healthy:      !rt.disabled,
+				StartsLane:   c.routeStartsLaneLocked(l.Key, rt.id),
 			}
 			if identifiers {
 				r.ID = rt.id

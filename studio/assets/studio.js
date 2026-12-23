@@ -7363,12 +7363,15 @@ function workCheckpointRoutesFrom(doc, loopKey) {
   const loop = doc.loops.find((l) => l.key === loopKey);
   const standardRows = (doc.standard.routes || []).filter((r) => r.id && !r.disabled);
   const accounts = new Map(standardRows.map((r) => [r.id, r.accountLabel]));
+  const answered = [...(doc.standard.routes || []), ...doc.loops.flatMap((l) => [l.first, ...(l.routes || [])])]
+    .some((r) => r && typeof r.startsLane === "boolean");
+  const startsLane = (r, olderRule) => (typeof r.startsLane === "boolean" ? r.startsLane : answered || olderRule);
   const own = [];
   if (loop && loop.first && loop.first.id) {
     own.push({
       id: loop.first.id,
       label: workCheckpointRouteLabel("Coordinator's own route", loop.first),
-      startsLane: true,
+      startsLane: startsLane(loop.first, true),
     });
   }
   for (const r of (loop && loop.routes) || []) {
@@ -7376,7 +7379,7 @@ function workCheckpointRoutesFrom(doc, loopKey) {
     own.push({
       id: r.id,
       label: workCheckpointRouteLabel(r.id, r, loop.mode === "standard" ? accounts.get(r.id) : ""),
-      startsLane: r.enter === "headless",
+      startsLane: startsLane(r, r.enter === "headless"),
     });
   }
   const standard = standardRows
@@ -7384,7 +7387,7 @@ function workCheckpointRoutesFrom(doc, loopKey) {
     .map((r) => ({
       id: r.id,
       label: workCheckpointRouteLabel(r.id, r, r.accountLabel),
-      startsLane: r.enter === "headless" && r.provider === "claude-code",
+      startsLane: startsLane(r, r.enter === "headless" && r.provider === "claude-code"),
     }));
   const unread = [];
   if (!loop || loop.problem || loop.listUnreadable) unread.push("this loop's routes");

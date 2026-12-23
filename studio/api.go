@@ -1741,6 +1741,7 @@ type StandardRoute struct {
 	ProbeModel   string   `json:"probeModel,omitempty"`
 	SwitchAt     *float64 `json:"switchAt,omitempty"`
 	Disabled     bool     `json:"disabled"`
+	StartsLane   *bool    `json:"startsLane,omitempty"`
 }
 
 type StandardRoutes struct {
@@ -1769,6 +1770,7 @@ type LoopRouteRow struct {
 	NotInList    bool     `json:"notInList,omitempty"`
 	Disabled     bool     `json:"disabled"`
 	Healthy      bool     `json:"healthy"`
+	StartsLane   *bool    `json:"startsLane,omitempty"`
 }
 
 type LoopSendAllowance struct {

@@ -94,8 +94,8 @@ test("checkpoint prepare accepts every route offered, with and without a success
   await pick.selectOption("route:codex-high-a");
   await dialog.locator("#wc-spawn").check();
   await expect(pick).toHaveValue("");
-  await expect(dialog.locator("#wc-route-hint")).toHaveText("4 routes that cannot start a successor lane are left out.");
-  expect(await offered(dialog)).toEqual(["", "route:primary", "route:claude-opus-headless", "route:claude-sonnet-headless", "named"]);
+  await expect(dialog.locator("#wc-route-hint")).toHaveText("5 routes that cannot start a successor lane are left out.");
+  expect(await offered(dialog)).toEqual(["", "route:claude-opus-headless", "route:claude-sonnet-headless", "named"]);
   for (const value of ["route:claude-opus-headless", "route:claude-sonnet-headless"]) {
     await pick.selectOption(value);
     await dialog.locator("#wc-prepare").click();
@@ -106,6 +106,132 @@ test("checkpoint prepare accepts every route offered, with and without a success
   await expect(pick).toHaveValue("route:claude-sonnet-headless");
   await expect(dialog.locator("#wc-route-hint")).toBeEmpty();
 });
+
+const everyRoute = ["primary", "claude-opus-a", "codex-high-a", "claude-sonnet-b", "claude-opus-headless", "claude-sonnet-headless", "codex-headless"];
+const asOffered = (ids) => ["", ...ids.map((id) => `route:${id}`), "named"];
+const rows = (doc) => {
+  const loop = doc.loops.find((l) => l.key === "k-api");
+  return { loop, all: [...doc.standard.routes, ...doc.loops.flatMap((l) => [l.first, ...l.routes])] };
+};
+
+for (const { name, controls = [], change, starts } of [
+  {
+    name: "offers the coordinator's own route when the core says it can start one",
+    controls: ["headless-coordinator?key=k-api"],
+    starts: ["primary", "claude-opus-headless", "claude-sonnet-headless", "codex-headless"],
+  },
+  {
+    name: "goes by the loop's row, not the standard row with the same ID",
+    controls: ["headless-coordinator?key=k-api", "lane-provider?key=k-api&value=codex"],
+    starts: ["codex-headless"],
+  },
+  {
+    name: "goes by the standard row when the loop's route with the same ID is off",
+    controls: ["headless-coordinator?key=k-api"],
+    change: (doc) => {
+      const { loop } = rows(doc);
+      Object.assign(loop.routes.find((r) => r.id === "claude-opus-headless"), { disabled: true, startsLane: false });
+      const codex = loop.routes.find((r) => r.id === "codex-headless");
+      codex.disabled = true;
+      delete codex.startsLane;
+    },
+    starts: ["primary", "claude-sonnet-headless", "claude-opus-headless"],
+  },
+  {
+    name: "keeps the earlier rule for a core that never answers",
+    controls: ["starts-lane?value=older"],
+    starts: ["primary", "claude-opus-headless", "claude-sonnet-headless"],
+  },
+  {
+    name: "keeps a route the core left unanswered",
+    change: (doc) => {
+      const { loop } = rows(doc);
+      delete loop.first.startsLane;
+      delete loop.routes.find((r) => r.id === "codex-high-a").startsLane;
+      delete doc.standard.routes.find((r) => r.id === "codex-headless").startsLane;
+    },
+    starts: ["primary", "codex-high-a", "claude-opus-headless", "claude-sonnet-headless", "codex-headless"],
+  },
+  {
+    name: "offers none when the core says none can",
+    change: (doc) => { for (const r of rows(doc).all) r.startsLane = false; },
+    starts: [],
+  },
+]) {
+  test(`checkpoint with a successor lane ${name}`, async ({ page, request }) => {
+    await control(request, "headless-routes");
+    for (const path of controls) await control(request, path);
+    if (change) await changeRoutes(page, change);
+    const dialog = await openCheckpoint(page);
+    await expect(dialog.locator("#wc-route-pick optgroup").first()).toBeAttached();
+    expect((await offered(dialog)).toSorted()).toEqual(asOffered(everyRoute).toSorted());
+    await dialog.locator("#wc-spawn").check();
+    expect(await offered(dialog)).toEqual(asOffered(starts));
+    await dialog.locator("#wc-spawn").uncheck();
+    expect((await offered(dialog)).toSorted()).toEqual(asOffered(everyRoute).toSorted());
+  });
+}
+
+test("checkpoint shows why a standard route was refused and takes another choice @layout", async ({ page, request }, testInfo) => {
+  await control(request, "headless-routes");
+  await control(request, "lane-provider?key=k-api&value=codex");
+  const dialog = await openCheckpoint(page);
+  const pick = dialog.locator("#wc-route-pick");
+  await expect(pick.locator("optgroup")).toHaveCount(2);
+  await dialog.locator("#wc-spawn").check();
+  await pick.selectOption("route:claude-sonnet-headless");
+  await dialog.locator("#wc-prepare").click();
+  await expect(dialog.locator("#wc-error")).toContainText('route provider "claude-code" is not this loop\'s lane provider "codex"');
+  await expect(dialog.locator("#wc-review")).toBeHidden();
+  await readable(page, dialog);
+  await dialog.locator("#wc-error").scrollIntoViewIfNeeded();
+  await shoot(page, testInfo, "checkpoint-successor-refused");
+  await dialog.locator("#wc-spawn").uncheck();
+  await pick.selectOption("route:codex-high-a");
+  await dialog.locator("#wc-prepare").click();
+  await expect(dialog.locator("#wc-review-summary")).toContainText("codex-high-a");
+  await dialog.locator("#wc-back").click();
+  await expect(dialog.locator("#wc-error")).toBeEmpty();
+});
+
+test("checkpoint can go back and choose again when lane settings change during the review", async ({ page, request }) => {
+  await control(request, "headless-routes");
+  await control(request, "headless-coordinator?key=k-api");
+  const dialog = await openCheckpoint(page);
+  const pick = dialog.locator("#wc-route-pick");
+  const confirm = dialog.locator("#wc-confirm");
+  await expect(pick.locator("optgroup")).toHaveCount(1);
+  await dialog.locator("#wc-spawn").check();
+  await pick.selectOption("route:claude-sonnet-headless");
+  await dialog.locator("#wc-prepare").click();
+  await expect(dialog.locator("#wc-review")).toBeVisible();
+  await control(request, "lane-provider?key=k-api&value=codex");
+  await confirm.click();
+  await expect(dialog.locator("#wc-review-result")).toContainText("lane settings no longer allow the destination route");
+  await expect(confirm).toHaveText("Review again");
+  await confirm.click();
+  await expect(dialog.locator("#wc-review-result")).toContainText('is not this loop\'s lane provider "codex"');
+  await dialog.locator("#wc-back").click();
+  await expect(pick).toBeFocused();
+  await pick.selectOption("route:codex-headless");
+  await dialog.locator("#wc-prepare").click();
+  await expect(dialog.locator("#wc-review-summary")).toContainText("codex-headless");
+  await expect(dialog.locator("#wc-review-result")).toBeEmpty();
+  await expect(confirm).toHaveText("Confirm checkpoint");
+});
+
+for (const scheme of ["light", "dark"]) {
+  test(`checkpoint counts the routes left out of a successor lane, in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await control(request, "headless-routes");
+    const dialog = await openCheckpoint(page);
+    await expect(dialog.locator("#wc-route-pick optgroup")).toHaveCount(2);
+    await dialog.locator("#wc-spawn").check();
+    await shoot(page, testInfo, `${scheme}-checkpoint-successor`);
+    await expect(dialog.locator("#wc-route-hint")).toHaveText("5 routes that cannot start a successor lane are left out.");
+    await readable(page, dialog);
+  });
+}
 
 test("checkpoint needs a route and takes a typed one", async ({ page }) => {
   const dialog = await openCheckpoint(page);
