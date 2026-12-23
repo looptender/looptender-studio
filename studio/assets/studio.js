@@ -750,7 +750,7 @@ function updateReviewCue() {
   let text = "";
   if (below) {
     const fold = body.getBoundingClientRect().bottom;
-    const caveats = [...body.querySelectorAll("#review-lines > [data-caveat]")].filter(
+    const caveats = [...body.querySelectorAll("#review-lines > [data-caveat], #review-at-limit-loops > [data-caveat]")].filter(
       (line) => line.getBoundingClientRect().bottom > fold + 1,
     ).length;
     text = caveats ? `${caveats} ${caveats === 1 ? "caveat" : "caveats"} below` : "More below";
@@ -915,8 +915,44 @@ function showLines(lines) {
   renderLinesInto(parts.lines, lines);
 }
 
-function showPreviewDetails(summary, lines, details, caveats) {
+function reviewedLoop(row) {
+  const { doc, dir } = routesState;
+  const choice = (Array.isArray(dir?.loops) ? dir.loops : []).find((loop) => loop.key === row.key);
+  const listed = (Array.isArray(doc?.loops) ? doc.loops : []).find((loop) => loop.key === row.key);
+  return {
+    title: choice?.title || listed?.name || row.loop || "Unnamed loop",
+    detail: choice?.detail || "",
+  };
+}
+
+function reviewAtLimitRow(row, index) {
+  const line = row?.atLimit?.text ? row.atLimit : null;
+  if (!line && !row?.text) return null;
+  const { title, detail } = reviewedLoop(row);
+  const item = el("li");
+  const name = el("span", "review-at-limit-loop", title);
+  if (detail) name.append(" ", el("span", "review-at-limit-detail", detail));
+  item.append(name);
+  if (line) {
+    const outcome = el("span", "at-limit");
+    outcome.append(...atLimitParts(line, `review-at-limit-note-${index}`, `About what ${title} does at a limit`));
+    item.append(outcome);
+  } else {
+    item.dataset.caveat = "true";
+    item.append(el("span", "review-at-limit-problem", row.text));
+  }
+  return item;
+}
+
+function showLoopsAtLimit(rows) {
+  const items = (Array.isArray(rows) ? rows : []).map(reviewAtLimitRow).filter(Boolean);
+  document.getElementById("review-at-limit-loops").replaceChildren(...items);
+  document.getElementById("review-at-limit").hidden = items.length === 0;
+}
+
+function showPreviewDetails(summary, lines, details, caveats, loopsAtLimit) {
   const parts = reviewParts();
+  showLoopsAtLimit(loopsAtLimit);
   if (parts.summary) {
     const text = String(summary || "").trim();
     parts.summary.textContent = text;
@@ -1150,6 +1186,7 @@ async function prepare() {
           : reply.preview.lines || [],
         reply.preview.details || [],
         reply.preview.caveats,
+        preparePath === "routes/prepare" && review.action === "add" ? reply.preview.loopsAtLimit : [],
       );
       if (parts.presence) {
         const note = String(review.presenceNote || "").trim();
@@ -9970,24 +10007,29 @@ async function loadLoopDirectory(signal) {
 
 const atLimitClasses = { next: "good", waits: "limit", holds: "attn", held: "attn", stopped: "muted" };
 
-function atLimitLine(a, id) {
-  if (!a || !a.text) return null;
-  const p = el("p", "at-limit");
-  p.dataset.atLimit = a.kind || "";
-  p.append(el("span", "at-limit-label", "At a limit"), el("span", `chip ${atLimitClasses[a.kind] || "muted"}`, a.text));
+function atLimitParts(a, id, label) {
+  const parts = [el("span", `chip ${atLimitClasses[a.kind] || "muted"}`, a.text)];
   if (a.detail) {
     const btn = el("button", "note");
     btn.append(el("span", "note-i", "i"));
     btn.lastChild.setAttribute("aria-hidden", "true");
     btn.type = "button";
     btn.setAttribute("popovertarget", id);
-    btn.setAttribute("aria-label", "About what happens at a limit");
+    btn.setAttribute("aria-label", label);
     btn.title = a.detail;
     const pop = el("span", "note-pop", a.detail);
     pop.id = id;
     pop.setAttribute("popover", "");
-    p.append(btn, pop);
+    parts.push(btn, pop);
   }
+  return parts;
+}
+
+function atLimitLine(a, id) {
+  if (!a || !a.text) return null;
+  const p = el("p", "at-limit");
+  p.dataset.atLimit = a.kind || "";
+  p.append(el("span", "at-limit-label", "At a limit"), ...atLimitParts(a, id, "About what happens at a limit"));
   return p;
 }
 

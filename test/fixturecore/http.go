@@ -453,6 +453,16 @@ func (c *Core) Controls() http.Handler {
 			}
 		case "new-thread-cap":
 			c.UseNewThreadCap()
+		case "route-add-at-limit":
+			if !c.SetRouteAddAtLimit(r.URL.Query().Get("value")) {
+				http.Error(w, "unknown value", http.StatusBadRequest)
+				return
+			}
+		case "memory-unread":
+			if !c.SetMemoryUnread(r.URL.Query().Get("value")) {
+				http.Error(w, "unknown value", http.StatusBadRequest)
+				return
+			}
 		case "switching":
 			c.SetSwitching(r.URL.Query().Get("value") != "false")
 		case "person":

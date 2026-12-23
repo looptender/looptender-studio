@@ -70,6 +70,7 @@ type Core struct {
 	standardMissing          bool
 	standardEmpty            bool
 	newThreadCapUsed         bool
+	routeAddAtLimit          string
 	switching                bool
 	routerService            bool
 	defaultLoginMissing      bool
@@ -100,6 +101,7 @@ type Core struct {
 	imports                  []studio.MemoryImportItem
 	importForms              map[string]pendingImport
 	importRequested          bool
+	memoryUnread             string
 	notifyBrowser            bool
 	notifyKinds              map[string]bool
 	settingsRevision         int
@@ -191,6 +193,8 @@ func (c *Core) seed() {
 	c.standardMissing = false
 	c.standardEmpty = false
 	c.newThreadCapUsed = false
+	c.routeAddAtLimit = ""
+	c.memoryUnread = ""
 	c.switching = false
 	c.routerService = false
 	c.defaultLoginMissing = false
