@@ -6973,6 +6973,10 @@
         },
         "disabled": {
           "type": "boolean"
+        },
+        "startsLane": {
+          "type": "boolean",
+          "description": "Unreleased. Whether checkpoint prepare with spawnSuccessor accepts this route for a successor lane, judged for the route alone. Every loop shares the row, so prepare can still refuse it on a loop whose lanes run on another provider, and a loop's enabled route with the same ID is used instead. Absent when it could not be worked out, and in an older core; that is not a false."
         }
       }
     },
@@ -7078,12 +7082,24 @@
           "description": "Only with identifiers=1."
         },
         "first": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "startsLane": {
+              "type": "boolean",
+              "description": "Unreleased. Whether checkpoint prepare with spawnSuccessor accepts this route for a successor lane, for this loop's lane settings, or for the route alone while lanes are off. Holds, caps and whether lanes are enabled are not part of it. Absent when it could not be worked out, for example when the loop's configuration or lanes record cannot be read or when the ID would reach a standard route because this one is off, and in an older core; that is not a false."
+            }
+          }
         },
         "routes": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "startsLane": {
+                "type": "boolean",
+                "description": "Unreleased. Whether checkpoint prepare with spawnSuccessor accepts this route for a successor lane, for this loop's lane settings, or for the route alone while lanes are off. Holds, caps and whether lanes are enabled are not part of it. Absent when it could not be worked out, for example when the loop's configuration or lanes record cannot be read or when the ID would reach a standard route because this one is off, and in an older core; that is not a false."
+              }
+            }
           }
         },
         "skipped": {

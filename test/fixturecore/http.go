@@ -460,6 +460,21 @@ func (c *Core) Controls() http.Handler {
 			}
 		case "headless-routes":
 			c.SetHeadlessRoutes()
+		case "starts-lane":
+			if !c.SetStartsLane(r.URL.Query().Get("value")) {
+				http.Error(w, "unknown value", http.StatusBadRequest)
+				return
+			}
+		case "headless-coordinator":
+			if !c.SetHeadlessCoordinator(r.URL.Query().Get("key")) {
+				http.Error(w, "unknown loop", http.StatusBadRequest)
+				return
+			}
+		case "lane-provider":
+			if !c.SetLaneProvider(r.URL.Query().Get("key"), r.URL.Query().Get("value")) {
+				http.Error(w, "unknown loop or value", http.StatusBadRequest)
+				return
+			}
 		case "route-add-efforts":
 			if !c.SetRouteAddEfforts(r.URL.Query().Get("value")) {
 				http.Error(w, "unknown value", http.StatusBadRequest)
