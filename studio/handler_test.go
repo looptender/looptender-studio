@@ -780,7 +780,7 @@ func TestSchedulesAndSettingsPagesRenderCleanly(t *testing.T) {
 
 	core.SetHostLevel("warning")
 	overviewWarn := get(t, h, "/").Body.String()
-	for _, want := range []string{`data-host-banner`, `data-level="warning"`, `This computer is busy`, `href="settings"`} {
+	for _, want := range []string{`data-host-banner`, `data-level="warning"`, `The computer running Looptender is busy`, `href="settings"`} {
 		if !strings.Contains(overviewWarn, want) {
 			t.Errorf("warning overview lacks %q", want)
 		}

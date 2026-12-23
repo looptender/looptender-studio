@@ -17,6 +17,7 @@ func TestAwayRequestsTheContractAccepts(t *testing.T) {
 		{"awayStartRequest", `{"action":"start","level":"routine","scope":["project:example-api"],"digestEvery":"2h"}`},
 		{"awayEndRequest", `{"action":"end"}`},
 		{"awaySummary", awaySummaryWith("", "", "")},
+		{"awaySummary", awaySummaryWith("", "", `,"device":"example-laptop"`)},
 		{"awaySummary", awaySummaryWith(`,"questions":1,"delegated":1,"afterReturn":1`, `,"away":"aw-7f3c","afterReturn":true`, `,"questions":[`+awayQuestionWith(`,"text":"Which one?"`)+`,`+awayQuestionWith(`,"withheld":"identifiers_off"`)+`]`)},
 		{"awaySummary", awaySummaryWith("", "", `,"questions":[`+strings.TrimSuffix(strings.Repeat(awayQuestionWith("")+",", 50), ",")+`]`)},
 		{"awaySummary", awaySummaryWith("", "", `,"levelChanges":[{"at":"2026-01-02T12:00:00Z","from":"routine","to":"quiet","by":"agent"}]`)},
@@ -44,6 +45,8 @@ func TestAwayRequestsTheContractRefuses(t *testing.T) {
 	s := mustLoad(t)
 	for _, tc := range []struct{ name, def, doc, want string }{
 		{"an extra the contract does not name", "awayState", `{"active":true,"level":"extended","extras":["everything"]}`, "is not one of"},
+		{"an empty device name", "awaySummary", awaySummaryWith("", "", `,"device":""`), "device"},
+		{"a device name past its limit", "awaySummary", awaySummaryWith("", "", `,"device":"`+strings.Repeat("a", 121)+`"`), "device"},
 		{"an empty list of extras", "awaySummary", awaySummaryWith("", "", `,"extras":[]`), "fewer than 1"},
 		{"a level change by someone else", "awaySummary", awaySummaryWith("", "", `,"levelChanges":[{"at":"2026-01-02T12:00:00Z","from":"routine","to":"quiet","by":"example"}]`), "is not one of"},
 		{"a level change without its time", "awaySummary", awaySummaryWith("", "", `,"levelChanges":[{"from":"routine","to":"quiet","by":"agent"}]`), `missing required "at"`},

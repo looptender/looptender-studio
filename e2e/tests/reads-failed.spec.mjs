@@ -155,7 +155,7 @@ for (const scheme of ["light", "dark"]) {
 test("schedules: a first read that fails claims nothing, and Refresh recovers", async ({ page, request }) => {
   await control(request, "schedules-empty");
   await open(page, "schedules");
-  await expect(page.locator("[data-schedules-root]")).toContainText("No owned schedules configured on this device.");
+  await expect(page.locator("[data-schedules-root]")).toContainText("No owned schedules configured on the computer running Looptender.");
   await control(request, "read-failed?value=schedules");
   await page.locator("[data-schedules-refresh]").click();
   await expect(page.locator("[data-read-failed]")).toContainText("Can't read schedules.");

@@ -4,7 +4,7 @@
 <header class="page-head">
 <div><h1>Memory</h1><p class="page-sub">Cortex{{if $m.Shared}} · Shared rules{{with $m.Shared}}{{if .Rules}} · {{len .Rules}} rules{{end}}{{end}}{{else if $m.Store}} · {{$m.Store}} · {{$m.CountLine}}{{end}}</p></div>
 <div class="head-tools">
-{{if $m.Reach}}<span class="chip" title="Memory is read on this device only; another device would need a passkey sign-in.">{{template "icon" "lock"}}private · {{$m.Reach}}</span>{{end}}
+{{if $m.Reach}}<span class="chip" title="Memory is read on the computer running Looptender only; another device would need a passkey sign-in.">{{template "icon" "lock"}}private · {{$m.Reach}}</span>{{end}}
 {{template "ask-button"}}
 </div>
 </header>

@@ -1471,6 +1471,11 @@
         "build": {
           "type": "string"
         },
+        "device": {
+          "type": "string",
+          "pattern": "^.{1,120}$",
+          "description": "Unreleased. The name of the device these loops run on. Only with identifiers, on local reads; absent on remote reads, when the name cannot be read, and in an older core."
+        },
         "host": {
           "$ref": "#/$defs/hostNotice"
         },
@@ -8013,6 +8018,11 @@
             "extended",
             "unleashed"
           ]
+        },
+        "device": {
+          "type": "string",
+          "pattern": "^.{1,120}$",
+          "description": "Unreleased. The name of the device whose records this summary covers. Only with identifiers; absent when the name cannot be read and in an older core."
         },
         "extras": {
           "$ref": "#/$defs/awayExtras"

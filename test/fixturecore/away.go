@@ -97,6 +97,7 @@ type AwaySummary struct {
 	ID        string         `json:"id"`
 	Level     string         `json:"level"`
 	Extras    []string       `json:"extras,omitempty"`
+	Device    string         `json:"device,omitempty"`
 	Scope     []string       `json:"scope"`
 	Since     time.Time      `json:"since"`
 	Until     time.Time      `json:"until,omitzero"`
@@ -225,6 +226,7 @@ func maskedAwaySummary(s *AwaySummary) *AwaySummary {
 	}
 	m := *s
 	m.Scope = []string{}
+	m.Device = ""
 	m.Decisions = slices.Clone(s.Decisions)
 	for i := range m.Decisions {
 		m.Decisions[i].File = awayWithheld
@@ -267,6 +269,11 @@ func (c *Core) Away(_ context.Context, identifiers bool) (json.RawMessage, error
 	}
 	if c.awayNoSummary {
 		doc.Summary = nil
+	}
+	if doc.Summary != nil {
+		summary := *doc.Summary
+		summary.Device = c.deviceLocked()
+		doc.Summary = &summary
 	}
 	if !identifiers {
 		doc.State.Scope = nil

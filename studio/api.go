@@ -35,6 +35,7 @@ type Snapshot struct {
 	ReadAt        time.Time    `json:"readAt"`
 	Complete      bool         `json:"complete"`
 	Build         string       `json:"build,omitempty"`
+	Device        string       `json:"device,omitempty"`
 	Host          *HostNotice  `json:"host,omitempty"`
 	Summary       Summary      `json:"summary"`
 	NeedsYou      []Need       `json:"needsYou"`
