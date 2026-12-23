@@ -40,6 +40,10 @@ type MemoryView struct {
 	Shared      *SharedView
 	SharedLink  *LinkView
 	Imports     *ImportsView
+
+	Unread       []UnreadView
+	SearchUnread []UnreadView
+	notesOnly    bool
 }
 
 type SharedView struct {
@@ -277,6 +281,8 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *
 	} else {
 		v.Project = firstNonEmpty(idx.Store.Slug, q.project)
 		v.Store, v.Records, v.Reach, v.IndexFile = idx.Store.Name, idx.Store.Records, idx.Store.Reach, idx.File
+		v.addUnread(idx.Unread)
+		v.notesOnly = v.RecordsLeftOut()
 		for _, st := range idx.Stores {
 			v.Stores = append(v.Stores, StoreTabView{
 				Slug:     st.Slug,
@@ -325,6 +331,7 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *
 	}
 	var decisions MemoryDecisions
 	if decodeInto(&decisions)(m.decisions(ctx)) == nil {
+		v.addUnread(decisions.Unread)
 		for _, d := range decisions.Items {
 			v.Decisions = append(v.Decisions, LinkView{ID: d.ID, Href: memoryHref(v.Project, q.q, d.ID), Title: d.Title, Date: dateText(d.DecidedAt)})
 		}
@@ -336,6 +343,7 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *
 		if err := decodeInto(&recall)(m.recall(ctx, q.q)); err != nil {
 			v.SearchError = err.Error()
 		} else {
+			v.addSearchUnread(recall.Unread)
 			if selected == "" && len(recall.Results) > 0 {
 				selected = recall.Results[0].ID
 			}
@@ -361,7 +369,7 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time) *
 		}
 		var rec MemoryRecord
 		if err := decodeInto(&rec)(m.record(ctx, selected)); err != nil {
-			v.RecordError = "No record " + selected + "."
+			v.RecordError = missingRecord(selected, v.RecordsLeftOut())
 		} else {
 			v.Record = recordView(rec, v.Project, q.q)
 		}
@@ -378,7 +386,7 @@ func buildMemoryRecord(ctx context.Context, b Backend, q memoryQuery) *MemoryVie
 	if q.record != "" {
 		var rec MemoryRecord
 		if err := decodeInto(&rec)(m.record(ctx, q.record)); err != nil {
-			v.RecordError = "No record " + q.record + "."
+			v.RecordError = missingRecord(q.record, recordsLeftOut(ctx, m))
 		} else {
 			v.Record = recordView(rec, v.Project, q.q)
 		}
@@ -546,7 +554,14 @@ func dateText(t time.Time) string {
 }
 
 func (v *MemoryView) ResultsLine() string {
-	return plural(len(v.Results), "result") + " for “" + v.Query + "”"
+	if !v.RecordsLeftOut() {
+		return plural(len(v.Results), "result") + " for “" + v.Query + "”"
+	}
+	line := plural(len(v.Results), "note") + " for “" + v.Query + "”"
+	if len(v.Results) > 0 {
+		line += " · records not searched"
+	}
+	return line
 }
 
 func (v *MemoryView) DueNow() int {

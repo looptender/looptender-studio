@@ -704,6 +704,17 @@ type MemoryIndex struct {
 	Entries       []IndexEntry        `json:"entries"`
 	Omitted       int                 `json:"omitted"`
 	SharedRules   *SharedRulesLink    `json:"sharedRules,omitempty"`
+	Unread        []MemoryUnread      `json:"unread,omitempty"`
+}
+
+type MemoryUnread struct {
+	Code           string `json:"code"`
+	Project        string `json:"project"`
+	Files          int    `json:"files,omitempty"`
+	RefusedFiles   int    `json:"refusedFiles,omitempty"`
+	File           string `json:"file,omitempty"`
+	RecordsLeftOut bool   `json:"recordsLeftOut"`
+	Text           string `json:"text"`
 }
 
 type IndexEntry struct {
@@ -717,6 +728,7 @@ type MemoryRecall struct {
 	Query         string         `json:"query"`
 	Results       []RecallResult `json:"results"`
 	Omitted       int            `json:"omitted"`
+	Unread        []MemoryUnread `json:"unread,omitempty"`
 }
 
 type RecallResult struct {
@@ -750,6 +762,7 @@ type MemoryDecisions struct {
 	SchemaVersion int            `json:"schemaVersion"`
 	Items         []DecisionItem `json:"items"`
 	Omitted       int            `json:"omitted"`
+	Unread        []MemoryUnread `json:"unread,omitempty"`
 }
 
 type DecisionItem struct {

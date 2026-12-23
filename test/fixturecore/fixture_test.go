@@ -237,6 +237,25 @@ func TestMemoryPayloadsMatchTheContract(t *testing.T) {
 	}
 }
 
+func TestUnreadMemoryPayloadsMatchTheContract(t *testing.T) {
+	for _, value := range []string{"record", "file", "large", "both"} {
+		c := New(nil)
+		if !c.SetMemoryUnread(value) {
+			t.Fatalf("unknown value %q", value)
+		}
+		valid(t, "memoryIndex")(c.MemoryIndex(ctx))
+		valid(t, "memoryRecall")(c.MemoryRecall(ctx, "nothing-matches"))
+		valid(t, "memoryDecisions")(c.MemoryDecisions(ctx))
+		_, dueErr := c.MemoryDue(ctx)
+		if refused := value != "large"; (dueErr != nil) != refused {
+			t.Errorf("%s: due error = %v", value, dueErr)
+		}
+	}
+	if New(nil).SetMemoryUnread("other") {
+		t.Error("an unknown value was accepted")
+	}
+}
+
 func TestMemoryRecordsLinkBothWays(t *testing.T) {
 	ids := map[string]studio.MemoryRecord{}
 	for _, m := range memoryRecords {

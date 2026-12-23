@@ -2,7 +2,7 @@
 {{$m := .Memory}}
 <div class="wrap wide">
 <header class="page-head">
-<div><h1>Memory</h1><p class="page-sub">Cortex{{if $m.Shared}} · Shared rules{{with $m.Shared}}{{if .Rules}} · {{len .Rules}} rules{{end}}{{end}}{{else if $m.Store}} · {{$m.Store}} · {{$m.Records}} records{{end}}</p></div>
+<div><h1>Memory</h1><p class="page-sub">Cortex{{if $m.Shared}} · Shared rules{{with $m.Shared}}{{if .Rules}} · {{len .Rules}} rules{{end}}{{end}}{{else if $m.Store}} · {{$m.Store}} · {{$m.CountLine}}{{end}}</p></div>
 <div class="head-tools">
 {{if $m.Reach}}<span class="chip" title="Memory is read on this device only; another device would need a passkey sign-in.">{{template "icon" "lock"}}private · {{$m.Reach}}</span>{{end}}
 {{template "ask-button"}}
@@ -21,6 +21,7 @@
 {{if $m.Shared}}
 {{template "memory-shared" $m.Shared}}
 {{else}}
+{{with $m.Unread}}<div id="memory-unread" class="mem-unread" role="group" aria-label="Memory that could not be read" tabindex="-1">{{range .}}{{template "memory-unread" .}}{{end}}</div>{{end}}
 <form class="search" role="search" action="memory" method="get">
 {{if $m.Project}}<input type="hidden" name="project" value="{{$m.Project}}">{{end}}
 <label for="memory-q" class="visually-hidden">Search memory</label>
@@ -32,8 +33,9 @@
 <div class="mem-grid">
 <div class="mem-l" id="memory-list">
 <section aria-labelledby="h-due">
-<div class="section-head"><h2 id="h-due">Due <span class="count-badge{{if $m.DueNow}} attn{{end}}">{{len $m.Due}}</span></h2><span class="hint-line">cortex due · resolve and defer ask you to confirm</span></div>
-{{if $m.DueError}}<p class="error-line" role="alert">Can't read due items. <span class="sub">{{$m.DueError}}</span></p>
+<div class="section-head"><h2 id="h-due">Due{{if not $m.DueLeftOut}} <span class="count-badge{{if $m.DueNow}} attn{{end}}">{{len $m.Due}}</span>{{end}}</h2><span class="hint-line">cortex due · resolve and defer ask you to confirm</span></div>
+{{if $m.DueLeftOut}}<p class="calm-line">Can't read due items. <a href="#memory-unread">See above.</a></p>
+{{else if $m.DueError}}<p class="error-line" role="alert">Can't read due items. <span class="sub">{{$m.DueError}}</span></p>
 {{else if $m.Due}}
 <ul class="due-list">
 {{range $d := $m.Due}}
@@ -94,7 +96,8 @@
 </li>
 {{end}}
 </ul>
-{{else}}<p class="calm-line">Nothing found.</p>{{end}}
+{{else}}<p class="calm-line">{{$m.NothingFound}}</p>{{end}}
+{{with $m.SearchUnread}}<div class="mem-unread mem-unread-search" data-search-unread>{{range .}}{{template "memory-unread" .}}{{end}}</div>{{end}}
 </section>
 {{end}}
 
@@ -105,7 +108,7 @@
 {{range $m.Decisions}}<li class="decision-item{{if .Selected}} selected{{end}}" data-record="{{.ID}}"><a class="decision-link" href="{{.Href}}" data-memory-record="{{.ID}}"{{if .Selected}} aria-current="true"{{end}}><span class="date">{{.Date}}</span><span class="decision-title">{{.Title}}</span></a></li>{{end}}
 </ul>
 {{else}}
-<div class="section-head compact"><h2 id="h-decisions">Recent decisions</h2><span class="hint-line">No decisions recorded.</span></div>
+<div class="section-head compact"><h2 id="h-decisions">Recent decisions</h2><span class="hint-line">{{if $m.RecordsLeftOut}}Decisions are not shown; <a href="#memory-unread">see above</a>.{{else}}No decisions recorded.{{end}}</span></div>
 {{end}}
 </section>
 
@@ -116,6 +119,7 @@
 {{with $m.SharedLink}}<li class="index-item"><a class="index-card" href="{{.Href}}"><span class="index-title">{{.Title}} <span class="chip">Shared</span></span>{{if .Line}}<span class="index-line">{{.Line}}</span>{{end}}</a></li>{{end}}
 {{range $m.Index}}<li class="index-item{{if .Selected}} selected{{end}}" data-record="{{.ID}}"><a class="index-card" href="{{.Href}}" data-memory-record="{{.ID}}"{{if .Selected}} aria-current="true"{{end}}><span class="index-title">{{.Title}}</span>{{if .Line}}<span class="index-line">{{.Line}}</span>{{end}}</a></li>{{end}}
 </ul>
+{{else if $m.Unread}}<p class="calm-line">No index entries to show; <a href="#memory-unread">see above</a>.</p>
 {{else}}<p class="calm-line">The index is empty.</p>{{end}}
 </section>
 </div>
@@ -125,6 +129,13 @@
 </div>
 {{end}}
 {{end}}
+</div>
+{{end}}
+
+{{define "memory-unread"}}
+<div class="partial-banner" data-memory-unread>
+<span class="partial-icon">{{template "icon" "warn"}}</span>
+<div class="mem-unread-body"><p>{{.Line}}</p>{{if .Text}}<details><summary>Details</summary><p>{{.Text}}</p></details>{{end}}</div>
 </div>
 {{end}}
 

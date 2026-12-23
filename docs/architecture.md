@@ -32,6 +32,13 @@ Every other method than `GET` and `HEAD` is answered with `405`. Studio serves n
 
 A backend that also implements `studio.MemoryBackend` (`MemoryIndex`, `MemoryRecall`, `MemoryDue`, `MemoryDecisions`, `MemoryRecord`) feeds the Memory page. Their payloads are the read-only `memory/*` documents of the core's Studio API; the fixture core implements them, and `test/contract/schema.json` carries their definitions. A backend without them gets a Memory page that says the core does not serve memory reads yet. A backend that also implements `studio.MemorySharedBackend` (`MemoryShared`) adds a Shared entry before the project chips: the shared owner rules from `memory/shared`, read-only, one card per numbered rule, the full rule beside them, the revision and when the file was edited, and each project's latest read receipt (current revision, older revision, or none for a known project). An index line or a record that the core marks as pointing at the shared rules file links to that view, and a record's `shared/memory/RULES.md` reads "Shared rules" as a link. Studio asks only for record ids that match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`, drops invalid UTF-8 from a search and cuts it to 200 bytes on a character boundary.
 
+`memoryIndex`, `memoryRecall` and `memoryDecisions` may carry `unread`: what the core left out because it could not be read. The field is absent when everything was read and from a core that does not send it, and the page is then unchanged. Otherwise Studio never lets an empty list stand for "none":
+
+- One notice above the search box says in a short sentence what is missing. Its Details hold the core's `text` as written, with the code and any file name.
+- With `recordsLeftOut`, the core leaves out every typed record of the project, so the count reads "N notes · records not shown", an empty decisions list and an empty search say that records were not shown or searched, and a record id that cannot be found is not called missing. The due list's error is the same text, so the section points to the notice instead of repeating it; any other due error is still shown there.
+- Without it, as for `byte_limit`, records are complete. The index's notice is above the search box, and the search's own notice is under the results.
+- A code Studio does not know gets a general sentence and the core's text.
+
 ## Changing: straight to the core
 
 Approve (a resume, in schema 1) goes from the browser to the core's own API at `../api/v2/`, never through a Studio route:
