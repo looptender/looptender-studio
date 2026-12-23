@@ -4494,7 +4494,7 @@ test("no page scrolls sideways from 360 px up, and wide tables scroll in their o
     await page.setViewportSize({ width, height: 900 });
     for (const path of ["", "work", "accounts", "routes", "memory", "skills", "schedules", "settings"]) {
       await open(page, request, path);
-      await page.waitForLoadState("networkidle").catch(() => {});
+      await page.waitForFunction(() => boardVersion.seq > 0);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, `${path || "overview"} at ${width}px`).toBeLessThanOrEqual(0);
     }
