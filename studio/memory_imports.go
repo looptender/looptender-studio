@@ -58,6 +58,9 @@ func buildImports(ctx context.Context, b Backend, project string, read keptReade
 	v := &ImportsView{Project: firstNonEmpty(doc.Project, project), Failed: failed}
 	if failed != nil {
 		doc.Loops, doc.Runs = nil, nil
+		if failed.LastRead != "" {
+			failed.Waits = changesWait
+		}
 	}
 	compacted := map[string]bool{}
 	for _, r := range doc.Runs {
