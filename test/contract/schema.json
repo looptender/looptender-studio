@@ -2032,6 +2032,55 @@
         }
       }
     },
+    "memoryUnread": {
+      "type": "object",
+      "description": "What a memory document leaves out because it could not be read.",
+      "required": [
+        "code",
+        "project",
+        "recordsLeftOut",
+        "text"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "A record refusal code such as unsupported_schema, memory_scan_incomplete or byte_limit; a newer core may send others."
+        },
+        "project": {
+          "type": "string",
+          "description": "The store's name."
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many files are affected; absent when unknown."
+        },
+        "refusedFiles": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many of those files are refused on their own for this code; absent when each is valid alone."
+        },
+        "file": {
+          "type": "string",
+          "description": "The first refused file, inside the store; never a full path."
+        },
+        "recordsLeftOut": {
+          "type": "boolean",
+          "description": "Every typed record of the project is left out, because an unread record could replace one of them. Plain notes are still listed, searched and counted."
+        },
+        "text": {
+          "type": "string",
+          "description": "The full reason in complete sentences, to show as written."
+        }
+      }
+    },
+    "memoryUnreadList": {
+      "type": "array",
+      "description": "Absent when everything was read.",
+      "items": {
+        "$ref": "#/$defs/memoryUnread"
+      }
+    },
     "memoryIndex": {
       "type": "object",
       "description": "GET memory/index: the store's index, read-only.",
@@ -2075,6 +2124,9 @@
         },
         "sharedRules": {
           "$ref": "#/$defs/memorySharedRulesLink"
+        },
+        "unread": {
+          "$ref": "#/$defs/memoryUnreadList"
         }
       }
     },
@@ -2292,6 +2344,9 @@
         "omitted": {
           "type": "integer",
           "minimum": 0
+        },
+        "unread": {
+          "$ref": "#/$defs/memoryUnreadList"
         }
       }
     },
@@ -2409,6 +2464,9 @@
         "omitted": {
           "type": "integer",
           "minimum": 0
+        },
+        "unread": {
+          "$ref": "#/$defs/memoryUnreadList"
         }
       }
     },
