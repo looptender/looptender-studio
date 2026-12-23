@@ -212,7 +212,7 @@ func (c *Core) WorkDiff(_ context.Context, loop, lane string) (json.RawMessage, 
 		if doc.Header.Windows == nil {
 			doc.Header.Windows = []studio.Window{}
 		}
-		return json.Marshal(doc)
+		return json.Marshal(c.withoutWorktreeLocked(doc))
 	}
 	doc := studio.LaneDiffDoc{
 		SchemaVersion: studio.SchemaVersion,
@@ -232,7 +232,7 @@ func (c *Core) WorkDiff(_ context.Context, loop, lane string) (json.RawMessage, 
 		Files:        []studio.LaneDiffFile{},
 		PR:           studio.LanePR{Status: "not_tracked"},
 	}
-	return json.Marshal(doc)
+	return json.Marshal(c.withoutWorktreeLocked(doc))
 }
 
 func (c *Core) SetWorkDiff(loop, lane string, doc studio.LaneDiffDoc) error {

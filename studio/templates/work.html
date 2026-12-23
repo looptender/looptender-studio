@@ -119,6 +119,10 @@
 {{if .NoTranscript}}<section class="work-transcript" aria-label="Lane transcript">
 <div class="wt-head"><h3>Transcript</h3></div>
 <p class="wt-empty muted">No transcript recorded for this lane</p>
+</section>{{else if .LogUnread}}<section class="work-transcript" aria-label="Lane transcript">
+<div class="wt-head"><h3>Transcript</h3></div>
+<p class="error-line">This lane's event log could not be read. <a class="open-link" href="">Try again</a></p>
+<p class="wt-empty muted">Reply, queue, interrupt and checkpoint need it.</p>
 </section>{{else}}<section class="work-transcript" data-work-transcript data-loop="{{.LoopKey}}" data-lane="{{.LaneID}}" aria-label="Lane transcript">
 <div class="wt-head">
 <h3>Transcript</h3>
@@ -127,6 +131,7 @@
 <div class="wt-pending" data-wt-pending aria-label="Pending approvals and questions" hidden></div>
 <ol class="wt-log" data-wt-log aria-label="Transcript events" aria-live="polite"></ol>
 <p class="wt-empty muted" data-wt-empty>Loading transcript…</p>
+<p class="wt-empty muted" data-wt-unread hidden>Reply, queue, interrupt and checkpoint need it. <a class="open-link" href="">Try again</a></p>
 <form class="wt-compose" data-wt-form aria-label="Reply or steer lane">
 <label class="visually-hidden" for="wt-input">Reply or steer message</label>
 <input id="wt-input" class="wt-input" data-wt-input type="text" maxlength="32000" placeholder="Reply or queue next message…" autocomplete="off">

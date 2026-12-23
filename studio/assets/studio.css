@@ -618,7 +618,8 @@ h3 {
   color: var(--warn);
 }
 
-.mem-l .error-line {
+.mem-l .error-line,
+.work-transcript .error-line {
   margin-bottom: var(--space-2);
 }
 

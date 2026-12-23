@@ -5548,6 +5548,7 @@ const workChat = {
   pending: [],
   loaded: false,
   errorText: "",
+  unread: false,
   expandedKeys: new Set(),
   selectedOptions: new Map(),
   draftText: "",
@@ -5661,6 +5662,7 @@ function workChatDisconnect() {
   workChat.lane = "";
   workChat.loaded = false;
   workChat.errorText = "";
+  workChat.unread = false;
   workChat.eventsBySeq.clear();
   workChat.lastSeq = 0;
   workChat.pending = [];
@@ -5693,6 +5695,7 @@ function workChatIngest(doc) {
   }
   workChat.loaded = true;
   workChat.errorText = "";
+  workChat.unread = false;
   return changed;
 }
 
@@ -5712,8 +5715,11 @@ async function workChatFetchOnce(loop, lane, gen = workChat.gen) {
     });
     if (gen !== workChat.gen) return false;
     if (!response.ok) {
+      const reply = await readReply(response);
+      if (gen !== workChat.gen) return false;
       workChat.loaded = true;
-      workChat.errorText = "Could not load transcript events.";
+      workChat.errorText = formatResultText(reply.result);
+      workChat.unread = response.status === 503;
       workChatRender();
       return false;
     }
@@ -6128,7 +6134,12 @@ function workChatEntryNode(entry) {
 function workChatRender() {
   const section = document.querySelector("[data-work-transcript]");
   if (!section) return;
-  workChatRenderPending(section.querySelector("[data-wt-pending]"));
+  const pending = section.querySelector("[data-wt-pending]");
+  workChatRenderPending(pending);
+  if (pending && workChat.unread) pending.hidden = true;
+  for (const part of section.querySelectorAll("[data-wt-form], [data-wt-live]")) part.hidden = workChat.unread;
+  const unread = section.querySelector("[data-wt-unread]");
+  if (unread) unread.hidden = !workChat.unread;
   const log = section.querySelector("[data-wt-log]");
   const empty = section.querySelector("[data-wt-empty]");
   if (!log || !empty) return;
@@ -6151,7 +6162,8 @@ function workChatRender() {
     empty.textContent = "No transcript events recorded yet.";
     return;
   }
-  empty.hidden = true;
+  empty.hidden = !workChat.unread;
+  empty.textContent = workChat.errorText;
   log.replaceChildren(...entries.map(workChatEntryNode));
 }
 
@@ -7143,6 +7155,7 @@ function workDiffRender() {
 
   workDiffRenderHeader(doc);
 
+  const errText = workDiff.error || doc.diffError || "";
   const fileCount = Array.isArray(doc.files) ? doc.files.length : 0;
   if (countBadge) {
     countBadge.textContent = String(fileCount + (doc.omittedFiles || 0));
@@ -7159,14 +7172,16 @@ function workDiffRender() {
     if (doc.base) {
       const baseSpan = document.createElement("span");
       baseSpan.className = "wd-meta";
-      baseSpan.textContent = doc.baseResolved ? `← ${doc.base}` : `← ${doc.base} (unresolved)`;
+      baseSpan.textContent = doc.baseResolved || doc.diffError ? `← ${doc.base}` : `← ${doc.base} (unresolved)`;
       bits.push(baseSpan);
     }
 
-    const abChip = document.createElement("span");
-    abChip.className = "chip";
-    abChip.textContent = `${doc.ahead || 0} ahead · ${doc.behind || 0} behind`;
-    bits.push(abChip);
+    if (!errText || doc.ahead || doc.behind) {
+      const abChip = document.createElement("span");
+      abChip.className = "chip";
+      abChip.textContent = `${doc.ahead || 0} ahead · ${doc.behind || 0} behind`;
+      bits.push(abChip);
+    }
 
     const dirtyChip = document.createElement("span");
     dirtyChip.className = doc.dirty ? "chip attn" : "chip good";
@@ -7179,12 +7194,11 @@ function workDiffRender() {
     } else {
       dirtyChip.textContent = "clean";
     }
-    bits.push(dirtyChip);
+    if (!errText || doc.dirty) bits.push(dirtyChip);
     gitEl.replaceChildren(...bits);
   }
 
   if (errEl) {
-    const errText = workDiff.error || doc.diffError || "";
     errEl.textContent = errText;
     errEl.hidden = !errText;
   }
@@ -7202,7 +7216,10 @@ function workDiffRender() {
     }
     if (files.length === 0) {
       filesEl.replaceChildren();
-      if (filesEmpty) filesEmpty.hidden = false;
+      if (filesEmpty) {
+        filesEmpty.hidden = false;
+        filesEmpty.textContent = errText ? "Not available." : "No changed files against base.";
+      }
     } else {
       if (filesEmpty) filesEmpty.hidden = true;
       filesEl.replaceChildren(
@@ -7275,7 +7292,10 @@ function workDiffRender() {
     } else {
       diffEl.replaceChildren();
       diffEl.hidden = true;
-      if (diffEmpty) diffEmpty.hidden = false;
+      if (diffEmpty) {
+        diffEmpty.hidden = false;
+        diffEmpty.textContent = errText ? "Not available." : "No diff output to show.";
+      }
     }
   }
 }

@@ -155,6 +155,7 @@ type WorkLaneDetail struct {
 	PullText     string
 	Transcript   string
 	NoTranscript bool
+	LogUnread    bool
 	Session      *LaneSessionView
 	Checkpoint   *LaneCheckpointView
 	Close        string
@@ -718,7 +719,11 @@ func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery
 	}
 	d.Brief = briefView(doc.Brief)
 	d.NoTranscript = doc.Transcript.State == "missing"
+	d.LogUnread = doc.Transcript.State == "unreadable"
 	d.Session = laneSession(doc.Lane)
+	if d.LogUnread {
+		doc.Checkpoint = withoutTurnBoundary(doc.Checkpoint)
+	}
 	if doc.Checkpoint != nil {
 		d.Checkpoint = checkpointView(doc.Checkpoint, now)
 	}
@@ -732,6 +737,11 @@ func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery
 		raw, err := wb.WorkReport(ctx, l.Key, ln.ID)
 		if answers(err, noSuchLane) {
 			return d.withoutLane(read.kept)
+		}
+		if answers(err, noReportYet) && !d.ReportFailed {
+			read.kept.drop("report", l.Key+" "+ln.ID)
+			d.ReportHref = ""
+			return d
 		}
 		d.ReportOpen = true
 		d.Report = reportView(read, raw, err, l.Key+" "+ln.ID, workHref(q.filter, l.Key, ln.ID, false))
@@ -765,6 +775,15 @@ func settledLine(ln WorkLane, now time.Time) TurnLine {
 	return t
 }
 
+func withoutTurnBoundary(meta *LaneCheckpointMeta) *LaneCheckpointMeta {
+	var out LaneCheckpointMeta
+	if meta != nil {
+		out = *meta
+	}
+	out.AtTurnBoundary, out.BoundaryReason = false, "event_log_unreadable"
+	return &out
+}
+
 func checkpointView(meta *LaneCheckpointMeta, now time.Time) *LaneCheckpointView {
 	v := &LaneCheckpointView{
 		AtTurnBoundary:    meta.AtTurnBoundary,
@@ -796,6 +815,8 @@ func checkpointBoundaryLabel(clean bool, reason string) string {
 		return "Handoff unavailable"
 	case "unknown_state":
 		return "State unknown"
+	case "event_log_unreadable":
+		return "Turn boundary unknown"
 	default:
 		return "Not at turn boundary"
 	}
@@ -833,6 +854,9 @@ func briefView(f LaneFile) *BriefView {
 		return &BriefView{File: f.File, Meta: meta}
 	case "missing":
 		return &BriefView{File: f.File, Meta: "not found"}
+	}
+	if f.Bytes > 0 {
+		return &BriefView{File: f.File, Meta: "too large to read"}
 	}
 	return &BriefView{File: f.File, Meta: "could not be read"}
 }

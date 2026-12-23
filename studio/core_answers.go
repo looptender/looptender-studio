@@ -8,6 +8,7 @@ const (
 	noSharedRules     = "No shared rules file."
 	noSuchRecord      = "No such record."
 	noSuchLane        = "No such lane."
+	noReportYet       = "This lane has no report.md yet."
 )
 
 func answers(err error, texts ...string) bool {

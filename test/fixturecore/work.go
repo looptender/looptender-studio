@@ -201,6 +201,9 @@ func (c *Core) WorkLane(_ context.Context, loop, id string) (json.RawMessage, er
 	if f.report != "" {
 		doc.Report = studio.LaneFile{State: "available", File: "report.md", Bytes: int64(len(f.report))}
 	}
+	c.mu.Lock()
+	c.setLaneFileStatesLocked(&doc)
+	c.mu.Unlock()
 	return json.Marshal(doc)
 }
 
@@ -212,8 +215,14 @@ func (c *Core) WorkReport(_ context.Context, loop, id string) (json.RawMessage, 
 	if !ok {
 		return nil, errNoLane
 	}
+	c.mu.Lock()
+	err := c.reportFailureLocked()
+	c.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
 	if f.report == "" {
-		return nil, &Refusal{Status: http.StatusNotFound, Text: "This lane has no report.md yet."}
+		return nil, errNoReport
 	}
 	return json.Marshal(studio.LaneReport{
 		SchemaVersion: studio.SchemaVersion,

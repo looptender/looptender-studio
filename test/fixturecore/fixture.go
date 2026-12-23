@@ -109,6 +109,7 @@ type Core struct {
 	memoryFailed             string
 	memoryMissing            string
 	readFailed               string
+	laneFiles                string
 	notifyBrowser            bool
 	notifyKinds              map[string]bool
 	settingsRevision         int
@@ -209,6 +210,7 @@ func (c *Core) seed() {
 	c.memoryFailed = ""
 	c.memoryMissing = ""
 	c.readFailed = ""
+	c.laneFiles = ""
 	c.switching = false
 	c.routerService = false
 	c.defaultLoginMissing = false
