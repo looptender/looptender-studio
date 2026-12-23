@@ -9906,11 +9906,37 @@ function schedulesAndSettingsInit() {
   } else if (v === "overview") {
     loadApprovals();
   } else if (v === "memory") {
+    document.addEventListener("click", rememberMemoryRetry);
+    restoreMemoryRetryFocus();
     memoryImportsReady();
   }
 }
 
 const importFocusKey = "looptender.memoryImportFocus";
+const memoryRetryKey = "looptender.memoryRetryFocus";
+
+function rememberMemoryRetry(event) {
+  const link = event.target.closest('.mem-l section .error-line a[href=""]');
+  if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+  const heading = link.closest("section").getAttribute("aria-labelledby");
+  try {
+    sessionStorage.setItem(memoryRetryKey, JSON.stringify({ at: location.pathname + location.search, heading }));
+  } catch {}
+}
+
+function restoreMemoryRetryFocus() {
+  let saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(memoryRetryKey) || "null");
+    sessionStorage.removeItem(memoryRetryKey);
+  } catch {}
+  if (!saved || saved.at !== location.pathname + location.search) return;
+  const heading = document.getElementById(saved.heading);
+  if (!heading) return;
+  const again = heading.closest("section")?.querySelector('.error-line a[href=""]');
+  if (!again) heading.setAttribute("tabindex", "-1");
+  (again || heading).focus();
+}
 
 function importFocusCandidates(name) {
   const root = document.querySelector("[data-imports-root]");

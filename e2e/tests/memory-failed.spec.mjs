@@ -18,10 +18,10 @@ function unusedProject(testInfo) {
   return `example-${testInfo.project.name}-${testInfo.testId}-${testInfo.repeatEachIndex}`;
 }
 
-async function shoot(page, testInfo, name) {
+async function shoot(page, testInfo, name, about = ".mem-decisions") {
   if (!process.env.SCREENSHOT_DIR) return;
   mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true });
-  await page.locator(".mem-decisions").evaluate((node) => node.scrollIntoView({ block: "center" }));
+  await page.locator(about).evaluate((node) => node.scrollIntoView({ block: "center" }));
   await page.screenshot({ path: join(process.env.SCREENSHOT_DIR, `${testInfo.project.name}-${name}.png`) });
 }
 
@@ -104,6 +104,56 @@ test("memory: imports that are not current offer no review", async ({ page, requ
   await expect(imports.locator(".import-title").first()).toBeVisible();
   await expect(imports.locator("[data-import-action]")).toHaveCount(0);
 });
+
+for (const scheme of ["light", "dark"]) {
+  test(`memory: due items that are not current offer no actions, in ${scheme} @layout`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, unusedProject(testInfo));
+    const due = page.locator('section[aria-labelledby="h-due"]');
+    await expect(due.getByRole("button", { name: "Resolve…" })).toHaveCount(3);
+    await fail(request, "due");
+    await page.reload();
+    await expect(due.locator(".due-title")).toHaveCount(3);
+    await shoot(page, testInfo, `${scheme}-memory-due-not-current`, 'section[aria-labelledby="h-due"]');
+    await expect(due.getByRole("button")).toHaveCount(0);
+    await expect(due.getByRole("alert")).toContainText("Changes need a new read.");
+    await readable(page);
+  });
+}
+
+for (const [read, heading, action] of [
+  ["due", "h-due", ".due-actions button"],
+  ["imports", "h-imports", "[data-import-action]"],
+]) {
+  test(`memory: Try again on ${read} keeps the keyboard in that section`, async ({ page, request }, testInfo) => {
+    await open(page, unusedProject(testInfo));
+    await fail(request, read);
+    await page.reload();
+    const section = page.locator(`section[aria-labelledby="${heading}"]`);
+    const again = section.getByRole("link", { name: "Try again" });
+    const reloaded = async () => {
+      await page.evaluate(() => (window.beforeTry = true));
+      await again.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => !window.beforeTry && document.readyState === "complete");
+    };
+    await reloaded();
+    await expect(again).toBeFocused();
+    await expect(section.locator(action)).toHaveCount(0);
+
+    await fail(request, "");
+    await reloaded();
+    await expect(page.locator(`#${heading}`)).toBeFocused();
+    await expect(page.locator(`#${heading}`)).toBeInViewport();
+    await expect(section.locator(action).first()).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(section.locator(action).first()).toBeFocused();
+
+    await page.reload();
+    await expect(section.locator(action).first()).toBeVisible();
+    await expect(page.locator(`#${heading}`)).not.toBeFocused();
+  });
+}
 
 test("routes: standard routes that cannot be read are not called unconfigured", async ({ page }) => {
   await page.route(/\/api\/v2\/routes(\?.*)?$/, async (route) => {

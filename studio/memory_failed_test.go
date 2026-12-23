@@ -191,7 +191,37 @@ func TestMemoryImportsThatAreNotCurrentOfferNoReview(t *testing.T) {
 	h := studio.New(b)
 	wantPage(t, section(t, served(t, h, "/memory"), "h-imports"), []string{"data-import-item", "data-import-actions", "data-import-loop"}, nil)
 	b.fail["imports"] = true
-	wantPage(t, section(t, served(t, h, "/memory"), "h-imports"), []string{`class="import-title"`}, []string{"data-import-item", "data-import-actions", "data-import-loop"})
+	wantPage(t, section(t, served(t, h, "/memory"), "h-imports"), []string{`class="import-title"`, "Changes need a new read.", tryAgain}, []string{"data-import-item", "data-import-actions", "data-import-loop", "accept and reject ask you to confirm"})
+}
+
+func TestMemoryDueItemsThatAreNotCurrentOfferNoActions(t *testing.T) {
+	b := newFailingMemory()
+	h := studio.New(b)
+	actions := []string{"due-actions", "Resolve…", "Defer…", "popovertarget", "resolve and defer ask you to confirm"}
+	due := func() string { return section(t, served(t, h, "/memory"), "h-due") }
+	const wait = "Changes need a new read."
+	wantPage(t, due(), actions, []string{wait})
+	for _, reply := range []string{"", "<html>"} {
+		if b.fail["due"] = reply == ""; reply != "" {
+			b.reply["due"] = reply
+		}
+		wantPage(t, due(), []string{`class="due-title"`, "Not current; last read", wait, tryAgain}, actions)
+		if n := strings.Count(due(), wait); n != 1 {
+			t.Errorf("the reason is given %d times, want once", n)
+		}
+	}
+	b.fail["due"] = false
+	delete(b.reply, "due")
+	wantPage(t, due(), actions, []string{wait, "Not current"})
+
+	first := newFailingMemory()
+	first.fail["due"] = true
+	wantPage(t, section(t, page(t, first, "/memory"), "h-due"), []string{"Can't read due items.", tryAgain}, append(actions, wait))
+
+	b.reply["due"] = `{"schemaVersion":2,"items":[{"id":"example-item","title":"Example item","state":"due","label":"Due now","trigger":"now","actions":[]}]}`
+	due()
+	b.fail["due"] = true
+	wantPage(t, due(), []string{"Example item", "Not current"}, append(actions, wait))
 }
 
 func TestMemoryKeepsNothingAcrossProjectsOrAfterAnEmptyAnswer(t *testing.T) {

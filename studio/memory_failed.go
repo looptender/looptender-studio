@@ -13,6 +13,7 @@ import (
 const (
 	maxKeptReads   = 64
 	unreadableText = "The answer is in a form this Studio does not read."
+	changesWait    = "Changes need a new read."
 )
 
 var errUnreadable = errors.New(unreadableText)
@@ -20,6 +21,7 @@ var errUnreadable = errors.New(unreadableText)
 type FailedRead struct {
 	Reason   string
 	LastRead string
+	Waits    string
 	age      time.Duration
 }
 
@@ -129,6 +131,20 @@ func readKept[T any](r keptReader, name, project string, raw json.RawMessage, er
 		}
 	}
 	return doc, failed
+}
+
+func withoutDueActions(items []DueItem, failed *FailedRead) []DueItem {
+	if failed == nil {
+		return items
+	}
+	out := slices.Clone(items)
+	for i := range out {
+		if len(out[i].Actions) > 0 {
+			failed.Waits = changesWait
+		}
+		out[i].Actions = nil
+	}
+	return out
 }
 
 func (f *FailedRead) withoutDetail() *FailedRead {
