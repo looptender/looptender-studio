@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,25 +47,77 @@ type fixtureCheckpointRoute struct {
 	effort       string
 	accountID    string
 	accountLabel string
+	startsLane   bool
 }
 
-var fixtureCheckpointRoutes = map[string]fixtureCheckpointRoute{
-	"claude-sonnet-high": {
-		route: "claude-sonnet-high", source: "standard", provider: "claude-code", providerName: "Claude Code",
-		model: "claude-sonnet-5-5", effort: "high", accountID: "acct-1", accountLabel: "claude-a",
-	},
-	"claude-opus-high": {
-		route: "claude-opus-high", source: "loop", provider: "claude-code", providerName: "Claude Code",
-		model: "claude-opus-5-5", effort: "high", accountID: "acct-2", accountLabel: "claude-b",
-	},
-	"codex-gpt-5.3": {
-		route: "codex-gpt-5.3", source: "standard", provider: "codex", providerName: "Codex",
-		model: "gpt-5.3-codex", effort: "high", accountID: "acct-3", accountLabel: "codex-a",
-	},
-	"gemini-4-neon-medium": {
-		route: "gemini-4-neon-medium", source: "standard", provider: "antigravity", providerName: "Antigravity",
-		model: "gemini-4-neon", effort: "medium", accountID: "acct-5", accountLabel: "antigravity-a",
-	},
+func (c *Core) SetHeadlessRoutes() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if slices.ContainsFunc(c.standardRoutes, func(rt fixtureStandardRoute) bool { return rt.enter == "headless" }) {
+		return
+	}
+	c.standardRoutes = append(c.standardRoutes,
+		fixtureStandardRoute{
+			id: "claude-opus-headless", provider: "claude-code", providerName: "Claude Code",
+			model: "claude-opus-5-5", effort: "high", group: "claude-pro-b", enter: "headless",
+			account: "acct-2", accountLabel: "claude-b",
+		},
+		fixtureStandardRoute{
+			id: "claude-sonnet-headless", provider: "claude-code", providerName: "Claude Code",
+			model: "claude-sonnet-5-5", effort: "medium", group: "claude-pro-b", enter: "headless",
+			account: "acct-2", accountLabel: "claude-b",
+		},
+		fixtureStandardRoute{
+			id: "codex-headless", provider: "codex", providerName: "Codex",
+			model: "gpt-5.3-codex", effort: "high", group: "codex-plus-a", enter: "headless",
+			account: "acct-3", accountLabel: "codex-a",
+		},
+	)
+	c.routesRevision++
+}
+
+func (cfg *fixtureLoopRouteConfig) follows(rt fixtureStandardRoute) bool {
+	return cfg.headless || rt.enter != "headless"
+}
+
+func checkpointRouteOf(rt fixtureStandardRoute, source string, startsLane bool) fixtureCheckpointRoute {
+	return fixtureCheckpointRoute{
+		route: rt.id, source: source, provider: rt.provider, providerName: rt.providerName,
+		model: rt.model, effort: rt.effort, accountID: rt.account, accountLabel: rt.accountLabel, startsLane: startsLane,
+	}
+}
+
+func (c *Core) checkpointRouteLocked(loop, name string) (fixtureCheckpointRoute, bool) {
+	standard := c.standardRoutes
+	if c.standardMissing || c.standardEmpty {
+		standard = nil
+	}
+	if cfg := c.loopRoutes[loop]; cfg != nil {
+		if name == cfg.first.ID {
+			return fixtureCheckpointRoute{
+				route: name, source: "loop", provider: cfg.first.Provider, providerName: cfg.first.ProviderName,
+				model: cfg.first.Model, effort: cfg.first.Effort, startsLane: cfg.headless,
+			}, true
+		}
+		var own []fixtureStandardRoute
+		switch cfg.mode {
+		case "own":
+			own = cfg.ownRoutes
+		case "standard":
+			own = standard
+		}
+		for _, rt := range own {
+			if rt.id == name && !rt.disabled && cfg.follows(rt) {
+				return checkpointRouteOf(rt, "loop", rt.enter == "headless"), true
+			}
+		}
+	}
+	for _, rt := range standard {
+		if rt.id == name && !rt.disabled {
+			return checkpointRouteOf(rt, "standard", rt.enter == "headless" && rt.provider == "claude-code"), true
+		}
+	}
+	return fixtureCheckpointRoute{}, false
 }
 
 var fixtureSuccessorIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
@@ -198,7 +251,7 @@ func (c *Core) PrepareWorkCheckpoint(_ context.Context, _, loop, lane string, bo
 	if routeName == "" {
 		return nil, &Refusal{Status: http.StatusBadRequest, Text: "A destination route is required."}
 	}
-	dest, ok := fixtureCheckpointRoutes[routeName]
+	dest, ok := c.checkpointRouteLocked(loop, routeName)
 	if !ok {
 		return nil, &Refusal{Status: http.StatusBadRequest, Text: "Destination route is not an enabled route on this loop or in the standard route list."}
 	}
@@ -216,6 +269,9 @@ func (c *Core) PrepareWorkCheckpoint(_ context.Context, _, loop, lane string, bo
 	succID := ""
 	succBranch := ""
 	if req.SpawnSuccessor {
+		if !dest.startsLane {
+			return nil, &Refusal{Status: http.StatusBadRequest, Text: fmt.Sprintf("route %q cannot spawn a headless successor lane in this build", dest.route)}
+		}
 		succID = strings.TrimSpace(req.SuccessorID)
 		if succID == "" {
 			short := strings.TrimPrefix(packetID, "chk-")
@@ -333,8 +389,12 @@ func (c *Core) PrepareWorkCheckpoint(_ context.Context, _, loop, lane string, bo
 		AccountID:    dest.accountID,
 		AccountLabel: dest.accountLabel,
 	}
+	destLine := fmt.Sprintf("Destination route: %s · %s (%s)", dest.route, dest.model, dest.effort)
+	if dest.accountLabel != "" {
+		destLine += " · account " + dest.accountLabel
+	}
 	carryOver := []string{
-		fmt.Sprintf("Destination route: %s · %s (%s) · account %s.", dest.route, dest.model, dest.effort, dest.accountLabel),
+		destLine + ".",
 		fmt.Sprintf("Git status: branch %s vs %s (ahead %d, behind %d; %d files, +%d/-%d).", diffSummary.Branch, diffSummary.Base, diffSummary.Ahead, diffSummary.Behind, len(diffSummary.Files)+diffSummary.OmittedFiles, diffSummary.Additions, diffSummary.Deletions),
 		fmt.Sprintf("Recent activity: %d bounded event summaries through seq %d.", len(recent), tb.LastEventSeq),
 		fmt.Sprintf("Cortex memory pointer: %s (%s).", cortex.Project, cortex.IndexFile),

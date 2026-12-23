@@ -845,7 +845,7 @@ func TestWorkCheckpointMatchesContractAndEnforcesGuards(t *testing.T) {
 	}
 	valid(t, "laneDoc")(rawLane, nil)
 
-	resp, raw := postJSON("/work/k-api/lanes/docs-page/checkpoint/prepare", `{"route":"codex-gpt-5.3"}`, "X-Keepgoing-Form", "form-session-1")
+	resp, raw := postJSON("/work/k-api/lanes/docs-page/checkpoint/prepare", `{"route":"codex-high-a"}`, "X-Keepgoing-Form", "form-session-1")
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("mid-turn checkpoint prepare = %d %s, want 409", resp.StatusCode, raw)
 	}
@@ -856,7 +856,7 @@ func TestWorkCheckpointMatchesContractAndEnforcesGuards(t *testing.T) {
 		t.Fatalf("unknown route checkpoint prepare = %d, want 400", resp.StatusCode)
 	}
 
-	resp, raw = postJSON("/work/k-api/lanes/usage-reading/checkpoint/prepare", `{"route":"codex-gpt-5.3","note":"Carry over tests"}`, "X-Keepgoing-Form", "form-session-1")
+	resp, raw = postJSON("/work/k-api/lanes/usage-reading/checkpoint/prepare", `{"route":"codex-high-a","note":"Carry over tests"}`, "X-Keepgoing-Form", "form-session-1")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("local checkpoint prepare = %d %s", resp.StatusCode, raw)
 	}
@@ -875,8 +875,9 @@ func TestWorkCheckpointMatchesContractAndEnforcesGuards(t *testing.T) {
 		t.Fatalf("expected done outcome, got %s", raw)
 	}
 
+	c.SetHeadlessRoutes()
 	c.SetChanges("remote")
-	resp, raw = postJSON("/work/k-api/lanes/usage-reading/checkpoint/prepare", `{"route":"claude-opus-high","spawnSuccessor":true}`, "X-Looptender-Form", "form-session-1")
+	resp, raw = postJSON("/work/k-api/lanes/usage-reading/checkpoint/prepare", `{"route":"claude-opus-headless","spawnSuccessor":true}`, "X-Looptender-Form", "form-session-1")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("remote checkpoint prepare = %d %s", resp.StatusCode, raw)
 	}
@@ -891,7 +892,7 @@ func TestWorkCheckpointMatchesContractAndEnforcesGuards(t *testing.T) {
 		t.Fatalf("remote confirm without passkey = %d, want 403", resp.StatusCode)
 	}
 
-	resp, raw = postJSON("/work/k-api/lanes/usage-reading/checkpoint/prepare", `{"route":"claude-opus-high","spawnSuccessor":true}`, "X-Looptender-Form", "form-session-1")
+	resp, raw = postJSON("/work/k-api/lanes/usage-reading/checkpoint/prepare", `{"route":"claude-opus-headless","spawnSuccessor":true}`, "X-Looptender-Form", "form-session-1")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("remote checkpoint re-prepare = %d %s", resp.StatusCode, raw)
 	}
@@ -912,6 +913,7 @@ func TestWorkCheckpointMatchesContractAndEnforcesGuards(t *testing.T) {
 func TestWorkCheckpointAsksBeforeAStrongerSuccessor(t *testing.T) {
 	setup := func(t *testing.T) (*Core, func(string) studio.WorkCheckpointReply, func(string, string) studio.WorkCheckpointResult) {
 		c := New(func() time.Time { return time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC) })
+		c.SetHeadlessRoutes()
 		decode := func(raw json.RawMessage, err error) studio.WorkCheckpointReply {
 			t.Helper()
 			valid(t, "workCheckpointReply")(raw, err)
@@ -944,7 +946,7 @@ func TestWorkCheckpointAsksBeforeAStrongerSuccessor(t *testing.T) {
 
 	t.Run("refused until confirmed", func(t *testing.T) {
 		_, prepare, confirm := setup(t)
-		review := prepare(`{"route":"claude-opus-high","spawnSuccessor":true}`)
+		review := prepare(`{"route":"claude-opus-headless","spawnSuccessor":true}`)
 		if !review.Preview.StrongerRoute || review.Preview.StrongerRouteWarning == "" {
 			t.Fatalf("the review does not ask: %+v", review.Preview)
 		}
@@ -954,15 +956,15 @@ func TestWorkCheckpointAsksBeforeAStrongerSuccessor(t *testing.T) {
 		if res := confirm(review.Form, `,"confirmStrongerRoute":true`); res.Outcome != "review_again" {
 			t.Fatalf("a refused review was reused: %+v", res)
 		}
-		review = prepare(`{"route":"claude-opus-high","spawnSuccessor":true}`)
+		review = prepare(`{"route":"claude-opus-headless","spawnSuccessor":true}`)
 		if res := confirm(review.Form, `,"confirmStrongerRoute":true`); res.Outcome != "done" || res.SuccessorLane == nil {
 			t.Fatalf("confirmed: %+v", res)
 		}
 	})
 
 	for name, body := range map[string]string{
-		"weaker successor": `{"route":"claude-sonnet-high","spawnSuccessor":true}`,
-		"no successor":     `{"route":"claude-opus-high"}`,
+		"weaker successor": `{"route":"claude-sonnet-headless","spawnSuccessor":true}`,
+		"no successor":     `{"route":"claude-opus-headless"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, prepare, confirm := setup(t)
@@ -978,17 +980,41 @@ func TestWorkCheckpointAsksBeforeAStrongerSuccessor(t *testing.T) {
 
 	t.Run("parent changed since the review", func(t *testing.T) {
 		c, prepare, confirm := setup(t)
-		review := prepare(`{"route":"claude-sonnet-high","spawnSuccessor":true}`)
+		review := prepare(`{"route":"claude-sonnet-headless","spawnSuccessor":true}`)
 		if err := c.SetParentModel("k-api", "claude-haiku-5-5"); err != nil {
 			t.Fatal(err)
 		}
 		if res := confirm(review.Form, ""); res.Outcome != "review_again" || res.SuccessorLane != nil {
 			t.Fatalf("a weaker parent: %+v", res)
 		}
-		if review = prepare(`{"route":"claude-sonnet-high","spawnSuccessor":true}`); !review.Preview.StrongerRoute {
+		if review = prepare(`{"route":"claude-sonnet-headless","spawnSuccessor":true}`); !review.Preview.StrongerRoute {
 			t.Fatalf("the new review does not ask: %+v", review.Preview)
 		}
 	})
+}
+
+func TestWorkCheckpointAcceptsOnlyTheRoutesItNames(t *testing.T) {
+	c := New(nil)
+	c.SetHeadlessRoutes()
+	prepare := func(body string) error {
+		_, err := c.PrepareWorkCheckpoint(context.Background(), "", "k-api", "usage-reading", json.RawMessage(body), "form-session-1")
+		return err
+	}
+	for body, accepted := range map[string]bool{
+		`{"route":"primary"}`:                                    true,
+		`{"route":"codex-high-a"}`:                               true,
+		`{"route":"codex-headless"}`:                             true,
+		`{"route":"cursor-grok"}`:                                false,
+		`{"route":"claude-sonnet-high"}`:                         false,
+		`{"route":"claude-opus-headless","spawnSuccessor":true}`: true,
+		`{"route":"codex-headless","spawnSuccessor":true}`:       false,
+		`{"route":"codex-high-a","spawnSuccessor":true}`:         false,
+		`{"route":"primary","spawnSuccessor":true}`:              false,
+	} {
+		if err := prepare(body); (err == nil) != accepted {
+			t.Errorf("%s: %v, want accepted %t", body, err, accepted)
+		}
+	}
 }
 
 func TestSchedulesAndSettingsContractAndGuards(t *testing.T) {

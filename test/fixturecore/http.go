@@ -458,6 +458,8 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, "unknown value", http.StatusBadRequest)
 				return
 			}
+		case "headless-routes":
+			c.SetHeadlessRoutes()
 		case "route-add-efforts":
 			if !c.SetRouteAddEfforts(r.URL.Query().Get("value")) {
 				http.Error(w, "unknown value", http.StatusBadRequest)

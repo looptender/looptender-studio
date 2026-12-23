@@ -326,9 +326,12 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 			srcRoutes = nil
 		}
 		rows := make([]studio.LoopRouteRow, 0, len(srcRoutes))
-		for i, rt := range srcRoutes {
+		for _, rt := range srcRoutes {
+			if !cfg.follows(rt) {
+				continue
+			}
 			r := studio.LoopRouteRow{
-				Rank:         i + 2,
+				Rank:         len(rows) + 2,
 				Provider:     rt.provider,
 				ProviderName: rt.providerName,
 				Model:        rt.model,

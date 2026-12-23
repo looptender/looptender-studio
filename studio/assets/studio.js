@@ -7289,7 +7289,12 @@ const workCheckpoint = {
   remote: false,
   mode: "confirm",
   dismissedBanners: new Set(),
+  routeRead: 0,
+  routes: null,
+  routeNote: "",
 };
+
+const wcNamedRoute = "named";
 
 function wcEl(id) {
   return document.getElementById(id);
@@ -7350,6 +7355,121 @@ function workCheckpointFormatRoute(r) {
   return parts.join(" · ") || "—";
 }
 
+function workCheckpointRouteLabel(name, route, account) {
+  return [name, [route.model, route.effort].filter(Boolean).join(" · "), account].filter(Boolean).join(" — ");
+}
+
+function workCheckpointRoutesFrom(doc, loopKey) {
+  const loop = doc.loops.find((l) => l.key === loopKey);
+  const standardRows = (doc.standard.routes || []).filter((r) => r.id && !r.disabled);
+  const accounts = new Map(standardRows.map((r) => [r.id, r.accountLabel]));
+  const own = [];
+  if (loop && loop.first && loop.first.id) {
+    own.push({
+      id: loop.first.id,
+      label: workCheckpointRouteLabel("Coordinator's own route", loop.first),
+      startsLane: true,
+    });
+  }
+  for (const r of (loop && loop.routes) || []) {
+    if (!r.id || r.disabled || r.notInList) continue;
+    own.push({
+      id: r.id,
+      label: workCheckpointRouteLabel(r.id, r, loop.mode === "standard" ? accounts.get(r.id) : ""),
+      startsLane: r.enter === "headless",
+    });
+  }
+  const standard = standardRows
+    .filter((r) => !own.some((o) => o.id === r.id))
+    .map((r) => ({
+      id: r.id,
+      label: workCheckpointRouteLabel(r.id, r, r.accountLabel),
+      startsLane: r.enter === "headless" && r.provider === "claude-code",
+    }));
+  const unread = [];
+  if (!loop || loop.problem || loop.listUnreadable) unread.push("this loop's routes");
+  if (!["ok", "missing"].includes(doc.standard.state)) unread.push("the standard route order");
+  return { own, standard, unread };
+}
+
+function workCheckpointDrawRoutes() {
+  const pick = wcEl("wc-route-pick");
+  const input = wcEl("wc-route");
+  const { routes } = workCheckpoint;
+  const typedOnly = Boolean(workCheckpoint.routeNote);
+  const spawn = wcEl("wc-spawn").checked;
+  const before = pick.value;
+  const hadFocus = document.activeElement === pick;
+  const option = (value, label) => {
+    const o = document.createElement("option");
+    o.value = value;
+    o.textContent = label;
+    return o;
+  };
+  const offered = (list) => (spawn ? list.filter((r) => r.startsLane) : list);
+  const nodes = [option("", routes || typedOnly ? "Choose a route…" : "Reading routes…")];
+  const hints = [];
+  if (typedOnly) hints.push(workCheckpoint.routeNote);
+  if (routes) {
+    for (const [title, list] of [["This loop's routes", offered(routes.own)], ["Standard route order", offered(routes.standard)]]) {
+      if (list.length === 0) continue;
+      const group = document.createElement("optgroup");
+      group.label = title;
+      group.append(...list.map((r) => option(`route:${r.id}`, r.label)));
+      nodes.push(group);
+    }
+    if (routes.unread.length > 0) {
+      hints.push(`Couldn't read ${routes.unread.join(" or ")}. Use Named route… for one that is not listed.`);
+    }
+    const all = [...routes.own, ...routes.standard];
+    const left = all.length - offered(all).length;
+    if (left > 0) {
+      hints.push(`${left} route${left === 1 ? "" : "s"} that cannot start a successor lane ${left === 1 ? "is" : "are"} left out.`);
+    }
+  }
+  nodes.push(option(wcNamedRoute, "Named route…"));
+  pick.replaceChildren(...nodes);
+  pick.value = typedOnly ? wcNamedRoute : before;
+  if (pick.selectedIndex < 0) pick.value = "";
+  const named = pick.value === wcNamedRoute;
+  wcEl("wc-route-pick-wrap").hidden = typedOnly;
+  wcEl("wc-route-wrap").hidden = !named;
+  input.required = named;
+  wcEl("wc-route-hint").textContent = hints.join(" ");
+  if (typedOnly && hadFocus) input.focus();
+}
+
+function workCheckpointFocusRoute() {
+  wcEl(wcEl("wc-route-pick-wrap").hidden ? "wc-route" : "wc-route-pick").focus();
+}
+
+async function workCheckpointReadRoutes() {
+  const read = ++workCheckpoint.routeRead;
+  workCheckpoint.routes = null;
+  workCheckpoint.routeNote = "";
+  workCheckpointDrawRoutes();
+  const { doc, reason } = await readDoc(
+    "routes?identifiers=1",
+    (d) => Array.isArray(d.loops) && Boolean(d.standard),
+  );
+  if (read !== workCheckpoint.routeRead) return;
+  if (!doc) {
+    workCheckpoint.routeNote = `Couldn't read routes (${reason.replace(/\.$/, "")}). Type a route's name, or reopen this to try again.`;
+  } else if (!doc.identifiers) {
+    workCheckpoint.routeNote = "Route names are withheld in this session. Type a route's name.";
+  } else {
+    const routes = workCheckpointRoutesFrom(doc, workCheckpoint.loop);
+    if (routes.own.length + routes.standard.length > 0) {
+      workCheckpoint.routes = routes;
+    } else {
+      workCheckpoint.routeNote = routes.unread.length > 0
+        ? `Couldn't read ${routes.unread.join(" or ")}. Type a route's name.`
+        : "Looptender lists no route that is on. Type a route's name.";
+    }
+  }
+  workCheckpointDrawRoutes();
+}
+
 function workCheckpointOpenDialog(loop, lane) {
   const dialog = wcEl("work-checkpoint-dialog");
   const form = wcEl("wc-form");
@@ -7381,12 +7501,13 @@ function workCheckpointOpenDialog(loop, lane) {
   }
   workCheckpointShowStep("form");
   dialog.showModal();
-  const routeInput = wcEl("wc-route");
-  if (routeInput) routeInput.focus();
+  workCheckpointReadRoutes();
+  workCheckpointFocusRoute();
 }
 
 function workCheckpointPayloadFromForm() {
-  const route = ((wcEl("wc-route") && wcEl("wc-route").value) || "").trim();
+  const picked = wcEl("wc-route-pick").value;
+  const route = picked === wcNamedRoute ? wcEl("wc-route").value.trim() : picked.replace(/^route:/, "");
   const note = ((wcEl("wc-note") && wcEl("wc-note").value) || "").trim();
   const spawnSuccessor = Boolean(wcEl("wc-spawn") && wcEl("wc-spawn").checked);
   const payload = { route };
@@ -7687,15 +7808,19 @@ function workCheckpointInit() {
   if (backBtn) {
     backBtn.addEventListener("click", () => {
       workCheckpointShowStep("form");
-      const routeInput = wcEl("wc-route");
-      if (routeInput) routeInput.focus();
+      workCheckpointFocusRoute();
     });
   }
   if (spawnCheck && succFields) {
     spawnCheck.addEventListener("change", () => {
       succFields.hidden = !spawnCheck.checked;
+      workCheckpointDrawRoutes();
     });
   }
+  wcEl("wc-route-pick").addEventListener("change", (event) => {
+    workCheckpointDrawRoutes();
+    if (event.target.value === wcNamedRoute) wcEl("wc-route").focus();
+  });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     workCheckpointPrepare();
