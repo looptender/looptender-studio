@@ -46,12 +46,24 @@ A read that fails is a third state, apart from an empty answer and from a page t
 - Imports that are not current offer no Accept, Reject or request. With `recordsLeftOut`, no earlier list of decisions or due items is shown.
 - A search is a new question each time, so a failed one shows no earlier results. A record is called missing only when the core answers "No such record."; any other error says it can't be read.
 
+An answer that something is not there is not a failed read. Studio tells the two apart by the core's exact text, so these texts are part of what the core must not reword. They are compared in one place, `studio/core_answers.go`:
+
+| The core's text | What Studio does |
+| --- | --- |
+| "No memory store is named." | Says "There is no memory store.", shows no list, and drops the kept lists of every project |
+| "No such memory store." | Says "There is no memory store named X.", links to Memory, and drops that project's kept lists, including those read as the default project |
+| "No shared rules file." | Says "There is no shared rules file.", hides its tab and drops the kept rules |
+| "No such record." | Says "No record X." |
+| "No such lane." | Says Looptender has no record of the lane now, and drops the kept text of its report.md |
+
+None of these offers **Try again**. Any other text, such as "The memory store cannot be read.", stays a failed read and keeps the last good list. When the default project's index fails after an earlier good read, Studio also asks for that store by name, so the lists of an unlinked store are not kept because the next store cannot be read. A lane record that says report.md is `missing` also drops its kept text.
+
 Overview, Accounts, Work, Routes and Schedules also leave out their "none" lines when their own read failed. The same three states hold elsewhere:
 
 - **Schedules and Routes** keep the last good list after a failed Refresh or reload, with the same line and **Try again**. A kept list offers no enable, disable, add, route or timing change, and Routes hides the plan preview, because each needs current data. With no list to keep, only the error shows. The reason is the HTTP status or that the answer cannot be read; the core's error text is not shown there.
 - **A lane's report.md** is called missing only when the lane record says `missing`. If the record says `unreadable`, or the read fails, the section says it can't be read, and keeps the text of an earlier good read.
 - **Settings** says "No active host notices." only when the host level is `ok`. An `unknown` level is a failed reading: the last known load and disk stay, marked as not current.
-- **The due badge** in the sidebar shows a muted "?" when due items cannot be read, never the attention colour, with the reason in its tooltip and for screen readers. It stays hidden when nothing is due, and when the core says no memory store is named.
+- **The due badge** in the sidebar shows a muted "?" when due items cannot be read, never the attention colour, with the reason in its tooltip and for screen readers. It stays hidden when nothing is due, and when the core says there is no memory store.
 
 ## Changing: straight to the core
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -504,6 +505,13 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 			}
 		}
 	}
+	if wb, ok := b.(WorkBackend); ok && q.lane != "" && v.Lane == nil {
+		if _, kept := read.kept.get("report " + q.loop + " " + q.lane); kept {
+			if _, err := wb.WorkLane(ctx, q.loop, q.lane); answers(err, noSuchLane) {
+				read.kept.drop("report", q.loop+" "+q.lane)
+			}
+		}
+	}
 	if len(v.Rows) == 0 {
 		v.Empty = "Nothing here."
 		if q.filter == "" {
@@ -702,7 +710,9 @@ func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery
 		return d
 	}
 	var doc LaneDoc
-	if err := decodeInto(&doc)(wb.WorkLane(ctx, l.Key, ln.ID)); err != nil {
+	if err := decodeInto(&doc)(wb.WorkLane(ctx, l.Key, ln.ID)); answers(err, noSuchLane) {
+		return d.withoutLane(read.kept)
+	} else if err != nil {
 		d.BriefError = "The lane record could not be read."
 		return d
 	}
@@ -716,10 +726,24 @@ func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery
 	if doc.Report.State == "available" {
 		d.ReportHref = workHref(q.filter, l.Key, ln.ID, true)
 	}
-	if q.report && doc.Report.State != "missing" {
+	if doc.Report.State == "missing" {
+		read.kept.drop("report", l.Key+" "+ln.ID)
+	} else if q.report {
+		raw, err := wb.WorkReport(ctx, l.Key, ln.ID)
+		if answers(err, noSuchLane) {
+			return d.withoutLane(read.kept)
+		}
 		d.ReportOpen = true
-		d.Report = reportView(ctx, wb, read, l.Key, ln.ID, workHref(q.filter, l.Key, ln.ID, false))
+		d.Report = reportView(read, raw, err, l.Key+" "+ln.ID, workHref(q.filter, l.Key, ln.ID, false))
 	}
+	return d
+}
+
+func (d *WorkLaneDetail) withoutLane(kept *keptReads) *WorkLaneDetail {
+	kept.drop("report", d.LoopKey+" "+d.LaneID)
+	d.Brief, d.Session, d.Checkpoint = nil, nil, nil
+	d.NoTranscript, d.ReportHref, d.ReportFailed = true, "", false
+	d.BriefError = "Looptender has no record of this lane now."
 	return d
 }
 
@@ -821,10 +845,9 @@ func shortDigest(d string) string {
 	return algo + " " + hex[:8] + "…"
 }
 
-func reportView(ctx context.Context, wb WorkBackend, read keptReader, loop, lane, close string) *ReportView {
+func reportView(read keptReader, raw json.RawMessage, err error, lane, close string) *ReportView {
 	r := &ReportView{Close: close}
-	raw, err := wb.WorkReport(ctx, loop, lane)
-	rep, failed := readKept(read, "report", loop+" "+lane, raw, err,
+	rep, failed := readKept(read, "report", lane, raw, err,
 		func(d LaneReport) bool { return d.File != "" },
 		func(d LaneReport) bool { return d.Text != "" })
 	r.Failed = failed.withoutDetail()

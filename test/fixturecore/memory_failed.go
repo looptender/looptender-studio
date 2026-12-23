@@ -20,6 +20,9 @@ func (c *Core) SetMemoryFailed(value string) bool {
 func (c *Core) memoryFailure(read string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := c.memoryGone(read); err != nil {
+		return err
+	}
 	if c.memoryFailed == "all" || c.memoryFailed == read {
 		return &Refusal{Status: http.StatusInternalServerError, Text: "The memory store cannot be read."}
 	}

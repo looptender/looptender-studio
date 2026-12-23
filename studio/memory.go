@@ -18,6 +18,8 @@ var recordID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 type MemoryView struct {
 	Available       bool
+	NoStore         string
+	OtherStores     bool
 	Failed          *FailedRead
 	Project         string
 	Store           string
@@ -52,6 +54,7 @@ type MemoryView struct {
 }
 
 type SharedView struct {
+	Missing  bool
 	Failed   *FailedRead
 	Title    string
 	File     string
@@ -230,7 +233,7 @@ func dueCount(ctx context.Context, b Backend) (int, bool) {
 	raw, err := m.MemoryDue(ctx)
 	due, err := decodeMemory(raw, err, func(d MemoryDue) bool { return d.Items != nil })
 	if err != nil {
-		return 0, err.Error() != noMemoryStore
+		return 0, !storeGone(err)
 	}
 	n := 0
 	for _, d := range due.Items {
@@ -286,11 +289,22 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time, k
 	idx, failed := readKept(read, "index", q.project, raw, err,
 		func(d MemoryIndex) bool { return d.Entries != nil },
 		func(d MemoryIndex) bool { return len(d.Entries) > 0 })
+	if named, ok := b.(MemoryProjectBackend); ok && q.project == "" && failed != nil && !storeGone(err) && idx.Store.Slug != "" {
+		if _, err := named.MemoryIndexFor(ctx, idx.Store.Slug); storeGone(err) {
+			kept.dropStore(idx.Store.Slug, answers(err, noMemoryStore))
+			idx, failed.LastRead = MemoryIndex{}, ""
+		} else {
+			m, _ = memoryOpsFor(b, idx.Store.Slug)
+		}
+	}
+	if storeGone(err) {
+		v, idx, failed = v.withoutStore(err, kept), MemoryIndex{}, nil
+	}
 	v.Failed, v.IndexFailed = failed, failed
 	if failed != nil {
 		v.IndexFailed = v.showOnce(failed)
 	}
-	if failed == nil || failed.LastRead != "" {
+	if v.NoStore == "" && (failed == nil || failed.LastRead != "") {
 		v.Project = firstNonEmpty(idx.Store.Slug, q.project)
 		v.Store, v.Records, v.Reach, v.IndexFile = idx.Store.Name, idx.Store.Records, idx.Store.Reach, idx.File
 		v.addUnread(idx.Unread)
@@ -315,7 +329,12 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time, k
 		shared, failed := readKept(read, "shared", "", raw, err,
 			func(d MemoryShared) bool { return d.Rules != nil },
 			func(d MemoryShared) bool { return len(d.Rules) > 0 })
-		readable := failed == nil || failed.LastRead != ""
+		missing := answers(err, noSharedRules)
+		if missing {
+			kept.drop("shared", "")
+			failed, v.SharedLink = nil, nil
+		}
+		readable := !missing && (failed == nil || failed.LastRead != "")
 		if readable {
 			v.SharedOn = true
 			v.SharedHref = sharedHref(v.Project, 0)
@@ -324,7 +343,7 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time, k
 			}
 		}
 		if q.shared {
-			v.Shared = &SharedView{}
+			v.Shared = &SharedView{Missing: missing}
 			if readable {
 				v.Shared = sharedView(shared, v.Project, q.rule, idx.Stores, now)
 			}
@@ -335,16 +354,28 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time, k
 			return v
 		}
 	}
-	v.Imports = buildImports(ctx, b, v.Project, read)
+	if v.NoStore != "" {
+		return v
+	}
+	v.Imports, err = buildImports(ctx, b, v.Project, read)
+	if storeGone(err) {
+		return v.withoutStore(err, kept)
+	}
 	if v.Imports != nil {
 		v.Imports.Failed = v.showOnce(v.Imports.Failed)
 	}
 	raw, err = m.decisions(ctx)
+	if storeGone(err) {
+		return v.withoutStore(err, kept)
+	}
 	decisions, decisionsFailed := readKept(read, "decisions", v.Project, raw, err,
 		func(d MemoryDecisions) bool { return d.Items != nil },
 		func(d MemoryDecisions) bool { return len(d.Items) > 0 })
 	v.addUnread(decisions.Unread)
 	raw, err = m.due(ctx)
+	if storeGone(err) {
+		return v.withoutStore(err, kept)
+	}
 	due, dueFailed := readKept(read, "due", v.Project, raw, err,
 		func(d MemoryDue) bool { return d.Items != nil },
 		func(d MemoryDue) bool { return len(d.Items) > 0 })
@@ -360,7 +391,7 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time, k
 	v.DueUnknown = v.DueLeftOut
 	if dueFailed != nil {
 		v.DueLeftOut = v.unreadSays(dueFailed.Reason)
-		v.DueUnknown = dueFailed.Reason != noMemoryStore
+		v.DueUnknown = true
 	}
 	v.DueFailed, v.DecisionsFailed = v.showOnce(dueFailed), v.showOnce(decisionsFailed)
 	for _, d := range due.Items {
@@ -373,6 +404,9 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time, k
 	if q.q != "" {
 		v.Searched = true
 		raw, err := m.recall(ctx, q.q)
+		if storeGone(err) {
+			return v.withoutStore(err, kept)
+		}
 		if recall, err := decodeMemory(raw, err, func(d MemoryRecall) bool { return d.Results != nil }); err != nil {
 			v.SearchFailed = v.showOnce(&FailedRead{Reason: err.Error()})
 		} else {
@@ -400,37 +434,45 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time, k
 		for i := range v.Decisions {
 			v.Decisions[i].Selected = v.Decisions[i].ID == selected
 		}
-		v.readRecord(ctx, m, selected, q.q, v.RecordsLeftOut)
+		if err := v.readRecord(ctx, m, selected, q.q, v.RecordsLeftOut); storeGone(err) {
+			return v.withoutStore(err, kept)
+		}
 	}
 	return v
 }
 
-func buildMemoryRecord(ctx context.Context, b Backend, q memoryQuery) *MemoryView {
+func buildMemoryRecord(ctx context.Context, b Backend, q memoryQuery, kept *keptReads) *MemoryView {
 	m, ok := memoryOpsFor(b, q.project)
 	if !ok {
 		return &MemoryView{}
 	}
 	v := &MemoryView{Available: true, Project: q.project, Query: q.q}
 	if q.record != "" {
-		v.readRecord(ctx, m, q.record, q.q, func() bool { return recordsLeftOut(ctx, m) })
+		if err := v.readRecord(ctx, m, q.record, q.q, func() bool { return recordsLeftOut(ctx, m) }); storeGone(err) {
+			gone := v.withoutStore(err, kept)
+			gone.RecordError = gone.NoStore
+			return gone
+		}
 	}
 	return v
 }
 
-func (v *MemoryView) readRecord(ctx context.Context, m memoryOps, id, query string, leftOut func() bool) {
+func (v *MemoryView) readRecord(ctx context.Context, m memoryOps, id, query string, leftOut func() bool) error {
 	raw, err := m.record(ctx, id)
 	rec, err := decodeMemory(raw, err, func(d MemoryRecord) bool { return d.ID != "" })
 	switch {
+	case storeGone(err):
 	case err == nil:
 		v.Record = recordView(rec, v.Project, query)
 	case leftOut():
 		v.RecordError = "Can't look up " + id + ": this project's records are not shown because they could not all be read."
-	case err.Error() == noSuchRecord:
+	case answers(err, noSuchRecord):
 		v.RecordError = "No record " + id + "."
 	default:
 		v.RecordError = "Can't read " + id + "."
 		v.RecordFailed = &FailedRead{Reason: err.Error()}
 	}
+	return err
 }
 
 func sharedView(d MemoryShared, project string, rule int, stores []MemoryStoreOption, now time.Time) *SharedView {
