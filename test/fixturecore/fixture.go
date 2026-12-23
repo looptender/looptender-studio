@@ -103,6 +103,7 @@ type Core struct {
 	importRequested          bool
 	memoryUnread             string
 	memoryFailed             string
+	readFailed               string
 	notifyBrowser            bool
 	notifyKinds              map[string]bool
 	settingsRevision         int
@@ -197,6 +198,7 @@ func (c *Core) seed() {
 	c.routeAddAtLimit = ""
 	c.memoryUnread = ""
 	c.memoryFailed = ""
+	c.readFailed = ""
 	c.switching = false
 	c.routerService = false
 	c.defaultLoginMissing = false

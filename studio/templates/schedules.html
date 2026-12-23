@@ -11,10 +11,8 @@
 {{template "ask-button"}}
 </div>
 </header>
-{{if .Schedules.Error}}
-<p class="error-line" role="alert">{{.Schedules.Error}}</p>
-{{end}}
-<div id="schedules-root" class="schedules-root" data-schedules-root>
+{{with .Schedules.Failed}}<p class="error-line" role="alert" data-read-failed>Can't read schedules.{{template "read-failed" .}}</p>{{end}}
+<div id="schedules-root" class="schedules-root" data-schedules-root{{if .Schedules.ReadAge}} data-read-age="{{.Schedules.ReadAge}}"{{else if .Schedules.Failed}} hidden{{end}}>
 <div class="schedules-meta" data-schedules-meta>
 <span class="chip {{.Schedules.ExecutorClass}}">{{.Schedules.ExecutorLabel}}</span>
 {{if .Schedules.LastPassAge}}<span class="muted">Last check {{.Schedules.LastPassAge}}</span>{{end}}
@@ -49,7 +47,7 @@
 </li>
 {{end}}
 </ul>
-{{else if not .Schedules.Error}}
+{{else if not .Schedules.Failed}}
 <p class="calm-line">No owned schedules configured on this device.</p>
 {{end}}
 </div>

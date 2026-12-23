@@ -26,7 +26,7 @@
 <li><a href="work"{{if eq .View "work"}} aria-current="page"{{end}}>{{template "icon" "work"}}<span class="nav-label">Work</span><span class="badge attn" data-badge="work"{{if not .WorkBadge}} hidden{{end}}><span data-badge-count>{{.WorkBadge}}</span><span class="visually-hidden"> need you</span></span></a></li>
 <li><a href="accounts"{{if eq .View "accounts"}} aria-current="page"{{end}}>{{template "icon" "accounts"}}<span class="nav-label">Accounts</span></a></li>
 <li><a href="routes"{{if eq .View "routes"}} aria-current="page"{{end}}>{{template "icon" "routes"}}<span class="nav-label">Routes</span></a></li>
-<li><a href="memory"{{if eq .View "memory"}} aria-current="page"{{end}}>{{template "icon" "memory"}}<span class="nav-label">Memory</span><span class="badge attn" data-badge="due"{{if not .DueNow}} hidden{{end}}><span data-badge-count>{{.DueNow}}</span><span class="visually-hidden"> due</span></span></a></li>
+<li><a href="memory"{{if eq .View "memory"}} aria-current="page"{{end}}>{{template "icon" "memory"}}<span class="nav-label">Memory</span><span class="badge {{if .DueUnknown}}unknown{{else}}attn{{end}}" data-badge="due"{{if .DueUnknown}} title="Due items could not be read."{{else if not .DueNow}} hidden{{end}}><span data-badge-count>{{if .DueUnknown}}?{{else}}{{.DueNow}}{{end}}</span><span class="visually-hidden" data-badge-words>{{if .DueUnknown}} due items could not be read{{else}} due{{end}}</span></span></a></li>
 <li class="nav-more-item"><button type="button" class="nav-more" aria-expanded="false" aria-controls="side-nav-list"{{if or (eq .View "skills") (eq .View "schedules") (eq .View "settings")}} data-current aria-label="More, holds the current page"{{end}}>{{template "icon" "more"}}<span class="nav-label">More</span></button></li>
 <li class="nav-extra"><a href="skills"{{if eq .View "skills"}} aria-current="page"{{end}}>{{template "icon" "skills"}}<span class="nav-label">Skills</span></a></li>
 <li class="nav-extra"><a href="schedules"{{if eq .View "schedules"}} aria-current="page"{{end}}>{{template "icon" "schedules"}}<span class="nav-label">Schedules</span></a></li>
@@ -574,7 +574,7 @@
 </html>
 {{end}}
 
-{{define "live"}}<div id="board-meta" hidden data-due="{{.DueNow}}" data-work="{{.WorkBadge}}"></div>{{if eq .View "overview"}}{{template "overview" .}}{{else if eq .View "work"}}{{template "work" .}}{{else if eq .View "accounts"}}{{template "accounts" .}}{{else if and (eq .View "routes") .Routes}}{{template "routes" .}}{{else if and (eq .View "skills") .Skills}}{{template "skills" .}}{{else if and (eq .View "schedules") .Schedules}}{{template "schedules" .}}{{else if and (eq .View "settings") .Settings}}{{template "settings" .}}{{end}}{{end}}
+{{define "live"}}<div id="board-meta" hidden data-due="{{if .DueUnknown}}unknown{{else}}{{.DueNow}}{{end}}" data-work="{{.WorkBadge}}"></div>{{if eq .View "overview"}}{{template "overview" .}}{{else if eq .View "work"}}{{template "work" .}}{{else if eq .View "accounts"}}{{template "accounts" .}}{{else if and (eq .View "routes") .Routes}}{{template "routes" .}}{{else if and (eq .View "skills") .Skills}}{{template "skills" .}}{{else if and (eq .View "schedules") .Schedules}}{{template "schedules" .}}{{else if and (eq .View "settings") .Settings}}{{template "settings" .}}{{end}}{{end}}
 
 {{define "ask"}}
 <aside id="ask" class="ask" aria-labelledby="ask-title">

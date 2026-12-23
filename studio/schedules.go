@@ -2,7 +2,6 @@ package studio
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,7 +10,8 @@ import (
 
 type SchedulesView struct {
 	Available       bool
-	Error           string
+	Failed          *FailedRead
+	ReadAge         string
 	Identifiers     bool
 	ExecutorLabel   string
 	ExecutorClass   string
@@ -54,7 +54,7 @@ type ScheduleItemView struct {
 	CanDisable       bool
 }
 
-func buildSchedules(ctx context.Context, b Backend, now time.Time) *SchedulesView {
+func buildSchedules(ctx context.Context, b Backend, read keptReader) *SchedulesView {
 	v := &SchedulesView{}
 	sb, ok := b.(SchedulesBackend)
 	if !ok {
@@ -64,16 +64,14 @@ func buildSchedules(ctx context.Context, b Backend, now time.Time) *SchedulesVie
 		return v
 	}
 	raw, err := sb.Schedules(ctx, false)
-	if err != nil {
-		v.Error = "Owned schedules could not be read."
-		return v
+	doc, failed := readKept(read, "schedules", "", raw, err,
+		func(d SchedulesDoc) bool { return d.Schedules != nil },
+		func(d SchedulesDoc) bool { return len(d.Schedules) > 0 })
+	if failed == nil || failed.LastRead != "" {
+		v = buildSchedulesFromDoc(doc, read.now)
 	}
-	var doc SchedulesDoc
-	if json.Unmarshal(raw, &doc) != nil || doc.SchemaVersion < OldestSchemaVersion || doc.SchemaVersion > SchemaVersion {
-		v.Error = "Owned schedules are in a form this Studio does not read."
-		return v
-	}
-	return buildSchedulesFromDoc(doc, now)
+	v.Failed, v.ReadAge = failed.withoutDetail(), readAge(failed, len(doc.Schedules) > 0)
+	return v
 }
 
 func buildSchedulesFromDoc(doc SchedulesDoc, now time.Time) *SchedulesView {

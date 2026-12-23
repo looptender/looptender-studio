@@ -14,7 +14,7 @@
 </section>
 
 <section class="settings-section" aria-labelledby="h-host" data-settings-host>
-<div class="section-head"><h2 id="h-host">Host load and disk</h2><span class="chip muted" data-host-level>{{if .Settings.Host}}{{.Settings.Host.Level}}{{else}}checking{{end}}</span></div>
+<div class="section-head"><h2 id="h-host" tabindex="-1">Host load and disk</h2><span class="chip muted" data-host-level>{{if .Settings.Host}}{{.Settings.Host.Level}}{{else}}checking{{end}}</span></div>
 <p class="calm-line" data-host-message>{{if and .Settings.Host .Settings.Host.Message}}{{.Settings.Host.Message}}{{else}}Reading host status…{{end}}</p>
 <dl class="settings-facts" data-host-facts></dl>
 </section>
