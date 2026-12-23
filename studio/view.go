@@ -59,6 +59,7 @@ type NeedView struct {
 	Reason           string
 	ActionNote       string
 	Approval         bool
+	ToReview         bool
 	ApprovalKind     string
 	ApprovalSubkind  string
 	ApprovalID       string
@@ -502,10 +503,13 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	}
 	noteAges := needNoteAges(snap.NeedsYou, now)
 	holdNotes := needHoldNotes(snap.NeedsYou)
-	for _, l := range snap.Loops {
-		if n, ok := wakeNeed(l); ok {
-			b.Needs = append(b.Needs, n)
+	nearWakeLimit := map[string]bool{}
+	for _, r := range snap.ToReview {
+		if r.Kind == reviewWakeLimit {
+			nearWakeLimit[r.Key] = true
 		}
+		l, listed := loopsByKey[r.Key]
+		b.Needs = append(b.Needs, buildReview(r, l, listed))
 	}
 	b.WindowNames = accountWindowColumns
 	b.ConnectProviders = buildConnectProviders(snap.Accounts.ConnectProviders)
@@ -555,6 +559,9 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		v := buildLoop(l, accounts, workByLoop[l.Key], now, notes)
 		v.NoteAge = noteAges[l.Key]
 		v.HoldNote = holdNotes[l.Key]
+		if v.Wakes != nil && nearWakeLimit[l.Key] {
+			v.Wakes.Class = "attn"
+		}
 		if l.Key == selected && selected != "" {
 			v.Selected = true
 			detail := v
@@ -644,7 +651,7 @@ func needNoteAges(needs []Need, now time.Time) map[string]string {
 func (b Board) Reviews() []NeedView {
 	var out []NeedView
 	for _, n := range b.Needs {
-		if n.Approval || n.Class == "wake" {
+		if n.Approval || n.ToReview {
 			out = append(out, n)
 		}
 	}
@@ -700,28 +707,36 @@ func plural(n int, word string) string {
 	return strconv.Itoa(n) + " " + word + "s"
 }
 
-func nearWakeCap(s *Sends) bool {
-	return s != nil && s.Max > 0 && s.Used*10 >= s.Max*9
-}
+const reviewWakeLimit = "wake_limit"
 
-func wakeNeed(l Loop) (NeedView, bool) {
-	if l.Inactive || l.Archived || !nearWakeCap(l.Sends) {
-		return NeedView{}, false
+func buildReview(r Review, l Loop, listed bool) NeedView {
+	v := NeedView{
+		Key:      r.Key,
+		Loop:     firstNonEmpty(r.Loop, r.Key),
+		Kind:     r.Kind,
+		Label:    firstNonEmpty(strings.TrimSpace(words(r.Kind)), "worth a look"),
+		Class:    "review",
+		Age:      dash,
+		Reason:   r.Reason,
+		ToReview: true,
 	}
-	return NeedView{
-		Key:    l.Key,
-		Loop:   l.Name,
-		Route:  strings.Join(coordinatorRoute(l), " · "),
-		Label:  "near wake limit",
-		Class:  "wake",
-		Age:    dash,
-		Reason: l.Name + " is close to its wake limit (" + strconv.Itoa(l.Sends.Used) + "/" + strconv.Itoa(l.Sends.Max) + ").",
-		Actions: []ActionView{{
-			Label: "Review…",
-			Loop:  l.Name,
-			Href:  "?loop=" + url.QueryEscape(l.Key),
-		}},
-	}, true
+	if r.Kind == reviewWakeLimit {
+		v.Label, v.Class = "near wake limit", "wake"
+	}
+	if !listed {
+		return v
+	}
+	v.Loop = l.Name
+	if r.Loop != l.Name {
+		v.RawLoop = r.Loop
+	}
+	v.Route = strings.Join(coordinatorRoute(l), " · ")
+	v.Actions = []ActionView{{
+		Label: "Review…",
+		Loop:  l.Name,
+		Href:  "?loop=" + url.QueryEscape(l.Key),
+	}}
+	return v
 }
 
 func providerName(a Account) string {
@@ -1269,9 +1284,6 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 	buildMove(&v, l, now)
 	if l.Sends != nil {
 		v.Wakes = &Wakes{Used: l.Sends.Used, Max: l.Sends.Max, Note: notes.note(wakesHint)}
-		if nearWakeCap(l.Sends) {
-			v.Wakes.Class = "attn"
-		}
 	}
 	count := len(l.Lanes.Items) + l.Lanes.Omitted
 	v.Lanes = Cell{Value: strconv.Itoa(count)}

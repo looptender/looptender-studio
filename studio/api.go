@@ -38,6 +38,7 @@ type Snapshot struct {
 	Host          *HostNotice  `json:"host,omitempty"`
 	Summary       Summary      `json:"summary"`
 	NeedsYou      []Need       `json:"needsYou"`
+	ToReview      []Review     `json:"toReview,omitempty"`
 	Loops         []Loop       `json:"loops"`
 	Accounts      AccountsPart `json:"accounts"`
 	Work          *WorkPart    `json:"work,omitempty"`
@@ -106,6 +107,14 @@ type Need struct {
 	NoteMasked       bool       `json:"noteMasked,omitempty"`
 	MaskedNote       string     `json:"maskedNote,omitempty"`
 	NoteWithheld     bool       `json:"noteWithheld,omitempty"`
+}
+
+type Review struct {
+	Key              string `json:"key"`
+	Loop             string `json:"loop"`
+	Kind             string `json:"kind"`
+	Reason           string `json:"reason"`
+	ThresholdPercent int    `json:"thresholdPercent,omitempty"`
 }
 
 type LoopLimit struct {

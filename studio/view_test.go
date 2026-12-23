@@ -165,25 +165,66 @@ func TestNeedOffersResumeOnly(t *testing.T) {
 	}
 }
 
-func TestLoopNearItsWakeCapNeedsYou(t *testing.T) {
-	snap := Snapshot{Loops: []Loop{
-		{Key: "k-near", Name: "example-near", State: "supervising", Sends: &Sends{Used: 186, Max: 200}},
-		{Key: "k-far", Name: "example-far", State: "supervising", Sends: &Sends{Used: 141, Max: 200}},
-		{Key: "k-off", Name: "example-off", State: "off", Inactive: true, Sends: &Sends{Used: 199, Max: 200}},
-	}}
-	b := buildBoard(snap, testNow, "")
-	if len(b.Needs) != 1 {
-		t.Fatalf("needs = %+v, want one wake-limit item", b.Needs)
+func TestWakeLimitItemsComeFromTheCoreList(t *testing.T) {
+	snap := Snapshot{
+		Loops: []Loop{
+			{Key: "k-near", Name: "Example near", InternalName: "example-near", State: "supervising", Account: "acct-a", Model: "model-x", Sends: &Sends{Used: 20, Max: 200}},
+			{Key: "k-unlisted", Name: "example-unlisted", State: "supervising", Sends: &Sends{Used: 200, Max: 200}},
+		},
+		ToReview: []Review{{Key: "k-near", Loop: "example-near", Kind: "wake_limit", Reason: "It is close to its wake limit (20/200).", ThresholdPercent: 10}},
 	}
-	n := b.Needs[0]
-	if n.Label != "near wake limit" || n.Reason != "example-near is close to its wake limit (186/200)." {
-		t.Errorf("need = %+v", n)
+	b := buildBoard(snap, testNow, "k-near")
+	reviews := b.Reviews()
+	if len(reviews) != 1 {
+		t.Fatalf("to review = %+v, want only the item the core listed", reviews)
+	}
+	n := reviews[0]
+	if n.Loop != "Example near" || n.RawLoop != "example-near" || n.Label != "near wake limit" || n.Reason != "It is close to its wake limit (20/200)." || n.Route != "acct-a · model-x" {
+		t.Errorf("item = %+v", n)
 	}
 	if len(n.Actions) != 1 || n.Actions[0].Href != "?loop=k-near" || n.Actions[0].Action != "" {
 		t.Errorf("action = %+v, want a link to the loop's detail and no change", n.Actions)
 	}
-	if b.Loops[0].Wakes == nil || b.Loops[0].Wakes.Used != 186 || b.Loops[0].Wakes.Class != "attn" || b.Loops[0].Wakes.Note.Text != wakesHint {
-		t.Errorf("wakes = %+v", b.Loops[0].Wakes)
+	if w := b.Loops[0].Wakes; w == nil || w.Used != 20 || w.Class != "attn" || w.Note.Text != wakesHint {
+		t.Errorf("listed loop's wakes = %+v, want the attention colour", w)
+	}
+	if b.Selected.Wakes.Class != "attn" {
+		t.Errorf("detail wakes = %+v, want the attention colour", b.Selected.Wakes)
+	}
+	if w := b.Loops[1].Wakes; w == nil || w.Class != "" {
+		t.Errorf("unlisted loop's wakes = %+v, want no colour", w)
+	}
+}
+
+func TestACoreWithoutTheReviewListShowsNoWakeWarning(t *testing.T) {
+	snap := Snapshot{Loops: []Loop{{Key: "k-near", Name: "example-near", State: "supervising", Sends: &Sends{Used: 199, Max: 200}}}}
+	b := buildBoard(snap, testNow, "")
+	if len(b.Reviews()) != 0 || b.Loops[0].Wakes.Class != "" {
+		t.Errorf("to review = %+v, wakes = %+v; want no derived warning", b.Reviews(), b.Loops[0].Wakes)
+	}
+}
+
+func TestAnUnknownReviewKindIsShownInPlainWords(t *testing.T) {
+	snap := Snapshot{
+		Loops: []Loop{{Key: "k-a", Name: "example-a", State: "supervising", Sends: &Sends{Used: 199, Max: 200}}},
+		ToReview: []Review{
+			{Key: "k-a", Loop: "example-a", Kind: "long_quiet_spell", Reason: "It has been quiet for two days."},
+			{Key: "k-a", Loop: "example-a", Reason: "Have a look."},
+		},
+	}
+	b := buildBoard(snap, testNow, "")
+	reviews := b.Reviews()
+	if len(reviews) != 2 {
+		t.Fatalf("to review = %+v, want both items", reviews)
+	}
+	if n := reviews[0]; n.Label != "long quiet spell" || n.Reason != "It has been quiet for two days." || len(n.Actions) != 1 {
+		t.Errorf("unknown kind = %+v", n)
+	}
+	if n := reviews[1]; n.Label != "worth a look" {
+		t.Errorf("empty kind = %+v", n)
+	}
+	if b.Loops[0].Wakes.Class != "" {
+		t.Errorf("wakes = %+v, want no colour from another kind", b.Loops[0].Wakes)
 	}
 }
 

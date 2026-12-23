@@ -229,3 +229,30 @@ func TestNeedsYouRowSaysAnApprovalIsWaiting(t *testing.T) {
 		t.Error("Example API's row does not say an approval is waiting")
 	}
 }
+
+func TestReviewItemForALoopNotListedKeepsThePageWhole(t *testing.T) {
+	core := fixturecore.New(nil)
+	before := get(t, studio.New(core), "/").Body.String()
+	want, _ := firstInt(t, overviewNeeds, before, 1)
+	body := get(t, studio.New(brokenBackend{snapshot: snapshotWith(t, core, func(s map[string]any) {
+		s["toReview"] = append(s["toReview"].([]any),
+			map[string]any{"key": "k-gone", "loop": "example-gone", "kind": "wake_limit", "reason": "It is close to its wake limit (9/10).", "thresholdPercent": 90},
+			map[string]any{"key": "k-api", "loop": "example-api", "kind": "long_quiet_spell", "reason": "It has been quiet <b>for two days</b>."})
+	})}), "/").Body.String()
+	for _, text := range []string{
+		`To review <span class="count-badge">3</span>`,
+		`data-key="k-gone"`, `<span class="need-loop">example-gone</span>`, "It is close to its wake limit (9/10).",
+		`<span class="chip">long quiet spell</span>`, "It has been quiet &lt;b&gt;for two days&lt;/b&gt;.",
+		`id="h-loops"`, "</html>",
+	} {
+		if !strings.Contains(body, text) {
+			t.Errorf("page lacks %q", text)
+		}
+	}
+	if strings.Contains(body, "?loop=k-gone") || strings.Contains(body, `href="?loop="`) {
+		t.Error("a loop that is not listed has a link to a detail that does not exist")
+	}
+	if got, _ := firstInt(t, overviewNeeds, body, 1); got != want {
+		t.Errorf("Needs you %d, want %d: review items are not counted", got, want)
+	}
+}
