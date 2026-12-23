@@ -112,6 +112,7 @@
 {{end}}
 </div>
 {{end}}
+{{template "loop-billing" .Billing}}
 {{with .Session}}{{template "loop-session" .}}{{end}}
 {{if or .Items .Folded}}
 <h3>Lanes</h3>
@@ -154,6 +155,19 @@
 </aside>
 </div>
 {{end}}
+
+{{define "loop-billing"}}{{with .}}
+<h3 id="loop-billing">Billing</h3>
+{{with .Unknown}}<p class="ld-billing-unknown" data-billing-unknown>Unknown{{template "note-about" (dict "N" . "S" "billing")}}</p>{{end}}
+{{if or .Rows .Total}}
+<ul class="ld-limits ld-billing" aria-labelledby="loop-billing" data-loop-billing>
+{{range $row := .Rows}}<li class="ld-limit"><span class="ld-limit-label">{{.Label}}</span> <span class="ld-limit-phrase{{with .Class}} {{.}}{{end}}">{{.Basis}}</span>{{with .Spend}} {{template "billing-spend" (dict "V" . "S" (about "spend" $row.Label))}}{{end}}</li>{{end}}
+{{with .Total}}<li class="ld-limit" data-billing-total><span class="ld-limit-label">All metered routes</span> <span class="ld-limit-phrase">UTC day {{$.Day}}</span> {{template "billing-spend" (dict "V" . "S" "spend on all metered routes")}}</li>{{end}}
+</ul>
+{{end}}
+{{end}}{{end}}
+
+{{define "billing-spend"}}<span class="ld-spend"><span class="ld-spend-text{{with .V.Class}} {{.}}{{end}}">{{.V.Text}}</span>{{template "note-about" (dict "N" .V.Note "S" .S)}}{{with .V.Held}} <span class="ld-spend-held"><span class="chip attn">Held</span> {{.}}</span>{{end}}</span>{{end}}
 
 {{define "detail-lane"}}<li><span>{{if .WorkHref}}<a class="lane-link" href="{{.WorkHref}}" data-nav>{{.Name}}</a>{{else}}{{.Name}}{{end}}</span><span class="state {{.State.Class}}"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span></span></span>{{with .Reason}}<span class="lane-reason">{{.}}</span>{{end}}</li>{{end}}
 
