@@ -255,6 +255,9 @@ func (c *Core) laneCheckpointMetaLocked(loop string, f fixtureLane) *studio.Lane
 	} else if !tb.Clean {
 		meta.BoundaryReason = tb.Reason
 	}
+	if c.eventsUnreadLocked() {
+		meta.AtTurnBoundary, meta.BoundaryReason = false, "event_log_unreadable"
+	}
 	if recs := c.workCheckpoints[key]; len(recs) > 0 {
 		last := recs[len(recs)-1]
 		meta.LastCheckpointID = last.id
@@ -308,6 +311,9 @@ func (c *Core) PrepareWorkCheckpoint(_ context.Context, _, loop, lane string, bo
 	dest, ok := c.checkpointRouteLocked(loop, routeName)
 	if !ok {
 		return nil, &Refusal{Status: http.StatusBadRequest, Text: "Destination route is not an enabled route on this loop or in the standard route list."}
+	}
+	if c.eventsUnreadLocked() {
+		return nil, errEventsUnread
 	}
 	key := workLaneKey(loop, lane)
 	events := c.workEvents[key]
@@ -366,7 +372,8 @@ func (c *Core) PrepareWorkCheckpoint(_ context.Context, _, loop, lane string, bo
 		Provider:     fl.lane.Harness,
 		ProviderName: fl.lane.Harness,
 	}
-	if d, hasDiff := c.workDiffs[key]; hasDiff {
+	d, hasDiff := c.workDiffs[key]
+	if hasDiff {
 		adds, dels := 0, 0
 		for _, f := range d.Files {
 			adds += f.Additions
@@ -399,6 +406,9 @@ func (c *Core) PrepareWorkCheckpoint(_ context.Context, _, loop, lane string, bo
 		if srcSummary.Route == "" {
 			srcSummary.Route = d.Header.Provider
 		}
+	}
+	if hasDiff && c.laneFiles == "diff-unavailable" {
+		diffSummary = studio.WorkCheckpointDiffSummary{Branch: d.Branch, Base: d.Base, Files: []studio.LaneDiffFile{}, Error: "worktree unavailable"}
 	}
 
 	recent := make([]studio.WorkCheckpointEventSummary, 0, len(events))
@@ -583,6 +593,10 @@ func (c *Core) ConfirmWorkCheckpoint(_ context.Context, _, loop, lane string, bo
 	if err := json.Unmarshal(body, &req); err != nil {
 		c.mu.Unlock()
 		return nil, &Refusal{Status: http.StatusBadRequest, Text: "The confirm request was not valid JSON."}
+	}
+	if err := c.confirmActionFailureLocked(); err != nil {
+		c.mu.Unlock()
+		return nil, err
 	}
 	p, ok := c.workCheckpointForms[req.Form]
 	delete(c.workCheckpointForms, req.Form)

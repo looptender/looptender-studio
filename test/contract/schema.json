@@ -2793,6 +2793,7 @@
     },
     "laneFile": {
       "type": "object",
+      "description": "missing: the lane's folder was reached and the file is not in it. unreadable: anything else, including a file over its limit. A brief or transcript over its limit has bytes, its size; any other unreadable file has none.",
       "required": [
         "state",
         "file"
@@ -3185,7 +3186,7 @@
         },
         "transcript": {
           "$ref": "#/$defs/laneFile",
-          "description": "The lane's events.jsonl by state only: missing means no transcript is recorded, and nothing sent from Studio would reach the lane."
+          "description": "The lane's events.jsonl by state and size only. missing: no transcript is recorded, and nothing sent from Studio would reach the lane. unreadable: it cannot be read, so events, events/stream and preparing an action or a checkpoint answer 503."
         },
         "checkpoint": {
           "$ref": "#/$defs/laneCheckpointMeta"
@@ -3194,7 +3195,7 @@
     },
     "laneReport": {
       "type": "object",
-      "description": "GET work/<loop>/lanes/<lane>/report: the lane's own report.md, on request only, read-only.",
+      "description": "GET work/<loop>/lanes/<lane>/report: the lane's own report.md, on request only, read-only. 404 when the lane has none yet, 503 when it cannot be read.",
       "required": [
         "schemaVersion",
         "readAt",
@@ -5171,7 +5172,8 @@
           "type": "boolean"
         },
         "diffError": {
-          "type": "string"
+          "type": "string",
+          "description": "Set when the lane's worktree is absent or cannot be read. The empty files and diff, and dirty false, then say nothing about the lane's changes."
         },
         "pr": {
           "$ref": "#/$defs/lanePR"

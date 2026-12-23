@@ -300,8 +300,12 @@ func (c *Core) WorkEvents(_ context.Context, loop, lane string, after int64, lim
 		return nil, errNoLane
 	}
 	c.mu.Lock()
+	unread := c.eventsUnreadLocked()
 	doc := c.workEventsDocLocked(loop, lane, after, limit)
 	c.mu.Unlock()
+	if unread {
+		return nil, errEventsUnread
+	}
 	return json.Marshal(doc)
 }
 
@@ -399,6 +403,9 @@ func (c *Core) PrepareWorkAction(_ context.Context, _, loop, lane string, body j
 	remote := c.changes == "remote"
 	if !remote && workActionNeedsPerson(req.Action) && !c.person {
 		return nil, &Refusal{Status: http.StatusForbidden, Text: "refused: this action requires a person's Studio session"}
+	}
+	if err := c.prepareActionFailureLocked(req.Action); err != nil {
+		return nil, err
 	}
 	now := c.now().UTC().Truncate(time.Second)
 	expires := now.Add(2 * time.Minute)
@@ -521,6 +528,10 @@ func (c *Core) ConfirmWorkAction(_ context.Context, _, loop, lane string, body j
 		c.mu.Unlock()
 		return nil, &Refusal{Status: http.StatusForbidden, Text: "refused: this action requires a person's Studio session"}
 	}
+	if err := c.confirmActionFailureLocked(); err != nil {
+		c.mu.Unlock()
+		return nil, err
+	}
 	pend, found := c.workActionForms[req.Form]
 	delete(c.workActionForms, req.Form)
 	now := c.now().UTC().Truncate(time.Second)
@@ -637,6 +648,13 @@ func (c *Core) workEventsStream(w http.ResponseWriter, r *http.Request, loop, la
 		http.Error(w, errNoLane.Text, errNoLane.Status)
 		return
 	}
+	c.mu.Lock()
+	unreadable := c.transcriptUnreadableLocked()
+	c.mu.Unlock()
+	if unreadable {
+		http.Error(w, errEventsUnread.Text, errEventsUnread.Status)
+		return
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "Streaming unsupported.", http.StatusInternalServerError)
@@ -672,8 +690,12 @@ func (c *Core) workEventsStream(w http.ResponseWriter, r *http.Request, loop, la
 	send := func() bool {
 		for {
 			c.mu.Lock()
+			unread := c.eventsUnreadLocked()
 			doc := c.workEventsDocLocked(loop, lane, after, 200)
 			c.mu.Unlock()
+			if unread {
+				return true
+			}
 			raw, err := json.Marshal(doc)
 			if err != nil {
 				return false

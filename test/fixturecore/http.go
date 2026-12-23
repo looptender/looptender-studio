@@ -495,6 +495,11 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, "unknown value", http.StatusBadRequest)
 				return
 			}
+		case "lane-files":
+			if !c.SetLaneFiles(r.URL.Query().Get("value")) {
+				http.Error(w, "unknown value", http.StatusBadRequest)
+				return
+			}
 		case "memory-missing":
 			if !c.SetMemoryMissing(r.URL.Query().Get("value")) {
 				http.Error(w, "unknown value", http.StatusBadRequest)
