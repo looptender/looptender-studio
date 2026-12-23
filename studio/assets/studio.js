@@ -10549,7 +10549,11 @@ function validateRouteAddInput(input) {
   }
   const effortRaw = String(input.effort || "");
   const effortTrimmed = effortRaw.trim();
-  if (effortTrimmed) {
+  if (Array.isArray(input.efforts)) {
+    if (effortTrimmed && !input.efforts.includes(effortTrimmed)) {
+      return { field: "effort", problem: `Effort: ${effortTrimmed} is not offered here. Choose another.` };
+    }
+  } else if (effortTrimmed) {
     if (input.loopKey) {
       return { field: "effort", problem: "Effort: leave empty for a loop's own list." };
     }
@@ -10597,6 +10601,26 @@ function validateRouteAddInput(input) {
   };
 }
 
+function routeAddEffortLists(doc) {
+  if (!doc || !Array.isArray(doc.addEfforts)) return null;
+  const levels = (list) => (Array.isArray(list) ? list.filter((level) => typeof level === "string" && level) : []);
+  const lists = new Map();
+  for (const entry of doc.addEfforts) {
+    if (!entry || !entry.provider) continue;
+    const models = Array.isArray(entry.models) ? entry.models.filter((m) => m && m.id) : [];
+    lists.set(entry.provider, { efforts: levels(entry.efforts), models: new Map(models.map((m) => [m.id, levels(m.efforts)])) });
+  }
+  return lists;
+}
+
+function routeAddEffortsOffered(lists, account, model) {
+  const entry = account ? lists.get(account.provider) : null;
+  if (!entry) return { efforts: [], source: account ? account.providerName : "" };
+  const id = String(model || "").trim();
+  if (entry.models.has(id)) return { efforts: entry.models.get(id), source: id };
+  return { efforts: entry.efforts, source: account.providerName };
+}
+
 let routeAddSeq = 0;
 
 function buildRouteAddForm(accounts, opts) {
@@ -10638,7 +10662,9 @@ function buildRouteAddForm(accounts, opts) {
   }
   const model = text("model");
   model.required = true;
-  const effort = text("default");
+  let effortLists = opts.efforts || null;
+  const effort = effortLists ? document.createElement("select") : text("default");
+  if (effortLists) effort.append(new Option("Default", ""));
   const limit = text("label of its limit");
   limit.required = true;
   const at = document.createElement("input");
@@ -10655,15 +10681,57 @@ function buildRouteAddForm(accounts, opts) {
   limit.addEventListener("input", () => {
     limitTouched = true;
   });
+  const effortNote = el("p", "routes-add-effort-note", "");
+  effortNote.setAttribute("role", "status");
+  let unseenClear = "";
+  const clearEffortNote = () => {
+    effortNote.textContent = "";
+    unseenClear = "";
+  };
+  const offered = () => routeAddEffortsOffered(effortLists, selected(), model.value);
+  const syncEffort = () => {
+    const { efforts, source } = offered();
+    const chosen = effort.value;
+    const shown = [...effort.options].slice(1).map((o) => o.value);
+    if (shown.join("\n") !== efforts.join("\n")) {
+      effort.replaceChildren(new Option("Default", ""), ...efforts.map((level) => new Option(level, level)));
+      effort.value = efforts.includes(chosen) ? chosen : "";
+    }
+    effortField.hidden = efforts.length === 0;
+    if (chosen && !effort.value) {
+      unseenClear = `Effort is back to Default: ${chosen} is not offered for ${source}.`;
+      effortNote.textContent = unseenClear;
+    }
+  };
   const sync = () => {
     const a = selected();
     if (!a) return;
-    const noEffort = Boolean(loopKey) || a.provider === "codex";
-    effortField.hidden = noEffort;
-    if (noEffort) effort.value = "";
+    if (effortLists) {
+      syncEffort();
+    } else {
+      const noEffort = Boolean(loopKey) || a.provider === "codex";
+      effortField.hidden = noEffort;
+      if (noEffort) effort.value = "";
+    }
     if (!limitTouched) limit.value = a.limit || "";
   };
-  acct.addEventListener("change", sync);
+  acct.addEventListener("change", () => {
+    clearEffortNote();
+    sync();
+  });
+  if (effortLists) {
+    model.addEventListener("change", () => {
+      clearEffortNote();
+      syncEffort();
+    });
+    effort.addEventListener("change", clearEffortNote);
+  }
+  const rereadEfforts = async () => {
+    const { doc } = await readDoc("routes?identifiers=1", (d) => Array.isArray(d.addEfforts));
+    if (!doc || form.hidden || !form.isConnected) return;
+    effortLists = routeAddEffortLists(doc);
+    syncEffort();
+  };
 
   const fields = el("div", "routes-add-fields");
   fields.append(
@@ -10691,6 +10759,7 @@ function buildRouteAddForm(accounts, opts) {
   const cancel = el("button", "btn quiet small", "Cancel");
   cancel.type = "button";
   actions.append(submit, cancel);
+  if (effortLists) actions.append(effortNote);
   parts.push(note, actions);
   form.append(...parts);
 
@@ -10714,8 +10783,10 @@ function buildRouteAddForm(accounts, opts) {
     if (open) {
       sync();
       acct.focus();
+      if (effortLists) rereadEfforts();
     } else {
       clearInvalid();
+      clearEffortNote();
       note.hidden = true;
     }
   };
@@ -10731,10 +10802,15 @@ function buildRouteAddForm(accounts, opts) {
       toggle.focus();
     }
   });
+  form.addEventListener("focusin", (ev) => {
+    if (ev.target !== submit) unseenClear = "";
+  });
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     clearInvalid();
-    const check = validateRouteAddInput({
+    const cleared = unseenClear;
+    clearEffortNote();
+    const check = cleared ? { field: effortField.hidden ? "model" : "effort", problem: cleared } : validateRouteAddInput({
       account: selected(),
       model: model.value,
       effort: effortField.hidden ? "" : effort.value,
@@ -10743,6 +10819,7 @@ function buildRouteAddForm(accounts, opts) {
       atBadInput: Boolean(at.validity && at.validity.badInput),
       loopKey,
       maxAt: opts.maxAt,
+      efforts: effortLists ? offered().efforts : null,
     });
     const fieldMap = { account: acct, model, effort, limit, at };
     note.textContent = check.problem;
@@ -10891,6 +10968,7 @@ function renderRoutes(doc, canEdit, isRemote) {
   const stdBody = root.querySelector("[data-routes-standard-body]");
   const showIdent = Boolean(!isRemote && identifiersWanted() && doc.identifiers);
   const addAccounts = Array.isArray(doc.addAccounts) ? doc.addAccounts : [];
+  const addEfforts = routeAddEffortLists(doc);
   const stdCan = Array.isArray(std.can) ? std.can : [];
   const stdRoutes = Array.isArray(std.routes) ? std.routes : [];
   const stdAddSlot = root.querySelector("[data-routes-standard-add]");
@@ -10898,7 +10976,7 @@ function renderRoutes(doc, canEdit, isRemote) {
   let stdAddWhy = null;
   const omitted = Number(doc.addAccountsOmitted) || 0;
   if (canEdit && stdCan.includes("add")) {
-    stdAdd = buildRouteAddForm(addAccounts, { omitted, maxAt: stdRoutes.length + 1, onDone: () => loadRoutes() });
+    stdAdd = buildRouteAddForm(addAccounts, { omitted, efforts: addEfforts, maxAt: stdRoutes.length + 1, onDone: () => loadRoutes() });
     if (!stdAdd.usable) {
       stdAdd = null;
       stdAddWhy = routeAddReason("no_account");
@@ -11127,7 +11205,7 @@ function renderRoutes(doc, canEdit, isRemote) {
         let loopAdd = null;
         if (canEdit && can.includes("add")) {
           const loopRoutesCount = Array.isArray(lp.routes) ? lp.routes.length : 0;
-          loopAdd = buildRouteAddForm(addAccounts, { loopKey: lp.key, loopName: lp.name, omitted, maxAt: loopRoutesCount + 1, onDone: () => loadRoutes() });
+          loopAdd = buildRouteAddForm(addAccounts, { loopKey: lp.key, loopName: lp.name, omitted, efforts: addEfforts, maxAt: loopRoutesCount + 1, onDone: () => loadRoutes() });
           if (loopAdd.usable) headActions.append(loopAdd.toggle);
           else {
             loopAdd = null;

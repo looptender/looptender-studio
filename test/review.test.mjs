@@ -763,6 +763,23 @@ test("add route validation matches core prepare rules and rejects legacy-admitte
   }
 });
 
+test("with offered efforts, add route takes only those, on either list and provider", () => {
+  const { validateRouteAddInput } = fixture();
+  const claude = { account: "acct-1", provider: "claude-code", enter: ["headless"] };
+  const codex = { account: "acct-3", provider: "codex", enter: ["headless"] };
+  const check = (over) => validateRouteAddInput({ account: codex, model: "example-model", effort: "", limit: "pool-a", at: "", loopKey: "", maxAt: 1, efforts: ["low", "high"], ...over });
+  for (const account of [claude, codex]) {
+    for (const loopKey of ["", "k-batch"]) {
+      const taken = check({ account, loopKey, effort: "high" });
+      assert.equal(taken.problem, "", JSON.stringify(taken));
+      assert.equal(taken.values.effort, "high");
+      assert.equal(check({ account, loopKey }).values.effort, "");
+      assert.equal(check({ account, loopKey, effort: "medium" }).field, "effort");
+      assert.equal(check({ account, loopKey, effort: "low", efforts: [] }).field, "effort");
+    }
+  }
+});
+
 test("account remove renders summary, lines and caveats, handles retry and confirms with refresh", async () => {
   const f = fixture();
   const removePreview = {

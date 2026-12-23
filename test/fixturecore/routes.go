@@ -421,6 +421,7 @@ func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, err
 		},
 		AddAccounts: c.routeAddAccountsLocked(identifiers),
 		AddOmitted:  c.routeAddOmittedLocked(),
+		AddEfforts:  c.routeAddEffortsLocked(identifiers),
 		Loops:       loopsOut,
 		Omitted:     0,
 	}
@@ -1110,8 +1111,8 @@ func (c *Core) planRouteAddLocked(req studio.RouteActionRequest, loopCfg *fixtur
 	if !fixtureValidLimitLabel(req.Limit) {
 		return fixtureStandardRoute{}, 0, "Choose a limit relationship and a label using letters, digits, dots, underscores or hyphens. Nothing was changed."
 	}
-	if req.Behavior == "headless" && acct.Provider == "codex" && req.Effort != "" {
-		return fixtureStandardRoute{}, 0, "Codex CLI routes have no effort override. Nothing was changed."
+	if refusal := c.routeAddEffortRefusalLocked(acct.Provider, acct.ProviderName, req.Effort, loopCfg != nil); refusal != "" {
+		return fixtureStandardRoute{}, 0, refusal
 	}
 	list := c.standardRoutes
 	if c.standardMissing || c.standardEmpty {
@@ -1120,9 +1121,6 @@ func (c *Core) planRouteAddLocked(req studio.RouteActionRequest, loopCfg *fixtur
 	if loopCfg != nil {
 		if reason := fixtureAddReason(loopCfg); reason != "" {
 			return fixtureStandardRoute{}, 0, "This loop cannot take a route here (" + reason + "). Nothing was changed."
-		}
-		if req.Effort != "" || req.Behavior != "headless" {
-			return fixtureStandardRoute{}, 0, "A loop's own list takes a headless route with no effort. Nothing was changed."
 		}
 		list = loopCfg.ownRoutes
 	}

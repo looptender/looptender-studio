@@ -1825,6 +1825,12 @@ type RouteAddAccount struct {
 	Limit        string   `json:"limit,omitempty"`
 }
 
+type RouteAddEfforts struct {
+	Provider string      `json:"provider"`
+	Efforts  []string    `json:"efforts"`
+	Models   []MoveModel `json:"models,omitempty"`
+}
+
 type RoutesDoc struct {
 	SchemaVersion int               `json:"schemaVersion"`
 	ReadAt        time.Time         `json:"readAt"`
@@ -1833,6 +1839,7 @@ type RoutesDoc struct {
 	Standard      StandardRoutes    `json:"standard"`
 	AddAccounts   []RouteAddAccount `json:"addAccounts,omitempty"`
 	AddOmitted    int               `json:"addAccountsOmitted,omitempty"`
+	AddEfforts    []RouteAddEfforts `json:"addEfforts,omitempty"`
 	Loops         []LoopRoutes      `json:"loops"`
 	Omitted       int               `json:"omitted"`
 }

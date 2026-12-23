@@ -7170,6 +7170,12 @@ table.accounts tbody tr:hover .ghost-refresh,
   color: var(--muted);
 }
 
+.routes-add-effort-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--warn);
+}
+
 .routes-add-error {
   margin: 0;
   font-size: 13px;

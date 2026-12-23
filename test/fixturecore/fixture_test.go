@@ -1505,8 +1505,8 @@ func TestPrepareRoutesAddValidationParity(t *testing.T) {
 		{"leading hyphen effort", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "effort": "-high", "limit": "pool-a", "behavior": "headless"}},
 		{"slash in effort", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "effort": "a/b", "limit": "pool-a", "behavior": "headless"}},
 		{"control char in effort", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "effort": "high\u200b", "limit": "pool-a", "behavior": "headless"}},
-		{"codex with effort", map[string]any{"action": "add", "account": "acct-3", "model": "gpt-5.3-codex", "effort": "high", "limit": "pool-a", "behavior": "headless"}},
-		{"loop own list with effort", map[string]any{"action": "add", "loop": "k-batch", "account": "acct-1", "model": "example-model", "effort": "medium", "limit": "pool-a", "behavior": "headless"}},
+		{"unknown codex effort", map[string]any{"action": "add", "account": "acct-3", "model": "gpt-5.3-codex", "effort": "extreme", "limit": "pool-a", "behavior": "headless"}},
+		{"unknown effort on a loop's own list", map[string]any{"action": "add", "loop": "k-batch", "account": "acct-1", "model": "example-model", "effort": "minimal", "limit": "pool-a", "behavior": "headless"}},
 		{"limit invalid char @", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "limit": "bad@limit", "behavior": "headless"}},
 		{"limit invalid char :", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "limit": "bad:limit", "behavior": "headless"}},
 		{"at above len+1", map[string]any{"action": "add", "account": "acct-1", "model": "example-model", "limit": "pool-a", "behavior": "headless", "at": 6}},
@@ -1523,7 +1523,7 @@ func TestPrepareRoutesAddValidationParity(t *testing.T) {
 		name string
 		body map[string]any
 	}{
-		{"128-byte model, 64-byte effort, 128-byte limit, at=5", map[string]any{"action": "add", "account": "acct-1", "model": strings.Repeat("m", 128), "effort": strings.Repeat("e", 64), "limit": strings.Repeat("l", 128), "behavior": "headless", "at": 5}},
+		{"128-byte model, highest effort, 128-byte limit, at=5", map[string]any{"action": "add", "account": "acct-1", "model": strings.Repeat("m", 128), "effort": "max", "limit": strings.Repeat("l", 128), "behavior": "headless", "at": 5}},
 		{"model with @ and +, leading-hyphen limit", map[string]any{"action": "add", "account": "acct-1", "model": "claude-sonnet-4-5@20250929+v1", "limit": "-pool_a.1", "behavior": "headless", "at": 1}},
 		{"loop own list at=1", map[string]any{"action": "add", "loop": "k-batch", "account": "acct-3", "model": "gpt-5.3-codex", "limit": "codex-plus-a", "behavior": "headless", "at": 1}},
 	}
