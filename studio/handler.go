@@ -296,7 +296,7 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 		p.Memory = buildMemory(ctx, h.backend, req.memory, h.now(), &h.kept)
 		p.DueNow, p.DueUnknown = p.Memory.DueNow(), p.Memory.DueUnknown
 	}
-	if p.Memory == nil || p.Memory.Shared != nil {
+	if p.Memory == nil || p.Memory.Shared != nil || p.Memory.NoStore != "" {
 		p.DueNow, p.DueUnknown = dueCount(ctx, h.backend)
 	}
 	return p
@@ -332,7 +332,7 @@ func (h *handler) memoryRecord(w http.ResponseWriter, r *http.Request) {
 	p := Page{
 		View:   "memory",
 		Title:  titles["memory"],
-		Memory: buildMemoryRecord(r.Context(), h.backend, parseMemoryQuery(r.URL.Query())),
+		Memory: buildMemoryRecord(r.Context(), h.backend, parseMemoryQuery(r.URL.Query()), &h.kept),
 	}
 	h.write(w, "memory-record", p)
 }

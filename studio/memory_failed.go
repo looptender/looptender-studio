@@ -3,15 +3,15 @@ package studio
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
 
 const (
 	maxKeptReads   = 64
-	noSuchRecord   = "No such record."
-	noMemoryStore  = "No memory store is named."
 	unreadableText = "The answer is in a form this Studio does not read."
 )
 
@@ -56,6 +56,39 @@ func (k *keptReads) get(key string) (keptRead, bool) {
 	defer k.mu.Unlock()
 	r, ok := k.reads[key]
 	return r, ok
+}
+
+func (k *keptReads) drop(name, project string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	delete(k.reads, name+" "+project)
+}
+
+var storeReads = []string{"index", "due", "decisions", "imports"}
+
+func (k *keptReads) dropStore(slug string, every bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for key, r := range k.reads {
+		name, project, _ := strings.Cut(key, " ")
+		if !slices.Contains(storeReads, name) {
+			continue
+		}
+		if name == "index" && project == "" {
+			project = keptStoreSlug(r.raw)
+		}
+		if every || project == slug || project == "" {
+			delete(k.reads, key)
+		}
+	}
+}
+
+func keptStoreSlug(raw json.RawMessage) string {
+	var idx MemoryIndex
+	if json.Unmarshal(raw, &idx) != nil {
+		return ""
+	}
+	return idx.Store.Slug
 }
 
 func decodeMemory[T any](raw json.RawMessage, err error, complete func(T) bool) (T, error) {
@@ -122,4 +155,20 @@ func (v *MemoryView) showOnce(f *FailedRead) *FailedRead {
 	short := *f
 	short.Reason = ""
 	return &short
+}
+
+func (v *MemoryView) withoutStore(err error, kept *keptReads) *MemoryView {
+	none := answers(err, noMemoryStore)
+	kept.dropStore(v.Project, none)
+	return &MemoryView{Available: true, NoStore: noStoreLine(err, v.Project), OtherStores: !none, SharedOn: v.SharedOn, SharedHref: sharedHref("", 0)}
+}
+
+func noStoreLine(err error, project string) string {
+	switch {
+	case answers(err, noMemoryStore):
+		return "There is no memory store."
+	case project == "":
+		return "There is no such memory store."
+	}
+	return "There is no memory store named " + project + "."
 }

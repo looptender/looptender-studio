@@ -43,12 +43,15 @@ var importKindLabels = map[string]string{
 	"lane_obligation": "Open work",
 }
 
-func buildImports(ctx context.Context, b Backend, project string, read keptReader) *ImportsView {
+func buildImports(ctx context.Context, b Backend, project string, read keptReader) (*ImportsView, error) {
 	ib, ok := b.(MemoryImportsBackend)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	raw, err := ib.MemoryImports(ctx, project)
+	if storeGone(err) {
+		return nil, err
+	}
 	doc, failed := readKept(read, "imports", project, raw, err,
 		func(d MemoryImports) bool { return d.Items != nil && d.Runs != nil },
 		func(d MemoryImports) bool { return importsToShow(d.Items) })
@@ -105,7 +108,7 @@ func buildImports(ctx context.Context, b Backend, project string, read keptReade
 	for _, l := range doc.Loops {
 		v.Loops = append(v.Loops, ImportLoopView{Name: l.Name, CanRequest: l.CanRequest, Refusal: l.Refusal})
 	}
-	return v
+	return v, nil
 }
 
 func importsToShow(items []MemoryImportItem) bool {

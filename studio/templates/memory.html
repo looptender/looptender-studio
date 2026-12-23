@@ -11,6 +11,7 @@
 {{if not $m.Available}}
 <p class="calm-line">This Looptender core does not serve memory reads yet.</p>
 {{else}}
+{{with $m.NoStore}}<p class="calm-line" data-no-store>{{.}}{{if $m.OtherStores}} <a class="open-link" href="memory">Open Memory</a>{{end}}</p>{{end}}
 {{with $m.Failed}}<p class="error-line" role="alert">Can't read memory.{{template "read-failed" .}}</p>{{end}}
 {{if or (gt (len $m.Stores) 1) $m.SharedOn}}
 <nav class="mem-stores" aria-label="Memory stores">
@@ -20,7 +21,7 @@
 {{end}}
 {{if $m.Shared}}
 {{template "memory-shared" $m.Shared}}
-{{else}}
+{{else if not $m.NoStore}}
 {{with $m.Unread}}<div id="memory-unread" class="mem-unread" role="group" aria-label="Memory that could not be read" tabindex="-1">{{range .}}{{template "memory-unread" .}}{{end}}</div>{{end}}
 <form class="search" role="search" action="memory" method="get">
 {{if $m.Project}}<input type="hidden" name="project" value="{{$m.Project}}">{{end}}
@@ -150,6 +151,12 @@
 {{end}}
 
 {{define "memory-shared"}}
+{{if .Missing}}
+<section aria-labelledby="h-shared">
+<div class="section-head"><h2 id="h-shared">Shared rules</h2></div>
+<p class="calm-line" data-no-shared>There is no shared rules file.</p>
+</section>
+{{else}}
 <div class="mem-grid">
 <div class="mem-l" id="memory-list">
 <section aria-labelledby="h-shared">
@@ -183,6 +190,7 @@
 {{end}}
 </aside>
 </div>
+{{end}}
 {{end}}
 
 {{define "memory-record"}}
