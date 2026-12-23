@@ -7226,6 +7226,13 @@
           "type": "integer",
           "minimum": 1,
           "description": "Unreleased. How many accounts the catalog records as metered or local; Studio does not offer them."
+        },
+        "addEfforts": {
+          "type": "array",
+          "description": "Unreleased. The efforts a new route may set, one entry for each provider in addAccounts, on the default route order and on a loop's own list. An older core omits it.",
+          "items": {
+            "$ref": "#/$defs/routeAddEfforts"
+          }
         }
       }
     },
@@ -7708,6 +7715,60 @@
         "limit": {
           "type": "string",
           "description": "The limit label the default route order's routes on this account already use; absent when none does."
+        }
+      },
+      "additionalProperties": false
+    },
+    "routeAddEfforts": {
+      "type": "object",
+      "description": "Unreleased. The efforts prepare accepts for a new route on one provider.",
+      "required": [
+        "provider",
+        "efforts"
+      ],
+      "properties": {
+        "provider": {
+          "enum": [
+            "claude-code",
+            "codex"
+          ]
+        },
+        "efforts": {
+          "type": "array",
+          "description": "Lowest first, without those above the owner's effort ceiling; empty when the ceiling cannot be read.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "models": {
+          "type": "array",
+          "description": "The models BB reports with efforts, for a local read with identifiers=1. Absent on the first read, without BB, and remotely. Not a check of the account's access, and prepare does not enforce it.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "efforts"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "default": {
+                "type": "boolean"
+              },
+              "efforts": {
+                "type": "array",
+                "description": "The provider's efforts this model takes; empty when it takes none of them.",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
