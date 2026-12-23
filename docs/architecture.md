@@ -39,6 +39,13 @@ A backend that also implements `studio.MemoryBackend` (`MemoryIndex`, `MemoryRec
 - Without it, as for `byte_limit`, records are complete. The index's notice is above the search box, and the search's own notice is under the results.
 - A code Studio does not know gets a general sentence and the core's text.
 
+`memoryImports` may carry `unread` too, when the core compared the proposals with only part of the project's memory. The notice looks the same and sits above the proposals in "Imported, to review", with the core's `text` in Details:
+
+- With `memory_scan_incomplete` the core refuses every accept, so Studio offers no Accept and no Accept all remaining. Reject stays. Studio decides this by the code, because the document has no field for it.
+- With `byte_limit` or `file_limit` the search for overlaps is incomplete, and accepting works as before. So it does for a code Studio does not know: the core refuses at the review if it must.
+- When the list is not current, no action is offered. The notice then says only what the comparison left out, without the core's text, which says that rejecting still works.
+- If the core refuses an accept that was offered, because memory became unreadable after the page was read, the review shows its sentence and nothing changes. Closing the review returns to the list, where the other proposals can still be reviewed.
+
 A read that fails is a third state, apart from an empty answer and from a page that is still loading (the browser draws nothing until every read has answered). A read has failed when the core returns an error, or when its answer is not the document the contract describes: not JSON, a schema version this Studio does not read, or a required list that is missing or null.
 
 - The section says what could not be read, the core's reason and **Try again**, a link to the page's own address. It shows no count and no "none". A reason already shown at the top of the page is not repeated.

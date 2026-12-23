@@ -611,6 +611,7 @@ type MemoryImports struct {
 	Runs          []MemoryImportRun  `json:"runs"`
 	Items         []MemoryImportItem `json:"items"`
 	Loops         []MemoryImportLoop `json:"loops"`
+	Unread        []MemoryUnread     `json:"unread,omitempty"`
 }
 
 type MemoryImportRun struct {

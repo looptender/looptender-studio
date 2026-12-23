@@ -684,6 +684,10 @@ h3 {
   margin-top: var(--space-3);
 }
 
+.mem-unread-imports {
+  margin-bottom: var(--space-3);
+}
+
 .mem-unread-body {
   min-width: 0;
   overflow-wrap: anywhere;

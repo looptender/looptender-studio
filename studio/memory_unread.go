@@ -2,7 +2,11 @@ package studio
 
 import "context"
 
-const memoryByteLimit = "byte_limit"
+const (
+	memoryScanIncomplete = "memory_scan_incomplete"
+	memoryByteLimit      = "byte_limit"
+	memoryFileLimit      = "file_limit"
+)
 
 type UnreadView struct {
 	Line       string
@@ -17,22 +21,54 @@ func unreadView(u MemoryUnread, searched bool) UnreadView {
 	case u.RecordsLeftOut:
 		v.Line = "Records in " + project + " are not shown: they could not all be read."
 	case u.Code == memoryByteLimit:
-		files, are := "Some memory files", "are"
-		if u.Files > 0 {
-			files = plural(u.Files, "memory file")
-		}
-		if u.Files == 1 {
-			are = "is"
-		}
 		effect := "not counted or listed."
 		if searched {
 			effect = "not searched."
 		}
-		v.Line = files + " in " + project + " " + are + " past the search size limit and " + are + " " + effect
+		v.Line = pastLimitLine(u, project, "size", effect)
 	default:
 		v.Line = "Some memory in " + project + " was not read."
 	}
 	return v
+}
+
+func pastLimitLine(u MemoryUnread, project, limit, effect string) string {
+	files, are := "Some memory files", "are"
+	if u.Files > 0 {
+		files = plural(u.Files, "memory file")
+	}
+	if u.Files == 1 {
+		are = "is"
+	}
+	return files + " in " + project + " " + are + " past the search " + limit + " limit and " + are + " " + effect
+}
+
+func importUnreadView(u MemoryUnread, current bool) UnreadView {
+	v := UnreadView{Text: u.Text}
+	project := firstNonEmpty(u.Project, "this project")
+	switch {
+	case u.Code == memoryByteLimit:
+		v.Line = pastLimitLine(u, project, "size", "not searched for overlaps.")
+	case u.Code == memoryFileLimit:
+		v.Line = pastLimitLine(u, project, "file", "not searched for overlaps.")
+	case u.Code == memoryScanIncomplete && current:
+		v.Line = "Some memory in " + project + " could not be read, so nothing can be accepted until it can."
+	default:
+		v.Line = "These proposals were compared with only part of the memory in " + project + "."
+	}
+	if !current {
+		v.Text = ""
+	}
+	return v
+}
+
+func (v *ImportsView) addUnread(list []MemoryUnread) {
+	for _, u := range list {
+		v.Unread = append(v.Unread, importUnreadView(u, v.Failed == nil))
+		if u.Code == memoryScanIncomplete {
+			v.AcceptRefused = true
+		}
+	}
 }
 
 func (v *MemoryView) RecordsLeftOut() bool {

@@ -10143,6 +10143,7 @@ async function memoryImportsInit() {
     return;
   }
   const project = root.dataset.project || "";
+  const acceptRefused = "importAcceptRefused" in root.dataset;
   for (const item of root.querySelectorAll("[data-import-item]")) {
     const actions = item.querySelector("[data-import-actions]");
     if (!actions) continue;
@@ -10150,7 +10151,7 @@ async function memoryImportsInit() {
     const name = item.dataset.importName || "";
     const title = item.querySelector(".import-title");
     const label = title ? title.textContent : name;
-    if (!("importRejected" in item.dataset)) {
+    if (!acceptRefused && !("importRejected" in item.dataset)) {
       const accept = el("button", "btn small primary", "Accept…");
       accept.type = "button";
       accept.dataset.importAction = "accept";
@@ -10168,7 +10169,7 @@ async function memoryImportsInit() {
     actions.append(reject);
   }
   const items = root.querySelectorAll("[data-import-item]:not([data-import-rejected])");
-  if (items.length > 0 && Number(root.dataset.importReviewed || "0") > 0) {
+  if (!acceptRefused && items.length > 0 && Number(root.dataset.importReviewed || "0") > 0) {
     const first = items[0];
     const all = el("button", "btn small", "Accept all remaining…");
     all.type = "button";

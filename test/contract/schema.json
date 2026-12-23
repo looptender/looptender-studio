@@ -7638,6 +7638,9 @@
           "items": {
             "$ref": "#/$defs/memoryImportLoop"
           }
+        },
+        "unread": {
+          "$ref": "#/$defs/memoryUnreadList"
         }
       }
     },

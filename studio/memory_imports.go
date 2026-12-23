@@ -7,14 +7,16 @@ import (
 )
 
 type ImportsView struct {
-	Failed    *FailedRead
-	Project   string
-	Notices   []string
-	Items     []ImportItemView
-	Reviewed  int
-	ToReview  int
-	Loops     []ImportLoopView
-	Requested bool
+	Failed        *FailedRead
+	Project       string
+	Notices       []string
+	Unread        []UnreadView
+	AcceptRefused bool
+	Items         []ImportItemView
+	Reviewed      int
+	ToReview      int
+	Loops         []ImportLoopView
+	Requested     bool
 }
 
 type ImportItemView struct {
@@ -62,6 +64,7 @@ func buildImports(ctx context.Context, b Backend, project string, read keptReade
 			failed.Waits = changesWait
 		}
 	}
+	v.addUnread(doc.Unread)
 	compacted := map[string]bool{}
 	for _, r := range doc.Runs {
 		compacted[r.RunID] = r.Compacted
