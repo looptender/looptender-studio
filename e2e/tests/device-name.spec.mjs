@@ -20,11 +20,17 @@ async function visit(page, path) {
   await info;
 }
 
+function nameRead(page) {
+  return page.waitForResponse((response) => response.url().endsWith("snapshot?identifiers=1"));
+}
+
 async function setIdentifiers(page, on) {
   await visit(page, "settings");
   const toggle = page.getByRole("switch", { name: "Show identifiers in this tab" });
+  const read = on ? nameRead(page) : null;
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", String(on));
+  if (read) await (await read).finished();
 }
 
 async function save(page, testInfo, name) {
@@ -100,7 +106,7 @@ test("a long device name wraps inside the page", { tag: "@layout" }, async ({ pa
 test("an older core that omits the name shows none", async ({ page, request }) => {
   await setup(request);
   await setIdentifiers(page, true);
-  const read = page.waitForResponse((response) => response.url().endsWith("snapshot?identifiers=1"));
+  const read = nameRead(page);
   await visit(page, "");
   expect(await (await read).json()).not.toHaveProperty("device");
   await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
