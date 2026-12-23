@@ -520,16 +520,15 @@
 <button type="button" class="icon-btn" id="wc-close" aria-label="Close Checkpoint and handoff">{{template "icon" "close"}}</button>
 </div>
 <p class="work-new-lead" id="wc-lead">Record a bounded checkpoint at this turn boundary and prepare handoff details. Nothing changes until you review and confirm.</p>
-<div class="work-new-field">
-<label for="wc-route">Destination route</label>
-<input id="wc-route" name="route" type="text" required list="wc-route-list" placeholder="e.g. codex-gpt-5.3" autocomplete="off">
-<datalist id="wc-route-list">
-<option value="claude-sonnet-high"></option>
-<option value="claude-opus-high"></option>
-<option value="codex-gpt-5.3"></option>
-<option value="gemini-4-neon-medium"></option>
-</datalist>
+<div class="work-new-field" id="wc-route-pick-wrap">
+<label for="wc-route-pick">Destination route</label>
+<select id="wc-route-pick" name="routePick" required aria-describedby="wc-route-hint"></select>
 </div>
+<div class="work-new-field" id="wc-route-wrap" hidden>
+<label for="wc-route">Route name</label>
+<input id="wc-route" name="route" type="text" autocomplete="off" spellcheck="false" aria-describedby="wc-route-hint">
+</div>
+<p class="work-new-hint" id="wc-route-hint" aria-live="polite"></p>
 <div class="work-new-field">
 <label for="wc-note">Handoff note <span class="work-new-opt">(optional)</span></label>
 <textarea id="wc-note" name="note" rows="3" maxlength="1024" placeholder="Short context note for the next route…"></textarea>

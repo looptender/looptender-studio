@@ -2880,13 +2880,13 @@ test("work lane checkpoint disables mid-turn and completes local prepare/confirm
   await banner.locator("[data-wc-open]").click();
   const dialog = page.locator("#work-checkpoint-dialog");
   await expect(dialog).toBeVisible();
-  await dialog.locator("#wc-route").fill("codex-gpt-5.3");
+  await dialog.locator("#wc-route-pick").selectOption("route:codex-high-a");
   await dialog.locator("#wc-note").fill('<img src=x onerror="window.__xss=1"> carry over');
   await dialog.locator("#wc-prepare").click();
 
   await expect(dialog.locator("#wc-review")).toBeVisible();
-  await expect(dialog.locator("#wc-review-summary")).toContainText("codex-gpt-5.3");
-  await expect(dialog.locator("#wc-review-facts")).toContainText("codex-gpt-5.3 · gpt-5.3-codex (high) · account codex-a");
+  await expect(dialog.locator("#wc-review-summary")).toContainText("codex-high-a");
+  await expect(dialog.locator("#wc-review-facts")).toContainText("codex-high-a · gpt-5.3-codex (high) · account codex-a");
   await expect(dialog.locator("#wc-review-facts")).toContainText("chk-");
   await expect(dialog.locator("#wc-review-facts")).toContainText("cb/usage-reading ← origin/main");
   await expect(dialog.locator("#wc-review-facts")).toContainText("example-app (MEMORY.md)");
@@ -2932,6 +2932,7 @@ test("work lane checkpoint enforces remote passkey step-up with X-Looptender-For
   });
 
   await request.post("/fixture/reset");
+  await request.post("/fixture/headless-routes");
   await request.post("/fixture/changes?value=remote");
   await page.goto(studio + "work?loop=k-api&lane=usage-reading");
   await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
@@ -2951,7 +2952,7 @@ test("work lane checkpoint enforces remote passkey step-up with X-Looptender-For
   await page.locator("[data-wc-strip] [data-wc-open]").click();
   const dialog = page.locator("#work-checkpoint-dialog");
   await expect(dialog).toBeVisible();
-  await dialog.locator("#wc-route").fill("claude-opus-high");
+  await dialog.locator("#wc-route").fill("claude-opus-headless");
   await dialog.locator("#wc-spawn").check();
   await dialog.locator("#wc-prepare").click();
 
@@ -2991,13 +2992,14 @@ test("work lane checkpoint enforces remote passkey step-up with X-Looptender-For
 
 async function reviewHandoff(page, request, route) {
   await open(page, request, "work?loop=k-api&lane=usage-reading");
+  await request.post("/fixture/headless-routes");
   const sent = [];
   page.on("request", (req) => {
     if (req.url().endsWith("/checkpoint/confirm")) sent.push(req.postDataJSON());
   });
   await page.locator("[data-wc-strip] [data-wc-open]").click();
   const dialog = page.locator("#work-checkpoint-dialog");
-  await dialog.locator("#wc-route").fill(route);
+  await dialog.locator("#wc-route-pick").selectOption(`route:${route}`);
   await dialog.locator("#wc-spawn").check();
   await dialog.locator("#wc-prepare").click();
   await expect(dialog.locator("#wc-review")).toBeVisible();
@@ -3013,7 +3015,7 @@ async function reviewHandoff(page, request, route) {
 for (const scheme of ["light", "dark"]) {
   test(`a handoff to a stronger route waits for its tick in ${scheme} @layout`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
-    const { dialog, sent, warning, check, confirm } = await reviewHandoff(page, request, "claude-opus-high");
+    const { dialog, sent, warning, check, confirm } = await reviewHandoff(page, request, "claude-opus-headless");
     await expect(warning).toContainText("Selected lane route (claude-opus-5-5 (high)) uses higher effort than the parent loop (claude-opus-5-5).");
     await expect(check).not.toBeChecked();
     await expect(confirm).toBeDisabled();
@@ -3044,7 +3046,7 @@ for (const scheme of ["light", "dark"]) {
 }
 
 test("a handoff that is not stronger does not ask and sends no confirmation", async ({ page, request }) => {
-  const { dialog, sent, warning, confirm } = await reviewHandoff(page, request, "claude-sonnet-high");
+  const { dialog, sent, warning, confirm } = await reviewHandoff(page, request, "claude-sonnet-headless");
   await expect(warning).toBeHidden();
   await expect(confirm).toBeEnabled();
   await confirm.click();
@@ -3054,7 +3056,7 @@ test("a handoff that is not stronger does not ask and sends no confirmation", as
 });
 
 test("a refused stronger handoff starts nothing and its next review is unticked", async ({ page, request }) => {
-  const { dialog, warning, check, confirm } = await reviewHandoff(page, request, "claude-opus-high");
+  const { dialog, warning, check, confirm } = await reviewHandoff(page, request, "claude-opus-headless");
   await page.route("**/checkpoint/confirm", async (route) => {
     const { confirmStrongerRoute, ...body } = route.request().postDataJSON();
     await route.continue({ postData: JSON.stringify(body) });
@@ -3073,7 +3075,7 @@ test("a refused stronger handoff starts nothing and its next review is unticked"
 });
 
 test("a handoff asks on the next review when the parent's route became weaker", async ({ page, request }) => {
-  const { dialog, sent, warning, check, confirm } = await reviewHandoff(page, request, "claude-sonnet-high");
+  const { dialog, sent, warning, check, confirm } = await reviewHandoff(page, request, "claude-sonnet-headless");
   await expect(warning).toBeHidden();
   await request.post("/fixture/parent-model?key=k-api&value=claude-haiku-5-5");
   await confirm.click();
@@ -3090,7 +3092,7 @@ test("a handoff asks on the next review when the parent's route became weaker", 
 });
 
 test("the stronger-route tick cannot reopen a confirmation that is on its way", async ({ page, request }) => {
-  const { dialog, sent, check, confirm } = await reviewHandoff(page, request, "claude-opus-high");
+  const { dialog, sent, check, confirm } = await reviewHandoff(page, request, "claude-opus-headless");
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   await page.route("**/checkpoint/confirm", async (route) => {
@@ -3130,7 +3132,7 @@ for (const scheme of ["light", "dark"]) {
     const dialog = page.locator("#work-checkpoint-dialog");
     await expect(dialog).toBeVisible();
     await noViolations(page);
-    await dialog.locator("#wc-route").fill("codex-gpt-5.3");
+    await dialog.locator("#wc-route-pick").selectOption("route:codex-high-a");
     await dialog.locator("#wc-prepare").click();
     await expect(dialog.locator("#wc-review")).toBeVisible();
     await noViolations(page);
