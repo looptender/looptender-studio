@@ -43,7 +43,9 @@ A read that fails is a third state, apart from an empty answer and from a page t
 
 - The section says what could not be read, the core's reason and **Try again**, a link to the page's own address. It shows no count and no "none". A reason already shown at the top of the page is not repeated.
 - After an earlier good read of the same project's index, due items, decisions or imports, or of the shared rules, the section keeps that list and adds "Not current; last read 5m ago." Studio holds the last good answer of each in the server's memory only, at most 64 in all (including the schedules, routes and lane reports below), and drops them when it stops. An answer with nothing in it is not kept on show: the section then gives the error alone.
-- Imports that are not current offer no Accept, Reject or request. With `recordsLeftOut`, no earlier list of decisions or due items is shown.
+- Due items that are not current offer no Resolve or Defer, and imports that are not current offer no Accept, Reject or request. The section adds "Changes need a new read." and the actions come back with the next good read. With `recordsLeftOut`, no earlier list of decisions or due items is shown.
+- **Try again** loads the page again and keeps the keyboard in the same section: on **Try again** if the read failed again, otherwise on the section's heading.
+- Studio's handler accepts no changes, so there is no list state for it to check. Resolve and Defer only open a note and send nothing: the core's `memory/*` is read-only and refuses a POST. An import review goes to the core, which reads its import records again at `prepare` and at `confirm`.
 - A search is a new question each time, so a failed one shows no earlier results. A record is called missing only when the core answers "No such record."; any other error says it can't be read.
 
 An answer that something is not there is not a failed read. Studio tells the two apart by the core's exact text, so these texts are part of what the core must not reword. They are compared in one place, `studio/core_answers.go`:

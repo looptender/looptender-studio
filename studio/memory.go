@@ -393,6 +393,7 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time, k
 		v.DueLeftOut = v.unreadSays(dueFailed.Reason)
 		v.DueUnknown = true
 	}
+	due.Items = withoutDueActions(due.Items, dueFailed)
 	v.DueFailed, v.DecisionsFailed = v.showOnce(dueFailed), v.showOnce(decisionsFailed)
 	for _, d := range due.Items {
 		v.Due = append(v.Due, dueView(d, now))
