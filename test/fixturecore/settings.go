@@ -68,7 +68,7 @@ func fixtureHostForLevel(level string) studio.HostNotice {
 		memFree = 18
 		return studio.HostNotice{
 			Level:   "warning",
-			Message: "This computer is busy: 7.2 load on 8 cores (18% memory free). Disk space is low (8.4 GB free of 500 GB).",
+			Message: "The computer running Looptender is busy: 7.2 load on 8 cores (18% memory free). Disk space is low (8.4 GB free of 500 GB).",
 			Session: "available",
 			Load: studio.HostLoad{
 				Level:             "high",
@@ -88,7 +88,7 @@ func fixtureHostForLevel(level string) studio.HostNotice {
 				Message:        "8.4 GB free of 500 GB.",
 			},
 			Notices: []string{
-				"This computer is busy: 7.2 load on 8 cores (18% memory free).",
+				"The computer running Looptender is busy: 7.2 load on 8 cores (18% memory free).",
 				"8.4 GB free of 500 GB.",
 			},
 		}
@@ -217,8 +217,8 @@ func (c *Core) Settings(_ context.Context, identifiers bool) (json.RawMessage, e
 		DefaultShown: false,
 		CanRequest:   true,
 		QueryParam:   "identifiers=1",
-		AppliesTo:    []string{"api/v2/skills", "api/v2/schedules", "api/v2/routes", "api/v2/routes/preview", "api/v2/approvals", "api/v2/away"},
-		WithheldSummary: "Showing identifiers in this tab can reveal schedule paths, route IDs, limit labels, handoff details and Away file names. Away question text requires a person’s session with identifiers enabled.\n\n" +
+		AppliesTo:    []string{"api/v2/snapshot", "api/v2/events", "api/v2/skills", "api/v2/schedules", "api/v2/routes", "api/v2/routes/preview", "api/v2/approvals", "api/v2/away"},
+		WithheldSummary: "Showing identifiers in this tab can reveal the device's name, schedule paths, route IDs, limit labels, handoff details and Away file names. Away question text requires a person’s session with identifiers enabled.\n\n" +
 			"If you can edit routes, Studio requests route and account IDs even with identifiers hidden. " + disclosure,
 	}
 	if remote {

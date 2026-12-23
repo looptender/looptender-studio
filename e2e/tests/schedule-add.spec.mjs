@@ -7,7 +7,7 @@ const studio = "/s/dev/studio/";
 const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const prompt = "Summarise yesterday's changes in five lines.\n\n  Keep this indent.\n";
 const command = "looptender schedule daemon";
-const neverRan = "No schedule executor has ever run on this device, so no schedule runs, even when enabled.";
+const neverRan = "No schedule executor has ever run on the computer running Looptender, so no schedule runs, even when enabled.";
 
 test.use({ timezoneId: "Europe/Berlin" });
 
@@ -285,7 +285,7 @@ for (const [value, text] of [["routes-unreadable", "standard route list cannot b
   });
 }
 
-for (const [state, text] of [["never_ran", neverRan], ["not_running", "No schedule executor is running on this device"]]) {
+for (const [state, text] of [["never_ran", neverRan], ["not_running", "No schedule executor is running on the computer running Looptender"]]) {
   test(`@layout with the executor ${state} every step says so and gives the command`, async ({ page, request, context }, testInfo) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await open(page, request, [`/fixture/schedule-executor?state=${state}`]);

@@ -109,6 +109,7 @@ type Core struct {
 	memoryFailed             string
 	memoryMissing            string
 	readFailed               string
+	device                   string
 	laneFiles                string
 	notifyBrowser            bool
 	notifyKinds              map[string]bool
@@ -210,6 +211,7 @@ func (c *Core) seed() {
 	c.memoryFailed = ""
 	c.memoryMissing = ""
 	c.readFailed = ""
+	c.device = ""
 	c.laneFiles = ""
 	c.switching = false
 	c.routerService = false
@@ -452,6 +454,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		ReadAt:        c.now().UTC().Truncate(time.Second),
 		Complete:      true,
 		Build:         c.build,
+		Device:        c.deviceLocked(),
 		Host:          &hostCopy,
 		NeedsYou:      needs,
 		Loops:         slices.Clone(c.loops),

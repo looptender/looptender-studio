@@ -110,14 +110,14 @@ func (c *Core) scheduleLastPass(now time.Time) *time.Time {
 
 func (c *Core) scheduleExecutor(now time.Time) studio.ScheduleAddExecutor {
 	e := studio.ScheduleAddExecutor{State: c.scheduleAdd.executor, LastPass: c.scheduleLastPass(now), Command: scheduleAddCommand}
-	start := ", so no schedule runs, even when enabled. Start one in your own terminal and keep it running: " + scheduleAddCommand + "."
+	start := ", so no schedule runs, even when enabled. Start one in a terminal there and keep it running: " + scheduleAddCommand + "."
 	switch e.State {
 	case "recent":
 		e.Text = "A schedule executor made a pass in the last few minutes. That does not show that one keeps running."
 	case "never_ran":
-		e.Text = "No schedule executor has ever run on this device" + start
+		e.Text = "No schedule executor has ever run on the computer running Looptender" + start
 	default:
-		e.Text = "No schedule executor is running on this device" + start
+		e.Text = "No schedule executor is running on the computer running Looptender" + start
 	}
 	return e
 }

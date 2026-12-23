@@ -3343,7 +3343,7 @@ test("settings renders host notice, notification toggles, outbound channels, and
 
   await request.post("/fixture/host?level=warning");
   await expect(page.locator("[data-host-banner]")).toBeVisible();
-  await expect(page.locator("[data-host-banner]")).toContainText("This computer is busy");
+  await expect(page.locator("[data-host-banner]")).toContainText("The computer running Looptender is busy");
 
   await page.locator('[data-host-banner] a[href="settings"]').click();
   await expect(page).toHaveURL(/settings$/);

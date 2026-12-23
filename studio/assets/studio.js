@@ -160,6 +160,7 @@ function swapBoard(html, force = false) {
     loadApprovals();
   }
   autosaveSync();
+  syncDeviceName();
   if (focusKey) {
     const again = board.querySelector(focusKey);
     if (view() === "work" && (!again || again.disabled || again.closest("[hidden]"))) {
@@ -1878,6 +1879,8 @@ async function detectMode() {
     clearDeviceActivity();
     await identifiersReady;
     syncLoopDiagnostics();
+    deviceName.local = Boolean(info.changes) && info.changes !== "remote";
+    syncDeviceName();
     if (info.changes === "remote") {
       document.body.dataset.mode = "remote";
       for (const chip of document.querySelectorAll("[data-mode-chip]")) {
@@ -4561,7 +4564,7 @@ async function workNewPrepare(payload) {
     if (info.changes === "remote" || info.changes === "off" || !info.person || !info.form) {
       workNewSetError(errorEl, {
         outcome: "refused",
-        text: info.nonPersonReason || "Starting a lane requires a person's own local Studio session on this device.",
+        text: info.nonPersonReason || "Starting a lane requires a person's own local Studio session on the computer running Looptender.",
       });
       workNewShowStep("form");
       return;
@@ -5312,7 +5315,7 @@ async function workCoordPrepare(payload) {
     const info = await infoResponse.json();
     if (!workCoordCurrent(session, request)) return;
     if (info.changes === "remote" || info.changes === "off" || !info.person || !info.form) {
-      workCoordShowElsewhere({ outcome: "refused", text: info.nonPersonReason || "Starting a coordinator needs a person's own local Studio session on this device." });
+      workCoordShowElsewhere({ outcome: "refused", text: info.nonPersonReason || "Starting a coordinator needs a person's own local Studio session on the computer running Looptender." });
       return;
     }
     workCoord.lastPayload = payload;
@@ -7918,7 +7921,43 @@ function syncIdentifierPreference() {
   const toggle = document.querySelector("[data-ident-toggle]");
   if (toggle) showIdentifierChoice(toggle, choice);
   syncLoopDiagnostics();
+  syncDeviceName();
   return choice;
+}
+
+const deviceName = { local: false, name: "", state: "", read: 0 };
+
+function showDeviceName() {
+  const title = document.querySelector("#board .page-head h1");
+  const shown = document.querySelector("[data-device-name]");
+  if (!deviceName.name || !title) {
+    shown?.remove();
+    return;
+  }
+  if (shown) return;
+  const name = el("span", "chip device-name");
+  name.dataset.deviceName = "";
+  const text = el("bdi", "", deviceName.name);
+  name.append(el("span", "visually-hidden", "Device: "), text);
+  title.after(name);
+}
+
+async function syncDeviceName() {
+  if (!deviceName.local || !identifiersWanted()) {
+    deviceName.read++;
+    deviceName.name = deviceName.state = "";
+    showDeviceName();
+    return;
+  }
+  showDeviceName();
+  if (deviceName.state) return;
+  deviceName.state = "reading";
+  const read = ++deviceName.read;
+  const { doc } = await readDoc("snapshot?identifiers=1", (d) => Array.isArray(d.loops));
+  if (read !== deviceName.read) return;
+  deviceName.state = doc ? "read" : "";
+  deviceName.name = typeof doc?.device === "string" ? doc.device.trim() : "";
+  showDeviceName();
 }
 
 function identifierWarning(toggle, message) {
@@ -7974,7 +8013,7 @@ function renderDeviceActivity(result, { from, readAt, counted, registered, count
   period.append(el("span", "", coverage), el("span", "", range));
   result.append(period);
   if (!registered) {
-    result.append(el("p", "", "No loops are registered on this device."));
+    result.append(el("p", "", "No loops are registered on the computer running Looptender."));
     return;
   }
   if (!counts) {
@@ -8593,7 +8632,7 @@ function renderSchedules(doc, canEdit, heldFor = 0) {
   if (items.length === 0) {
     root.replaceChildren(
       meta,
-      el("p", "calm-line", "No owned schedules configured on this device."),
+      el("p", "calm-line", "No owned schedules configured on the computer running Looptender."),
     );
     return;
   }
@@ -11645,7 +11684,7 @@ function hydrateApprovals(doc, info) {
       actionsEl.replaceChildren();
       if (noteEl) {
         noteEl.textContent = isRemote
-          ? "Approvals require a local person session on this device."
+          ? "Approvals require a local person session on the computer running Looptender."
           : "Approvals require a local person session with changes enabled.";
         noteEl.hidden = false;
       }
@@ -12341,6 +12380,7 @@ function awaySummaryModel(s, state, digests, dir) {
   const permissions = awayPermissionSections(s, dir);
   const clear = s.allClear && !unread.length && !questions.length && !c.questions && !permissions.length;
   m.title = s.ongoing ? "So far" : clear ? "All clear" : "While you were away";
+  m.device = typeof s.device === "string" && identifiersWanted() ? s.device.trim() : "";
   m.window = awayWindowText(s, dir);
   m.windowNote = awayLoopNameNote((s.scope || []).map(awayScopeLoop), dir);
   m.level = awayLevelHistory(s.levelChanges);
@@ -12513,6 +12553,11 @@ function awayQuestionParts(r) {
 
 function awayRenderModel(m) {
   const parts = [];
+  if (m.device) {
+    const device = el("p", "away-device");
+    device.append(el("span", "visually-hidden", "Device: "), el("bdi", "", m.device));
+    parts.push(device);
+  }
   if (m.window) parts.push(awayNotedLine("away-window", m.window, "Loop names in this away scope", m.windowNote));
   if (m.level) parts.push(el("p", "away-level-history", m.level));
   if (m.notice) parts.push(el("p", "away-notice", m.notice));

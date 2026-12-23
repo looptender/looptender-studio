@@ -194,7 +194,7 @@
 {{if .PersonOpen}}<p class="ld-session-status" data-session-person-open><span class="chip">Open by you</span><span>Paused while you have it open.</span></p>{{end}}
 {{with .HoldLabel}}<p class="ld-session-status" data-session-held title="Opening the session changes nothing."><span class="chip">{{$.HoldChip}}</span><span>{{.}}</span></p>{{end}}
 {{with .Unsupported}}<p class="muted" data-session-unsupported>{{.}}</p>{{end}}
-{{if or .Ways .OfferHandBack}}<p class="muted" data-session-readonly>Opening, pausing for you and handing back need a person's own Studio session on this computer with changes on, so this session only shows it.</p>{{end}}
+{{if or .Ways .OfferHandBack}}<p class="muted" data-session-readonly>Opening, pausing for you and handing back need a person's own Studio session on the computer running Looptender with changes on, so this session only shows it.</p>{{end}}
 {{end}}
 </div>
 {{end}}

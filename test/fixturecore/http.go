@@ -45,7 +45,7 @@ func (c *Core) API() http.Handler {
 		case "":
 			respond(w)(c.Info(r.Context(), session))
 		case "snapshot":
-			respond(w)(c.Snapshot(r.Context()))
+			respond(w)(c.snapshotRead(r))
 		case "events":
 			c.events(w, r)
 		case "memory/index":
@@ -372,7 +372,8 @@ func (c *Core) events(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	updates, _ := c.Subscribe(r.Context())
-	first, _ := c.Snapshot(r.Context())
+	identifiers := r.URL.Query().Get("identifiers") == "1"
+	first, _ := c.snapshotRead(r)
 	_, _ = fmt.Fprintf(w, "retry: 5000\n\nevent: snapshot\ndata: %s\n\n", first)
 	flusher.Flush()
 	keepAlive := time.NewTicker(25 * time.Second)
@@ -384,6 +385,9 @@ func (c *Core) events(w http.ResponseWriter, r *http.Request) {
 		case raw, open := <-updates:
 			if !open {
 				return
+			}
+			if !identifiers {
+				raw, _ = withoutDevice(raw)
 			}
 			_, _ = fmt.Fprintf(w, "event: snapshot\ndata: %s\n\n", raw)
 			flusher.Flush()
@@ -492,6 +496,11 @@ func (c *Core) Controls() http.Handler {
 			}
 		case "read-failed":
 			if !c.SetReadFailed(r.URL.Query().Get("value")) {
+				http.Error(w, "unknown value", http.StatusBadRequest)
+				return
+			}
+		case "device":
+			if !c.SetDevice(r.URL.Query().Get("value")) {
 				http.Error(w, "unknown value", http.StatusBadRequest)
 				return
 			}
