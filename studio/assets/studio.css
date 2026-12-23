@@ -296,6 +296,10 @@ body {
   color: var(--attn);
 }
 
+.side-nav .badge.unknown {
+  background: var(--surface);
+}
+
 .badge[hidden] {
   display: none;
 }

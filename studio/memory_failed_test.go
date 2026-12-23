@@ -252,7 +252,7 @@ func (brokenReads) Schedules(context.Context, bool) (json.RawMessage, error) {
 type unreadableStandard struct{ *fixturecore.Core }
 
 func (unreadableStandard) Routes(context.Context, bool) (json.RawMessage, error) {
-	return json.Marshal(studio.RoutesDoc{SchemaVersion: 2, Standard: studio.StandardRoutes{State: "unreadable"}})
+	return json.Marshal(studio.RoutesDoc{SchemaVersion: 2, Loops: []studio.LoopRoutes{}, Standard: studio.StandardRoutes{State: "unreadable"}})
 }
 
 func TestUnreadableStandardRoutesAreNotCalledUnconfigured(t *testing.T) {

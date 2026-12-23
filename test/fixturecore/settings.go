@@ -121,6 +121,14 @@ func fixtureHostForLevel(level string) studio.HostNotice {
 				"The volume holding loop state is nearly full (1.2 GB free of 500 GB).",
 			},
 		}
+	case "unknown":
+		return studio.HostNotice{
+			Level:   "unknown",
+			Session: "unknown",
+			Load:    studio.HostLoad{Level: "unknown"},
+			Disk:    studio.HostDisk{Level: "unknown"},
+			Notices: []string{},
+		}
 	default:
 		return studio.HostNotice{
 			Level:   "ok",

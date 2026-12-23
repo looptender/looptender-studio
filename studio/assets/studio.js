@@ -75,8 +75,15 @@ function applyMeta(meta) {
   ]) {
     const badge = document.querySelector(`[data-badge="${name}"]`);
     if (!badge) continue;
-    badge.querySelector("[data-badge-count]").textContent = value;
+    const unknown = value === "unknown";
+    badge.querySelector("[data-badge-count]").textContent = unknown ? "?" : value;
     badge.hidden = value === "0" || !value;
+    if (name !== "due") continue;
+    badge.classList.toggle("unknown", unknown);
+    badge.classList.toggle("attn", !unknown);
+    badge.querySelector("[data-badge-words]").textContent = unknown ? " due items could not be read" : " due";
+    if (unknown) badge.title = "Due items could not be read.";
+    else badge.removeAttribute("title");
   }
 }
 
@@ -625,6 +632,60 @@ function parseReplyBody(raw) {
   } catch {
     return null;
   }
+}
+
+async function readDoc(path, complete) {
+  let response;
+  try {
+    response = await fetch(new URL(path, api), { credentials: "same-origin", headers: { Accept: "application/json" } });
+  } catch {
+    return { reason: "Looptender did not answer." };
+  }
+  if (!response.ok) return { reason: `HTTP ${response.status}` };
+  let doc = null;
+  try {
+    doc = await response.json();
+  } catch {}
+  return doc && [1, 2].includes(doc.schemaVersion) && complete(doc)
+    ? { doc }
+    : { reason: "The answer is in a form this Studio does not read." };
+}
+
+async function readSessionInfo() {
+  try {
+    const response = await fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+function readFailedLine(line, { reason, at, retry }) {
+  const p = el("p", "error-line", line);
+  p.dataset.readFailed = "";
+  p.setAttribute("role", "alert");
+  if (at) p.append(` Not current; last read ${liveAge(Date.now() - at)} ago.`);
+  const again = el("a", "open-link", "Try again");
+  again.setAttribute("href", "");
+  again.addEventListener("click", (event) => {
+    event.preventDefault();
+    retry();
+  });
+  p.append(" ", again);
+  if (reason) p.append(" ", el("span", "sub", reason));
+  return p;
+}
+
+function showReadFailed(root, line, refresh) {
+  const old = root.parentElement.querySelector(":scope > [data-read-failed]");
+  const focused = Boolean(old && old.contains(document.activeElement));
+  old?.remove();
+  if (line) root.before(line);
+  if (focused) (line ? line.querySelector("a") : document.querySelector(refresh))?.focus();
+}
+
+function drawnReadAt(root) {
+  return root.dataset.readAge ? performance.timeOrigin - Number(root.dataset.readAge) * 1000 : 0;
 }
 
 async function readReply(response) {
@@ -8346,11 +8407,11 @@ function scheduleFact(label, valueNode) {
   return wrap;
 }
 
-function renderSchedules(doc, canEdit) {
+function renderSchedules(doc, canEdit, heldFor = 0) {
   const root = document.querySelector("[data-schedules-root]");
   if (!root) return;
   const sub = document.querySelector("[data-schedules-sub]");
-  const nowMs = Date.parse(doc.readAt) || Date.now();
+  const nowMs = (Date.parse(doc.readAt) || Date.now()) + heldFor;
   const caps = doc.caps || {};
   if (sub && caps.maxPerDay) {
     sub.textContent = `${caps.maxConcurrent || 1} at a time · ${caps.minSpacingMinutes || 15}m spacing · ${caps.maxPerDay}/day`;
@@ -9366,33 +9427,45 @@ function schedAddInit() {
 
 document.addEventListener("DOMContentLoaded", schedAddInit);
 
+const schedulesState = { read: 0, doc: null, at: 0 };
+
 async function loadSchedules() {
   const root = document.querySelector("[data-schedules-root]");
   if (!root) return;
-  try {
-    await identifiersReady;
-    const qs = identifiersWanted() ? "?identifiers=1" : "";
-    const [infoRes, schedRes] = await Promise.all([
-      fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } }),
-      fetch(new URL(`schedules${qs}`, api), {
-        credentials: "same-origin",
-        headers: { Accept: "application/json" },
-      }),
-    ]);
-    if (!schedRes.ok) {
-      root.replaceChildren(
-        el("p", "error-line", `Owned schedules could not be read (HTTP ${schedRes.status}).`),
-      );
-      return;
-    }
-    const info = infoRes.ok ? await infoRes.json() : null;
-    const doc = await schedRes.json();
-    const canEdit = Boolean(info && info.person === true && info.changes === "all");
-    renderSchedules(doc, canEdit);
-    await schedAddProbe(canEdit);
-  } catch {
-    root.replaceChildren(el("p", "error-line", "Looptender did not answer."));
+  const read = ++schedulesState.read;
+  await identifiersReady;
+  const qs = identifiersWanted() ? "?identifiers=1" : "";
+  const [info, answer] = await Promise.all([
+    readSessionInfo(),
+    readDoc(`schedules${qs}`, (doc) => Array.isArray(doc.schedules)),
+  ]);
+  if (read !== schedulesState.read) return;
+  if (!answer.doc) {
+    schedulesFailed(root, answer.reason);
+    return;
   }
+  schedulesState.doc = answer.doc;
+  schedulesState.at = Date.now();
+  const canEdit = Boolean(info && info.person === true && info.changes === "all");
+  root.hidden = false;
+  renderSchedules(answer.doc, canEdit);
+  showReadFailed(root, null, "[data-schedules-refresh]");
+  await schedAddProbe(canEdit);
+}
+
+function schedulesFailed(root, reason) {
+  const { doc } = schedulesState;
+  let at = 0;
+  if (doc) {
+    if (doc.schedules.length > 0 && (!doc.identifiers || identifiersWanted())) at = schedulesState.at;
+  } else {
+    at = drawnReadAt(root);
+  }
+  if (at && doc) renderSchedules(doc, false, Date.now() - at);
+  if (!at) root.replaceChildren();
+  root.hidden = !at;
+  showReadFailed(root, readFailedLine("Can't read schedules.", { reason, at, retry: loadSchedules }));
+  schedAddProbe(false);
 }
 
 function hostLevelMeta(level) {
@@ -9408,14 +9481,19 @@ function hostLevelMeta(level) {
   }
 }
 
+let hostRead = null;
+
 function renderSettings(doc) {
   const root = document.querySelector("[data-settings-root]");
   if (!root) return;
 
   root.querySelector("[data-settings-error]")?.remove();
   for (const section of root.querySelectorAll("[data-settings-host], [data-settings-notifications]")) section.hidden = false;
-  const host = doc.host || {};
-  const hl = hostLevelMeta(host.level);
+  const answered = doc.host || {};
+  const hostKnown = ["ok", "warning", "critical"].includes(answered.level);
+  if (hostKnown) hostRead = { host: answered, at: Date.now() };
+  const host = hostKnown || !hostRead ? answered : hostRead.host;
+  const hl = hostLevelMeta(answered.level);
   const hostLevelEl = root.querySelector("[data-host-level]");
   if (hostLevelEl) {
     hostLevelEl.className = `chip ${hl.cls}`;
@@ -9423,7 +9501,21 @@ function renderSettings(doc) {
   }
   const hostMsgEl = root.querySelector("[data-host-message]");
   if (hostMsgEl) {
-    if (host.level === "warning" || host.level === "critical") {
+    root.querySelector("[data-host-failed]")?.remove();
+    hostMsgEl.hidden = !hostKnown;
+    if (!hostKnown) {
+      const failed = readFailedLine("Can't read host load and disk.", {
+        reason: answered.message || "",
+        at: hostRead ? hostRead.at : 0,
+        retry: async () => {
+          await loadSettings();
+          (root.querySelector("[data-host-failed] a") || document.getElementById("h-host"))?.focus();
+        },
+      });
+      delete failed.dataset.readFailed;
+      failed.dataset.hostFailed = "";
+      hostMsgEl.before(failed);
+    } else if (host.level === "warning" || host.level === "critical") {
       hostMsgEl.className = `settings-host-alert ${hl.cls}`;
       hostMsgEl.textContent =
         host.message ||
@@ -9969,6 +10061,9 @@ async function memoryImportsReady() {
 }
 
 const routesState = {
+  read: 0,
+  at: 0,
+  kept: false,
   doc: null,
   canEdit: false,
   isRemote: false,
@@ -10697,6 +10792,9 @@ function renderRoutes(doc, canEdit, isRemote) {
     } else if (isRemote) {
       modeNote.textContent = "Read-only";
       modeNote.title = "Remote Studio sessions only read routes.";
+    } else if (routesState.kept) {
+      modeNote.textContent = "Read-only";
+      modeNote.title = "These routes are not current. Changes need a new read.";
     } else {
       modeNote.textContent = "Read-only";
       modeNote.title = "Route edits need a local person session with changes on.";
@@ -11185,27 +11283,54 @@ function renderRoutes(doc, canEdit, isRemote) {
 async function loadRoutes() {
   const root = document.querySelector("[data-routes-root]");
   if (!root) return;
-  try {
-    const infoRes = await fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } });
-    const info = infoRes.ok ? await infoRes.json() : null;
-    const isRemote = Boolean(info && info.changes === "remote");
-    const canEdit = Boolean(info && !isRemote && info.person === true && info.changes === "all");
-    await identifiersReady;
-    const qs = !isRemote && (canEdit || identifiersWanted()) ? "?identifiers=1" : "";
-    const routesRes = await fetch(new URL(`routes${qs}`, api), {
-      credentials: "same-origin",
-      headers: { Accept: "application/json" },
-    });
-    if (!routesRes.ok) {
-      root.replaceChildren(el("p", "error-line", `Routes could not be read (HTTP ${routesRes.status}).`));
-      return;
-    }
-    const [doc, dir] = await Promise.all([routesRes.json(), loadLoopDirectory()]);
-    routesState.dir = dir;
-    renderRoutes(doc, canEdit, isRemote);
-  } catch {
-    root.replaceChildren(el("p", "error-line", "Looptender did not answer."));
+  const read = ++routesState.read;
+  const info = await readSessionInfo();
+  const isRemote = Boolean(info && info.changes === "remote");
+  const canEdit = Boolean(info && !isRemote && info.person === true && info.changes === "all");
+  await identifiersReady;
+  const qs = !isRemote && (canEdit || identifiersWanted()) ? "?identifiers=1" : "";
+  const [answer, dir] = await Promise.all([
+    readDoc(`routes${qs}`, (doc) => Array.isArray(doc.loops) && Boolean(doc.standard)),
+    loadLoopDirectory(),
+  ]);
+  if (read !== routesState.read) return;
+  if (!answer.doc) {
+    routesFailed(root, answer.reason);
+    return;
   }
+  routesState.dir = dir;
+  routesState.at = Date.now();
+  routesState.kept = false;
+  root.hidden = false;
+  showRoutesSections(true, true);
+  renderRoutes(answer.doc, canEdit, isRemote);
+  showReadFailed(root, null, "[data-routes-refresh]");
+}
+
+function showRoutesSections(jumps, preview) {
+  document.querySelector("[data-routes-jumps]").hidden = !jumps;
+  document.querySelector("[data-routes-preview-jump]").hidden = !preview;
+  document.querySelector("[data-routes-preview-section]").hidden = !preview;
+}
+
+function routesFailed(root, reason) {
+  const { doc } = routesState;
+  let at = 0;
+  if (doc) {
+    if (doc.loops.length + (doc.standard.routes || []).length > 0) at = routesState.at;
+  } else {
+    at = drawnReadAt(root);
+  }
+  routesState.kept = true;
+  if (at && doc) renderRoutes(doc, false, routesState.isRemote);
+  if (!at) {
+    document.querySelector("[data-routes-sub]").textContent = "";
+    document.querySelector("[data-routes-retired]").replaceChildren();
+    document.querySelector("[data-routes-mode-note]").hidden = true;
+  }
+  root.hidden = !at;
+  showRoutesSections(Boolean(at), false);
+  showReadFailed(root, readFailedLine("Can't read routes.", { reason, at, retry: loadRoutes }));
 }
 
 function routesInit() {

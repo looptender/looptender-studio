@@ -134,20 +134,21 @@ var views = map[string]string{"/": "overview", "/work": "work", "/accounts": "ac
 var titles = map[string]string{"overview": "Overview", "work": "Work", "accounts": "Accounts", "routes": "Routes", "memory": "Memory", "skills": "Skills", "schedules": "Schedules", "settings": "Settings"}
 
 type Page struct {
-	View      string
-	Title     string
-	Live      bool
-	Board     Board
-	Memory    *MemoryView
-	Work      *WorkView
-	Skills    *SkillsView
-	Schedules *SchedulesView
-	Settings  *SettingsView
-	Routes    *RoutesView
-	NeedsYou  int
-	NeedsHref string
-	WorkBadge int
-	DueNow    int
+	View       string
+	Title      string
+	Live       bool
+	Board      Board
+	Memory     *MemoryView
+	Work       *WorkView
+	Skills     *SkillsView
+	Schedules  *SchedulesView
+	Settings   *SettingsView
+	Routes     *RoutesView
+	NeedsYou   int
+	NeedsHref  string
+	WorkBadge  int
+	DueNow     int
+	DueUnknown bool
 }
 
 type pageRequest struct {
@@ -277,25 +278,26 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 		}
 	}
 	if req.view == "work" {
-		p.Work = buildWork(ctx, h.backend, snap, err, req.work, h.now())
+		p.Work = buildWork(ctx, h.backend, snap, err, req.work, keptReader{kept: &h.kept, now: h.now()})
 	}
 	if req.view == "skills" && !req.metaOnly {
 		p.Skills = buildSkills(ctx, h.backend, req.skills)
 	}
 	if req.view == "schedules" && !req.metaOnly {
-		p.Schedules = buildSchedules(ctx, h.backend, h.now())
+		p.Schedules = buildSchedules(ctx, h.backend, keptReader{kept: &h.kept, now: h.now()})
 	}
 	if req.view == "settings" && !req.metaOnly {
 		p.Settings = buildSettings(ctx, h.backend, snap)
 	}
 	if req.view == "routes" && !req.metaOnly {
-		p.Routes = buildRoutes(ctx, h.backend, snap.Loops)
+		p.Routes = buildRoutes(ctx, h.backend, snap.Loops, keptReader{kept: &h.kept, now: h.now()})
 	}
 	if req.view == "memory" && !req.metaOnly {
 		p.Memory = buildMemory(ctx, h.backend, req.memory, h.now(), &h.kept)
-		p.DueNow = p.Memory.DueNow()
-	} else {
-		p.DueNow = dueCount(ctx, h.backend)
+		p.DueNow, p.DueUnknown = p.Memory.DueNow(), p.Memory.DueUnknown
+	}
+	if p.Memory == nil || p.Memory.Shared != nil {
+		p.DueNow, p.DueUnknown = dueCount(ctx, h.backend)
 	}
 	return p
 }

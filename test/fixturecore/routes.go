@@ -259,6 +259,9 @@ func (c *Core) loopRevisionStringLocked(key string) string {
 }
 
 func (c *Core) Routes(_ context.Context, identifiers bool) (json.RawMessage, error) {
+	if err := c.readFailure("routes"); err != nil {
+		return nil, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now().UTC().Truncate(time.Second)

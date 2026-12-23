@@ -43,7 +43,7 @@ var importKindLabels = map[string]string{
 	"lane_obligation": "Open work",
 }
 
-func buildImports(ctx context.Context, b Backend, project string, read memoryReader) *ImportsView {
+func buildImports(ctx context.Context, b Backend, project string, read keptReader) *ImportsView {
 	ib, ok := b.(MemoryImportsBackend)
 	if !ok {
 		return nil

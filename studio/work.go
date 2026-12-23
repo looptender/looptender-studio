@@ -146,6 +146,7 @@ type WorkLaneDetail struct {
 	Facts        []Cell
 	Brief        *BriefView
 	BriefError   string
+	ReportFailed bool
 	Turns        []TurnLine
 	ReportHref   string
 	ReportOpen   bool
@@ -212,10 +213,10 @@ type TurnLine struct {
 }
 
 type ReportView struct {
-	Text  string
-	Meta  string
-	Error string
-	Close string
+	Text   string
+	Meta   string
+	Failed *FailedRead
+	Close  string
 }
 
 func parseWorkQuery(values url.Values) workQuery {
@@ -380,7 +381,8 @@ func laneLast(l WorkLane, now time.Time) Cell {
 	return muted
 }
 
-func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q workQuery, now time.Time) *WorkView {
+func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q workQuery, read keptReader) *WorkView {
+	now := read.now
 	v := &WorkView{}
 	if readErr != nil {
 		v.Error = readErr.Error()
@@ -498,7 +500,7 @@ func buildWork(ctx context.Context, b Backend, snap Snapshot, readErr error, q w
 		}
 		for _, ln := range it.Lanes {
 			if ln.ID == q.lane {
-				v.Lane = laneDetail(ctx, b, l, ln, q, now)
+				v.Lane = laneDetail(ctx, b, l, ln, q, read)
 			}
 		}
 	}
@@ -655,7 +657,8 @@ func coordinatorDetail(l Loop, noteAge string, q workQuery, now time.Time) *Work
 	return d
 }
 
-func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery, now time.Time) *WorkLaneDetail {
+func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery, read keptReader) *WorkLaneDetail {
+	now := read.now
 	d := &WorkLaneDetail{
 		LoopKey:     l.Key,
 		LoopName:    l.Name,
@@ -709,12 +712,13 @@ func laneDetail(ctx context.Context, b Backend, l Loop, ln WorkLane, q workQuery
 	if doc.Checkpoint != nil {
 		d.Checkpoint = checkpointView(doc.Checkpoint, now)
 	}
+	d.ReportFailed = doc.Report.State == "unreadable"
 	if doc.Report.State == "available" {
 		d.ReportHref = workHref(q.filter, l.Key, ln.ID, true)
 	}
-	if q.report {
+	if q.report && doc.Report.State != "missing" {
 		d.ReportOpen = true
-		d.Report = reportView(ctx, wb, l.Key, ln.ID, workHref(q.filter, l.Key, ln.ID, false))
+		d.Report = reportView(ctx, wb, read, l.Key, ln.ID, workHref(q.filter, l.Key, ln.ID, false))
 	}
 	return d
 }
@@ -817,11 +821,14 @@ func shortDigest(d string) string {
 	return algo + " " + hex[:8] + "…"
 }
 
-func reportView(ctx context.Context, wb WorkBackend, loop, lane, close string) *ReportView {
+func reportView(ctx context.Context, wb WorkBackend, read keptReader, loop, lane, close string) *ReportView {
 	r := &ReportView{Close: close}
-	var rep LaneReport
-	if err := decodeInto(&rep)(wb.WorkReport(ctx, loop, lane)); err != nil {
-		r.Error = "No report.md to show."
+	raw, err := wb.WorkReport(ctx, loop, lane)
+	rep, failed := readKept(read, "report", loop+" "+lane, raw, err,
+		func(d LaneReport) bool { return d.File != "" },
+		func(d LaneReport) bool { return d.Text != "" })
+	r.Failed = failed.withoutDetail()
+	if failed != nil && failed.LastRead == "" {
 		return r
 	}
 	r.Text = rep.Text

@@ -2,7 +2,6 @@ package studio
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"strconv"
@@ -11,7 +10,8 @@ import (
 
 type RoutesView struct {
 	Available         bool
-	Error             string
+	Failed            *FailedRead
+	ReadAge           string
 	Identifiers       bool
 	TimingState       string
 	TimingLabel       string
@@ -59,7 +59,7 @@ type LoopRoutesView struct {
 	AtLimit       *AtLimitView
 }
 
-func buildRoutes(ctx context.Context, b Backend, loops []Loop) *RoutesView {
+func buildRoutes(ctx context.Context, b Backend, loops []Loop, read keptReader) *RoutesView {
 	v := &RoutesView{}
 	rb, ok := b.(RoutesBackend)
 	if !ok {
@@ -71,17 +71,13 @@ func buildRoutes(ctx context.Context, b Backend, loops []Loop) *RoutesView {
 		return v
 	}
 	raw, err := rb.Routes(ctx, false)
-	if err != nil {
-		v.Error = "Routes could not be read."
-		return v
+	filled := func(d RoutesDoc) bool { return len(d.Loops)+len(d.Standard.Routes) > 0 }
+	doc, failed := readKept(read, "routes", "", raw, err, func(d RoutesDoc) bool { return d.Loops != nil }, filled)
+	if failed == nil || failed.LastRead != "" {
+		v = buildRoutesFromDoc(doc)
+		arrangeRouteLoops(v, loopDirectory(loops))
 	}
-	var doc RoutesDoc
-	if json.Unmarshal(raw, &doc) != nil || doc.SchemaVersion < OldestSchemaVersion || doc.SchemaVersion > SchemaVersion {
-		v.Error = "Routes are in a form this Studio does not read."
-		return v
-	}
-	v = buildRoutesFromDoc(doc)
-	arrangeRouteLoops(v, loopDirectory(loops))
+	v.Failed, v.ReadAge = failed.withoutDetail(), readAge(failed, filled(doc))
 	return v
 }
 

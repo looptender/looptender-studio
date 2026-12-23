@@ -42,11 +42,16 @@ A backend that also implements `studio.MemoryBackend` (`MemoryIndex`, `MemoryRec
 A read that fails is a third state, apart from an empty answer and from a page that is still loading (the browser draws nothing until every read has answered). A read has failed when the core returns an error, or when its answer is not the document the contract describes: not JSON, a schema version this Studio does not read, or a required list that is missing or null.
 
 - The section says what could not be read, the core's reason and **Try again**, a link to the page's own address. It shows no count and no "none". A reason already shown at the top of the page is not repeated.
-- After an earlier good read of the same project's index, due items, decisions or imports, or of the shared rules, the section keeps that list and adds "Not current; last read 5m ago." Studio holds the last good answer of each in the server's memory only, at most 64 in all, and drops them when it stops. An answer with nothing in it is not kept on show: the section then gives the error alone.
+- After an earlier good read of the same project's index, due items, decisions or imports, or of the shared rules, the section keeps that list and adds "Not current; last read 5m ago." Studio holds the last good answer of each in the server's memory only, at most 64 in all (including the schedules, routes and lane reports below), and drops them when it stops. An answer with nothing in it is not kept on show: the section then gives the error alone.
 - Imports that are not current offer no Accept, Reject or request. With `recordsLeftOut`, no earlier list of decisions or due items is shown.
 - A search is a new question each time, so a failed one shows no earlier results. A record is called missing only when the core answers "No such record."; any other error says it can't be read.
 
-Overview, Accounts, Work, Routes and Schedules also leave out their "none" lines when their own read failed.
+Overview, Accounts, Work, Routes and Schedules also leave out their "none" lines when their own read failed. The same three states hold elsewhere:
+
+- **Schedules and Routes** keep the last good list after a failed Refresh or reload, with the same line and **Try again**. A kept list offers no enable, disable, add, route or timing change, and Routes hides the plan preview, because each needs current data. With no list to keep, only the error shows. The reason is the HTTP status or that the answer cannot be read; the core's error text is not shown there.
+- **A lane's report.md** is called missing only when the lane record says `missing`. If the record says `unreadable`, or the read fails, the section says it can't be read, and keeps the text of an earlier good read.
+- **Settings** says "No active host notices." only when the host level is `ok`. An `unknown` level is a failed reading: the last known load and disk stay, marked as not current.
+- **The due badge** in the sidebar shows a muted "?" when due items cannot be read, never the attention colour, with the reason in its tooltip and for screen readers. It stays hidden when nothing is due, and when the core says no memory store is named.
 
 ## Changing: straight to the core
 

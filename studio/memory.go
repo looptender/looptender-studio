@@ -31,6 +31,7 @@ type MemoryView struct {
 	Due             []DueView
 	DueFailed       *FailedRead
 	DueLeftOut      bool
+	DueUnknown      bool
 	Decisions       []LinkView
 	DecisionsFailed *FailedRead
 	IndexFile       string
@@ -221,14 +222,15 @@ func decodeInto(into any) func(json.RawMessage, error) error {
 	}
 }
 
-func dueCount(ctx context.Context, b Backend) int {
+func dueCount(ctx context.Context, b Backend) (int, bool) {
 	m, ok := b.(MemoryBackend)
 	if !ok {
-		return 0
+		return 0, false
 	}
-	var due MemoryDue
-	if decodeInto(&due)(m.MemoryDue(ctx)) != nil {
-		return 0
+	raw, err := m.MemoryDue(ctx)
+	due, err := decodeMemory(raw, err, func(d MemoryDue) bool { return d.Items != nil })
+	if err != nil {
+		return 0, err.Error() != noMemoryStore
 	}
 	n := 0
 	for _, d := range due.Items {
@@ -236,7 +238,7 @@ func dueCount(ctx context.Context, b Backend) int {
 			n++
 		}
 	}
-	return n
+	return n, false
 }
 
 type memoryOps struct {
@@ -279,7 +281,7 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time, k
 		return &MemoryView{}
 	}
 	v := &MemoryView{Available: true, Project: q.project, Query: q.q}
-	read := memoryReader{kept: kept, now: now}
+	read := keptReader{kept: kept, now: now}
 	raw, err := m.index(ctx)
 	idx, failed := readKept(read, "index", q.project, raw, err,
 		func(d MemoryIndex) bool { return d.Entries != nil },
@@ -355,8 +357,10 @@ func buildMemory(ctx context.Context, b Backend, q memoryQuery, now time.Time, k
 		}
 	}
 	v.DueLeftOut = len(due.Items) == 0 && v.RecordsLeftOut()
+	v.DueUnknown = v.DueLeftOut
 	if dueFailed != nil {
 		v.DueLeftOut = v.unreadSays(dueFailed.Reason)
+		v.DueUnknown = dueFailed.Reason != noMemoryStore
 	}
 	v.DueFailed, v.DecisionsFailed = v.showOnce(dueFailed), v.showOnce(decisionsFailed)
 	for _, d := range due.Items {

@@ -144,10 +144,10 @@
 {{if .Turns}}<ul class="turns">{{range .Turns}}<li><span>{{.Text}}{{with .Chip}} <span class="{{.Class}}">{{.Value}}</span>{{end}}</span><span class="age">{{.Age}}</span></li>{{end}}</ul>{{end}}
 {{if .ReportOpen}}{{with .Report}}
 <section class="report" aria-label="report.md">
-<div class="report-head"><span class="sub">{{if .Error}}report.md{{else}}{{.Meta}}{{end}}</span><a class="more" href="{{.Close}}" data-nav>Close</a></div>
-{{if .Error}}<p class="muted">{{.Error}}</p>{{else}}<pre class="report-text" tabindex="0">{{.Text}}</pre>{{end}}
+<div class="report-head"><span class="sub">{{if .Meta}}{{.Meta}}{{else}}report.md{{end}}</span><a class="more" href="{{.Close}}" data-nav>Close</a></div>
+{{with .Failed}}<p class="error-line">Can't read report.md.{{template "read-failed" .}}</p>{{end}}{{if .Meta}}<pre class="report-text" tabindex="0">{{.Text}}</pre>{{end}}
 </section>
-{{end}}{{else if .ReportHref}}<p><a class="open-link mono" href="{{.ReportHref}}" data-nav>Open report.md</a></p>{{else if not .BriefError}}<p class="muted">No report.md yet.</p>{{end}}
+{{end}}{{else if .ReportHref}}<p><a class="open-link mono" href="{{.ReportHref}}" data-nav>Open report.md</a></p>{{else if .ReportFailed}}<p class="error-line">Can't read report.md. <a class="open-link" href="">Try again</a></p>{{else if not .BriefError}}<p class="muted">No report.md yet.</p>{{end}}
 <p class="ld-note">{{.Transcript}}</p>
 </div>
 <div id="wt-panel-diff" class="wt-panel" role="tabpanel" aria-labelledby="wt-tab-diff" data-wt-panel="diff" hidden>

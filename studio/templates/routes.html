@@ -3,7 +3,7 @@
 <header class="page-head">
 <div>
 <h1>Routes</h1>
-<p class="page-sub" data-routes-sub>{{if not .Routes.Error}}{{len .Routes.StandardRoutes}} standard routes · {{.Routes.FollowersCount}} following · {{len .Routes.Loops}} loops{{end}}</p>
+<p class="page-sub" data-routes-sub>{{if or .Routes.ReadAge (not .Routes.Failed)}}{{len .Routes.StandardRoutes}} standard routes · {{.Routes.FollowersCount}} following · {{len .Routes.Loops}} loops{{end}}</p>
 </div>
 <div class="page-head-actions">
 <span class="chip muted" data-routes-mode-note hidden></span>
@@ -12,11 +12,9 @@
 {{template "ask-button"}}
 </div>
 </header>
-<nav class="section-jumps" aria-label="Jump to routes section"><a class="btn small quiet" href="#h-routes-standard">Standard routes</a><a class="btn small quiet" href="#h-routes-preview">Preview</a><a class="btn small quiet" href="#h-routes-loops">Loop routes</a></nav>
-{{if .Routes.Error}}
-<p class="error-line" role="alert">{{.Routes.Error}}</p>
-{{end}}
-<div id="routes-root" class="routes-root" data-routes-root>
+<nav class="section-jumps" aria-label="Jump to routes section" data-routes-jumps{{if and .Routes.Failed (not .Routes.ReadAge)}} hidden{{end}}><a class="btn small quiet" href="#h-routes-standard">Standard routes</a><a class="btn small quiet" href="#h-routes-preview" data-routes-preview-jump{{if .Routes.Failed}} hidden{{end}}>Preview</a><a class="btn small quiet" href="#h-routes-loops">Loop routes</a></nav>
+{{with .Routes.Failed}}<p class="error-line" role="alert" data-read-failed>Can't read routes.{{template "read-failed" .}}</p>{{end}}
+<div id="routes-root" class="routes-root" data-routes-root{{if .Routes.ReadAge}} data-read-age="{{.Routes.ReadAge}}"{{else if .Routes.Failed}} hidden{{end}}>
 
 <section class="routes-section" aria-labelledby="h-routes-timing">
 <div class="routes-timing-bar" data-routes-timing>
@@ -54,13 +52,13 @@
 </tbody>
 </table>
 </div>
-{{else if not (or .Routes.Error .Routes.StandardProblem)}}
+{{else if not (or .Routes.Failed .Routes.StandardProblem)}}
 <p class="calm-line">{{if eq .Routes.StandardLabel "Empty"}}No routes yet.{{else}}No standard routes configured.{{end}}</p>
 {{end}}
 </div>
 </section>
 
-<section class="routes-section" aria-labelledby="h-routes-preview">
+<section class="routes-section" aria-labelledby="h-routes-preview" data-routes-preview-section{{if .Routes.Failed}} hidden{{end}}>
 <div class="section-head">
 <h2 id="h-routes-preview">What-if plan preview</h2>
 <span class="chip muted">Read-only · no side effects</span>
@@ -127,7 +125,7 @@
 </li>
 {{end}}
 </ul>
-{{else if not .Routes.Error}}
+{{else if not .Routes.Failed}}
 <p class="calm-line">{{if .Routes.Retired}}No live loops.{{else}}No registered loops.{{end}}</p>
 {{end}}
 </div>

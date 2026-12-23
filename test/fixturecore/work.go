@@ -205,6 +205,9 @@ func (c *Core) WorkLane(_ context.Context, loop, id string) (json.RawMessage, er
 }
 
 func (c *Core) WorkReport(_ context.Context, loop, id string) (json.RawMessage, error) {
+	if err := c.readFailure("report"); err != nil {
+		return nil, err
+	}
 	f, ok := c.findLane(loop, id)
 	if !ok {
 		return nil, errNoLane

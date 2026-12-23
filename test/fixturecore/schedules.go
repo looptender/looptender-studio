@@ -232,6 +232,9 @@ func cloneScheduleItem(item studio.ScheduleItem, identifiers bool) studio.Schedu
 }
 
 func (c *Core) Schedules(_ context.Context, identifiers bool) (json.RawMessage, error) {
+	if err := c.readFailure("schedules"); err != nil {
+		return nil, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.changes == "remote" {

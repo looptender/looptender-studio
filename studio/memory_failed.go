@@ -3,6 +3,7 @@ package studio
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -10,6 +11,7 @@ import (
 const (
 	maxKeptReads   = 64
 	noSuchRecord   = "No such record."
+	noMemoryStore  = "No memory store is named."
 	unreadableText = "The answer is in a form this Studio does not read."
 )
 
@@ -18,6 +20,7 @@ var errUnreadable = errors.New(unreadableText)
 type FailedRead struct {
 	Reason   string
 	LastRead string
+	age      time.Duration
 }
 
 type keptRead struct {
@@ -73,12 +76,12 @@ func decodeMemory[T any](raw json.RawMessage, err error, complete func(T) bool) 
 	return doc, nil
 }
 
-type memoryReader struct {
+type keptReader struct {
 	kept *keptReads
 	now  time.Time
 }
 
-func readKept[T any](r memoryReader, name, project string, raw json.RawMessage, err error, complete, filled func(T) bool) (T, *FailedRead) {
+func readKept[T any](r keptReader, name, project string, raw json.RawMessage, err error, complete, filled func(T) bool) (T, *FailedRead) {
 	key := name + " " + project
 	doc, err := decodeMemory(raw, err, complete)
 	if err == nil {
@@ -88,11 +91,28 @@ func readKept[T any](r memoryReader, name, project string, raw json.RawMessage, 
 	failed := &FailedRead{Reason: err.Error()}
 	if last, ok := r.kept.get(key); ok {
 		if old, oldErr := decodeMemory(last.raw, nil, complete); oldErr == nil && filled(old) {
-			failed.LastRead = age(r.now, last.at)
+			failed.LastRead, failed.age = age(r.now, last.at), max(0, r.now.Sub(last.at))
 			return old, failed
 		}
 	}
 	return doc, failed
+}
+
+func (f *FailedRead) withoutDetail() *FailedRead {
+	if f != nil && f.Reason != unreadableText {
+		f.Reason = ""
+	}
+	return f
+}
+
+func readAge(failed *FailedRead, filled bool) string {
+	switch {
+	case !filled:
+		return ""
+	case failed == nil:
+		return "0"
+	}
+	return strconv.Itoa(int(failed.age / time.Second))
 }
 
 func (v *MemoryView) showOnce(f *FailedRead) *FailedRead {
