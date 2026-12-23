@@ -180,6 +180,7 @@ func buildRoutesFromDoc(doc RoutesDoc) *RoutesView {
 	default:
 		v.StandardLabel = "Unreadable"
 		v.StandardClass = "warn"
+		v.StandardProblem = firstNonEmpty(v.StandardProblem, "The standard routes could not be read.")
 	}
 	v.StandardLink = standardLink(doc.Standard.State, doc.Standard.DefaultRouteOrder, len(doc.Standard.Routes))
 	for _, rt := range doc.Standard.Routes {

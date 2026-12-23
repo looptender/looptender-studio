@@ -90,7 +90,8 @@ func TestImportedToReviewOnlyWithTheBackendAndShowsErrors(t *testing.T) {
 func TestImportedToReviewNamesWritingAndNotSentRuns(t *testing.T) {
 	base := multiProjectMemoryBackend{stores: []MemoryStoreOption{{Slug: "alpha", Name: "alpha"}}}
 	doc := &MemoryImports{SchemaVersion: 2, ReadAt: time.Date(2030, 1, 4, 9, 0, 0, 0, time.UTC),
-		Runs: []MemoryImportRun{{RunID: "20300104T090000Z", State: "writing"}, {RunID: "20300103T090000Z", State: "not_sent"}},
+		Runs:  []MemoryImportRun{{RunID: "20300104T090000Z", State: "writing"}, {RunID: "20300103T090000Z", State: "not_sent"}},
+		Items: []MemoryImportItem{},
 	}
 	body := renderMemory(t, importsMemoryBackend{multiProjectMemoryBackend: base, doc: doc})
 	for _, want := range []string{"Import 20300104T090000Z writing · the conversation has until its next wake to finish.", "Import 20300103T090000Z not sent · the loop moved to another conversation. Ask again from the one you want."} {

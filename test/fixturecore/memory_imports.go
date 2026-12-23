@@ -29,6 +29,9 @@ func initialImports() []studio.MemoryImportItem {
 }
 
 func (c *Core) MemoryImports(_ context.Context, _ string) (json.RawMessage, error) {
+	if err := c.memoryFailure("imports"); err != nil {
+		return nil, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	doc := studio.MemoryImports{SchemaVersion: studio.SchemaVersion, ReadAt: c.now().UTC().Truncate(time.Second), Project: "example-project", Items: c.imports}

@@ -614,6 +614,10 @@ h3 {
   color: var(--warn);
 }
 
+.mem-l .error-line {
+  margin-bottom: var(--space-2);
+}
+
 .error-line .sub {
   display: block;
   color: var(--fg);

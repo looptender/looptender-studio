@@ -10809,7 +10809,9 @@ function renderRoutes(doc, canEdit, isRemote) {
   if (stdAddSlot) stdAddSlot.replaceChildren(...(stdAdd ? [stdAdd.toggle] : stdAddWhy ? [stdAddWhy] : []));
   if (stdBody) {
     const routes = stdRoutes;
-    if (routes.length === 0) {
+    if (routes.length === 0 && std.state !== "ok" && std.state !== "missing") {
+      stdBody.replaceChildren(el("p", "error-line", std.problem || "The standard routes could not be read."));
+    } else if (routes.length === 0) {
       const empty = stdChip && stdChip.textContent === "Empty";
       stdBody.replaceChildren(el("p", "calm-line", empty || stdAdd ? "No routes yet." : "No standard routes configured."));
     } else {

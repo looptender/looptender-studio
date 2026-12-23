@@ -308,6 +308,9 @@ var sharedRules = studio.MemoryShared{
 }
 
 func (c *Core) MemoryShared(context.Context) (json.RawMessage, error) {
+	if err := c.memoryFailure("shared"); err != nil {
+		return nil, err
+	}
 	doc := sharedRules
 	doc.SchemaVersion = studio.SchemaVersion
 	doc.ReadAt = c.now().UTC().Truncate(time.Second)
@@ -320,6 +323,9 @@ func memoryReply(v any) (json.RawMessage, error) {
 }
 
 func (c *Core) MemoryIndex(context.Context) (json.RawMessage, error) {
+	if err := c.memoryFailure("index"); err != nil {
+		return nil, err
+	}
 	idx := studio.MemoryIndex{
 		SchemaVersion: studio.SchemaVersion,
 		ReadAt:        c.now().UTC().Truncate(time.Second),
@@ -338,6 +344,9 @@ func (c *Core) MemoryIndex(context.Context) (json.RawMessage, error) {
 }
 
 func (c *Core) MemoryRecall(_ context.Context, query string) (json.RawMessage, error) {
+	if err := c.memoryFailure("recall"); err != nil {
+		return nil, err
+	}
 	words := strings.Fields(strings.ToLower(query))
 	type scored struct {
 		score  int
@@ -373,6 +382,9 @@ func (c *Core) MemoryRecall(_ context.Context, query string) (json.RawMessage, e
 }
 
 func (c *Core) MemoryDue(context.Context) (json.RawMessage, error) {
+	if err := c.memoryFailure("due"); err != nil {
+		return nil, err
+	}
 	if _, refused := c.memoryRecordsRefused(); refused {
 		return nil, c.memoryRefusal("")
 	}
@@ -390,6 +402,9 @@ func (c *Core) MemoryDue(context.Context) (json.RawMessage, error) {
 }
 
 func (c *Core) MemoryDecisions(context.Context) (json.RawMessage, error) {
+	if err := c.memoryFailure("decisions"); err != nil {
+		return nil, err
+	}
 	items := []studio.DecisionItem{}
 	for _, m := range c.readableMemory() {
 		if m.record.Kind == "decision" && m.record.Status == "current" {
@@ -406,6 +421,9 @@ func (c *Core) MemoryDecisions(context.Context) (json.RawMessage, error) {
 }
 
 func (c *Core) MemoryRecord(_ context.Context, id string) (json.RawMessage, error) {
+	if err := c.memoryFailure("record"); err != nil {
+		return nil, err
+	}
 	for _, m := range c.readableMemory() {
 		if m.record.ID == id {
 			r := m.record

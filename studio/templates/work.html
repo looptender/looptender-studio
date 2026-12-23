@@ -62,7 +62,7 @@
 </table>
 </div>
 <dl class="phone-key"><div><dt>Usage</dt><dd>A dash means no reading.</dd></div>{{with .QuietAfter}}<div><dt>Dimmed</dt><dd>Nothing for {{.}}, or never active and not live.</dd></div>{{end}}</dl>
-{{else}}
+{{else if .Empty}}
 <p class="calm-line">{{.Empty}}</p>
 {{end}}
 {{end}}
@@ -147,7 +147,7 @@
 <div class="report-head"><span class="sub">{{if .Error}}report.md{{else}}{{.Meta}}{{end}}</span><a class="more" href="{{.Close}}" data-nav>Close</a></div>
 {{if .Error}}<p class="muted">{{.Error}}</p>{{else}}<pre class="report-text" tabindex="0">{{.Text}}</pre>{{end}}
 </section>
-{{end}}{{else if .ReportHref}}<p><a class="open-link mono" href="{{.ReportHref}}" data-nav>Open report.md</a></p>{{else}}<p class="muted">No report.md yet.</p>{{end}}
+{{end}}{{else if .ReportHref}}<p><a class="open-link mono" href="{{.ReportHref}}" data-nav>Open report.md</a></p>{{else if not .BriefError}}<p class="muted">No report.md yet.</p>{{end}}
 <p class="ld-note">{{.Transcript}}</p>
 </div>
 <div id="wt-panel-diff" class="wt-panel" role="tabpanel" aria-labelledby="wt-tab-diff" data-wt-panel="diff" hidden>
