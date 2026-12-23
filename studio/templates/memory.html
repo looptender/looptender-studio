@@ -59,11 +59,12 @@
 </section>
 
 {{with $m.Imports}}
-<section aria-labelledby="h-imports" data-imports-root data-project="{{.Project}}" data-import-reviewed="{{.Reviewed}}">
-<div class="section-head"><h2 id="h-imports">Imported, to review{{if or .Items (not .Failed)}} <span class="count-badge{{if .ToReview}} attn{{end}}">{{.ToReview}}</span>{{end}}</h2><span class="hint-line">cortex import{{if not .Failed}} · accept and reject ask you to confirm{{end}}</span></div>
+<section aria-labelledby="h-imports" data-imports-root data-project="{{.Project}}" data-import-reviewed="{{.Reviewed}}"{{if .AcceptRefused}} data-import-accept-refused{{end}}>
+<div class="section-head"><h2 id="h-imports">Imported, to review{{if or .Items (not .Failed)}} <span class="count-badge{{if .ToReview}} attn{{end}}">{{.ToReview}}</span>{{end}}</h2><span class="hint-line">cortex import{{if not .Failed}} · {{if .AcceptRefused}}reject asks{{else}}accept and reject ask{{end}} you to confirm{{end}}</span></div>
 <p class="calm-line import-said" role="status" aria-live="polite" data-import-said></p>
 {{with .Failed}}<p class="error-line" role="alert">Can't read imports.{{template "read-failed" .}}</p>{{end}}
 {{range .Notices}}<p class="calm-line" data-import-notice>{{.}}</p>{{end}}
+{{with .Unread}}<div class="mem-unread mem-unread-imports" data-import-unread>{{range .}}{{template "memory-unread" .}}{{end}}</div>{{end}}
 {{$current := not .Failed}}
 {{if .Items}}
 <ul class="import-list">

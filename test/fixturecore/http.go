@@ -485,6 +485,11 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, "unknown value", http.StatusBadRequest)
 				return
 			}
+		case "memory-imports-unread":
+			if !c.SetMemoryImportsUnread(r.URL.Query().Get("value")) {
+				http.Error(w, "unknown value", http.StatusBadRequest)
+				return
+			}
 		case "read-failed":
 			if !c.SetReadFailed(r.URL.Query().Get("value")) {
 				http.Error(w, "unknown value", http.StatusBadRequest)

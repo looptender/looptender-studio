@@ -105,6 +105,7 @@ type Core struct {
 	importForms              map[string]pendingImport
 	importRequested          bool
 	memoryUnread             string
+	importsUnread            []string
 	memoryFailed             string
 	memoryMissing            string
 	readFailed               string
@@ -204,6 +205,7 @@ func (c *Core) seed() {
 	c.startsLaneOlder = false
 	c.laneProviders = map[string]string{}
 	c.memoryUnread = ""
+	c.importsUnread = nil
 	c.memoryFailed = ""
 	c.memoryMissing = ""
 	c.readFailed = ""

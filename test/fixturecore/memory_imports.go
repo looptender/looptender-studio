@@ -49,6 +49,9 @@ func (c *Core) MemoryImports(_ context.Context, _ string) (json.RawMessage, erro
 		}
 	}
 	doc.Runs = []studio.MemoryImportRun{run}
+	if run.State == "to_review" {
+		doc.Unread = c.importNotices()
+	}
 	if c.importRequested {
 		doc.Runs = append([]studio.MemoryImportRun{{RunID: "20300105T090000Z", State: "requested"}}, doc.Runs...)
 	}
@@ -105,6 +108,9 @@ func (c *Core) PrepareMemoryImport(_ context.Context, _ string, body json.RawMes
 	if err != nil {
 		return nil, err
 	}
+	if c.importAcceptRefused(req.Action) {
+		return refused("refused", importMemoryUnread, false)
+	}
 	var title, confirm string
 	var lines [][]studio.TextPart
 	switch req.Action {
@@ -132,6 +138,9 @@ func (c *Core) PrepareMemoryImport(_ context.Context, _ string, body json.RawMes
 			{{T: "Cost: about one ordinary turn of that conversation. You review every proposal before any is saved."}},
 		}
 	}
+	if text := c.importUnreadText(); text != "" && req.Action != "request" {
+		lines = append(lines, []studio.TextPart{{T: text}})
+	}
 	c.nextForm++
 	token := fmt.Sprintf("import-form-%d", c.nextForm)
 	expires := c.now().UTC().Add(2 * time.Minute)
@@ -153,6 +162,9 @@ func (c *Core) ConfirmMemoryImport(_ context.Context, _ string, body json.RawMes
 	delete(c.importForms, form)
 	if !ok || p.req != req || !c.now().UTC().Before(p.expires) {
 		return refused("review_again", "This review expired, was already used, or does not match. Review again; nothing was changed.", true)
+	}
+	if c.importAcceptRefused(req.Action) {
+		return refused("refused", importMemoryUnread, false)
 	}
 	switch req.Action {
 	case "accept", "reject":
