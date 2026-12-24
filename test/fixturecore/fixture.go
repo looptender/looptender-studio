@@ -2089,6 +2089,7 @@ func (c *Core) Advance() {
 func (c *Core) markDefaultLogin(id string) {
 	for i := range c.accounts {
 		c.accounts[i].DefaultLogin = id != "" && c.accounts[i].ID == id
+		c.accounts[i].DefaultLoginReadingsDisagree = false
 	}
 }
 
@@ -2100,6 +2101,15 @@ func (c *Core) SetDefaultLoginHeld(at *time.Time) {
 		}
 	}
 	c.mu.Unlock()
+}
+
+func (c *Core) SetDefaultLoginReadingsDisagree(disagree bool) {
+	c.mu.Lock()
+	for i := range c.accounts {
+		c.accounts[i].DefaultLoginReadingsDisagree = disagree && c.accounts[i].DefaultLogin
+	}
+	c.mu.Unlock()
+	c.broadcast()
 }
 
 func (c *Core) SetBuild(build, installed string) {
