@@ -149,6 +149,7 @@ type Page struct {
 	WorkBadge  int
 	DueNow     int
 	DueUnknown bool
+	Notices    *NoticesView
 }
 
 type pageRequest struct {
@@ -271,6 +272,7 @@ func (h *handler) build(ctx context.Context, req pageRequest, snap Snapshot, err
 		}
 	}
 	if err == nil {
+		p.Notices = buildNotices(snap)
 		p.NeedsYou = needsYouCount(snap)
 		p.NeedsHref = "#h-loops"
 		if snap.Work != nil {

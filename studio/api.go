@@ -44,6 +44,7 @@ type Snapshot struct {
 	Accounts      AccountsPart `json:"accounts"`
 	Work          *WorkPart    `json:"work,omitempty"`
 	Away          *AwayState   `json:"away,omitempty"`
+	Notices       []Notice     `json:"notices,omitzero"`
 }
 
 type HostLoad struct {

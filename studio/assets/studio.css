@@ -6956,6 +6956,40 @@ table.accounts tbody tr:hover .ghost-refresh,
   flex: none;
 }
 
+.settings-browser {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.settings-browser .settings-copy {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.settings-notices {
+  display: flex;
+  flex-direction: column;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-soft);
+}
+
+.settings-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
 .settings-ident-controls {
   display: flex;
   flex-direction: column;

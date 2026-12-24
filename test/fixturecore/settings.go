@@ -30,8 +30,8 @@ type fixtureNotifyKindSpec struct {
 var fixtureNoticeKinds = []fixtureNotifyKindSpec{
 	{kind: "needs_you", label: "Needs you", defaultOn: true},
 	{kind: "limit", label: "Usage limits", defaultOn: true},
-	{kind: "supervisor", label: "Supervisor stopped", defaultOn: true},
-	{kind: "lane", label: "Failed lanes", defaultOn: false},
+	{kind: "supervisor_gone", label: "Supervisor stopped", defaultOn: true},
+	{kind: "lane_failed", label: "Failed lanes", defaultOn: false},
 	{kind: "hold", label: "Holds", defaultOn: false},
 	{kind: "install", label: "Build updates", defaultOn: false},
 	{kind: "disk", label: "Low disk space", defaultOn: false},
@@ -241,7 +241,7 @@ func (c *Core) Settings(_ context.Context, identifiers bool) (json.RawMessage, e
 		Notifications: studio.NotificationSummary{
 			Browser:  c.notifyBrowser,
 			Quiet:    c.isNotifyQuietLocked(),
-			Menu:     studio.NotificationMenuState{Notifying: true, LastRunningAt: at(now.Add(-30 * time.Second))},
+			Menu:     studio.NotificationMenuState{Notifying: !c.menuQuiet, LastRunningAt: at(now.Add(-30 * time.Second))},
 			Kinds:    kinds,
 			Channels: channels,
 		},

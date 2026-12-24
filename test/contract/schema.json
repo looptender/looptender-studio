@@ -1611,8 +1611,93 @@
         },
         "away": {
           "$ref": "#/$defs/awayState"
+        },
+        "notices": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/notice"
+          },
+          "description": "Unreleased. The conditions worth a notice now, most severe first, then newest first. Empty when there are none; absent in an older core, where Studio shows no notices and asks for no browser permission."
         }
       }
+    },
+    "notice": {
+      "type": "object",
+      "description": "Unreleased. One condition worth a notice. Without identifiers, and on every remote read, name is absent or empty and text and endText say \"A loop\" or \"a loop\" where they would name one. id, kind, loop, group and groupText are the same with and without identifiers.",
+      "required": [
+        "id",
+        "kind",
+        "severity",
+        "text",
+        "since",
+        "group",
+        "groupText"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^.{1,256}$",
+          "description": "Stays the same while the condition lasts. Carries no loop, project, account or device name, path or thread id."
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "^.+$",
+          "description": "A kind listed in settings notifications.kinds. A kind that is not listed there is shown in the list but never as a browser notification.",
+          "examples": [
+            "needs_you",
+            "limit",
+            "supervisor_gone",
+            "lane_failed",
+            "hold",
+            "install",
+            "disk",
+            "bound",
+            "host",
+            "model_step"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "examples": [
+            "urgent",
+            "high",
+            "normal",
+            "info"
+          ]
+        },
+        "loop": {
+          "type": "string",
+          "description": "The loop's key. Absent or empty when the notice is about the device."
+        },
+        "name": {
+          "type": "string",
+          "description": "The loop's display name. Only with identifiers, on local reads."
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^.+$",
+          "description": "One sentence. Never transcript, prompt or hold note text, a path or a thread id."
+        },
+        "since": {
+          "$ref": "#/$defs/time"
+        },
+        "group": {
+          "type": "string",
+          "pattern": "^.+$",
+          "description": "Notices with the same group that begin together are shown as one browser notification. Carries no name, as id."
+        },
+        "groupText": {
+          "type": "string",
+          "pattern": "^.+$",
+          "description": "The sentence for several notices of one group. {n} stands for their number. Names no loop."
+        },
+        "endText": {
+          "type": "string",
+          "description": "The sentence for when the condition ends. Absent when its end is not worth a line."
+        }
+      },
+      "additionalProperties": false
     },
     "actionRequest": {
       "type": "object",
