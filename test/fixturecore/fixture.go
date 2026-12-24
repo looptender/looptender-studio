@@ -112,6 +112,9 @@ type Core struct {
 	readFailed               string
 	device                   string
 	routeBilling             string
+	notices                  []studio.Notice
+	noticesIncomplete        bool
+	menuQuiet                bool
 	laneFiles                string
 	notifyBrowser            bool
 	notifyKinds              map[string]bool
@@ -215,6 +218,9 @@ func (c *Core) seed() {
 	c.readFailed = ""
 	c.device = ""
 	c.routeBilling = ""
+	c.notices = nil
+	c.noticesIncomplete = false
+	c.menuQuiet = false
 	c.laneFiles = ""
 	c.switching = false
 	c.routerService = false
@@ -455,7 +461,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 	s := studio.Snapshot{
 		SchemaVersion: studio.SchemaVersion,
 		ReadAt:        c.now().UTC().Truncate(time.Second),
-		Complete:      true,
+		Complete:      !c.noticesIncomplete,
 		Build:         c.build,
 		Device:        c.deviceLocked(),
 		Host:          &hostCopy,
@@ -465,6 +471,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		Accounts:      studio.AccountsPart{State: "available", Complete: true, ConnectProviders: slices.Clone(c.connectProviders), DefaultRouteOrder: c.defaultRouteOrder, RouteOrderLoops: c.routeOrderLoopsLocked(), Switching: c.switchingPart(), Providers: fixtureProviderUse(), DefaultRoutes: c.defaultRoutesLocked(), DefaultRoutesDiffer: c.defaultRoutesDifferLocked(), Items: slices.Clone(c.accounts)},
 		Work:          c.workLocked(),
 		Away:          c.awaySnapshotLocked(),
+		Notices:       c.noticesLocked(),
 	}
 	for i, l := range s.Loops {
 		s.Loops[i].AtLimit = c.atLimitLocked(l)

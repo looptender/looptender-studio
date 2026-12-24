@@ -42,6 +42,7 @@ func withoutIdentifiers(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, err
 	}
 	snap.Device = ""
+	withoutNoticeNames(snap.Notices)
 	for i := range snap.Loops {
 		withoutRouteIDs(&snap.Loops[i])
 	}

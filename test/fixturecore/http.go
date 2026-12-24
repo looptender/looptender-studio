@@ -657,6 +657,14 @@ func (c *Core) Controls() http.Handler {
 			c.SetEmptyAccounts()
 		case "host":
 			c.SetHostLevel(r.URL.Query().Get("level"))
+		case "notices":
+			q := r.URL.Query()
+			if !c.SetNotices(q.Get("value"), q.Get("complete") != "false") {
+				http.Error(w, "Unknown notice.", http.StatusBadRequest)
+				return
+			}
+		case "menu":
+			c.SetMenuNotifying(r.URL.Query().Get("notifying") != "false")
 		case "approvals":
 			c.SetApprovalsState(r.URL.Query().Get("state"))
 		case "loop-history":
