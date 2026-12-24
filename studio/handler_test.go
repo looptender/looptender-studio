@@ -844,6 +844,10 @@ func TestRoutesPageAndApprovalsInNeedsYouRenderCleanly(t *testing.T) {
 		t.Errorf("/routes leaked redacted route id or group in SSR HTML")
 	}
 
+	if !strings.Contains(routesBody, `claude-opus-5-5 (high) · switch 85%</dd>`) {
+		t.Error("/routes lacks the first route's switch-at value")
+	}
+
 	core.SetApprovalsState("pending")
 	overviewBody := get(t, h, "/").Body.String()
 	for _, want := range []string{

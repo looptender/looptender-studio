@@ -217,6 +217,9 @@ func buildRoutesFromDoc(doc RoutesDoc) *RoutesView {
 		}
 		if lp.First != nil {
 			lv.FirstSummary = formatRouteLabel(lp.First.ProviderName, lp.First.Provider, lp.First.Model, lp.First.Effort)
+			if at := formatSwitchAt(lp.First.SwitchAt); at != dash {
+				lv.FirstSummary += " · switch " + at
+			}
 		} else {
 			lv.FirstSummary = dash
 		}
