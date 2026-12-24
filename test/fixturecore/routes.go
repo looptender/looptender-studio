@@ -52,9 +52,7 @@ type pendingRoute struct {
 	loopKey          string
 	id               string
 	to               int
-	order            []string
-	disabled         []string
-	switchAt         map[string]float64
+	ladder           []fixtureStandardRoute
 	allowance        int64
 	reserve          int64
 	expectedRevision string
@@ -769,7 +767,7 @@ func (c *Core) PrepareRoutes(_ context.Context, _ string, body json.RawMessage, 
 			curRev = c.loopRevisionStringLocked(req.Loop)
 		}
 		if req.ExpectedRevision != curRev {
-			return nil, &Refusal{Status: http.StatusConflict, Text: `{"schemaVersion":2,"result":{"outcome":"conflict","text":"Routes changed since you loaded the page. Refresh and review again."}}`, JSON: true}
+			return nil, &Refusal{Status: http.StatusConflict, Text: `{"schemaVersion":2,"result":{"outcome":"conflict","text":"Routes changed elsewhere. Reload and review again; nothing was changed.","retry":true}}`, JSON: true}
 		}
 	}
 
@@ -781,9 +779,6 @@ func (c *Core) PrepareRoutes(_ context.Context, _ string, body json.RawMessage, 
 		loopKey:          req.Loop,
 		id:               req.ID,
 		to:               req.To,
-		order:            slices.Clone(req.Order),
-		disabled:         slices.Clone(req.Disabled),
-		switchAt:         req.SwitchAt,
 		expectedRevision: req.ExpectedRevision,
 		standardRev:      c.routesRevision,
 		timingOff:        c.timingOff,
@@ -827,6 +822,14 @@ func (c *Core) PrepareRoutes(_ context.Context, _ string, body json.RawMessage, 
 		confirm = "Remove"
 		lines = [][]studio.TextPart{{{T: fmt.Sprintf("Remove %s from the route list.", req.ID)}}}
 	case "ladder":
+		next, refusal := c.planLadderLocked(req, loopCfg)
+		if refusal != "" {
+			return refused("refused", refusal, false)
+		}
+		if next == nil {
+			return refused("unchanged", "Routes already match the requested arrangement. Nothing was changed.", false)
+		}
+		p.ladder = next
 		title = "Update route ladder and thresholds"
 		confirm = "Save ladder"
 		lines = [][]studio.TextPart{{{T: fmt.Sprintf("Save updated route order and switch thresholds (%d routes).", len(req.Order))}}}
@@ -971,27 +974,7 @@ func (c *Core) ConfirmRoutes(_ context.Context, _ string, body json.RawMessage, 
 		*targetList = next
 		text = "Route removed."
 	case "ladder":
-		byID := map[string]fixtureStandardRoute{}
-		for _, rt := range *targetList {
-			byID[rt.id] = rt
-		}
-		next := make([]fixtureStandardRoute, 0, len(p.order))
-		for _, id := range p.order {
-			rt, ok := byID[id]
-			if !ok {
-				continue
-			}
-			rt.disabled = slices.Contains(p.disabled, id)
-			if v, ok := p.switchAt[id]; ok {
-				if v <= 0 {
-					rt.switchAt = nil
-				} else {
-					rt.switchAt = f64(v)
-				}
-			}
-			next = append(next, rt)
-		}
-		*targetList = next
+		*targetList = p.ladder
 		text = "Saved route order and switch thresholds."
 	case "follow_standard":
 		loopCfg.mode = "standard"
@@ -1022,6 +1005,62 @@ func (c *Core) ConfirmRoutes(_ context.Context, _ string, body json.RawMessage, 
 	return reply(studio.ChangeReply{
 		Result: &studio.Result{Outcome: "done", Text: text},
 	})
+}
+
+const fixtureLadderRefusal = "The route change was refused (not_possible). Review the current list before trying again."
+
+func (c *Core) planLadderLocked(req studio.RouteActionRequest, loopCfg *fixtureLoopRouteConfig) ([]fixtureStandardRoute, string) {
+	current, order := c.standardRoutes, req.Order
+	for id := range req.SwitchAt {
+		if !slices.Contains(req.Order, id) {
+			return nil, "Every switchAt route ID must appear in the route order. Nothing was changed."
+		}
+	}
+	if loopCfg != nil {
+		if loopCfg.mode != "own" || len(order) < 2 || order[0] != loopCfg.first.ID {
+			return nil, fixtureLadderRefusal
+		}
+		firstAt := 0.0
+		if loopCfg.first.SwitchAt != nil {
+			firstAt = *loopCfg.first.SwitchAt
+		}
+		if v, ok := req.SwitchAt[order[0]]; ok && v != firstAt {
+			return nil, fixtureLadderRefusal
+		}
+		current, order = loopCfg.ownRoutes, order[1:]
+	}
+	next := make([]fixtureStandardRoute, 0, len(order))
+	seen := map[string]bool{}
+	for _, id := range order {
+		i := slices.IndexFunc(current, func(rt fixtureStandardRoute) bool { return rt.id == id })
+		if i < 0 || seen[id] {
+			return nil, fixtureLadderRefusal
+		}
+		seen[id] = true
+		rt := current[i]
+		rt.disabled = slices.Contains(req.Disabled, id)
+		if req.SwitchAt != nil {
+			rt.switchAt = nil
+			if v := req.SwitchAt[id]; v > 0 && v < 1 {
+				rt.switchAt = f64(v)
+			}
+		}
+		next = append(next, rt)
+	}
+	for _, id := range req.Disabled {
+		if !seen[id] {
+			return nil, fixtureLadderRefusal
+		}
+	}
+	if loopCfg != nil && loopCfg.current != loopCfg.first.ID && slices.ContainsFunc(current, func(rt fixtureStandardRoute) bool { return rt.id == loopCfg.current }) && (!seen[loopCfg.current] || slices.Contains(req.Disabled, loopCfg.current)) {
+		return nil, fixtureLadderRefusal
+	}
+	if slices.EqualFunc(current, next, func(a, b fixtureStandardRoute) bool {
+		return a.id == b.id && a.disabled == b.disabled && (a.switchAt == nil) == (b.switchAt == nil) && (a.switchAt == nil || *a.switchAt == *b.switchAt)
+	}) {
+		return nil, ""
+	}
+	return next, ""
 }
 
 func fixtureAddReason(cfg *fixtureLoopRouteConfig) string {

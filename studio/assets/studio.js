@@ -752,7 +752,9 @@ const review = {
   prepareBody: null,
   confirmBody: null,
   presenceNote: "",
+  changeSummary: "",
   onConfirmed: null,
+  onConflict: null,
   titlePrefix: "",
   remedyInfo: null,
   preview: null,
@@ -1112,6 +1114,12 @@ function beginReviewAttempt() {
   return () => review.dialog.open && review.attempt === attempt;
 }
 
+function reloadAfterConflict(result) {
+  if (review.scope !== "proposal" || !review.onConflict || !result || result.outcome !== "conflict") return;
+  reviewParts().confirm.hidden = true;
+  review.onConflict();
+}
+
 async function prepare() {
   if (review.scope === "work_action") {
     await workActionPrepare();
@@ -1242,8 +1250,9 @@ async function prepare() {
       }
       review.preview = reply.preview;
       parts.title.textContent = (review.titlePrefix || "") + withLoopTitle(reply.preview.title);
+      const changeSummary = review.scope === "proposal" ? review.changeSummary : "";
       showPreviewDetails(
-        reply.preview.summary || "",
+        [changeSummary, reply.preview.summary].filter(Boolean).join(" "),
         preparePath === "skills/prepare"
           ? [...(reply.preview.lines || []), "Proposed SKILL.md", prepareBody.content]
           : reply.preview.lines || [],
@@ -1270,6 +1279,7 @@ async function prepare() {
     showPreviewDetails("", [], []);
     const result = reply.result || reply;
     showResult(result);
+    reloadAfterConflict(result);
     if (review.scope === "accounts" && review.action === "set_subscription_switching") {
       showSwitchingRemedy(result && result.outcome, result);
     } else if (review.scope === "accounts" && review.action === "set_default_login" && result && result.outcome === "choose_default_login") {
@@ -1767,7 +1777,10 @@ async function confirmChange() {
       await refreshBoard();
       return;
     }
-    if (active) showResult(result);
+    if (active) {
+      showResult(result);
+      reloadAfterConflict(result);
+    }
   } catch {
     if (!current()) return;
     showResult({
@@ -8512,7 +8525,9 @@ function openStudioActionReview(config) {
   review.prepareBody = config.prepareBody;
   review.confirmBody = config.confirmBody;
   review.presenceNote = config.presenceNote || "";
+  review.changeSummary = config.changeSummary || "";
   review.onConfirmed = config.onConfirmed || null;
+  review.onConflict = config.onConflict || null;
   review.focusCancel = Boolean(config.focusCancel);
   review.titlePrefix = "";
   review.dialog.showModal();
@@ -10588,6 +10603,86 @@ function appendRouteNameParts(node, rt) {
   });
 }
 
+function routeSwitchSuffix(rt) {
+  return rt.switchAt ? ` · switch ${formatRouteSwitchPct(rt.switchAt)}` : "";
+}
+
+function routeSwitchWords(v) {
+  const pct = formatRouteSwitchPct(v);
+  return pct === "—" ? "no early switch" : pct;
+}
+
+function buildRouteSwitchControl(routes, rt, opts) {
+  const saved = Number(rt.switchAt) || 0;
+  const wrap = el("div", "routes-inline-edit");
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = "0";
+  input.max = "100";
+  input.step = "1";
+  input.className = "routes-num-input";
+  input.value = saved ? String(Math.round(saved * 100)) : "";
+  input.defaultValue = input.value;
+  input.placeholder = "—";
+  input.setAttribute("aria-label", `Switch at percent for ${routeDisplayName(rt)}`);
+  input.dataset.routeSwitchInput = String(rt.rank);
+  const saveBtn = el("button", "btn quiet small", "Set…");
+  saveBtn.type = "button";
+  saveBtn.dataset.routeSwitchSave = String(rt.rank);
+  saveBtn.setAttribute("aria-label", `Set… switch at for ${routeDisplayName(rt)}`);
+  saveBtn.addEventListener("click", () => {
+    if (!input.reportValidity()) return;
+    for (const other of opts.scope().querySelectorAll("[data-route-switch-input]")) {
+      if (other !== input) other.value = other.defaultValue;
+    }
+    const pct = Number(input.value.trim());
+    const edited = input.value === input.defaultValue ? saved : pct / 100;
+    const switchAt = {};
+    const changes = [];
+    for (const r of routes) {
+      const before = Number(r.switchAt) || 0;
+      const wanted = r.id === rt.id ? edited : before;
+      const value = wanted < 1 ? wanted : 0;
+      if (value) switchAt[r.id] = value;
+      if (value !== before) {
+        changes.push(`Switch at for ${routeDisplayName(r)}: ${routeSwitchWords(before)} → ${routeSwitchWords(value)}.`);
+      }
+    }
+    const target = opts.loopKey ? { action: "ladder", loop: opts.loopKey } : { action: "ladder" };
+    const prepareBody = {
+      ...target,
+      order: [...(opts.firstID ? [opts.firstID] : []), ...routes.map((r) => r.id)],
+      disabled: routes.filter((r) => r.disabled).map((r) => r.id),
+      switchAt,
+    };
+    if (opts.revision) prepareBody.expectedRevision = opts.revision;
+    openStudioActionReview({
+      key: opts.loopKey || "routes",
+      action: "ladder",
+      title: `Update switch at for ${routeDisplayName(rt)}`,
+      changeSummary: changes.join(" "),
+      preparePath: "routes/prepare",
+      confirmPath: "routes/confirm",
+      prepareBody,
+      confirmBody: target,
+      onConfirmed: () => loadRoutes(),
+      onConflict: () => loadRoutes(),
+    });
+  });
+  wrap.append(input, el("span", "muted", "%"), saveBtn);
+  return wrap;
+}
+
+function ownSwitchEditable(lp, routes) {
+  return (
+    lp.mode === "own" &&
+    Array.isArray(lp.can) && lp.can.includes("ladder") &&
+    !lp.canReason &&
+    Boolean(lp.revision && lp.first && lp.first.id) &&
+    routes.every((r) => r.id && !r.notInList && !(r.current && r.disabled))
+  );
+}
+
 function buildRouteActionButtons(list, index, loopKey, expectedRevision, onDone) {
   const rt = list[index];
   const wrap = el("div", "routes-row-actions");
@@ -11436,50 +11531,7 @@ function renderRoutes(doc, canEdit, isRemote) {
         const swTd = el("td", "num");
         swTd.dataset.label = "Switch at";
         if (canEdit && rt.id) {
-          const swWrap = el("div", "routes-inline-edit");
-          const input = document.createElement("input");
-          input.type = "number";
-          input.min = "0";
-          input.max = "100";
-          input.step = "1";
-          input.className = "routes-num-input";
-          input.value = rt.switchAt ? String(Math.round(Number(rt.switchAt) * 100)) : "";
-          input.placeholder = "—";
-          input.setAttribute("aria-label", `Switch threshold percent for ${routeDisplayName(rt)}`);
-          input.dataset.routeSwitchInput = String(rt.rank);
-          const saveBtn = el("button", "btn quiet small", "Set…");
-          saveBtn.type = "button";
-          saveBtn.dataset.routeSwitchSave = String(rt.rank);
-          saveBtn.addEventListener("click", () => {
-            const raw = input.value.trim();
-            const pct = raw === "" ? 0 : Number(raw);
-            if (!Number.isFinite(pct) || pct < 0 || pct > 100) return;
-            const order = routes.map((r) => r.id).filter(Boolean);
-            const disabled = routes.filter((r) => r.disabled && r.id).map((r) => r.id);
-            const switchAt = {};
-            for (const r of routes) {
-              if (!r.id) continue;
-              if (r.id === rt.id) {
-                switchAt[r.id] = Math.round(pct) / 100;
-              } else if (r.switchAt) {
-                switchAt[r.id] = Number(r.switchAt);
-              }
-            }
-            const prep = { action: "ladder", order, disabled, switchAt };
-            if (std.revision) prep.expectedRevision = std.revision;
-            openStudioActionReview({
-              key: "routes",
-              action: "ladder",
-              title: `Update switch threshold for ${routeDisplayName(rt)}`,
-              preparePath: "routes/prepare",
-              confirmPath: "routes/confirm",
-              prepareBody: prep,
-              confirmBody: { action: "ladder" },
-              onConfirmed: () => loadRoutes(),
-            });
-          });
-          swWrap.append(input, el("span", "muted", "%"), saveBtn);
-          swTd.append(swWrap);
+          swTd.append(buildRouteSwitchControl(routes.filter((r) => r.id), rt, { revision: std.revision, scope: () => stdBody }));
         } else {
           swTd.textContent = formatRouteSwitchPct(rt.switchAt);
         }
@@ -11619,7 +11671,7 @@ function renderRoutes(doc, canEdit, isRemote) {
         if (loopAdd) li.append(loopAdd.form);
 
         const facts = el("dl", "schedule-facts");
-        facts.append(scheduleFact("First route", lp.first ? routeDisplayName(lp.first) : "—"));
+        facts.append(scheduleFact("First route", lp.first ? routeDisplayName(lp.first) + routeSwitchSuffix(lp.first) : "—"));
         facts.append(scheduleFact("Fallbacks", String(Array.isArray(lp.routes) ? lp.routes.length : 0)));
 
         const sa = lp.sendAllowance;
@@ -11718,12 +11770,12 @@ function renderRoutes(doc, canEdit, isRemote) {
         const fbRoutes = Array.isArray(lp.routes) ? lp.routes : [];
         if (fbRoutes.length > 0) {
           const fbList = el("ul", "routes-fb-list");
+          const canSwitch = canEdit && ownSwitchEditable(lp, fbRoutes);
           fbRoutes.forEach((fr, idx) => {
             const fbLi = el("li", "routes-fb-item");
             const left = el("span", "routes-fb-label", `#${fr.rank} ${routeDisplayName(fr)}`);
-            if (fr.switchAt) {
-              left.append(document.createTextNode(` · switch ${formatRouteSwitchPct(fr.switchAt)}`));
-            }
+            const switchControl = canSwitch && ["claude-code", "codex"].includes(fr.provider);
+            if (!switchControl) left.append(document.createTextNode(routeSwitchSuffix(fr)));
             if (fr.current) {
               left.append(document.createTextNode(" "));
               left.append(el("span", "chip good", "Current"));
@@ -11734,11 +11786,30 @@ function renderRoutes(doc, canEdit, isRemote) {
             }
             fbLi.append(left);
             if (canEdit && lp.mode === "own" && fr.id) {
-              fbLi.append(buildRouteActionButtons(fbRoutes, idx, lp.key, lp.revision, () => loadRoutes()));
+              const tools = el("div", "routes-fb-tools");
+              if (switchControl) {
+                const control = buildRouteSwitchControl(fbRoutes, fr, { loopKey: lp.key, firstID: lp.first.id, revision: lp.revision, scope: () => fbList });
+                control.prepend(el("span", "routes-edit-label", "Switch at"));
+                tools.append(control);
+              }
+              tools.append(buildRouteActionButtons(fbRoutes, idx, lp.key, lp.revision, () => loadRoutes()));
+              fbLi.append(tools);
             }
             fbList.append(fbLi);
           });
           li.append(fbList);
+          if (canSwitch) {
+            const note = el("p", "routes-switch-note", "Empty means no early switch. The first route's value is switch_at in the loop's looptender.yaml.");
+            note.dataset.routeSwitchNote = "own";
+            li.append(note);
+          } else if (canEdit && lp.mode === "standard") {
+            const note = el("p", "routes-switch-note", "Edit switch values in ");
+            note.dataset.routeSwitchNote = "standard";
+            const link = el("a", "", "Standard routes");
+            link.href = "#h-routes-standard";
+            note.append(link, ".");
+            li.append(note);
+          }
         }
         ul.append(li);
       }

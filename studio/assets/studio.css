@@ -7546,6 +7546,20 @@ table.accounts tbody tr:hover .ghost-refresh,
   font-size: 13px;
 }
 
+.routes-fb-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.routes-switch-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
 .routes-fb-label {
   color: var(--fg);
 }
