@@ -149,11 +149,33 @@
 {{if .Paths}}<ul class="ld-repo-paths">{{range .Paths}}<li><code>{{.}}</code></li>{{end}}</ul>{{else if .Path}}<p class="ld-repo-path"><code>{{.Path}}</code></p>{{end}}
 </div>
 {{end}}
+{{template "loop-history" .}}
 {{template "loop-actions" .}}
 {{template "loop-diagnostics" .}}
 {{template "loop-id" .InternalName}}
 </aside>
 </div>
+{{end}}
+
+{{define "loop-history"}}
+{{with .Signals}}
+<h3 id="loop-signals">Turn and wake</h3>
+<ul class="ld-limits" aria-labelledby="loop-signals" data-loop-signals>
+{{range .}}<li class="ld-limit" data-signal="{{.ID}}"><span class="ld-limit-label">{{.Label}}{{template "note-about" (dict "N" .Note "S" .About)}}</span> <span class="ld-limit-phrase">{{.Value}}</span></li>{{end}}
+</ul>
+{{end}}
+{{with .Migration}}
+<h3 id="loop-migration">Migration review</h3>
+<ul class="ld-limits" aria-labelledby="loop-migration" data-loop-migration>
+{{range .Rows}}<li class="ld-limit"><span class="ld-limit-label">{{.Label}}{{template "note-about" (dict "N" .Note "S" "the migration review")}}</span> <span class="ld-limit-phrase">{{.Value}}</span></li>{{end}}
+</ul>
+{{end}}
+{{with .History}}
+<h3 id="loop-history">Earlier and later loops</h3>
+<ul class="ld-limits" aria-labelledby="loop-history" data-loop-history>
+{{range .}}<li class="ld-limit" data-history="{{.ID}}"><span class="ld-limit-label">{{.Label}}{{template "note-about" (dict "N" .Note "S" .About)}}</span> <span class="ld-limit-phrase">{{if .Href}}<a class="open-link" href="{{.Href}}" data-nav{{with .Tip}} title="{{.}}"{{end}}>{{.Name}}</a>{{else}}{{.Name}}{{end}}{{with .Detail}} · {{.}}{{end}}</span></li>{{end}}
+</ul>
+{{end}}
 {{end}}
 
 {{define "loop-billing"}}{{with .}}

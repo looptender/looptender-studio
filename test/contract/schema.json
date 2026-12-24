@@ -230,7 +230,12 @@
           }
         },
         "approvalKind": {
-          "type": "string"
+          "enum": [
+            "continue",
+            "archive",
+            "lane-cleanup",
+            "local_claim"
+          ]
         },
         "approvalId": {
           "type": "string"
@@ -473,6 +478,26 @@
           "items": {
             "$ref": "#/$defs/action"
           }
+        },
+        "lineage": {
+          "$ref": "#/$defs/loopLineage"
+        },
+        "continuedIn": {
+          "$ref": "#/$defs/loopContinuedIn"
+        },
+        "migrationReview": {
+          "$ref": "#/$defs/loopMigrationReview"
+        },
+        "permissionHistory": {
+          "type": "string",
+          "enum": [
+            "permission_observed",
+            "unavailable"
+          ],
+          "description": "Unreleased. What is known about permission requests in the loop's current or last headless turn. permission_observed: the runner saw a request; whether it was answered is unknown. Absent when nothing was seen or the loop has no such turn."
+        },
+        "sessionpipeWake": {
+          "$ref": "#/$defs/loopSessionpipeWake"
         },
         "sends": {
           "type": "object",
@@ -1450,6 +1475,174 @@
         }
       }
     },
+    "loopLineage": {
+      "type": "object",
+      "description": "Unreleased. The earlier loops this one continues. Absent when it continues none or the succession was cancelled. Never carries a loop's name, thread or path.",
+      "required": [
+        "count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many earlier loops are in the chain."
+        },
+        "from": {
+          "type": "string",
+          "description": "The key of the loop directly before this one, as in loops[].key. Absent when it has none; that loop may not be listed."
+        }
+      }
+    },
+    "loopContinuedIn": {
+      "type": "object",
+      "description": "Unreleased. The later loop an archived loop is continued in. Never carries that loop's name, thread or path.",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The later loop's key, as in loops[].key. Absent when it has none; that loop may not be listed."
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "loopMigrationReview": {
+      "type": "object",
+      "description": "Unreleased. Counts from the saved review of the lanes an earlier coordinator left. Historical: it does not say which lanes work now.",
+      "required": [
+        "availability"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "availability": {
+          "type": "string",
+          "enum": [
+            "available",
+            "unavailable",
+            "binding_changed",
+            "not_recorded"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "observedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "counts": {
+          "type": "object",
+          "description": "Present only when availability is available.",
+          "required": [
+            "assignments",
+            "unfinished",
+            "dormant",
+            "unresolved",
+            "directLanes",
+            "absentAssignments"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "assignments": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unfinished": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "dormant": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unresolved": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "directLanes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "absentAssignments": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "loopSessionpipeWake": {
+      "type": "object",
+      "description": "Unreleased. A Sessionpipe wake that is still being answered, or a hold on the next one. Absent when neither applies.",
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "since": {
+          "$ref": "#/$defs/time"
+        },
+        "forSeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        },
+        "held": {
+          "type": "boolean",
+          "description": "True when the next wake is held; until then says when it is tried again. Otherwise a wake has been running since since."
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "until": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "laneDisk": {
+      "type": "object",
+      "description": "Unreleased. Disk used by lanes, added up from the pending lane cleanup requests without a new scan. Absent when no such request is pending.",
+      "required": [
+        "usedBytes",
+        "reclaimableBytes",
+        "used",
+        "reclaimable",
+        "loops",
+        "measuredAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "usedBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reclaimableBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "used": {
+          "type": "string"
+        },
+        "reclaimable": {
+          "type": "string"
+        },
+        "loops": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many loops the total covers. Loops without a pending request are not in it."
+        },
+        "measuredAt": {
+          "$ref": "#/$defs/time",
+          "description": "When the oldest measurement in the total was taken."
+        }
+      }
+    },
     "snapshot": {
       "type": "object",
       "required": [
@@ -1482,6 +1675,9 @@
         },
         "host": {
           "$ref": "#/$defs/hostNotice"
+        },
+        "laneDisk": {
+          "$ref": "#/$defs/laneDisk"
         },
         "summary": {
           "$ref": "#/$defs/summary"
@@ -7307,11 +7503,10 @@
           ]
         },
         "subkind": {
-          "type": "string",
-          "examples": [
+          "enum": [
             "continue",
             "archive",
-            "lane_cleanup",
+            "lane-cleanup",
             "enroll",
             "advance",
             "reenroll",

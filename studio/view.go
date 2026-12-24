@@ -207,6 +207,9 @@ type LoopView struct {
 	BuildFreshness *BuildFreshnessView
 	Assignments    *AssignmentsView
 	Repository     *RepositoryView
+	History        []HistoryRow
+	Migration      *MigrationView
+	Signals        []SignalView
 	Ignored        bool
 	IgnoreAction   *ActionView
 	Items          []LaneView
@@ -427,6 +430,7 @@ type Board struct {
 	ReadAge          string
 	Partial          *Note
 	HostNotice       *HostNoticeView
+	LaneDisk         *LaneDiskView
 	Counts           string
 	Needs            []NeedView
 	Usage            []UsageCard
@@ -482,6 +486,7 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 	}
 	b.BuildShort, b.BuildPreview = shortBuild(snap.Build)
 	b.HostNotice = buildHostNoticeView(snap.Host)
+	b.LaneDisk = buildLaneDisk(snap.LaneDisk, now, notes)
 	b.Away = buildAwayView(snap.Away, now)
 	accounts := map[string]Account{}
 	for _, a := range snap.Accounts.Items {
@@ -567,6 +572,9 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 		if l.Key == selected && selected != "" {
 			v.Selected = true
 			detail := v
+			detail.History = buildHistory(l, loopsByKey, now, notes)
+			detail.Migration = buildMigration(l.MigrationReview, now, notes)
+			detail.Signals = buildSignals(l, now, notes)
 			b.Selected = &detail
 		}
 		if retired, _ := loopRetired(l); retired {
@@ -953,7 +961,9 @@ func buildNeed(n Need, now time.Time) NeedView {
 		if n.Kind == "handoff_approval" {
 			v.ApprovalKind = "handoff"
 			v.ApprovalSubkind = n.ApprovalKind
-			if n.ApprovalKind != "" {
+			if n.ApprovalKind == approvalLaneCleanup {
+				v.Label = cleanupLabel(n.Reason)
+			} else if n.ApprovalKind != "" {
 				v.Label = "handoff · " + words(n.ApprovalKind)
 			} else {
 				v.Label = "handoff approval"

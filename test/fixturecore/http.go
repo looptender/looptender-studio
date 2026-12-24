@@ -659,6 +659,8 @@ func (c *Core) Controls() http.Handler {
 			c.SetHostLevel(r.URL.Query().Get("level"))
 		case "approvals":
 			c.SetApprovalsState(r.URL.Query().Get("state"))
+		case "loop-history":
+			c.SetLoopHistory(r.URL.Query().Get("value"))
 		case "presence":
 			c.SetPresence(r.URL.Query().Get("value") != "false", r.URL.Query().Get("reason"))
 		default:

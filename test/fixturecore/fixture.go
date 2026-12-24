@@ -84,6 +84,7 @@ type Core struct {
 	form                     string
 	nextForm                 int
 	loops                    []studio.Loop
+	laneDiskOlder            bool
 	needs                    []studio.Need
 	accounts                 []studio.Account
 	lanes                    map[string][]fixtureLane
@@ -458,6 +459,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		Build:         c.build,
 		Device:        c.deviceLocked(),
 		Host:          &hostCopy,
+		LaneDisk:      c.laneDiskLocked(),
 		NeedsYou:      needs,
 		Loops:         slices.Clone(c.loops),
 		Accounts:      studio.AccountsPart{State: "available", Complete: true, ConnectProviders: slices.Clone(c.connectProviders), DefaultRouteOrder: c.defaultRouteOrder, RouteOrderLoops: c.routeOrderLoopsLocked(), Switching: c.switchingPart(), Providers: fixtureProviderUse(), DefaultRoutes: c.defaultRoutesLocked(), DefaultRoutesDiffer: c.defaultRoutesDifferLocked(), Items: slices.Clone(c.accounts)},
