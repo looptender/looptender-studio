@@ -37,6 +37,7 @@ type Snapshot struct {
 	Build         string       `json:"build,omitempty"`
 	Device        string       `json:"device,omitempty"`
 	Host          *HostNotice  `json:"host,omitempty"`
+	LaneDisk      *LaneDisk    `json:"laneDisk,omitempty"`
 	Summary       Summary      `json:"summary"`
 	NeedsYou      []Need       `json:"needsYou"`
 	ToReview      []Review     `json:"toReview,omitempty"`
@@ -45,6 +46,15 @@ type Snapshot struct {
 	Work          *WorkPart    `json:"work,omitempty"`
 	Away          *AwayState   `json:"away,omitempty"`
 	Notices       []Notice     `json:"notices,omitzero"`
+}
+
+type LaneDisk struct {
+	UsedBytes        int64     `json:"usedBytes"`
+	ReclaimableBytes int64     `json:"reclaimableBytes"`
+	Used             string    `json:"used"`
+	Reclaimable      string    `json:"reclaimable"`
+	Loops            int       `json:"loops"`
+	MeasuredAt       time.Time `json:"measuredAt"`
 }
 
 type HostLoad struct {
@@ -148,6 +158,42 @@ type LoopAssignments struct {
 	Text         string         `json:"text,omitempty"`
 }
 
+type LoopLineage struct {
+	Count int    `json:"count"`
+	From  string `json:"from,omitempty"`
+}
+
+type LoopContinuedIn struct {
+	Key string     `json:"key,omitempty"`
+	At  *time.Time `json:"at,omitempty"`
+}
+
+type MigrationReview struct {
+	Availability string           `json:"availability"`
+	Text         string           `json:"text,omitempty"`
+	ObservedAt   *time.Time       `json:"observedAt,omitempty"`
+	Counts       *MigrationCounts `json:"counts,omitempty"`
+}
+
+type MigrationCounts struct {
+	Assignments       int `json:"assignments"`
+	Unfinished        int `json:"unfinished"`
+	Dormant           int `json:"dormant"`
+	Unresolved        int `json:"unresolved"`
+	DirectLanes       int `json:"directLanes"`
+	AbsentAssignments int `json:"absentAssignments"`
+}
+
+type SessionpipeWake struct {
+	Since      *time.Time `json:"since,omitempty"`
+	ForSeconds int64      `json:"forSeconds,omitempty"`
+	Text       string     `json:"text"`
+	Held       bool       `json:"held,omitempty"`
+	Outcome    string     `json:"outcome,omitempty"`
+	Code       string     `json:"code,omitempty"`
+	Until      *time.Time `json:"until,omitempty"`
+}
+
 type LoopRepository struct {
 	Path  string   `json:"path,omitempty"`
 	Paths []string `json:"paths,omitempty"`
@@ -155,44 +201,49 @@ type LoopRepository struct {
 }
 
 type Loop struct {
-	Key            string           `json:"key"`
-	Name           string           `json:"name"`
-	InternalName   string           `json:"internalName,omitempty"`
-	Distinct       string           `json:"-"`
-	Twin           bool             `json:"-"`
-	Project        string           `json:"project,omitempty"`
-	NameSource     string           `json:"nameSource,omitempty"`
-	State          string           `json:"state"`
-	Phrase         string           `json:"phrase"`
-	Reason         string           `json:"reason"`
-	NeedsYou       bool             `json:"needsYou"`
-	Provider       string           `json:"provider,omitempty"`
-	ProviderName   string           `json:"providerName,omitempty"`
-	Model          string           `json:"model,omitempty"`
-	CheckedAt      *time.Time       `json:"checkedAt,omitempty"`
-	Supervisor     string           `json:"supervisor"`
-	Can            []string         `json:"can"`
-	RouteMode      string           `json:"routeMode,omitempty"`
-	RouteCan       []string         `json:"routeCan,omitempty"`
-	AtLimit        *AtLimit         `json:"atLimit,omitempty"`
-	MoveTo         []MoveTarget     `json:"moveTo,omitempty"`
-	MoveToProvider bool             `json:"moveToProvider,omitempty"`
-	PersonMoves    *PersonMoves     `json:"personMoves,omitempty"`
-	MoveWaiting    *MoveWaiting     `json:"moveWaiting,omitempty"`
-	MoveOutcome    *MoveOutcome     `json:"moveOutcome,omitempty"`
-	Sends          *Sends           `json:"sends,omitempty"`
-	Limits         []LoopLimit      `json:"limits,omitempty"`
-	BuildFreshness *BuildFreshness  `json:"buildFreshness,omitempty"`
-	Assignments    *LoopAssignments `json:"assignments,omitempty"`
-	Repository     *LoopRepository  `json:"repository,omitempty"`
-	Lanes          LanesPart        `json:"lanes"`
-	Inactive       bool             `json:"inactive"`
-	Archived       bool             `json:"archived"`
-	Ignored        bool             `json:"ignored,omitempty"`
-	Account        string           `json:"account,omitempty"`
-	UsageBurn      string           `json:"usageBurn,omitempty"`
-	RouteBilling   []RouteBilling   `json:"routeBilling,omitempty"`
-	Metered        *MeteredSpend    `json:"metered,omitempty"`
+	Key               string           `json:"key"`
+	Name              string           `json:"name"`
+	InternalName      string           `json:"internalName,omitempty"`
+	Distinct          string           `json:"-"`
+	Twin              bool             `json:"-"`
+	Project           string           `json:"project,omitempty"`
+	NameSource        string           `json:"nameSource,omitempty"`
+	State             string           `json:"state"`
+	Phrase            string           `json:"phrase"`
+	Reason            string           `json:"reason"`
+	NeedsYou          bool             `json:"needsYou"`
+	Provider          string           `json:"provider,omitempty"`
+	ProviderName      string           `json:"providerName,omitempty"`
+	Model             string           `json:"model,omitempty"`
+	CheckedAt         *time.Time       `json:"checkedAt,omitempty"`
+	Supervisor        string           `json:"supervisor"`
+	Can               []string         `json:"can"`
+	RouteMode         string           `json:"routeMode,omitempty"`
+	RouteCan          []string         `json:"routeCan,omitempty"`
+	AtLimit           *AtLimit         `json:"atLimit,omitempty"`
+	MoveTo            []MoveTarget     `json:"moveTo,omitempty"`
+	MoveToProvider    bool             `json:"moveToProvider,omitempty"`
+	PersonMoves       *PersonMoves     `json:"personMoves,omitempty"`
+	MoveWaiting       *MoveWaiting     `json:"moveWaiting,omitempty"`
+	MoveOutcome       *MoveOutcome     `json:"moveOutcome,omitempty"`
+	Sends             *Sends           `json:"sends,omitempty"`
+	Limits            []LoopLimit      `json:"limits,omitempty"`
+	BuildFreshness    *BuildFreshness  `json:"buildFreshness,omitempty"`
+	Assignments       *LoopAssignments `json:"assignments,omitempty"`
+	Repository        *LoopRepository  `json:"repository,omitempty"`
+	Lineage           *LoopLineage     `json:"lineage,omitempty"`
+	ContinuedIn       *LoopContinuedIn `json:"continuedIn,omitempty"`
+	MigrationReview   *MigrationReview `json:"migrationReview,omitempty"`
+	PermissionHistory string           `json:"permissionHistory,omitempty"`
+	SessionpipeWake   *SessionpipeWake `json:"sessionpipeWake,omitempty"`
+	Lanes             LanesPart        `json:"lanes"`
+	Inactive          bool             `json:"inactive"`
+	Archived          bool             `json:"archived"`
+	Ignored           bool             `json:"ignored,omitempty"`
+	Account           string           `json:"account,omitempty"`
+	UsageBurn         string           `json:"usageBurn,omitempty"`
+	RouteBilling      []RouteBilling   `json:"routeBilling,omitempty"`
+	Metered           *MeteredSpend    `json:"metered,omitempty"`
 }
 
 type RouteBilling struct {

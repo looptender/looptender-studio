@@ -77,12 +77,41 @@ func sampleApprovals(now time.Time) []studio.ApprovalItem {
 	}
 }
 
+func sampleCleanup(now time.Time) []studio.ApprovalItem {
+	return []studio.ApprovalItem{{
+		Kind:       "handoff",
+		Subkind:    "lane-cleanup",
+		ID:         "hr-2",
+		Key:        "k-api",
+		Loop:       "example-api",
+		Digest:     "4444444444444444444444444444444444444444444444444444444444444444",
+		Summary:    "Free 2.4 GiB from example-api's finished lanes: 3 worktrees, 2 caches.",
+		ActionNote: "Approving re-checks each item and frees only those still reclaimable. Thread history, transcripts, notes and memory are not touched.",
+		CreatedAt:  at(now.Add(-6 * time.Minute)),
+		ExpiresAt:  at(now.Add(54 * time.Minute)),
+		Actions:    []string{"approve", "reject"},
+	}}
+}
+
+func (c *Core) laneDiskLocked() *studio.LaneDisk {
+	for _, item := range c.approvals {
+		if item.Subkind == "lane-cleanup" && item.CreatedAt != nil && !c.laneDiskOlder {
+			return &studio.LaneDisk{UsedBytes: 12 << 30, ReclaimableBytes: 2576980378, Used: "12 GiB", Reclaimable: "2.4 GiB", Loops: 1, MeasuredAt: *item.CreatedAt}
+		}
+	}
+	return nil
+}
+
 func (c *Core) SetApprovalsState(state string) {
 	c.mu.Lock()
 	now := c.now().UTC().Truncate(time.Second)
-	if state == "pending" {
+	c.laneDiskOlder = state == "cleanup-older"
+	switch state {
+	case "pending":
 		c.approvals = sampleApprovals(now)
-	} else {
+	case "cleanup", "cleanup-older":
+		c.approvals = sampleCleanup(now)
+	default:
 		c.approvals = nil
 	}
 	c.approvalForms = map[string]pendingApproval{}
@@ -263,6 +292,11 @@ func (c *Core) PrepareApproval(_ context.Context, _ string, body json.RawMessage
 	if req.Action == "reject" {
 		title = fmt.Sprintf("Reject %s request for %s", item.Subkind, item.Loop)
 		confirm = "Reject"
+		if item.Subkind == "lane-cleanup" {
+			title, confirm = fmt.Sprintf("Reject lane cleanup for %s?", item.Loop), "Reject request"
+		}
+	} else if item.Subkind == "lane-cleanup" {
+		title, confirm = fmt.Sprintf("Free 2.4 GiB from %s's finished lanes?", item.Loop), "Free 2.4 GiB"
 	} else if req.Kind == "handoff" {
 		title = fmt.Sprintf("Approve handoff for %s", item.Loop)
 		confirm = "Approve"
@@ -354,6 +388,8 @@ func (c *Core) ConfirmApproval(_ context.Context, _ string, body json.RawMessage
 	var text string
 	if req.Action == "reject" {
 		text = fmt.Sprintf("Rejected %s request for %s.", item.Subkind, item.Loop)
+	} else if item.Subkind == "lane-cleanup" {
+		text = "Freed about 2.4 GiB: 3 worktrees and 2 caches."
 	} else if req.Kind == "handoff" {
 		text = fmt.Sprintf("Approved handoff for %s.", item.Loop)
 	} else if item.Subkind == "withdraw" {

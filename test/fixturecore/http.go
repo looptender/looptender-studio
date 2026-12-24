@@ -667,6 +667,8 @@ func (c *Core) Controls() http.Handler {
 			c.SetMenuNotifying(r.URL.Query().Get("notifying") != "false")
 		case "approvals":
 			c.SetApprovalsState(r.URL.Query().Get("state"))
+		case "loop-history":
+			c.SetLoopHistory(r.URL.Query().Get("value"))
 		case "presence":
 			c.SetPresence(r.URL.Query().Get("value") != "false", r.URL.Query().Get("reason"))
 		default:

@@ -24,6 +24,7 @@
 </li>
 {{end}}
 </ul>
+{{with $.Board.LaneDisk}}<p class="lane-disk" data-lane-disk>Lane disk: <b>{{.Used}}</b> used, <b>{{.Reclaimable}}</b> can be freed{{template "note-about" (dict "N" .Note "S" "lane disk")}}</p>{{end}}
 <details class="approvals-drawer" data-approvals-drawer hidden>
 <summary>Approval details <span class="muted" data-approvals-summary></span></summary>
 <div class="approvals-drawer-body" data-approvals-detail></div>

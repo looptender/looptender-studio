@@ -11830,7 +11830,7 @@ function routesInit() {
 }
 
 function approvalPrimaryLabel(kind, subkind) {
-  if (kind === "handoff") return "Approve…";
+  if (kind === "handoff") return subkind === "lane-cleanup" ? "Review cleanup…" : "Approve…";
   switch (subkind) {
     case "enroll":
       return "Enroll…";
@@ -11843,6 +11843,11 @@ function approvalPrimaryLabel(kind, subkind) {
     default:
       return "Approve…";
   }
+}
+
+function approvalKindLabel(kind, subkind) {
+  if (kind === "handoff" && subkind === "lane-cleanup") return "Disk cleanup";
+  return `${kind.replace(/_/g, " ")} · ${subkind.replace(/_/g, " ")}`;
 }
 
 function hydrateApprovals(doc, info) {
@@ -11931,7 +11936,7 @@ function hydrateApprovals(doc, info) {
       openStudioActionReview({
         key: key || approvalId,
         action: "reject",
-        title: `Reject ${subkind || approvalKind} request`,
+        title: subkind === "lane-cleanup" ? "Reject cleanup" : `Reject ${subkind || approvalKind} request`,
         preparePath: "approvals/prepare",
         confirmPath: "approvals/confirm",
         prepareBody: { ...basePayload, action: "reject" },
@@ -11979,7 +11984,7 @@ function hydrateApprovals(doc, info) {
       const li = el("li", "approvals-detail-item");
       const top = el("div", "approvals-detail-head");
       top.append(el("strong", "", item.loop));
-      top.append(el("span", "chip muted", `${item.kind.replace(/_/g, " ")} · ${item.subkind.replace(/_/g, " ")}`));
+      top.append(el("span", "chip muted", approvalKindLabel(item.kind, item.subkind)));
       if (item.requiresPresence) {
         top.append(el("span", "chip attn", "Requires presence"));
       }

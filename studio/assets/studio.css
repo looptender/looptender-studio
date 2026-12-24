@@ -7579,6 +7579,13 @@ table.accounts tbody tr:hover .ghost-refresh,
   line-height: 1.45;
 }
 
+.lane-disk {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
 .approvals-drawer {
   margin-top: 10px;
   border: 1px solid var(--rule);
