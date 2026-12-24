@@ -1194,6 +1194,10 @@
           "type": "boolean",
           "description": "True when that hold could not be saved yet, so a router restart would forget it."
         },
+        "defaultLoginReadingsDisagree": {
+          "type": "boolean",
+          "description": "On the marked account: true when the default login's rate-limit readings and this account's, taken close together, are too far apart to be one subscription. A hint to check the mark; it changes nothing."
+        },
         "updates": {
           "$ref": "#/$defs/accountUpdates"
         },

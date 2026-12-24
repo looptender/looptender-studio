@@ -117,6 +117,7 @@ type AccountView struct {
 	NeedsReauth     bool
 	DefaultLogin    bool
 	DefaultHeld     string
+	DefaultDisagree *Note
 	Login           string
 	LoginState      string
 	Shared          string
@@ -1019,6 +1020,9 @@ func buildAccount(a Account, now time.Time, notes *noteSet) AccountView {
 		if a.DefaultLoginHeldUnsaved {
 			v.DefaultHeld += " Not saved yet: a router restart would forget it."
 		}
+	}
+	if v.DefaultLogin && a.DefaultLoginReadingsDisagree {
+		v.DefaultDisagree = notes.note("Usage readings of the default login and of this account, taken close together, are too far apart to be one subscription. The mark may be on the wrong account. Where this session may change accounts, Change… and Clear… in this row correct it. This is a hint: nothing was changed.")
 	}
 	if a.Login != nil {
 		v.Login, v.LoginState, v.Shared = loginRowText(a.Login, now), a.Login.State, loginShared(a.Login)

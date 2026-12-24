@@ -550,6 +550,8 @@ func (c *Core) Controls() http.Handler {
 			c.SetBuild(r.URL.Query().Get("value"), r.URL.Query().Get("installed"))
 		case "default-login-mark":
 			c.SetDefaultLoginMarked(r.URL.Query().Get("value"))
+		case "default-login-readings-disagree":
+			c.SetDefaultLoginReadingsDisagree(r.URL.Query().Get("value") == "true")
 		case "default-login":
 			c.SetDefaultLoginMissing(r.URL.Query().Get("value") == "missing")
 			c.SetDefaultLoginOutsideSet(r.URL.Query().Get("value") == "outside-set")
