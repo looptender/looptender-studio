@@ -573,7 +573,7 @@
 </html>
 {{end}}
 
-{{define "live"}}<div id="board-meta" hidden data-due="{{if .DueUnknown}}unknown{{else}}{{.DueNow}}{{end}}" data-work="{{.WorkBadge}}"></div>{{if eq .View "overview"}}{{template "overview" .}}{{else if eq .View "work"}}{{template "work" .}}{{else if eq .View "accounts"}}{{template "accounts" .}}{{else if and (eq .View "routes") .Routes}}{{template "routes" .}}{{else if and (eq .View "skills") .Skills}}{{template "skills" .}}{{else if and (eq .View "schedules") .Schedules}}{{template "schedules" .}}{{else if and (eq .View "settings") .Settings}}{{template "settings" .}}{{end}}{{end}}
+{{define "live"}}<div id="board-meta" hidden data-due="{{if .DueUnknown}}unknown{{else}}{{.DueNow}}{{end}}" data-work="{{.WorkBadge}}"{{with .Notices}} data-notices="{{.IDs}}" data-notices-complete="{{.Complete}}"{{end}}></div>{{if eq .View "overview"}}{{template "overview" .}}{{else if eq .View "work"}}{{template "work" .}}{{else if eq .View "accounts"}}{{template "accounts" .}}{{else if and (eq .View "routes") .Routes}}{{template "routes" .}}{{else if and (eq .View "skills") .Skills}}{{template "skills" .}}{{else if and (eq .View "schedules") .Schedules}}{{template "schedules" .}}{{else if and (eq .View "settings") .Settings}}{{template "settings" .}}{{end}}{{end}}
 
 {{define "ask"}}
 <aside id="ask" class="ask" aria-labelledby="ask-title">

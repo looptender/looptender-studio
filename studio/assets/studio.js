@@ -69,6 +69,7 @@ function liveQuery(url) {
 
 function applyMeta(meta) {
   if (!meta) return;
+  noteNotices(meta);
   for (const [name, value] of [
     ["due", meta.dataset.due],
     ["work", meta.dataset.work],
@@ -7922,6 +7923,8 @@ function syncIdentifierPreference() {
   if (toggle) showIdentifierChoice(toggle, choice);
   syncLoopDiagnostics();
   syncDeviceName();
+  clearRecentNotices();
+  loadRecentNotices();
   return choice;
 }
 
@@ -9915,6 +9918,9 @@ function renderSettings(doc) {
     }
   }
 
+  noticeState.settings = notify;
+  showBrowserNotices();
+
   const ident = doc.identifiers || {};
   const identSummary = root.querySelector("[data-ident-summary]");
   if (identSummary) {
@@ -9972,6 +9978,185 @@ function renderIdentifierControls(controls, ident) {
   }
   endpoints.querySelector("ul").replaceChildren(...ident.appliesTo.map((path) => el("li", "", path)));
 }
+
+const noticeState = { supported: false, baselined: false, ids: [], known: new Set(), delivering: false, refused: false, settings: null, listed: new Map(), ended: [], read: 0 };
+const recentNoticeLimit = 10;
+
+function noticePermission() {
+  if (!("Notification" in window) || noticeState.refused) return "unsupported";
+  return Notification.permission;
+}
+
+function parseNoticeIDs(meta) {
+  try {
+    const ids = JSON.parse(meta.dataset.notices);
+    return Array.isArray(ids) ? ids : null;
+  } catch {
+    return null;
+  }
+}
+
+function noteNotices(meta) {
+  const ids = parseNoticeIDs(meta);
+  if (!ids) return;
+  const complete = meta.dataset.noticesComplete === "true";
+  const changed = !noticeState.supported || ids.join("\n") !== noticeState.ids.join("\n");
+  noticeState.supported = true;
+  noticeState.ids = ids;
+  if (!noticeState.baselined) {
+    for (const id of ids) noticeState.known.add(id);
+    noticeState.baselined = complete;
+  } else {
+    if (complete) {
+      const current = new Set(ids);
+      for (const id of noticeState.known) if (!current.has(id)) noticeState.known.delete(id);
+    }
+    if (ids.some((id) => !noticeState.known.has(id))) deliverNotices();
+  }
+  if (!changed) return;
+  showBrowserNotices();
+  loadRecentNotices();
+}
+
+async function readNotices() {
+  await identifiersReady;
+  const named = document.body.dataset.mode !== "remote" && identifiersWanted();
+  const { doc, reason } = await readDoc(`snapshot${named ? "?identifiers=1" : ""}`, (d) => Array.isArray(d.notices));
+  if (named && !identifiersWanted()) return { reason: "Identifiers were hidden during the read." };
+  return { doc, reason };
+}
+
+async function deliverNotices() {
+  if (noticePermission() !== "granted") {
+    for (const id of noticeState.ids) noticeState.known.add(id);
+    return;
+  }
+  if (noticeState.delivering) return;
+  noticeState.delivering = true;
+  try {
+    const settings = await readDoc("settings", (d) => Boolean(d.notifications));
+    if (!settings.doc) return;
+    const { doc } = await readNotices();
+    if (!doc) return;
+    const current = new Set(noticeState.ids);
+    const fresh = doc.notices.filter((n) => current.has(n.id) && !noticeState.known.has(n.id));
+    for (const n of fresh) noticeState.known.add(n.id);
+    const notify = settings.doc.notifications;
+    if (!notify.browser || notify.menu?.notifying) return;
+    const enabled = new Set((notify.kinds || []).filter((k) => k.enabled).map((k) => k.kind));
+    postNotices(fresh.filter((n) => enabled.has(n.kind)), doc.notices);
+  } finally {
+    noticeState.delivering = false;
+  }
+}
+
+function postNotices(fresh, all) {
+  for (const group of new Set(fresh.map((n) => n.group))) {
+    const begun = fresh.filter((n) => n.group === group);
+    const total = all.filter((n) => n.group === group).length;
+    const single = total === 1;
+    const body = single ? begun[0].text : begun[0].groupText.replaceAll("{n}", String(total));
+    try {
+      const shown = new Notification("looptender", { body, tag: begun.map((n) => n.id).join(" ") });
+      shown.addEventListener("click", () => {
+        window.focus();
+        shown.close();
+        if (single && begun[0].loop && !document.querySelector("dialog[open]")) location.assign(noticeLoopHref(begun[0].loop));
+      });
+    } catch {
+      noticeState.refused = true;
+      showBrowserNotices();
+      return;
+    }
+  }
+}
+
+function noticeLoopHref(key) {
+  return `./?loop=${encodeURIComponent(key)}`;
+}
+
+function browserNoticeStatus(notify) {
+  const permission = noticePermission();
+  if (permission === "unsupported") return { text: "This browser cannot show notifications from this page." };
+  if (permission === "denied") return { text: "This browser blocks notifications from Studio. Allow them in the browser’s settings for this site, then reload this page." };
+  if (!notify.browser) return { text: "Browser notifications are off, so this browser shows none." };
+  if (permission !== "granted") return { text: "This browser has not allowed notifications from Studio yet.", ask: true };
+  if (notify.menu?.notifying) return { text: "The macOS menu is notifying, so this browser stays quiet." };
+  return { text: "This browser shows new notices while a Studio page stays open. Closing the last one stops them." };
+}
+
+function showBrowserNotices() {
+  const box = document.querySelector("[data-notify-browser]");
+  if (!box || !noticeState.supported || !noticeState.settings) return;
+  const { text, ask } = browserNoticeStatus(noticeState.settings);
+  const line = box.querySelector("[data-notify-browser-text]");
+  if (line.textContent !== text) line.textContent = text;
+  box.querySelector("[data-notify-allow]").hidden = !ask;
+  box.hidden = false;
+}
+
+async function askForNotices() {
+  try {
+    await Notification.requestPermission();
+  } catch {
+    noticeState.refused = true;
+  }
+  showBrowserNotices();
+}
+
+function clearRecentNotices() {
+  noticeState.read++;
+  noticeState.listed.clear();
+  noticeState.ended = [];
+  document.querySelector("[data-notify-notices]")?.replaceChildren();
+}
+
+function noticeRow(text, when, loop) {
+  const row = el("li", "settings-notice");
+  row.append(loop ? el("a", "open-link", text) : el("span", "", text), el("span", "sub", when));
+  if (loop) row.firstChild.href = noticeLoopHref(loop);
+  return row;
+}
+
+async function loadRecentNotices() {
+  const box = document.querySelector("[data-notify-recent]");
+  if (!box || !noticeState.supported) return;
+  const read = ++noticeState.read;
+  const { doc, reason } = await readNotices();
+  if (read !== noticeState.read) return;
+  box.hidden = false;
+  const list = box.querySelector("[data-notify-notices]");
+  if (!doc) {
+    list.replaceChildren(readFailedLine("Can't read recent notices.", { reason, retry: loadRecentNotices }));
+    return;
+  }
+  const now = Date.now();
+  const current = new Map(doc.notices.map((n) => [n.id, n]));
+  if (doc.complete) {
+    for (const [id, n] of noticeState.listed) {
+      if (!current.has(id) && n.endText) noticeState.ended.push({ text: n.endText, loop: n.loop, since: new Date(now).toISOString() });
+    }
+    noticeState.listed = current;
+  }
+  const rows = [...noticeState.ended, ...doc.notices].sort((a, b) => Date.parse(b.since) - Date.parse(a.since));
+  if (!rows.length) {
+    list.replaceChildren(el("p", "calm-line", "No notices now."));
+    return;
+  }
+  const items = el("ul", "settings-notices");
+  items.append(...rows.slice(0, recentNoticeLimit).map((n) => noticeRow(n.text, now - Date.parse(n.since) < 60000 ? "just now" : formatRelTime(n.since, now), n.loop)));
+  list.replaceChildren(items);
+  const more = rows.length - recentNoticeLimit;
+  if (more > 0) list.append(el("p", "footnote", `+${more} older notice${more === 1 ? "" : "s"} not shown.`));
+}
+
+function noticesInit() {
+  const meta = document.getElementById("board-meta");
+  if (meta) noteNotices(meta);
+  document.querySelector("[data-notify-allow]")?.addEventListener("click", askForNotices);
+}
+
+document.addEventListener("DOMContentLoaded", noticesInit);
 
 let settingsRead = 0;
 
