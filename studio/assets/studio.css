@@ -5888,6 +5888,54 @@ table.accounts tbody tr:hover .ghost-refresh,
   }
 }
 
+.account-holds {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+}
+
+.account-holds h2,
+.account-holds p {
+  margin: 0;
+}
+
+.account-holds ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account-holds li {
+  padding: 10px 0;
+}
+
+.account-holds li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.account-holds li:last-child {
+  padding-bottom: 0;
+}
+
+.account-hold-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  overflow-wrap: anywhere;
+}
+
+.account-holds-unread,
+.account-hold-loops,
+.account-hold-why,
+.account-hold-blocked {
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 .account-action-btn {
   min-height: 24px;
   padding: 2px 7px;

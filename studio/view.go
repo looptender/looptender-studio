@@ -118,6 +118,7 @@ type AccountView struct {
 	DefaultLogin    bool
 	DefaultHeld     string
 	DefaultDisagree *Note
+	Held            bool
 	Login           string
 	LoginState      string
 	Shared          string
@@ -438,6 +439,8 @@ type Board struct {
 	ConnectProviders []ConnectProviderView
 	RouteOrder       RouteOrderView
 	AccountGroups    []AccountGroupView
+	Holds            []AccountHoldView
+	HoldsUnread      bool
 	Accounts         []AccountView
 	NoSuchAccount    bool
 	AccountsOmitted  int
@@ -545,6 +548,8 @@ func buildBoard(snap Snapshot, now time.Time, selected string) Board {
 			b.NoReading = append(b.NoReading, a.Label)
 		}
 	}
+	b.Holds, b.HoldsUnread = buildAccountHolds(snap.Accounts.Holds, now, notes), snap.Accounts.HoldsUnread
+	markHeldAccounts(b.Accounts, b.Holds)
 	b.RouteOrder = buildRouteOrder(snap, b.Accounts, notes)
 	b.AccountGroups = buildAccountGroups(snap.Accounts, b.Accounts, notes)
 	byID := map[string]Account{}

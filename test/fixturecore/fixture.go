@@ -45,6 +45,7 @@ type pending struct {
 	route         string
 	replaces      string
 	moveTo        *studio.ActionRequest
+	hold          studio.AccountHold
 }
 
 type connectAttempt struct {
@@ -77,6 +78,8 @@ type Core struct {
 	switching                bool
 	routerService            bool
 	defaultLoginMissing      bool
+	holds                    []studio.AccountHold
+	holdsUnread              bool
 	defaultLoginOutside      bool
 	removeRegistryIncomplete bool
 	removeGuardReason        string
@@ -225,6 +228,7 @@ func (c *Core) seed() {
 	c.switching = false
 	c.routerService = false
 	c.defaultLoginMissing = false
+	c.holds, c.holdsUnread = nil, false
 	c.defaultLoginOutside = false
 	c.removeRegistryIncomplete = false
 	c.removeGuardReason = ""
@@ -468,7 +472,7 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		LaneDisk:      c.laneDiskLocked(),
 		NeedsYou:      needs,
 		Loops:         slices.Clone(c.loops),
-		Accounts:      studio.AccountsPart{State: "available", Complete: true, ConnectProviders: slices.Clone(c.connectProviders), DefaultRouteOrder: c.defaultRouteOrder, RouteOrderLoops: c.routeOrderLoopsLocked(), Switching: c.switchingPart(), Providers: fixtureProviderUse(), DefaultRoutes: c.defaultRoutesLocked(), DefaultRoutesDiffer: c.defaultRoutesDifferLocked(), Items: slices.Clone(c.accounts)},
+		Accounts:      studio.AccountsPart{State: "available", Complete: true, ConnectProviders: slices.Clone(c.connectProviders), DefaultRouteOrder: c.defaultRouteOrder, RouteOrderLoops: c.routeOrderLoopsLocked(), Switching: c.switchingPart(), Providers: fixtureProviderUse(), DefaultRoutes: c.defaultRoutesLocked(), DefaultRoutesDiffer: c.defaultRoutesDifferLocked(), Holds: c.holdsLocked(), HoldsUnread: c.holdsUnread, Items: slices.Clone(c.accounts)},
 		Work:          c.workLocked(),
 		Away:          c.awaySnapshotLocked(),
 		Notices:       c.noticesLocked(),
@@ -977,7 +981,7 @@ func parseAccountAction(body json.RawMessage, isPrepare bool) (studio.AccountAct
 	if req.Label != "" && !(isPrepare && (req.Action == "add_default_login" || req.Action == "connect_another_account")) {
 		return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Only add_default_login and connect_another_account take a label."}
 	}
-	if req.Provider != "" && !(isPrepare && req.Action == "connect_another_account") {
+	if !holdAction(req.Action) && req.Provider != "" && !(isPrepare && req.Action == "connect_another_account") {
 		return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Only connect_another_account takes a provider."}
 	}
 	switch req.Action {
@@ -1032,6 +1036,11 @@ func parseAccountAction(body json.RawMessage, isPrepare bool) (studio.AccountAct
 			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Confirm takes only action."}
 		}
 		return req, nil
+	case "clear_account_hold", "clear_provider_restriction", "narrow_provider_restriction":
+		if !validHoldRequest(req, isPrepare) {
+			return studio.AccountActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "Invalid " + req.Action + " request."}
+		}
+		return req, nil
 	case "refresh_quota", "reauth", "review_selection", "use_current_program", "keep_usage_updated", "check_sign_in", "pause_usage_updates", "remove":
 		if isPrepare {
 			if req.Account == "" || req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
@@ -1056,7 +1065,11 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 	if form != c.form {
 		return nil, &Refusal{Status: http.StatusForbidden, Text: "The form value does not belong to this session."}
 	}
-	if req.Action == "remove" {
+	if holdAction(req.Action) {
+		if !c.person || c.changes != "all" {
+			return nil, &Refusal{Status: http.StatusForbidden, Text: holdPersonOnly}
+		}
+	} else if req.Action == "remove" {
 		if !c.person || c.changes != "all" {
 			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with changes enabled can remove an account."}
 		}
@@ -1082,6 +1095,17 @@ func (c *Core) PrepareAccount(_ context.Context, _ string, body json.RawMessage,
 	var caveats []int
 	p := pending{key: "accounts", action: req.Action, revision: c.accountsRevision, expires: now.Add(2 * time.Minute), defaultBefore: c.defaultRouteOrder}
 	switch req.Action {
+	case "clear_account_hold", "clear_provider_restriction", "narrow_provider_restriction":
+		h, ok := c.holdFor(req)
+		if !ok {
+			return refused("review_again", "That hold is no longer recorded. Nothing was changed.", true)
+		}
+		p.hold = h
+		if previewKey = h.Account; previewKey == "" {
+			previewKey = h.Provider
+		}
+		title, confirm, summary, lines = accountHoldReview(req.Action, h)
+		caveats = []int{len(lines) - 1}
 	case "set_default_route_order":
 		if !c.person {
 			return refused("refused", "Only a person can change whether Accounts order drives the default route order: open the panel from an ordinary terminal outside BB. Nothing was changed.", false)
@@ -1548,7 +1572,12 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 	c.mu.Lock()
 	p, ok := c.pending[form]
 	delete(c.pending, form)
-	if req.Action == "remove" {
+	if holdAction(req.Action) {
+		if !c.person || c.changes != "all" {
+			c.mu.Unlock()
+			return nil, &Refusal{Status: http.StatusForbidden, Text: holdPersonOnly}
+		}
+	} else if req.Action == "remove" {
 		if !c.person || c.changes != "all" {
 			c.mu.Unlock()
 			return nil, &Refusal{Status: http.StatusForbidden, Text: "Only a person's local Studio session with changes enabled can remove an account."}
@@ -1787,6 +1816,13 @@ func (c *Core) ConfirmAccount(_ context.Context, _ string, body json.RawMessage,
 		cp := *att
 		connect = &cp
 		text = "Provider sign-in started for " + acc.Label + ". Complete sign-in personally in your browser."
+	case "clear_account_hold", "clear_provider_restriction", "narrow_provider_restriction":
+		if !c.applyHold(req.Action, p.hold) {
+			c.mu.Unlock()
+			return refused("review_again", "The hold changed since this review. Review again; nothing was changed.", true)
+		}
+		c.accountsRevision++
+		text = holdDone(req.Action, p.hold)
 	case "remove":
 		if c.removeGuardReason != "" {
 			c.mu.Unlock()

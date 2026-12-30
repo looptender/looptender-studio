@@ -1659,3 +1659,29 @@ test("activity breakdown requires ordered, unique rows and exact totals", () => 
   assert.equal(large("9,223,372,036,854,775,808", "9,223,372,036,854,775,807"), false);
   assert.equal(large("9,007,199,254,740,992", "9,007,199,254,740,992"), false);
 });
+
+for (const [action, payload] of [
+  ["clear_account_hold", { account: "acct-1" }],
+  ["clear_provider_restriction", { provider: "claude-code" }],
+  ["narrow_provider_restriction", { provider: "claude-code", account: "acct-1" }],
+]) {
+  test(`${action} sends only its own target`, async () => {
+    const f = fixture();
+    f.replies.push({ preview: { form: "hold-1", key: "acct-1", action, title: "Example?", lines: [], confirm: "Confirm" } });
+    f.ui.openAccountReview(action, payload, "Example");
+    await settle();
+    assert.equal(f.calls[0][0], "accounts/prepare");
+    assert.deepEqual({ ...f.calls[0][1] }, { action, ...payload });
+  });
+
+  test(`${action} is blocked outside a person's local session`, async () => {
+    for (const session of [{ changes: "remote", person: true }, { changes: "controls", person: true }, { changes: "all", person: false }]) {
+      const f = fixture();
+      f.sessions.push({ ok: true, json: async () => ({ form: "session", ...session }) });
+      f.ui.openAccountReview(action, payload, "Example");
+      await settle();
+      assert.equal(f.calls.length, 0);
+      assert.equal(f.result.dataset.outcome, "refused");
+    }
+  });
+}
