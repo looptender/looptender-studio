@@ -9623,6 +9623,11 @@ body:has(#skill-editor[open]) #review {
   color: var(--attn);
 }
 
+.lp-said.no,
+.lp-new small.no {
+  color: var(--attn);
+}
+
 .lp-each span > span {
   display: block;
   color: var(--fg);

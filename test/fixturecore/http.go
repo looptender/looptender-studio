@@ -70,6 +70,8 @@ func (c *Core) API() http.Handler {
 			respond(w)(c.Settings(r.Context(), r.URL.Query().Get("identifiers") == "1"))
 		case "routes":
 			respond(w)(c.Routes(r.Context(), r.URL.Query().Get("identifiers") == "1"))
+		case "limits/setup":
+			respond(w)(c.limitsSetupDoc(r.URL.Query().Get("identifiers") == "1"))
 		case "limits/plan":
 			respond(w)(c.limitsPlanDoc(r.URL.Query().Get("identifiers") == "1"))
 		case "routes/preview":

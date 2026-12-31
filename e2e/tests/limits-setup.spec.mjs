@@ -127,9 +127,8 @@ for (const scheme of ["light", "dark"]) {
     await expect(review.locator(".lp-allow")).toContainText("Starts new conversations on Codex.");
     await expect(review.locator(".lp-allow")).toContainText("Full permission stays for Example API, Example billing and Example mobile: any file, any command, without asking.");
     await expect(review.locator(".lp-allow")).not.toContainText("more than now");
-    const box = review.getByRole("checkbox", { name: /Use this for new coordinators too/ });
-    await expect(box).not.toBeChecked();
-    await expect(review.locator(".lp-new")).toContainText("Example-site also follows");
+    await expect(review.getByRole("checkbox")).toHaveCount(0);
+    await expect(review.locator(".lp-said")).toHaveText("The default list stays as it is. Step 2: Example API and Example docs have different permissions now, and the default list holds one. Choose one for this step.");
     await expect(review.locator(".btn.primary")).toHaveCount(1);
     await noViolations(page, "#lp-review");
     await shoot(page, testInfo, `setup-review-${scheme}`);
@@ -233,13 +232,75 @@ test("lanes are said to go along when no step keeps them apart", async ({ page, 
 
 test("ticking the box prepares the review again and keeps the focus", async ({ page, request }, testInfo) => {
   await openAsk(page, request, testInfo);
+  await card(page).getByRole("checkbox", { name: /Example docs/ }).uncheck();
   await card(page).getByRole("button", { name: "Review" }).click();
   const box = dialog(page).getByRole("checkbox", { name: /Use this for new coordinators too/ });
+  await expect(box).not.toBeChecked();
+  await expect(dialog(page).locator(".lp-new")).toContainText("Example-site also follows");
+  await expect(dialog(page).locator(".lp-each")).not.toContainText("Example-site");
   const again = page.waitForRequest((r) => r.url().endsWith("/limits/prepare") && r.postDataJSON().default === true);
   await box.check();
   await again;
   await expect(box).toBeChecked();
   await expect(box).toBeFocused();
+  await expect(dialog(page).locator(".lp-each li").filter({ hasText: "Example-site" })).toContainText("Had Codex GPT-5.3-Codex high, then Sonnet 5.5 medium.");
+});
+
+test("a question about new coordinators only saves the default list with nobody ticked", async ({ page, request }, testInfo) => {
+  const nobody = { ...setup, default: true, pick: setup.pick.map((p) => ({ ...p, ticked: false })) };
+  await openAsk(page, request, testInfo, { answer: () => ({ text: "This is what I understood.", setup: nobody }) });
+  await expect(card(page)).toContainText("When a limit hits, new coordinators go to");
+  await expect(card(page).locator(".lp-picks input:checked")).toHaveCount(0);
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await card(page).getByRole("button", { name: "Review" }).click();
+  const body = (await sent).postDataJSON();
+  expect([body.loops, body.default]).toEqual([[], true]);
+  await expect(dialog(page)).toContainText("Example API and Example-site follow this list.");
+  await expect(dialog(page).getByRole("checkbox")).toHaveCount(0);
+  await dialog(page).getByRole("button", { name: "Save default list" }).click();
+  await expect(dialog(page).getByRole("heading")).toHaveText("Saved");
+  await dialog(page).getByRole("button", { name: "Done" }).click();
+  await expect(card(page).locator(".lp-done")).toHaveText("Default list saved.");
+});
+
+test("a default list that cannot take the steps says why and is not offered", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo);
+  await request.post("/fixture/limits-setup?value=default-refused");
+  await card(page).getByRole("button", { name: "Review" }).click();
+  await expect(dialog(page).locator(".lp-said")).toContainText("The default list stays as it is. Example-site follows this list. It runs Opus 5.5 now, which the new list leaves out.");
+  await expect(dialog(page).getByRole("checkbox")).toHaveCount(0);
+  await expect(dialog(page).getByRole("button", { name: "Save for 4 coordinators" })).toBeEnabled();
+});
+
+test("what is said only about one coordinator is never dropped, and an unchanged one says so", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo);
+  await page.route(/\/limits\/prepare$/, async (route) => {
+    const response = await route.fetch();
+    const answer = await response.json();
+    const own = " It gets a list of its own, so changes to the default list no longer reach it.";
+    answer.preview.lead = undefined;
+    answer.preview.loops[0].text += own;
+    answer.preview.loops[1].change = "same";
+    await route.fulfill({ response, json: answer });
+  });
+  await card(page).getByRole("button", { name: "Review" }).click();
+  const rows = dialog(page).locator(".lp-each li");
+  await expect(rows.nth(0)).toContainText("Before: Codex GPT-5.3-Codex high, then Sonnet 5.5 medium");
+  await expect(rows.nth(0)).toContainText("After: Opus 5.6 medium, then Codex GPT-6.3-Astra medium");
+  await expect(rows.nth(0)).toContainText("It gets a list of its own, so changes to the default list no longer reach it.");
+  await expect(rows.nth(0)).not.toContainText("Had Codex");
+  await expect(rows.nth(1)).toContainText("No change.");
+});
+
+test("a busy list can be reviewed again", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo);
+  await request.post("/fixture/limits-setup?value=busy");
+  await card(page).getByRole("button", { name: "Review" }).click();
+  await dialog(page).getByRole("button", { name: /^Save for/ }).click();
+  await expect(dialog(page).getByRole("alert")).toContainText("Nothing was changed; try again in a moment.");
+  await dialog(page).getByRole("button", { name: "Try again" }).click();
+  await dialog(page).getByRole("button", { name: /^Save for/ }).click();
+  await expect(dialog(page).getByRole("heading")).toHaveText("Saved");
 });
 
 test("a refused or unknown result is named and never sent again", async ({ page, request }, testInfo) => {
