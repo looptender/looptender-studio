@@ -11024,7 +11024,7 @@ function limitsReviewPreview(answer, note) {
     text.append(el("small", standard.change === "refused" ? "no" : "", standard.text));
     label.append(box, text);
     parts.push(label);
-  } else if (standard && standard.change === "refused") parts.push(el("p", "lp-said no", `The default list stays as it is. ${standard.text}`));
+  } else if (standard && standard.change === "refused") parts.push(el("p", "lp-said no", `The default list stays as it is.${following.some((row) => row.change === "refused") ? "" : ` ${standard.text}`}`));
   else if (standard) parts.push(el("p", "lp-said", standard.text));
   limitsReviewShow("Review", parts, [limitsButton("Back", "", limitsReviewClose), save]);
 }
