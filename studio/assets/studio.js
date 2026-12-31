@@ -11012,6 +11012,8 @@ function limitsReviewPreview(answer, note) {
     parts.push(lead);
   }
   if (Array.isArray(preview.notes)) parts.push(...preview.notes.map((text) => el("p", "lp-lanes", text)));
+  const following = !request.loops.length && preview.default && Array.isArray(preview.default.loops) ? preview.default.loops : [];
+  if (following.length) parts.push(limitsRows(following, (row) => limitsChangeLine(row, true)));
   if (preview.loops.length) parts.push(limitsRows(preview.loops, (row) => limitsChangeLine(row, Boolean(preview.lead))));
   if (preview.allows.length) {
     const allow = el("div", "lp-allow");
@@ -11169,6 +11171,7 @@ const limitsEditor = { dialog: null, body: null, status: null, read: 0, doc: nul
 const limitsPermissions = { "accept-edits": "Edit files only", auto: "Auto", full: "Full: any file, any command" };
 const limitsMaxSteps = 16;
 
+const limitsNames = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 const limitsShort = (title) => title.replace(/ · Coordinator$/, "");
 const limitsAccountOf = (step) => limitsEditor.doc.accounts.find((a) => a.account && a.account === step.account);
 const limitsStepKey = (step) => [step.provider, step.model.toLowerCase(), step.account || ""].join("\n");
@@ -11186,12 +11189,37 @@ function limitsAsksPermission(step) {
   return loops.some((l) => !l.now || l.now.provider !== step.provider || (l.runsIn && l.runsIn.code !== "bb_thread"));
 }
 
+function limitsLanesNote(step) {
+  if (step.lanes && step.lanes.keep) return "";
+  const { doc, target, ticked } = limitsEditor;
+  const chosen = doc.loops.filter((l) => (target === "default" ? l.list === "default" : ticked.has(l.key)));
+  const plan = new Map((limitsState.doc ? limitsState.doc.loops : []).map((l) => [l.key, l]));
+  const stay = chosen.filter((l) => {
+    const now = plan.get(l.key);
+    return now && now.now && (now.now.provider === step.provider || (now.runsIn && now.runsIn.code !== "bb_thread"));
+  });
+  if (!stay.length) return "";
+  const text = "anes stay on their own model at this step for now.";
+  return stay.length === chosen.length ? `L${text}` : `${limitsNames(stay.map((l) => limitsShort(l.title)))}: l${text}`;
+}
+
+function limitsFromText() {
+  const { doc, target, ticked, from } = limitsEditor;
+  if (target === "default" || !ticked.size) return "";
+  const replaces = ticked.size > 1 && doc.loops.some((l) => ticked.has(l.key) && l.steps.length);
+  const parts = [];
+  if (from && from.suggested) parts.push("Suggested. Nothing is saved until you review it.");
+  if (replaces) parts.push(from && from.title ? `Starting from ${from.title}'s list. It replaces the list of each one ticked.` : "This replaces the list of each one ticked.");
+  return parts.join(" ");
+}
+
 function limitsStartSteps() {
   const { doc, target, ticked } = limitsEditor;
   const first = doc.loops.find((l) => ticked.has(l.key) && l.steps.length);
   const from = target === "default" || !first ? doc.default.steps : first.steps;
   limitsEditor.steps = from.map((s) => ({ ...s, lanes: s.lanes ? { ...s.lanes } : undefined }));
   limitsEditor.editing = -1;
+  limitsEditor.from = target === "default" || !ticked.size ? null : first ? { title: limitsShort(first.title) } : { suggested: true };
 }
 
 function limitsEditorSay(text) {
@@ -11273,11 +11301,19 @@ function limitsStepForm(step, i) {
   );
   const lanes = step.lanes || {};
   const mode = lanes.keep ? "keep" : lanes.model ? "own" : "";
-  form.append(
-    limitsSelect("Lanes", `lanes-${i}`, [["", "Same model"], ["keep", "Keep their own"], ["own", "Another model"]], mode, (value) => {
-      step.lanes = value === "keep" ? { keep: true } : value === "own" ? { model: step.model, effort: step.effort } : undefined;
-    }),
-  );
+  const lanesField = limitsSelect("Lanes", `lanes-${i}`, [["", "Same model"], ["keep", "Keep their own"], ["own", "Another model"]], mode, (value) => {
+    step.lanes = value === "keep" ? { keep: true } : value === "own" ? { model: step.model, effort: step.effort } : undefined;
+  });
+  const lanesBox = el("div", "lp-noted");
+  lanesBox.append(lanesField);
+  const lanesNote = limitsLanesNote(step);
+  if (lanesNote) {
+    const small = el("small", "", lanesNote);
+    small.id = `lp-lanes-note-${i}`;
+    lanesBox.append(small);
+    lanesField.querySelector("select").setAttribute("aria-describedby", small.id);
+  }
+  form.append(lanesBox);
   if (mode === "own") {
     form.append(
       limitsModelField("Lane model", `lane-model-${i}`, models, lanes.model, (value) => Object.assign(lanes, { model: value, effort: keep(lanes.effort, value) })),
@@ -11466,6 +11502,8 @@ function limitsEditorRender(mark) {
   }
   const parts = [title, which];
   if (target === "chosen") parts.push(limitsEditorWho());
+  const from = limitsFromText();
+  if (from) parts.push(el("p", "lp-from", from));
   const list = el("ol", "lp-edit");
   let last = null;
   steps.forEach((step, i) => {
@@ -11473,8 +11511,8 @@ function limitsEditorRender(mark) {
     if (place !== last) {
       const before = steps[i - 1];
       const account = before && before.provider === step.provider && limitsAccountOf(before);
-      const used = !before ? "the model it runs on" : before.provider !== step.provider ? `all of ${limitProvider(before)}` : account ? account.label : `the ${limitProvider(before)} account before`;
-      list.append(el("li", "when", `If ${used} is used up`));
+      const used = !before ? "the model it runs on" : before.provider !== step.provider ? limitProvider(before) : account ? account.label : `the ${limitProvider(before)} account before`;
+      list.append(el("li", "when", `If ${used} is used up${before ? " too" : ""}`));
     }
     last = place;
     list.append(limitsStepItem(step, i));

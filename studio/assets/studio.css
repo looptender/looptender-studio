@@ -9760,6 +9760,20 @@ body:has(#skill-editor[open]) #review {
   padding-left: 24px;
 }
 
+.lp-dlg .lp-from {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.lp-noted > small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
 .lp-edit {
   display: grid;
   gap: 4px;

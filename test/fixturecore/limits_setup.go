@@ -349,10 +349,17 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 			notes = append(notes, fmt.Sprintf("Step %d: lanes go to it too.", i+1))
 		}
 	}
-	followers, names := []string{}, []string{}
+	followers, names, following := []string{}, []string{}, []any{}
 	for _, l := range seen {
 		if l.List == "default" && !slices.Contains(req.Loops, l.Key) {
 			followers, names = append(followers, l.Title), append(names, strings.TrimSuffix(l.Title, " · Coordinator"))
+		}
+	}
+	for _, title := range slices.Sorted(slices.Values(followers)) {
+		for _, l := range seen {
+			if l.Title == title && l.List == "default" {
+				following = append(following, fields{"key": l.Key, "title": title, "change": "changed", "before": joinSteps(l.list()), "text": "Had " + joinSteps(l.list()) + "."})
+			}
 		}
 	}
 	slices.Sort(followers)
@@ -365,9 +372,15 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 	default:
 		text = "Changes the default list, which " + limitsNamesLine(names) + " also follow."
 	}
+	if len(req.Loops) == 0 && len(names) > 0 {
+		text = limitsNamesLine(names) + " follow this list."
+		if len(names) == 1 {
+			text = names[0] + " follows this list."
+		}
+	}
 	reply := fields{"schemaVersion": 1, "preview": fields{
 		"lead": joinSteps(req.Steps), "notes": notes, "loops": rows, "allows": allows, "can": can || req.Default,
-		"default": fields{"change": "changed", "text": text, "followers": followers},
+		"default": fields{"change": "changed", "text": text, "followers": followers, "loops": following},
 	}}
 	if !can && !req.Default {
 		return json.Marshal(reply)
@@ -452,14 +465,20 @@ func (c *Core) prepareLimitsCheck(body json.RawMessage, form string) (json.RawMe
 	if requests == 0 {
 		return nil, limitsRefusal(http.StatusUnprocessableEntity, "refused", "There is no step to check. Nothing was sent.")
 	}
-	count := "1 small real request"
-	if requests > 1 {
-		count = fmt.Sprintf("%d small real requests", requests)
+	text := fmt.Sprintf("Sends %d small real requests, one for each step. It uses a little of those accounts' usage.", requests)
+	if requests == 1 {
+		provider := "Claude"
+		for _, list := range lists {
+			if len(list) == 1 && list[0].Provider == "codex" {
+				provider = "Codex"
+			}
+		}
+		text = "Sends 1 small real request to " + provider + ". It uses a little of that account's usage."
 	}
 	c.limitsSeq++
 	id := fmt.Sprintf("limits-%d", c.limitsSeq)
 	c.limitsPendings[id] = limitsPending{loops: req.Loops, titles: titles, lists: lists, expires: c.now().Add(10 * time.Minute), check: true}
-	return json.Marshal(fields{"schemaVersion": 1, "confirmation": id, "loops": req.Loops, "requests": requests, "text": "Sends " + count + ", one for each step of each coordinator. It uses a little of those accounts' usage."})
+	return json.Marshal(fields{"schemaVersion": 1, "confirmation": id, "loops": req.Loops, "requests": requests, "text": text})
 }
 
 func (c *Core) confirmLimitsCheck(body json.RawMessage, form string) (json.RawMessage, error) {

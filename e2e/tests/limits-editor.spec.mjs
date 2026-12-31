@@ -42,7 +42,8 @@ for (const scheme of ["light", "dark"]) {
     await shoot(page, testInfo, `edit-view-${scheme}`);
     await setUp(view, "Example billing").click();
     await expect(names(page)).toHaveText(["Step 1: GPT-5.3-Codex high", "Step 2: Sonnet 5.5 medium"]);
-    await expect(editor(page).locator(".when")).toHaveText(["If the model it runs on is used up", "If all of Codex is used up"]);
+    await expect(editor(page).locator(".when")).toHaveText(["If the model it runs on is used up", "If Codex is used up too"]);
+    await expect(editor(page).locator(".lp-from")).toHaveText("Suggested. Nothing is saved until you review it.");
     await expect(editor(page).getByRole("radio", { name: "Chosen coordinators" })).toBeChecked();
     await expect(editor(page).locator(".lp-who summary")).toHaveText("Example billing");
     await noViolations(page, "#lp-edit");
@@ -103,6 +104,7 @@ test("steps are reordered by keyboard, with focus and an announcement that follo
   await row(view, "k-mobile").locator(".lp-open").click();
   await row(view, "k-mobile").getByRole("button", { name: "Edit fallbacks of Example mobile · Coordinator" }).click();
   await expect(names(page)).toHaveCount(4);
+  await expect(editor(page).locator(".lp-from")).toHaveCount(0);
   const down = editor(page).getByRole("button", { name: "Move down: Haiku 5.5" });
   await expect(editor(page).getByRole("button", { name: "Move up: Sonnet 5.5 medium" })).toBeDisabled();
   await down.focus();
@@ -120,7 +122,7 @@ test("steps are reordered by dragging", async ({ page, request }, testInfo) => {
   await setUp(view, "Example billing").click();
   await editor(page).locator(".lp-grip").nth(1).dragTo(editor(page).locator(".lp-step").nth(0));
   await expect(names(page)).toHaveText(["Step 1: Sonnet 5.5 medium", "Step 2: GPT-5.3-Codex high"]);
-  await expect(editor(page).locator(".when")).toHaveText(["If the model it runs on is used up", "If all of Claude is used up"]);
+  await expect(editor(page).locator(".when")).toHaveText(["If the model it runs on is used up", "If Claude is used up too"]);
 });
 
 test("any number of steps, with a repeat marked before anything is sent", async ({ page, request }, testInfo) => {
@@ -150,6 +152,7 @@ test("lanes, an off step and more permission are said on the step and sent only 
   await setUp(view, "Example billing").click();
   await editor(page).getByRole("button", { name: "Edit: GPT-5.3-Codex high" }).click();
   await expect(editor(page).getByRole("combobox", { name: "Permission", exact: true })).toHaveValue("");
+  await expect(editor(page).getByRole("combobox", { name: "Lanes", exact: true })).toHaveAccessibleDescription("");
   await editor(page).getByRole("combobox", { name: "Lanes", exact: true }).selectOption({ label: "Another model" });
   await editor(page).getByRole("combobox", { name: "Lane effort", exact: true }).selectOption("low");
   await editor(page).getByRole("combobox", { name: "Permission", exact: true }).selectOption("full");
@@ -157,6 +160,11 @@ test("lanes, an off step and more permission are said on the step and sent only 
   await editor(page).getByRole("button", { name: "Done: GPT-5.3-Codex high" }).click();
   await editor(page).getByRole("button", { name: "Edit: Sonnet 5.5 medium" }).click();
   await expect(editor(page).getByRole("combobox", { name: "Permission", exact: true })).toHaveCount(0);
+  const lanes = editor(page).getByRole("combobox", { name: "Lanes", exact: true });
+  await expect(lanes).toHaveAccessibleDescription("Lanes stay on their own model at this step for now.");
+  await lanes.selectOption("keep");
+  await expect(lanes).toHaveAccessibleDescription("");
+  await lanes.selectOption("");
   await editor(page).getByRole("checkbox", { name: "Use this step" }).uncheck();
   const sent = page.waitForRequest(/\/limits\/prepare$/);
   await editor(page).getByRole("button", { name: "Review" }).click();
@@ -172,7 +180,9 @@ test("the default list is saved by itself and says who follows it", async ({ pag
   await expect(editor(page).getByRole("radio", { name: "Default list" })).toBeChecked();
   await editor(page).getByRole("button", { name: "Move down: GPT-5.3-Codex high" }).click();
   await editor(page).getByRole("button", { name: "Review" }).click();
-  await expect(review(page)).toContainText("Changes the default list, which Example API and Example-site also follow.");
+  await expect(review(page)).toContainText("Example API and Example-site follow this list.");
+  await expect(review(page)).not.toContainText("also");
+  await expect(review(page).locator(".lp-each li")).toHaveText(["Example API · CoordinatorHad Codex GPT-5.3-Codex high, then Sonnet 5.5 medium.", "Example-site · CoordinatorHad Codex GPT-5.3-Codex high, then Sonnet 5.5 medium."]);
   await expect(review(page).getByRole("checkbox")).toHaveCount(0);
   await noViolations(page, "#lp-review");
   await shoot(page, testInfo, "edit-default-review");
@@ -194,6 +204,7 @@ test("one list goes to several chosen coordinators, and one that cannot change c
   await editor(page).getByRole("checkbox", { name: /Example mobile/ }).check();
   await expect(editor(page).getByRole("checkbox", { name: /Example mobile/ })).toBeFocused();
   await expect(editor(page).locator(".lp-who summary")).toHaveText("Example billing, Example mobile");
+  await expect(editor(page).locator(".lp-from")).toHaveText("Starting from Example mobile's list. It replaces the list of each one ticked.");
   await noViolations(page, "#lp-edit");
   await shoot(page, testInfo, "edit-chosen");
 });
@@ -206,7 +217,7 @@ test("Check now on a row says how many requests it sends before it sends them", 
   });
   const check = row(view, "k-docs").locator(".lp-end").getByRole("button", { name: "Check now: Example docs · Coordinator" });
   await check.click();
-  await expect(review(page)).toContainText("Sends 1 small real request");
+  await expect(review(page)).toContainText("Sends 1 small real request to Codex. It uses a little of that account's usage.");
   await noViolations(page, "#lp-review");
   await shoot(page, testInfo, "edit-check");
   await review(page).getByRole("button", { name: "Cancel" }).click();
