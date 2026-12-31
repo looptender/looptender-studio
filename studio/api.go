@@ -221,6 +221,7 @@ type Loop struct {
 	RouteMode         string           `json:"routeMode,omitempty"`
 	RouteCan          []string         `json:"routeCan,omitempty"`
 	AtLimit           *AtLimit         `json:"atLimit,omitempty"`
+	UnknownError      *UnknownError    `json:"unknownError,omitempty"`
 	MoveTo            []MoveTarget     `json:"moveTo,omitempty"`
 	MoveToProvider    bool             `json:"moveToProvider,omitempty"`
 	PersonMoves       *PersonMoves     `json:"personMoves,omitempty"`
@@ -290,6 +291,24 @@ type MeteredTurn struct {
 	EstimatedCostUSD  *float64  `json:"estimatedCostUsd,omitempty"`
 	PriceBasis        string    `json:"priceBasis,omitempty"`
 	CostCounted       string    `json:"costCounted,omitempty"`
+}
+
+type UnknownError struct {
+	Question        string     `json:"question"`
+	RaisedAt        time.Time  `json:"raisedAt"`
+	Route           string     `json:"route,omitempty"`
+	RouteText       string     `json:"routeText"`
+	Category        string     `json:"category,omitempty"`
+	Code            string     `json:"code,omitempty"`
+	HTTPStatus      string     `json:"httpStatus,omitempty"`
+	ExitCode        string     `json:"exitCode,omitempty"`
+	UsageNotRead    string     `json:"usageNotRead,omitempty"`
+	UsageWindow     string     `json:"usageWindow,omitempty"`
+	UsageText       string     `json:"usageText"`
+	UsedPercent     string     `json:"usedPercent,omitempty"`
+	ResetsAt        *time.Time `json:"resetsAt,omitempty"`
+	LooksLikeALimit bool       `json:"looksLikeALimit"`
+	Answers         []string   `json:"answers"`
 }
 
 type AtLimit struct {
@@ -479,6 +498,7 @@ type ActionRequest struct {
 	Reasoning      string `json:"reasoning,omitempty"`
 	PermissionMode string `json:"permissionMode,omitempty"`
 	Way            string `json:"way,omitempty"`
+	AsLimit        string `json:"asLimit,omitempty"`
 }
 
 type LoopSessionBackend interface {
@@ -638,6 +658,7 @@ type Result struct {
 	Outcome string   `json:"outcome"`
 	Text    string   `json:"text"`
 	Retry   bool     `json:"retry,omitempty"`
+	Code    string   `json:"code,omitempty"`
 	Lines   []string `json:"lines,omitempty"`
 	Choices []Choice `json:"choices,omitempty"`
 }

@@ -68,6 +68,7 @@
 </div>
 {{if .Reason}}<p class="ld-reason">{{.Reason}}{{if not .HoldNote}}{{with .NoteAge}} <span class="age">since {{.}} ago</span>{{end}}{{end}}</p>{{end}}
 {{template "hold-note" .}}
+{{template "unknown-error" .UnknownError}}
 <dl class="ld-facts">
 <div><dt>Checked</dt><dd>{{if eq .Checked.Value "—"}}—{{else}}{{.Checked.Value}} ago{{end}}</dd></div>
 <div><dt>Burn</dt><dd>{{.Burn.Value}}</dd></div>
@@ -197,6 +198,16 @@
 <p class="hold-note-head"><span class="hold-note-label">Note</span>{{with $.NoteAge}}<span class="age">{{.}} ago</span>{{end}}</p>
 {{if .Withheld}}<p class="hold-note-text" data-hold-note-withheld>Note withheld <span class="hold-note-why">· shown only in Studio on the loop's own device, or with looptender status there</span></p>{{else}}<p class="hold-note-text{{if .Long}} clamped{{end}}" dir="auto">{{.Text}}</p>
 {{if .Long}}<details class="hold-note-more" id="hold-note-more-{{$.Key}}"><summary id="hold-note-more-{{$.Key}}-toggle"><span class="more-open">Show all</span><span class="more-close">Show less</span></summary></details>{{end}}{{end}}
+</section>{{end}}{{end}}
+
+{{define "unknown-error"}}{{with .}}<section class="ld-error" data-unknown-error aria-labelledby="unknown-error-title">
+<h3 id="unknown-error-title">Unknown error</h3>
+<dl class="ld-error-facts">
+{{with .Route}}<div><dt>On</dt><dd>{{.}}</dd></div>{{end}}
+{{if .Facts}}<div><dt>Error</dt><dd>{{template "parts" .Facts}}</dd></div>{{end}}
+<div><dt>Usage</dt><dd>{{.Usage}}{{if .UsageAt}}<time datetime="{{.UsageAt}}" data-local-time>{{.UsageAtText}}</time>{{end}}{{.UsageAfter}}</dd></div>
+</dl>
+{{if .Offer}}<p class="ld-error-answer" data-as-limit-offer><button type="button" class="btn" data-action="resume" data-as-limit="{{.Question}}" data-key="{{.Key}}" data-loop="{{.Loop}}"{{with .InternalName}} data-internal-name="{{.}}"{{end}}>Treat it as a limit…</button><button type="button" class="note" popovertarget="as-limit-note" aria-label="About Treat it as a limit" title="For this error only, once. Resume tries again instead."><span class="note-i" aria-hidden="true">i</span></button><span id="as-limit-note" class="note-pop" popover>For this error only, once. Resume tries again instead.</span></p>{{end}}
 </section>{{end}}{{end}}
 
 {{define "loop-actions"}}{{if or .Actions .IgnoreAction (and .Session .Session.Ways) (and .Session .Session.OfferHandBack)}}

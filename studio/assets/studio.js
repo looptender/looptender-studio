@@ -6,6 +6,7 @@ const themeNames = { system: "System", light: "Light", dark: "Dark" };
 const api = new URL("../api/v2/", document.baseURI);
 let canMove = false;
 const finished = new Set(["done", "succeeded"]);
+const closedQuestions = new Set(["question_changed", "as_limit_not_offered"]);
 const autosave = { entries: new Map(), holding: false, deferred: null };
 const navigable = new Set(["overview", "work", "skills"]);
 const remoteLoopActions = new Set(["pause", "stop", "resume"]);
@@ -109,10 +110,12 @@ function swapBoard(html, force = false) {
   const active = document.activeElement;
   let focusKey = null;
   if (active && board.contains(active)) {
-    if (active.dataset.key && active.dataset.route) {
+    if (active.dataset.asLimit) {
+      focusKey = `[data-as-limit="${CSS.escape(active.dataset.asLimit)}"]`;
+    } else if (active.dataset.key && active.dataset.route) {
       focusKey = `[data-key="${CSS.escape(active.dataset.key)}"][data-route="${CSS.escape(active.dataset.route)}"]`;
     } else if (active.dataset.key) {
-      focusKey = `[data-key="${CSS.escape(active.dataset.key)}"][data-action="${CSS.escape(active.dataset.action || "")}"]`;
+      focusKey = `[data-key="${CSS.escape(active.dataset.key)}"][data-action="${CSS.escape(active.dataset.action || "")}"]:not([data-as-limit])`;
     } else if (active.matches("[data-account-connect]")) {
       focusKey = "[data-account-connect]";
     } else if (active.matches("[data-account-refresh]") && active.dataset.accountId) {
@@ -150,6 +153,7 @@ function swapBoard(html, force = false) {
   mountWorkTable();
   if (view() === "skills") mountSkills();
   mountMovePicks();
+  showLocalTimes();
   for (const id of open) {
     const details = document.getElementById(id);
     if (details) details.open = true;
@@ -614,6 +618,13 @@ function closeOverlay() {
     return true;
   }
   return false;
+}
+
+function showLocalTimes() {
+  for (const time of document.querySelectorAll("time[data-local-time]")) {
+    const at = new Date(time.dateTime);
+    if (!Number.isNaN(at.getTime())) time.textContent = at.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  }
 }
 
 function formatPart(part) {
@@ -1090,7 +1101,10 @@ function showResult(result) {
   parts.result.dataset.outcome = normalized.outcome || "error";
   parts.result.textContent = formatResultText(normalized);
   revealInReview(parts.result);
-  if (normalized.retry || normalized.outcome === "review_again") {
+  if (closedQuestions.has(normalized.code)) {
+    parts.confirm.hidden = true;
+    refreshBoard().catch(() => {});
+  } else if (normalized.retry || normalized.outcome === "review_again") {
     review.mode = "prepare";
     parts.confirm.textContent = "Review again";
     parts.confirm.hidden = false;
@@ -1752,7 +1766,7 @@ async function confirmChange() {
       review.scope === "proposal"
         ? review.confirmBody
         : review.scope === "loop"
-          ? { action: review.action, ...(review.payload || {}) }
+          ? { action: review.action, ...(review.payload?.asLimit ? {} : review.payload || {}) }
           : { action: review.action };
     const reply = await post(
       confirmPath,
@@ -1818,7 +1832,9 @@ function openReview(button) {
   review.internalName = button.dataset.internalName || "";
   review.title = "";
   review.titlePrefix = "";
-  review.payload = button.dataset.route
+  review.payload = button.dataset.asLimit
+    ? { asLimit: button.dataset.asLimit }
+    : button.dataset.route
     ? { route: button.dataset.route }
     : button.dataset.way
       ? { way: button.dataset.way }
@@ -1920,6 +1936,8 @@ async function detectMode() {
       delete document.body.dataset.person;
     }
     canMove = info.person === true && info.changes === "all";
+    if (info.person === true && info.changes !== "off") document.body.dataset.answers = "true";
+    else delete document.body.dataset.answers;
     mountMovePicks();
     if (view() === "skills" && canMove && info.form) {
       const inventory = await fetch(new URL("skills", api), { credentials: "same-origin" });

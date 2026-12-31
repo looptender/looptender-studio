@@ -39,6 +39,7 @@ type pending struct {
 	reserveAfter  int
 	defaultBefore bool
 	label         string
+	asLimit       string
 	provider      string
 	account       string
 	workNew       *pendingWorkNew
@@ -110,6 +111,7 @@ type Core struct {
 	importRequested          bool
 	memoryUnread             string
 	importsUnread            []string
+	unknownErrorUnsaved      bool
 	memoryFailed             string
 	memoryMissing            string
 	readFailed               string
@@ -216,6 +218,7 @@ func (c *Core) seed() {
 	c.laneProviders = map[string]string{}
 	c.memoryUnread = ""
 	c.importsUnread = nil
+	c.unknownErrorUnsaved = false
 	c.memoryFailed = ""
 	c.memoryMissing = ""
 	c.readFailed = ""
@@ -790,11 +793,25 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 	if action == "resume" && !c.person {
 		return refused("refused", "Resume needs a person's session on a panel a person started.", false)
 	}
+	asLimit := asLimitOf(body)
+	if asLimit != "" {
+		if c.changes == "remote" || action != "resume" {
+			return nil, &Refusal{Status: http.StatusBadRequest, Text: "refused"}
+		}
+		if r := asLimitRefusal(loop, asLimit); r != nil {
+			return reply(studio.ChangeReply{Result: r})
+		}
+	}
 	now := c.now().UTC()
 	c.nextForm++
 	token := "review-" + strconv.Itoa(c.nextForm)
-	c.pending[token] = pending{key: key, action: action, revision: c.revisions[key], expires: now.Add(2 * time.Minute)}
+	c.pending[token] = pending{key: key, action: action, revision: c.revisions[key], expires: now.Add(2 * time.Minute), asLimit: asLimit}
 	lines := [][]studio.TextPart{{{T: "Loop: " + loop.InternalName}}}
+	title, confirm := verbs[action]+" "+loop.InternalName, verbs[action]
+	if asLimit != "" {
+		lines = asLimitLines(*loop.UnknownError)
+		title, confirm = "Treat the error of "+loop.InternalName+" as a limit?", "Treat it as a limit"
+	}
 	var details [][]studio.TextPart
 	if action == "resume" {
 		lines = append(lines,
@@ -811,10 +828,10 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 	return reply(studio.ChangeReply{Preview: &studio.Preview{
 		Action:    action,
 		Key:       key,
-		Title:     verbs[action] + " " + loop.InternalName,
+		Title:     title,
 		Lines:     lines,
 		Details:   details,
-		Confirm:   verbs[action],
+		Confirm:   confirm,
 		Form:      token,
 		ExpiresAt: now.Add(2 * time.Minute),
 	}})
@@ -850,6 +867,9 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 	action, route, err := parseAction(body)
 	if err != nil {
 		return nil, err
+	}
+	if asLimitOf(body) != "" {
+		return nil, &Refusal{Status: http.StatusBadRequest, Text: "refused"}
 	}
 	c.mu.Lock()
 	p, ok := c.pending[form]
@@ -921,13 +941,27 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 	}
 	i := c.loopIndex(key)
 	loop := &c.loops[i]
+	if p.asLimit != "" {
+		r := asLimitRefusal(*loop, p.asLimit)
+		if r == nil && c.unknownErrorUnsaved {
+			r = &studio.Result{Outcome: "refused", Code: "as_limit_unsaved", Text: "The answer could not be saved, so the loop is still waiting for you. Nothing was changed."}
+		}
+		if r != nil {
+			c.mu.Unlock()
+			return reply(studio.ChangeReply{Result: r})
+		}
+	}
 	c.revisions[key]++
 	text := ""
 	switch action {
 	case "resume":
 		loop.State, loop.Phrase, loop.Reason, loop.NeedsYou = "supervising", "Supervising", "Resumed by a person.", false
 		loop.Can = []string{"pause", "stop"}
+		loop.UnknownError = nil
 		text = "Resumed " + loop.InternalName + "."
+		if p.asLimit != "" {
+			text = asLimitDone(text)
+		}
 	case "pause":
 		loop.State, loop.Phrase, loop.Reason = "paused", "Paused", "Paused by a person."
 		loop.Can = []string{"resume", "stop"}
