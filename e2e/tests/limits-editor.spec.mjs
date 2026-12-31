@@ -212,7 +212,7 @@ test("one list goes to several chosen coordinators, and one that cannot change c
 test("the default list offers Permission, keeps the one it has, and does not offer what it cannot say", async ({ page, request }) => {
   const view = await open(page, request);
   await view.getByRole("button", { name: "Edit fallbacks", exact: true }).click();
-  await expect(editor(page).locator(".lp-step small").first()).toHaveText("Codex · codex-a · full permission");
+  await expect(editor(page).locator(".lp-step small").first()).toHaveText("Codex · codex-a · full permission · in a new conversation");
   await editor(page).getByRole("button", { name: "Edit: GPT-5.3-Codex high" }).click();
   const permission = editor(page).getByRole("combobox", { name: "Permission", exact: true });
   await expect(permission).toHaveValue("full");
@@ -252,7 +252,7 @@ test("the default list with steps this page cannot change says why and has no re
   await expect(editor(page).locator(".lp-picks")).not.toContainText(/Example (old|past)/);
 });
 
-test("a provider with no saved account is one plain choice and sends no account", async ({ page, request }) => {
+test("a provider with no saved account is one plain choice and is sent as the usual one", async ({ page, request }) => {
   const view = await open(page, request, "", "usual");
   await setUp(view, "Example billing").click();
   await editor(page).getByRole("button", { name: "Add step" }).click();
@@ -262,7 +262,7 @@ test("a provider with no saved account is one plain choice and sends no account"
   await editor(page).getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "GPT-6.3-Astra" });
   const sent = page.waitForRequest(/\/limits\/prepare$/);
   await editor(page).getByRole("button", { name: "Review" }).click();
-  expect((await sent).postDataJSON().steps.at(-1)).toEqual({ provider: "codex", model: "gpt-6.3-astra", effort: "" });
+  expect((await sent).postDataJSON().steps.at(-1)).toEqual({ account: "usual", provider: "codex", model: "gpt-6.3-astra", effort: "" });
 });
 
 test("a step that starts a new conversation on the same provider stays one", async ({ page, request }) => {
@@ -281,6 +281,153 @@ test("a step that starts a new conversation on the same provider stays one", asy
   const sent = page.waitForRequest(/\/limits\/prepare$/);
   await editor(page).getByRole("button", { name: "Review" }).click();
   expect((await sent).postDataJSON().steps.map((s) => s.kind)).toEqual(["new_conversation", undefined, undefined, undefined]);
+});
+
+async function rewrite(page, pattern, change) {
+  await page.route(pattern, async (route) => {
+    const response = await route.fetch();
+    const doc = await response.json();
+    change(doc);
+    await route.fulfill({ response, json: doc });
+  });
+}
+
+const editDefault = (view) => view.getByRole("button", { name: "Edit fallbacks", exact: true }).click();
+const reviewed = async (page) => {
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  return (await sent).postDataJSON();
+};
+
+test("the default list sends back the kind of every step, also of one model with two kinds", async ({ page, request }) => {
+  await rewrite(page, /\/limits\/setup\?identifiers=1$/, (doc) => {
+    const haiku = { provider: "claude-code", providerName: "Claude Code", model: "claude-haiku-5-5", modelName: "Haiku 5.5", account: "acct-claude-b", accountLabel: "claude-b" };
+    doc.default.steps = [{ ...doc.default.steps[0], kind: "headless" }, { ...haiku, kind: "same_conversation" }, { ...haiku, kind: "new_conversation", permission: "accept-edits" }];
+  });
+  const view = await open(page, request);
+  await editDefault(view);
+  await expect(editor(page).locator(".lp-step small")).toHaveText(["Codex · codex-a · full permission · in a session of its own", "Claude · claude-b", "Claude · claude-b · edits files only · in a new conversation"]);
+  await editor(page).getByRole("button", { name: "Edit: GPT-5.3-Codex high" }).click();
+  await editor(page).getByRole("combobox", { name: "Effort", exact: true }).selectOption("medium");
+  const { steps } = await reviewed(page);
+  expect(steps.map((s) => [s.kind, s.permission])).toEqual([["headless", "full"], ["same_conversation", undefined], ["new_conversation", "accept-edits"]]);
+});
+
+test("a default list whose steps come without their kind has no review", async ({ page, request }) => {
+  await rewrite(page, /\/limits\/setup\?identifiers=1$/, (doc) => {
+    for (const step of doc.default.steps) delete step.kind;
+  });
+  const view = await open(page, request);
+  await editDefault(view);
+  const go = editor(page).getByRole("button", { name: "Review" });
+  await expect(go).toBeDisabled();
+  await expect(go).toHaveAccessibleDescription(/does not say how each step starts/);
+});
+
+test("a change of account or permission is named in the review", async ({ page, request }) => {
+  const view = await open(page, request);
+  await editDefault(view);
+  await editor(page).getByRole("button", { name: "Edit: GPT-5.3-Codex high" }).click();
+  await editor(page).getByRole("combobox", { name: "Permission", exact: true }).selectOption("accept-edits");
+  await editor(page).getByRole("button", { name: "Edit: Sonnet 5.5 medium" }).click();
+  await editor(page).getByRole("combobox", { name: "Account", exact: true }).selectOption({ label: "Claude · its usual account" });
+  expect((await reviewed(page)).steps[1].account).toBe("usual");
+  await expect(review(page).locator(".lp-each li").first()).toContainText("Same steps. Step 1 edits files only. Step 2 goes to its usual account. It was on claude-b.");
+});
+
+test("a coordinator that has moved off its first model is asked for the permission it saved", async ({ page, request }) => {
+  await rewrite(page, /\/limits\/plan/, (doc) => {
+    const docs = doc.loops.find((l) => l.key === "k-docs");
+    docs.now = { ...docs.steps[0], firstRoute: false, limits: [] };
+    docs.steps = [{ ...docs.steps[0], provider: "claude-code", providerName: "Claude Code", model: "claude-haiku-5-5", modelName: "Haiku 5.5", effort: "" }];
+  });
+  await rewrite(page, /\/limits\/setup\?identifiers=1$/, (doc) => {
+    doc.loops.find((l) => l.key === "k-docs").steps[0].permission = "accept-edits";
+  });
+  const view = await open(page, request);
+  await row(view, "k-docs").locator(".lp-open").click();
+  await view.getByRole("button", { name: "Edit fallbacks of Example docs · Coordinator" }).click();
+  await editor(page).getByRole("button", { name: "Edit: GPT-5.3-Codex high" }).click();
+  const permission = editor(page).getByRole("combobox", { name: "Permission", exact: true });
+  await expect(permission).toHaveValue("accept-edits");
+  await expect(editor(page).getByRole("combobox", { name: "Lanes", exact: true })).toHaveAccessibleDescription("");
+  await permission.selectOption("");
+  await expect(permission).toBeVisible();
+  await permission.selectOption("accept-edits");
+  expect((await reviewed(page)).steps[0].permission).toBe("accept-edits");
+});
+
+test("a failed read of what can be changed says so and can be tried again", async ({ page, request }) => {
+  let fail = true;
+  await page.route(/\/limits\/setup$/, (route) => (fail ? route.fulfill({ status: 503, body: "no" }) : route.fallback()));
+  const view = await open(page, request);
+  await expect(view.getByRole("alert")).toContainText("Can't read what can be changed here.");
+  await noViolations(page, "[data-limits]");
+  fail = false;
+  await view.getByRole("link", { name: "Try again" }).click();
+  await expect(view.getByRole("button", { name: "Edit fallbacks", exact: true })).toBeVisible();
+  await expect(view.getByRole("alert")).toHaveCount(0);
+});
+
+test("a slow read of what can be changed does not hold back the list", async ({ page, request }) => {
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route(/\/limits\/setup$/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const view = await open(page, request);
+  await expect(view).toContainText("Reading what can be changed here…");
+  await expect(view.getByRole("button", { name: "Edit fallbacks", exact: true })).toHaveCount(0);
+  release();
+  await expect(view.getByRole("button", { name: "Edit fallbacks", exact: true })).toBeVisible();
+  await expect(view).not.toContainText("Reading what");
+});
+
+test("a held coordinator with no fallbacks can be set up from its To fix line", async ({ page, request }) => {
+  await rewrite(page, /\/limits\/plan/, (doc) => {
+    const billing = doc.loops.find((l) => l.key === "k-billing");
+    Object.assign(billing, { state: "held", outcome: "held" });
+  });
+  const view = await open(page, request);
+  await expect(row(view, "k-billing").locator(".lp-end .btn")).toHaveCount(0);
+  await row(view, "k-billing").locator(".lp-open").click();
+  await setUp(view, "Example billing").click();
+  await expect(editor(page).locator(".lp-who summary")).toHaveText("Example billing");
+});
+
+test("steps edited on the default list say where they come from on chosen coordinators, without its permission", async ({ page, request }) => {
+  const view = await open(page, request);
+  await editDefault(view);
+  await editor(page).getByRole("button", { name: "Move down: GPT-5.3-Codex high" }).click();
+  await editor(page).getByRole("radio", { name: "Chosen coordinators" }).check();
+  await expect(editor(page).locator(".lp-from")).toHaveText("From the default list you were editing. Nothing is saved until you review it.");
+  await expect(names(page)).toHaveText(["Step 1: Sonnet 5.5 medium", "Step 2: GPT-5.3-Codex high"]);
+  await expect(editor(page).locator(".lp-edit")).not.toContainText("full permission");
+  await editor(page).getByRole("radio", { name: "Default list" }).check();
+  await expect(names(page)).toHaveText(["Step 1: Sonnet 5.5 medium", "Step 2: GPT-5.3-Codex high"]);
+  await expect(editor(page).locator(".lp-edit")).toContainText("full permission");
+});
+
+test("an editor that answers late does not replace the one opened after it", async ({ page, request }) => {
+  const view = await open(page, request);
+  let reads = 0;
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route(/\/limits\/setup\?identifiers=1$/, async (route) => {
+    const answer = await route.fetch();
+    if (++reads === 1) await held;
+    await route.fulfill({ response: answer });
+  });
+  await setUp(view, "Example billing").click();
+  await editor(page).getByRole("button", { name: "Cancel" }).click();
+  await editDefault(view);
+  await editor(page).getByRole("button", { name: "Move down: GPT-5.3-Codex high" }).click();
+  const late = page.waitForResponse(/\/limits\/setup\?identifiers=1$/);
+  release();
+  await (await late).finished();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 50))));
+  await expect(names(page)).toHaveText(["Step 1: Sonnet 5.5 medium", "Step 2: GPT-5.3-Codex high"]);
 });
 
 test("Check now on a row says how many requests it sends before it sends them", async ({ page, request }, testInfo) => {

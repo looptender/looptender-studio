@@ -27,6 +27,7 @@ const setup = {
   note: "If all of Claude is used up, it goes straight to Codex.",
 };
 const question = {
+  lead: "2 models fit “opus”.",
   text: "Which Opus?",
   choices: [
     { label: "Opus 5.6", note: "claude-opus-5-6", say: "Opus 5.6" },
@@ -37,14 +38,14 @@ const ready = { text: "This is what I understood.", setup };
 const which = { text: "Two models fit.", setup: { kind: "fallbacks", pick: [], steps: [], question } };
 const understood = (text) => (/opus 5\.\d/i.test(text) ? ready : which);
 
-async function openAsk(page, request, testInfo, { value = "fable", person = true, sentence = said, answer = understood } = {}) {
+async function openAsk(page, request, testInfo, { value = "fable", person = true, changes = "all", sentence = said, answer = understood } = {}) {
   await request.post("/fixture/reset");
   await request.post(`/fixture/limits-plan?value=${value}`);
   const exchanges = [];
   const asked = [];
   await page.route(/\/api\/v2\/$/, async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), person, ask: { state: "ready", route: "Haiku 5.5 · Example B" } } });
+    await route.fulfill({ response, json: { ...(await response.json()), person, changes, ask: { state: "ready", route: "Haiku 5.5 · Example B" } } });
   });
   await page.route(/\/api\/v2\/ask\/settings$/, (route) =>
     route.fulfill({
@@ -193,6 +194,7 @@ test("a sentence that names one model gets no question, and one that fits two ge
   const asked = await openAsk(page, request, testInfo, { sentence: vague });
   const first = card(page);
   await expect(first.getByRole("heading")).toHaveText("Which Opus?");
+  await expect(first).toContainText("2 models fit “opus”.");
   await expect(first.getByRole("button", { name: "Review" })).toHaveCount(0);
   await noViolations(page, "#ask");
   await shoot(page, testInfo, "setup-which");
@@ -345,6 +347,152 @@ test("a list that changed since the review is shown again before anything is sav
   await expect(dialog(page)).toContainText("Something changed since you reviewed this. Nothing was saved; this is the new review.");
   await dialog(page).getByRole("button", { name: /^Save for/ }).click();
   await expect(dialog(page).getByRole("heading")).toHaveText("Saved");
+});
+
+test("pressing Save twice sends it once", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo);
+  let confirms = 0;
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route(/\/limits\/confirm$/, async (route) => {
+    confirms += 1;
+    await held;
+    await route.continue();
+  });
+  await card(page).getByRole("button", { name: "Review" }).click();
+  await dialog(page).getByRole("button", { name: /^Save for/ }).evaluate((button) => {
+    button.click();
+    button.click();
+  });
+  await expect(dialog(page).getByRole("button", { name: "Saving…" })).toBeDisabled();
+  await expect(dialog(page).getByRole("button", { name: "Back" })).toBeDisabled();
+  await dialog(page).getByRole("button", { name: "Saving…" }).evaluate((button) => button.click());
+  await expect.poll(() => confirms).toBe(1);
+  release();
+  await expect(dialog(page).getByRole("heading")).toHaveText("Saved");
+  expect(confirms).toBe(1);
+});
+
+test("a server error after Save is not called unchanged", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo);
+  await page.route(/\/limits\/confirm$/, (route) => route.fulfill({ status: 502, json: { error: "The answer was lost." } }));
+  await card(page).getByRole("button", { name: "Review" }).click();
+  await dialog(page).getByRole("button", { name: /^Save for/ }).click();
+  await expect(dialog(page).getByRole("alert")).toContainText("it is not known what was saved");
+  await expect(dialog(page)).not.toContainText("Nothing was");
+  await expect(dialog(page).getByRole("button")).toHaveText(["Back"]);
+});
+
+test("an older review that answers late does not replace the newer one", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo);
+  await card(page).getByRole("checkbox", { name: /Example docs/ }).uncheck();
+  await card(page).getByRole("button", { name: "Review" }).click();
+  const box = dialog(page).getByRole("checkbox", { name: /Use this for new coordinators too/ });
+  await expect(box).not.toBeChecked();
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route(/\/limits\/prepare$/, async (route) => {
+    if (route.request().postDataJSON().default) await held;
+    await route.continue();
+  });
+  const slow = page.waitForRequest((r) => r.url().endsWith("/limits/prepare") && r.postDataJSON().default);
+  await box.check();
+  await slow;
+  const saved = page.waitForRequest(/\/limits\/confirm$/);
+  const quick = page.waitForResponse((r) => r.url().endsWith("/limits/prepare") && !r.request().postDataJSON().default);
+  await box.uncheck();
+  const { confirmation } = await (await quick).json();
+  await expect(dialog(page).getByRole("button", { name: /^Save for/ })).toBeEnabled();
+  const late = page.waitForResponse((r) => r.url().endsWith("/limits/prepare") && r.request().postDataJSON().default);
+  release();
+  await (await late).finished();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 50))));
+  await expect(box).not.toBeChecked();
+  await dialog(page).getByRole("button", { name: /^Save for/ }).click();
+  expect((await saved).postDataJSON().confirmation).toBe(confirmation);
+});
+
+test("Check now asks again when the number of requests is not the one shown", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo);
+  await card(page).getByRole("button", { name: "Review" }).click();
+  await dialog(page).getByRole("button", { name: /^Save for/ }).click();
+  let confirms = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/limits/check/confirm")) confirms += 1;
+  });
+  await page.route(/\/limits\/check\/prepare$/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), requests: 99, text: "Sends 99 small real requests, one for each step." } });
+  });
+  await dialog(page).getByRole("button", { name: "Check now" }).click();
+  await expect(dialog(page)).toContainText("What would be checked changed. Nothing was sent.");
+  await expect(dialog(page)).toContainText("Sends 99 small real requests");
+  expect(confirms).toBe(0);
+  await page.route(/\/limits\/check\/confirm$/, (route) => route.fulfill({ status: 409, json: { error: "The steps changed.", code: "changed" } }), { times: 1 });
+  await dialog(page).getByRole("button", { name: "Check now" }).click();
+  await expect(dialog(page)).toContainText("What would be checked changed. Nothing was sent.");
+  await dialog(page).getByRole("button", { name: "Check now" }).click();
+  await expect(dialog(page).getByRole("heading")).toHaveText("Ready");
+  expect(confirms).toBe(2);
+});
+
+test("the core's sentence for each change is shown once, also for the same steps", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo);
+  await page.route(/\/limits\/prepare$/, async (route) => {
+    const answer = await route.fetch();
+    const data = await answer.json();
+    const [first, second] = data.preview.loops;
+    Object.assign(first, { before: first.after, text: `Had ${first.after}.`, changes: ["Step 1 goes to claude-b. It was on claude-a.", "Step 2 edits files only. It had full permission."] });
+    second.changes = ["Step 1 moves on early, at 70% used."];
+    await route.fulfill({ response: answer, json: data });
+  });
+  await card(page).getByRole("button", { name: "Review" }).click();
+  const rows = dialog(page).locator(".lp-each li > span");
+  await expect(rows.nth(0)).toHaveText("Same steps. Step 1 goes to claude-b. It was on claude-a. Step 2 edits files only. It had full permission.");
+  await expect(rows.nth(1)).toContainText("Step 1 moves on early, at 70% used.");
+});
+
+test("a change of one step is said in words and sent as Ask gave it, and a follow-up keeps the ticks", async ({ page, request }, testInfo) => {
+  const change = { op: "add_last", steps: [{ provider: "claude-code", model: "claude-haiku-5-5", effort: "low" }] };
+  const pick = setup.pick.map((p) => ({ ...p, after: "Codex GPT-5.3-Codex high, then Haiku 5.5 low" }));
+  await openAsk(page, request, testInfo, { answer: () => ({ text: "This is what I understood.", setup: { kind: "fallbacks", op: "add_last", pick, steps: [], change, changeText: "Adds Haiku 5.5 low as the last step." } }) });
+  await expect(card(page)).toContainText("Adds Haiku 5.5 low as the last step.");
+  await expect(card(page)).toContainText("Would have Codex GPT-5.3-Codex high, then Haiku 5.5 low.");
+  await noViolations(page, "#ask");
+  await shoot(page, testInfo, "setup-one-step");
+  for (const p of setup.pick.filter((q) => q.ticked && q.key !== "k-docs")) await card(page).getByRole("checkbox", { name: new RegExp(p.title.split(" ·")[0]) }).uncheck();
+  await page.route(/\/limits\/prepare$/, (route) =>
+    route.fulfill({ json: { schemaVersion: 1, preview: { loops: [{ key: "k-docs", title: "Example docs · Coordinator", change: "changed", before: "Codex GPT-5.3-Codex high", after: "Codex GPT-5.3-Codex high, then Haiku 5.5 low", text: "Had Codex GPT-5.3-Codex high.", changes: [] }], allows: [], can: true }, confirmation: "limits-1" } }),
+  );
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await card(page).getByRole("button", { name: "Review" }).click();
+  expect((await sent).postDataJSON()).toEqual({ loops: ["k-docs"], change });
+  await expect(dialog(page)).toContainText("After: Codex GPT-5.3-Codex high, then Haiku 5.5 low");
+  await dialog(page).getByRole("button", { name: "Back" }).click();
+  const next = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/v2/ask"));
+  await page.locator("#ask-input").fill("make it haiku high");
+  await page.locator("#ask-send").click();
+  expect((await next).postDataJSON().ticked).toEqual(["k-docs"]);
+});
+
+test("a default list nobody follows says what it had", async ({ page, request }, testInfo) => {
+  const nobody = { ...setup, default: true, pick: setup.pick.map((p) => ({ ...p, ticked: false })) };
+  await openAsk(page, request, testInfo, { answer: () => ({ text: "This is what I understood.", setup: nobody }) });
+  await page.route(/\/limits\/prepare$/, async (route) => {
+    const answer = await route.fetch();
+    const data = await answer.json();
+    Object.assign(data.preview.default, { text: "Changes the default list.", before: "Opus 5.5 high, then Haiku 5.5", followers: [], loops: [] });
+    await route.fulfill({ response: answer, json: data });
+  });
+  await card(page).getByRole("button", { name: "Review" }).click();
+  await expect(dialog(page)).toContainText("Changes the default list. Had Opus 5.5 high, then Haiku 5.5.");
+});
+
+test("a session with loop controls only can read the answer but gets no Review", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo, { changes: "controls" });
+  await expect(card(page).locator(".lp-steps li")).toHaveCount(2);
+  await expect(card(page).getByRole("button", { name: "Review" })).toHaveCount(0);
+  await expect(card(page).locator(".lp-picks input:enabled")).toHaveCount(0);
 });
 
 test("a lost answer to Save says it is not known and offers no second try", async ({ page, request }, testInfo) => {

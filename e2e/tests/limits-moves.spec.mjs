@@ -60,8 +60,8 @@ for (const scheme of ["light", "dark"]) {
     await early(page).evaluate((n) => n.scrollIntoView({ block: "center" }));
     await shoot(page, testInfo, `early-${scheme}`);
     expect((await reviewed(page)).steps[0].switchAt).toBe(0.7);
-    await expect(review(page)).toContainText("Leaves Codex GPT-5.3-Codex high early, at 70% used, for the first other step that is ready.");
-    await expect(review(page).locator(".lp-each")).toContainText("Same steps. New: Codex GPT-5.3-Codex high: leaves early at 70%, was 80%.");
+    await expect(review(page).locator(".lp-each")).toContainText("Same steps. Step 1 moves on early, at 70% used. It was 80%.");
+    await expect(review(page).getByText(/moves on early/)).toHaveCount(1);
     await expect(review(page)).not.toContainText("default list");
     await noViolations(page, "#lp-review");
     await shoot(page, testInfo, `early-review-${scheme}`);
@@ -78,8 +78,7 @@ test("an empty value clears the early switch, and one that was never set sends n
   await editor(page).getByRole("button", { name: /^Edit: / }).first().click();
   await early(page).fill("");
   expect((await reviewed(page)).steps[0].switchAt).toBe(0);
-  await expect(review(page)).toContainText("Stays on Codex GPT-5.3-Codex high until its limit.");
-  await expect(review(page).locator(".lp-each")).toContainText("stays until its limit, left early at 80%");
+  await expect(review(page).locator(".lp-each")).toContainText("Same steps. Step 1 no longer moves on early. It did at 80% used.");
   await review(page).getByRole("button", { name: "Back" }).click();
   await expect(early(page)).toHaveValue("");
 
@@ -123,8 +122,6 @@ test("one step alone has nowhere to go, so the field is not offered, and a value
   await editor(page).getByRole("checkbox", { name: "Use this step" }).uncheck();
   await editor(page).getByRole("button", { name: /^Edit: GPT/ }).click();
   await expect(early(page)).toHaveAccessibleDescription("Does nothing here: there is no other step to go to.");
-  await reviewed(page);
-  await expect(review(page)).toContainText("80% used on Codex GPT-5.3-Codex high changes nothing: there is no other step to go to.");
 });
 
 test("a review of the same steps names what is new", async ({ page, request }) => {
@@ -135,7 +132,7 @@ test("a review of the same steps names what is new", async ({ page, request }) =
   await editor(page).getByRole("combobox", { name: "Permission", exact: true }).selectOption("full");
   await editor(page).getByRole("combobox", { name: "Lanes", exact: true }).selectOption("keep");
   await reviewed(page);
-  await expect(review(page).locator(".lp-each")).toContainText("New: Codex GPT-5.3-Codex high: full permission; lanes keep their own model; leaves early at 70%, was 80%.");
+  await expect(review(page).locator(".lp-each")).toContainText("Same steps. Step 1 has full permission. Step 1 moves on early, at 70% used. It was 80%.");
 });
 
 test("a session that cannot change anything still reads the default list", async ({ page, request }, testInfo) => {
@@ -201,6 +198,43 @@ test("Use the default list sends no steps, and the coordinator follows it", asyn
   await row(page, "k-docs").getByRole("button", { name: /^Edit fallbacks of/ }).click();
   await expect(editor(page).locator(".lp-which")).toBeVisible();
   await expect(follow).toHaveCount(0);
+});
+
+test("a coordinator that follows the default list can keep the same steps as its own", async ({ page, request }) => {
+  await open(page, request);
+  await edit(page, "k-api");
+  await expect(row(page, "k-api").locator(".lp-more")).toContainText("Default list");
+  await reviewed(page);
+  await expect(review(page).locator(".lp-each")).toContainText("It gets a list of its own and no longer follows the default list.");
+  await review(page).getByRole("button", { name: "Save for 1 coordinator" }).click();
+  await review(page).getByRole("button", { name: "Done" }).click();
+  await expect(row(page, "k-api").locator(".lp-more")).toContainText("Own list");
+});
+
+test("a list that cannot be changed here says why, and keeps the older sections", async ({ page, request }, testInfo) => {
+  await open(page, request, { setup: "own-fixed" });
+  await expect(page.locator('[data-route-loop="k-docs"]')).toBeVisible();
+  await expect(page.locator('[data-standard-rank="1"]')).toBeVisible();
+  await expect(page.locator("[data-routes-preview-section]")).toBeHidden();
+  await row(page, "k-docs").locator(".lp-open").click();
+  const more = row(page, "k-docs").locator(".lp-more");
+  await expect(more).toContainText("Step 2 goes to another existing conversation, which can only be changed with looptender fallbacks.");
+  await expect(more.getByRole("button", { name: /^Edit fallbacks of/ })).toHaveCount(0);
+  await noViolations(page, "[data-limits]");
+  await shoot(page, testInfo, "own-fixed");
+  await more.getByRole("button", { name: /^Open below:/ }).click();
+  await expect(page.locator('[data-route-loop="k-docs"]')).toBeInViewport();
+  await expect(page.locator('[data-route-loop="k-docs"] .routes-loop-name')).toBeFocused();
+  await edit(page, "k-api");
+});
+
+test("a default list that cannot be changed here keeps the older sections, and Accounts goes there", async ({ page, request }) => {
+  await open(page, request, { setup: "default-fixed" });
+  await expect(page.locator('[data-standard-rank="1"]')).toBeVisible();
+  await page.goto("/s/dev/studio/accounts");
+  await page.locator("[data-route-order-edit]").click();
+  await expect(page.locator("#h-routes-standard")).toBeInViewport();
+  await expect(editor(page)).toBeHidden();
 });
 
 test("no Use the default list where there is none, and its state is said", async ({ page, request }) => {
@@ -301,6 +335,18 @@ test("the old sections show only when the core lacks a replacement, for reading 
   await expect(page.locator("#h-routes-loops")).toBeInViewport();
   await expect(page.locator("[data-routes-preview-section]")).toBeVisible();
   await expect(view(page)).toBeHidden();
+});
+
+test("an archived loop's list does not keep the older sections", async ({ page, request }) => {
+  await page.route(/\/limits\/setup/, async (route) => {
+    const response = await route.fetch();
+    const doc = await response.json();
+    doc.loops = doc.loops.map((l) => (l.key === "k-past" ? { ...l, list: "own", can: false, text: "It is archived." } : l));
+    await route.fulfill({ response, json: doc });
+  });
+  await open(page, request);
+  await expect(row(page, "k-docs")).toBeVisible();
+  await expect(old(page).filter({ visible: true })).toHaveCount(0);
 });
 
 test("a failed read does not bring the old sections back, and a session that cannot change has no dead link", async ({ page, request }) => {

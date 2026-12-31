@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -23,10 +25,9 @@ type limitsStep struct {
 }
 
 type limitsLanes struct {
-	Keep       bool   `json:"keep,omitempty"`
-	Model      string `json:"model,omitempty"`
-	Effort     string `json:"effort,omitempty"`
-	Permission string `json:"permission,omitempty"`
+	Keep   bool   `json:"keep,omitempty"`
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
 }
 
 type limitsPending struct {
@@ -128,7 +129,7 @@ func (s limitsStep) said() string {
 }
 
 func (c *Core) SetLimitsSetup(value string) bool {
-	if !slices.Contains([]string{"", "refused", "unknown", "changed", "check-failed", "older", "busy", "default-refused", "usual", "default-fixed", "early", "default-missing"}, value) {
+	if !slices.Contains([]string{"", "refused", "unknown", "changed", "check-failed", "older", "busy", "default-refused", "usual", "default-fixed", "early", "default-missing", "own-fixed"}, value) {
 		return false
 	}
 	c.mu.Lock()
@@ -211,6 +212,60 @@ func (s limitsStep) shown(identifiers bool) fields {
 	return out
 }
 
+func limitsWithKind(steps []limitsStep) []limitsStep {
+	out := slices.Clone(steps)
+	for i := range out {
+		if out[i].Kind == "" {
+			out[i].Kind = map[bool]string{true: "new_conversation", false: "same_conversation"}[out[i].Provider == "codex"]
+		}
+	}
+	return out
+}
+
+func limitsAccountName(id string) string {
+	for _, a := range limitsAccounts {
+		if a.id == id {
+			return a.label
+		}
+	}
+	return "its usual account"
+}
+
+func limitsStepChanges(had, steps []limitsStep) []string {
+	words := map[string]string{"accept-edits": "edits files only", "auto": "has auto permission", "full": "has full permission"}
+	out := []string{}
+	for i, s := range steps {
+		at := slices.IndexFunc(had, func(o limitsStep) bool { return o.Provider == s.Provider && o.Model == s.Model })
+		if at < 0 {
+			continue
+		}
+		if had[at].Account != s.Account {
+			out = append(out, fmt.Sprintf("Step %d goes to %s. It was on %s.", i+1, limitsAccountName(s.Account), limitsAccountName(had[at].Account)))
+		}
+		if s.Permission != "" && s.Permission != had[at].Permission {
+			out = append(out, fmt.Sprintf("Step %d %s.", i+1, words[s.Permission]))
+		}
+		share := func(v *float64) float64 {
+			if v == nil {
+				return 0
+			}
+			return *v
+		}
+		was, now := share(had[at].SwitchAt), share(s.SwitchAt)
+		percent := func(v float64) string { return strconv.FormatFloat(math.Round(v*1000)/10, 'f', -1, 64) + "%" }
+		switch {
+		case s.SwitchAt == nil || was == now:
+		case now == 0:
+			out = append(out, fmt.Sprintf("Step %d no longer moves on early. It did at %s used.", i+1, percent(was)))
+		case was == 0:
+			out = append(out, fmt.Sprintf("Step %d moves on early, at %s used.", i+1, percent(now)))
+		default:
+			out = append(out, fmt.Sprintf("Step %d moves on early, at %s used. It was %s.", i+1, percent(now), percent(was)))
+		}
+	}
+	return out
+}
+
 func (c *Core) limitsSetupDoc(identifiers bool) (json.RawMessage, error) {
 	seen, err := c.seenLoops()
 	if err != nil {
@@ -241,9 +296,15 @@ func (c *Core) limitsSetupDoc(identifiers bool) (json.RawMessage, error) {
 				list = saved.list
 			}
 		}
+		if list == "default" {
+			steps = limitsWithKind(steps)
+		}
 		loop := fields{"key": l.Key, "title": l.Title, "stateText": l.StateText, "list": list, "can": l.State != "watched", "steps": show(steps)}
 		if identifiers && l.State != "watched" {
 			loop["permission"] = l.Now.Permission
+		}
+		if c.limitsSetup == "own-fixed" && l.Key == "k-docs" {
+			loop["can"], loop["text"] = false, "Step 2 goes to another existing conversation, which can only be changed with looptender fallbacks."
 		}
 		if l.State == "watched" {
 			loop["text"] = "Looptender can see this session but cannot move it."
@@ -277,7 +338,7 @@ func (c *Core) limitsSetupDoc(identifiers bool) (json.RawMessage, error) {
 		}
 		accounts = append(accounts, account)
 	}
-	list := fields{"state": "ok", "can": true, "steps": show(standard)}
+	list := fields{"state": "ok", "can": true, "steps": show(limitsWithKind(standard))}
 	if c.limitsSetup == "default-missing" && c.limitsDefault == nil {
 		list["state"] = "missing"
 	}
@@ -332,7 +393,7 @@ func (c *Core) prepareLimitsDefault(loops []string, seen map[string]limitsSeen) 
 		}
 		can = can || change == "changed"
 		pending.changes[key], pending.titles[key], pending.checks[key] = change, l.Title, len(usedSteps(l.Now, steps))
-		rows = append(rows, fields{"key": key, "title": l.Title, "change": change, "before": before, "after": joinSteps(steps), "text": text})
+		rows = append(rows, fields{"key": key, "title": l.Title, "change": change, "before": before, "after": joinSteps(steps), "text": text, "changes": []string{}})
 	}
 	reply := fields{"schemaVersion": 1, "preview": fields{
 		"lead": joinSteps(steps), "notes": []string{}, "loops": rows, "can": can,
@@ -372,6 +433,11 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 			return nil, limitsRefusal(http.StatusUnprocessableEntity, "refused", fmt.Sprintf("Step %d is the same model as step %d, so it could not help. Leave one of them out. Nothing was changed.", i+1, at+1))
 		}
 	}
+	for i := range req.Steps {
+		if req.Steps[i].Account == "usual" {
+			req.Steps[i].Account = ""
+		}
+	}
 	if len(req.Loops) == 0 && !req.Default || len(req.Steps) == 0 && !req.Follow {
 		return nil, limitsRefusal(http.StatusUnprocessableEntity, "refused", "Choose at least one coordinator and one step. Nothing was changed.")
 	}
@@ -400,7 +466,13 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 		if before == "" {
 			had = "Had no fallbacks."
 		}
-		change, text := "changed", had
+		list := l.list()
+		if saved := c.limitsSaved[key]; saved != nil {
+			list = saved.steps
+		} else if l.List == "default" {
+			list = c.limitsDefaultSteps()
+		}
+		change, text, changes := "changed", had, limitsStepChanges(list, req.Steps)
 		if before == "" {
 			before = "No fallbacks"
 		}
@@ -409,7 +481,9 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 			change, text = "refused", "Looptender can see this session but cannot move it."
 		case c.limitsSetup == "refused" && i == 0:
 			change, text = "refused", "It is archived, or another coordinator carries on its work."
-		case before == after && !slices.ContainsFunc(req.Steps, func(s limitsStep) bool { return s.SwitchAt != nil }):
+		case before == after && l.List == "default":
+			text = had + " It gets a list of its own and no longer follows the default list."
+		case before == after && len(changes) == 0:
 			change, text = "same", had
 		case slices.ContainsFunc(req.Steps, func(s limitsStep) bool { return s.words() == l.Now.words() }):
 			text = had + " " + alreadyOn(l.Now, req.Steps)
@@ -424,7 +498,7 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 				more = append(more, name)
 			}
 		}
-		rows = append(rows, fields{"key": key, "title": l.Title, "change": change, "before": before, "after": after, "text": text})
+		rows = append(rows, fields{"key": key, "title": l.Title, "change": change, "before": before, "after": after, "text": text, "changes": changes})
 	}
 	allows := []any{}
 	if slices.ContainsFunc(req.Steps, func(s limitsStep) bool { return s.Provider == "codex" }) {
@@ -458,7 +532,7 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 	for _, title := range slices.Sorted(slices.Values(followers)) {
 		for _, l := range seen {
 			if l.Title == title && l.List == "default" {
-				following = append(following, fields{"key": l.Key, "title": title, "change": "changed", "before": joinSteps(l.list()), "after": joinSteps(req.Steps), "text": "Had " + joinSteps(l.list()) + "."})
+				following = append(following, fields{"key": l.Key, "title": title, "change": "changed", "before": joinSteps(l.list()), "after": joinSteps(req.Steps), "text": "Had " + joinSteps(l.list()) + ".", "changes": limitsStepChanges(c.limitsDefaultSteps(), req.Steps)})
 			}
 		}
 	}
@@ -490,7 +564,7 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 	}
 	reply := fields{"schemaVersion": 1, "preview": fields{
 		"lead": joinSteps(req.Steps), "notes": notes, "loops": rows, "allows": allows, "can": can || pending.usesAll,
-		"default": fields{"change": change, "text": text, "followers": followers, "loops": following},
+		"default": fields{"change": change, "text": text, "followers": followers, "loops": following, "before": joinSteps(c.limitsDefaultSteps()), "after": joinSteps(req.Steps), "changes": limitsStepChanges(c.limitsDefaultSteps(), req.Steps)},
 	}}
 	if !can && !pending.usesAll {
 		return json.Marshal(reply)
