@@ -39,7 +39,7 @@ test("each coordinator shows what it runs, its steps in order and the one fix, g
   await expect(row(view, "k-site").locator(".lp-steps")).toHaveText("Won't move until you resume it.");
   await expect(row(view, "k-batch").locator(".lp-steps")).toHaveText("Waiting for its limit to reset. No fallbacks.");
   await expect(row(view, "k-batch").locator(".lp-now small")).toContainText("Codex weekly reached · resets");
-  await expect(view.locator(".btn")).toHaveText(["Edit fallbacks", "Check now", "Set up", "Set up"]);
+  await expect(view.locator(".btn:visible")).toHaveText(["Edit fallbacks", "Check now", "Set up", "Set up"]);
   await noViolations(page);
   await shoot(page, testInfo, "limits-gaps");
 });
@@ -57,7 +57,7 @@ test("a row opens by keyboard, stays open after Refresh and shows the rest", asy
   await toggle.focus();
   await page.keyboard.press("Enter");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(api.locator(".lp-more dt")).toHaveText(["Runs in", "Fallbacks", "Last check", "Claude weekly", "New conversations", "Permission", "Last move"]);
+  await expect(api.locator(".lp-more > dl dt")).toHaveText(["Runs in", "Fallbacks", "Last check", "Claude weekly", "New conversations", "Permission", "Last move"]);
   await expect(api.locator(".lp-more")).toContainText("Full on every step");
   await noViolations(page);
   await shoot(page, testInfo, "limits-open");
@@ -79,7 +79,7 @@ test("an opened row says what is missing, and a held one links to Work", async (
 test("with no gaps the count says only ready", async ({ page, request }, testInfo) => {
   const view = await open(page, request, "ready");
   await expect(view.locator(".lp-head p")).toHaveText("2 ready");
-  await expect(view.locator(".btn")).toHaveText(["Edit fallbacks"]);
+  await expect(view.locator(".btn:visible")).toHaveText(["Edit fallbacks"]);
   await shoot(page, testInfo, "limits-ready");
 });
 
@@ -149,7 +149,7 @@ test("other loops come after, and open when one of them needs something", async 
   let view = await open(page, request);
   await expect(view.locator(".lp-others")).toHaveAttribute("open", "");
   view = await open(page, request, "many");
-  await expect(view.locator(".lp-others summary")).toHaveText("Other loops (6)");
+  await expect(view.locator(".lp-others > summary")).toHaveText("Other loops (6)");
   await expect(view.locator(".lp-others")).toHaveAttribute("open", "");
   await expect(view.locator(".lp-others .lp-row").first()).toHaveAttribute("data-limit-loop", "k-batch");
   await page.route(/\/limits\/plan/, async (route) => {
@@ -160,7 +160,7 @@ test("other loops come after, and open when one of them needs something", async 
     await route.fulfill({ response, json: doc });
   });
   await page.reload();
-  await expect(view.locator(".lp-others summary")).toHaveText("Other loops (6)");
+  await expect(view.locator(".lp-others > summary")).toHaveText("Other loops (6)");
   await expect(view.locator(".lp-others")).not.toHaveAttribute("open", "");
 });
 

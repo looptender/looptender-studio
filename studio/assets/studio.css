@@ -9466,6 +9466,75 @@ body:has(#skill-editor[open]) #review {
   gap: 12px;
 }
 
+.lp-extra > summary {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 36px;
+  margin-left: -4px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--accent-ink);
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+}
+
+.lp-extra > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lp-extra > summary .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.lp-extra[open] > summary .icon {
+  transform: rotate(90deg);
+}
+
+.lp-extra dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.lp-extra .routes-inline-edit {
+  margin: 0;
+}
+
+.lp-what {
+  width: 100%;
+}
+
+.lp-what fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.lp-what legend {
+  padding: 0;
+  color: var(--muted);
+}
+
+.lp-result p,
+.lp-result ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+}
+
+.lp-result .said {
+  font-weight: 600;
+  color: var(--fg);
+}
+
 .lp-link {
   padding: 0;
   border: 0;
