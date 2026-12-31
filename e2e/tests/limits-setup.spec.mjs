@@ -475,6 +475,33 @@ test("a change of one step is said in words and sent as Ask gave it, and a follo
   expect((await next).postDataJSON().ticked).toEqual(["k-docs"]);
 });
 
+test("other loops have a heading of their own, and the same model twice says where each works", async ({ page, request }, testInfo) => {
+  const other = { key: "k-batch", title: "Nightly report", text: "Its list has no such step.", ticked: false, can: false, after: "Haiku 5.5", other: true };
+  const twice = [
+    { provider: "codex", providerName: "Codex", model: "gpt-6.3-astra", modelName: "GPT-6.3-Astra", effort: "medium", kind: "new_conversation" },
+    { provider: "codex", providerName: "Codex", model: "gpt-6.3-astra", modelName: "GPT-6.3-Astra", effort: "medium", kind: "headless" },
+  ];
+  await openAsk(page, request, testInfo, { answer: () => ({ text: "This is what I understood.", setup: { ...setup, default: true, op: "replace", pick: [other, ...setup.pick], steps: twice } }) });
+  await expect(card(page).locator(".lp-picks li").nth(-2)).toHaveText("Other loops");
+  await expect(card(page).locator(".lp-picks li").last()).toHaveText("Nightly reportIts list has no such step.");
+  await expect(card(page).getByRole("checkbox", { name: /Nightly report/ })).toBeDisabled();
+  await expect(card(page).locator(".lp-steps li").first()).toContainText("Works in a new conversation");
+  await expect(card(page).locator(".lp-steps li").last()).toContainText("Works in a session of its own");
+  await noViolations(page, "#ask");
+  await shoot(page, testInfo, "setup-other-twice");
+  await page.route(/\/limits\/prepare$/, async (route) => {
+    const row = (key, title, more) => ({ key, title, change: "changed", before: "No fallbacks", after: "Haiku 5.5", text: "Had no fallbacks.", changes: [], ...more });
+    await route.fulfill({ json: { schemaVersion: 1, preview: { lead: "Haiku 5.5", steps: [], loops: [row("k-api", "Example API"), row("k-batch", "Nightly report", { other: true })], allows: [], can: true }, confirmation: "limits-1" } });
+  });
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await card(page).getByRole("button", { name: "Review" }).click();
+  expect((await sent).postDataJSON().steps.map((s) => s.kind)).toEqual(["new_conversation", "headless"]);
+  await expect(dialog(page).locator(".lp-each li")).toHaveText(["Example APIHad no fallbacks.", "Other loops", "Nightly reportHad no fallbacks."]);
+  await expect(dialog(page).getByRole("button", { name: "Save for 2 loops" })).toBeEnabled();
+  await noViolations(page, "#lp-review");
+  await shoot(page, testInfo, "review-other");
+});
+
 test("a default list nobody follows says what it had", async ({ page, request }, testInfo) => {
   const nobody = { ...setup, default: true, pick: setup.pick.map((p) => ({ ...p, ticked: false })) };
   await openAsk(page, request, testInfo, { answer: () => ({ text: "This is what I understood.", setup: nobody }) });

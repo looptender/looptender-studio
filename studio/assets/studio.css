@@ -9624,6 +9624,13 @@ body:has(#skill-editor[open]) #review {
   overflow-wrap: anywhere;
 }
 
+.lp-each .lp-others,
+.lp-picks .lp-others {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
 .lp-each b {
   font-weight: 600;
 }
