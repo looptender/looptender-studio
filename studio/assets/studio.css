@@ -9784,6 +9784,7 @@ body:has(#skill-editor[open]) #review {
 .lp-foot {
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 24px;
 }
