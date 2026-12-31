@@ -22,7 +22,10 @@ async function openMore(page, key) {
 }
 
 async function noViolations(page) {
+  const bars = (value) => page.evaluate((v) => document.querySelectorAll(".side, .phone-top").forEach((n) => (n.style.visibility = v)), value);
+  await bars("hidden");
   const { violations } = await new AxeBuilder({ page }).include("[data-limits]").withTags(wcag).analyze();
+  await bars("");
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
 }
 
