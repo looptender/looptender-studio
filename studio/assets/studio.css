@@ -9582,6 +9582,7 @@ body:has(#skill-editor[open]) #review {
   display: none;
 }
 
+.lp-basis,
 .lp-default {
   margin: 12px 0 0;
   font-size: 13px;
