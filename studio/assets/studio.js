@@ -4017,7 +4017,7 @@ function askTicked() {
 }
 
 async function askSend(body) {
-  if (body.question && body.conversation) Object.assign(body, askTicked());
+  if (body.conversation) Object.assign(body, askTicked());
   ask.pending = true;
   askEnableInput(false);
   let reply = await askFetch("ask", body);
@@ -11348,9 +11348,10 @@ function limitsReviewPreview(answer, note) {
   const { request } = limitsReview;
   const parts = [];
   if (note) parts.push(el("p", "lp-note", note));
+  limitsReview.others = preview.loops.some((row) => row.other && row.change === "changed");
   if (preview.lead) {
     const lead = el("p", "lp-lead");
-    lead.append(el("small", "", "When a limit hits, coordinators go to"), preview.lead);
+    lead.append(el("small", "", `When a limit hits, ${limitsReview.others ? "loops" : "coordinators"} go to`), preview.lead);
     parts.push(lead);
   }
   if (Array.isArray(preview.notes)) parts.push(...preview.notes.map((text) => el("p", "lp-lanes", text)));
@@ -11370,7 +11371,6 @@ function limitsReviewPreview(answer, note) {
   const apart = limitsChanges(preview.default).filter((text) => !said.has(text)).map((text) => ` ${text}`).join("");
   const changed = preview.loops.filter((row) => row.change === "changed").length;
   limitsReview.refused = [...rows, preview.default || {}].some((row) => row.change === "refused");
-  limitsReview.others = preview.loops.some((row) => row.other && row.change === "changed");
   const can = Boolean(answer.confirmation);
   const save = limitsButton(!can ? "Nothing to save" : changed ? `Save for ${coordinatorsCount(changed, limitsReview.others)}` : "Save default list", "primary", () => limitsReviewSave(answer.confirmation));
   save.disabled = !can;
@@ -11568,13 +11568,19 @@ function limitsLanesNote(step) {
   const shown = (l) => !limitsState.doc || limitsState.doc.loops.some((p) => p.key === l.key);
   const chosen = doc.loops.filter((l) => shown(l) && (target === "default" ? l.list === "default" : ticked.has(l.key)));
   const plan = new Map((limitsState.doc ? limitsState.doc.loops : []).map((l) => [l.key, l]));
-  const stay = chosen.filter((l) => {
+  const goes = (l) => {
     const now = plan.get(l.key);
-    return now && now.now && ((!limitsMoved(now) && now.now.provider === step.provider && !limitsApart[step.kind]) || (now.runsIn && now.runsIn.code !== "bb_thread"));
-  });
-  if (!stay.length) return "";
-  const text = "anes stay on their own model at this step for now.";
-  return stay.length === chosen.length ? `L${text}` : `${limitsNames(stay.map((l) => limitsShort(l.title)))}: l${text}`;
+    if (!now || !now.now) return "";
+    if (step.kind === "headless" || (now.runsIn && now.runsIn.code !== "bb_thread")) return "stay";
+    if (now.now.provider !== step.provider) return "";
+    return limitsMoved(now) || step.kind === "new_conversation" ? "move" : "stay";
+  };
+  const say = (what, text) => {
+    const those = chosen.filter((l) => goes(l) === what);
+    if (!those.length) return "";
+    return those.length === chosen.length ? `L${text}` : `${limitsNames(those.map((l) => limitsShort(l.title)))}: l${text}`;
+  };
+  return [say("stay", "anes stay on their own model at this step for now."), say("move", "anes are moved under the new conversation and keep their own model and permission.")].filter(Boolean).join(" ");
 }
 
 function limitsFromText() {
@@ -12152,6 +12158,12 @@ function askSetupQuestion(node, state, question) {
   node.append(options);
 }
 
+function askSetupFixed() {
+  const { mode, person, changes } = document.body.dataset;
+  if (mode !== "remote" && person !== "false" && changes === "controls") return "This session only allows loop controls: pause, stop and resume. Fallbacks cannot be changed here.";
+  return "To change this, open Studio yourself on the device it runs on.";
+}
+
 function askSetupNode(exID, setup) {
   const node = el("div", "lp-ask");
   node.dataset.askSetup = exID;
@@ -12210,7 +12222,7 @@ function askSetupNode(exID, setup) {
     basis.hidden = false;
   });
   if (allowed) node.append(review, done);
-  else node.append(el("p", "said", "To change this, open Studio yourself on the device it runs on."));
+  else node.append(el("p", "said", askSetupFixed()));
   return node;
 }
 
