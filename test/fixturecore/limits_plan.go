@@ -216,6 +216,7 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 		job["gaps"] = []any{planGap("no_fallback", "No fallbacks are set up, so at a limit it waits for the reset.", "add_step", "Add a step that draws on another limit.", "looptender fallbacks add --loop "+name)}
 		loops = append(loops, job)
 	}
+	c.applySavedLimits(now, loops)
 	for _, entry := range loops {
 		c.planRunsIn(entry.(fields))
 	}

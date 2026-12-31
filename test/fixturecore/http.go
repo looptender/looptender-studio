@@ -208,7 +208,8 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	isApprovals := len(parts) == 2 && parts[0] == "approvals" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isImports := len(parts) == 2 && parts[0] == "memory-imports" && (parts[1] == "prepare" || parts[1] == "confirm")
 	isAway := len(parts) == 2 && parts[0] == "away" && (parts[1] == "prepare" || parts[1] == "confirm")
-	if !isScheduleAdd && !isSkills && !isWorkNewCoordinator && !isAway && !isLoop && !isAccounts && !isAccountRefresh && !isAccountCheck && !isAccountReauth && !isAccountConnect && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
+	isLimits := path == "limits/prepare" || path == "limits/confirm" || path == "limits/check/prepare" || path == "limits/check/confirm"
+	if !isLimits && !isScheduleAdd && !isSkills && !isWorkNewCoordinator && !isAway && !isLoop && !isAccounts && !isAccountRefresh && !isAccountCheck && !isAccountReauth && !isAccountConnect && !isWorkNew && !isWorkLane && !isWorkCheckpoint && !isSchedules && !isSettings && !isRoutes && !isApprovals && !isImports {
 		http.Error(w, "Only prepare and confirm accept POST.", http.StatusForbidden)
 		return
 	}
@@ -241,6 +242,20 @@ func (c *Core) change(w http.ResponseWriter, r *http.Request, path string) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, limit))
 	if err != nil {
 		http.Error(w, "Could not read the body.", http.StatusBadRequest)
+		return
+	}
+	switch path {
+	case "limits/prepare":
+		respond(w)(c.prepareLimits(body, form))
+		return
+	case "limits/confirm":
+		respond(w)(c.confirmLimits(body, form))
+		return
+	case "limits/check/prepare":
+		respond(w)(c.prepareLimitsCheck(body, form))
+		return
+	case "limits/check/confirm":
+		respond(w)(c.confirmLimitsCheck(body, form))
 		return
 	}
 	if isSkills {
@@ -498,6 +513,11 @@ func (c *Core) Controls() http.Handler {
 			}
 		case "limits-plan":
 			if !c.SetLimitsPlan(r.URL.Query().Get("value")) {
+				http.Error(w, "unknown value", http.StatusBadRequest)
+				return
+			}
+		case "limits-setup":
+			if !c.SetLimitsSetup(r.URL.Query().Get("value")) {
 				http.Error(w, "unknown value", http.StatusBadRequest)
 				return
 			}

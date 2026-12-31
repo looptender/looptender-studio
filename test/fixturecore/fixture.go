@@ -114,6 +114,10 @@ type Core struct {
 	memoryMissing            string
 	readFailed               string
 	limitsPlan               string
+	limitsSetup              string
+	limitsSeq                int
+	limitsPendings           map[string]limitsPending
+	limitsSaved              map[string]*limitsSavedList
 	device                   string
 	routeBilling             string
 	notices                  []studio.Notice
@@ -220,7 +224,8 @@ func (c *Core) seed() {
 	c.memoryFailed = ""
 	c.memoryMissing = ""
 	c.readFailed = ""
-	c.limitsPlan = ""
+	c.limitsPlan, c.limitsSetup = "", ""
+	c.limitsPendings, c.limitsSaved = map[string]limitsPending{}, map[string]*limitsSavedList{}
 	c.device = ""
 	c.routeBilling = ""
 	c.notices = nil

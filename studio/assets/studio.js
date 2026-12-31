@@ -3522,6 +3522,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (
       event.key === "Escape" &&
       !review.dialog.open &&
+      !document.getElementById("lp-review")?.open &&
       !(workDialog && workDialog.open) &&
       !(coordDialog && coordDialog.open) &&
       !(schedDialog && schedDialog.open) &&
@@ -3560,7 +3561,7 @@ const askOutcomes = {
   stopped: "Stopped.",
   unavailable: "Ask could not use this route.",
 };
-const ask = { info: null, settings: null, settingsError: "", conv: "", source: null, pending: false, proposals: new Map(), confirmed: new Map() };
+const ask = { info: null, settings: null, settingsError: "", conv: "", source: null, pending: false, proposals: new Map(), confirmed: new Map(), setups: new Map() };
 const askPreparePathPattern = /^api\/v2\/(loops\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)\/prepare$/;
 const askConfirmPathPattern = /^api\/v2\/(loops\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)\/confirm$/;
 const askAllowedKinds = new Set(["loop", "account"]);
@@ -3942,6 +3943,9 @@ function askTurnNode(ex) {
   item.append(a);
   if (ex.outcome === "answered" && ex.answer && validAskProposal(ex.answer.prepare)) {
     item.append(askProposalCard(ex.id, ex.answer.prepare));
+  }
+  if (ex.outcome === "answered" && ex.answer && validAskSetup(ex.answer.setup)) {
+    item.append(askSetupNode(ex.id, ex.answer.setup));
   }
   if (ex.outcome === "answered" && ex.answer) {
     const sources = document.createElement("ul");
@@ -10874,6 +10878,295 @@ async function limitSummarySync() {
   link.href = "routes#when-a-limit-hits";
   line.replaceChildren(loop.summary, " ", link);
   line.hidden = false;
+}
+
+const coordinatorsCount = (n) => `${n} ${n === 1 ? "coordinator" : "coordinators"}`;
+
+const limitsReview = { dialog: null, run: 0, busy: false, request: null, onSaved: null };
+
+async function limitsPost(path, body) {
+  const info = await readSessionInfo();
+  if (!info || !info.form) return { ok: false, sent: false, error: "Looptender did not answer. Nothing was sent." };
+  try {
+    const response = await fetch(new URL(path, api), {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json", "X-Keepgoing-Form": info.form },
+      body: JSON.stringify(body),
+    });
+    const raw = (await response.text()).trim();
+    const data = parseReplyBody(raw);
+    const error = response.ok ? "" : (data && typeof data.error === "string" && data.error) || raw || `HTTP ${response.status}`;
+    return { ok: response.ok && Boolean(data), sent: true, answered: true, status: response.status, code: data && data.code, data, error };
+  } catch {
+    return { ok: false, sent: true, answered: false, error: "" };
+  }
+}
+
+function limitsReviewShow(title, parts, buttons) {
+  const { dialog } = limitsReview;
+  const heading = el("h2", "", title);
+  heading.id = "lp-review-title";
+  heading.tabIndex = -1;
+  const foot = el("div", "lp-foot");
+  foot.append(...buttons);
+  dialog.replaceChildren(heading, ...parts, foot);
+  dialog.scrollTop = 0;
+  heading.focus({ preventScroll: true });
+}
+
+function limitsButton(label, cls, act) {
+  const button = el("button", `btn${cls ? ` ${cls}` : ""}`, label);
+  button.type = "button";
+  button.addEventListener("click", act);
+  return button;
+}
+
+function limitsReviewClose() {
+  if (!limitsReview.busy) limitsReview.dialog.close();
+}
+
+function limitsRows(rows, line) {
+  const list = el("ul", "lp-each");
+  for (const row of rows) {
+    const li = document.createElement("li");
+    li.append(el("b", "", row.title), line(row));
+    list.append(li);
+  }
+  return list;
+}
+
+function limitsChangeLine(row, shared) {
+  if (shared || row.change !== "changed") return el("span", row.change === "refused" ? "no" : "", row.change === "refused" ? `Will not change. ${row.text}` : row.text);
+  const wrap = el("span");
+  wrap.append(el("span", "lp-was", `Before: ${row.before || "no fallbacks"}`), el("span", "", `After: ${row.after}`));
+  return wrap;
+}
+
+function limitsReviewPreview(answer, note) {
+  const { preview } = answer;
+  const { request } = limitsReview;
+  const parts = [];
+  if (note) parts.push(el("p", "lp-note", note));
+  if (preview.lead) {
+    const lead = el("p", "lp-lead");
+    const lanes = request.steps.some((s) => s.lanes && s.lanes.model);
+    lead.append(el("small", "", `When a limit hits, ${lanes ? "coordinators" : "coordinators and lanes"} go to`), preview.lead);
+    parts.push(lead);
+  }
+  parts.push(limitsRows(preview.loops, (row) => limitsChangeLine(row, Boolean(preview.lead))));
+  if (preview.allows.length) {
+    const allow = el("div", "lp-allow");
+    for (const item of preview.allows) {
+      const p = document.createElement("p");
+      p.append(el("b", "", item.title), ` ${item.text}`);
+      allow.append(p);
+    }
+    parts.push(allow);
+  }
+  const changed = preview.loops.filter((row) => row.change === "changed").length;
+  const save = limitsButton(changed ? `Save for ${coordinatorsCount(changed)}` : request.default ? "Save" : "Nothing to save", "primary", () => limitsReviewSave(answer.confirmation));
+  save.disabled = !changed && !request.default;
+  if (preview.default) {
+    const label = el("label", "lp-new");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = request.default;
+    box.addEventListener("change", async () => {
+      request.default = box.checked;
+      save.disabled = true;
+      await limitsReviewPrepare("", true);
+      limitsReview.dialog.querySelector(".lp-new input")?.focus({ preventScroll: true });
+    });
+    const text = el("span", "", "Use this for new coordinators too");
+    text.append(el("small", "", preview.default.text));
+    label.append(box, text);
+    parts.push(label);
+  }
+  limitsReviewShow("Review", parts, [limitsButton("Back", "", limitsReviewClose), save]);
+}
+
+function limitsReviewProblem(text, retry) {
+  const line = el("p", "error-line", text);
+  line.setAttribute("role", "alert");
+  const buttons = [limitsButton("Back", "", limitsReviewClose)];
+  if (retry) buttons.push(limitsButton("Try again", "primary", retry));
+  limitsReviewShow("Review", [line], buttons);
+}
+
+async function limitsReviewPrepare(note, quiet) {
+  const run = ++limitsReview.run;
+  const { loops, steps, default: useDefault } = limitsReview.request;
+  if (!quiet) limitsReviewShow("Review", [el("p", "calm-line", "Preparing…")], [limitsButton("Back", "", limitsReviewClose)]);
+  const answer = await limitsPost("limits/prepare", { loops, steps, default: useDefault });
+  if (run !== limitsReview.run || !limitsReview.dialog.open) return;
+  if (answer.ok && answer.data.preview && Array.isArray(answer.data.preview.loops) && Array.isArray(answer.data.preview.allows)) limitsReviewPreview(answer.data, note);
+  else limitsReviewProblem(`${answer.error || "Looptender did not answer."} Nothing was changed.`, () => limitsReviewPrepare(""));
+}
+
+async function limitsReviewSave(confirmation) {
+  limitsReview.busy = true;
+  for (const control of limitsReview.dialog.querySelectorAll("button, input")) control.disabled = true;
+  limitsReview.dialog.querySelector(".btn.primary").textContent = "Saving…";
+  const answer = await limitsPost("limits/confirm", { confirmation });
+  limitsReview.busy = false;
+  if (answer.status === 409 && answer.code === "changed") {
+    await limitsReviewPrepare(`${answer.error} This is the new one.`);
+    return;
+  }
+  limitsState.at = 0;
+  loadLimitsPlan();
+  limitSummarySync();
+  if (!answer.sent || (answer.answered && !answer.ok && answer.status < 500)) {
+    limitsReviewProblem(`${answer.error} Nothing was changed.`, null);
+    return;
+  }
+  if (!answer.ok || !Array.isArray(answer.data.results)) {
+    limitsReviewProblem("Looptender did not confirm this, so it is not known what was saved. Look at When a limit hits before trying again.", null);
+    return;
+  }
+  limitsReviewResults(answer.data);
+}
+
+function limitsReviewResults(done) {
+  const saved = done.results.filter((r) => r.outcome === "saved").length;
+  const bad = done.results.filter((r) => ["refused", "unknown"].includes(r.outcome)).length;
+  if (saved && limitsReview.onSaved) limitsReview.onSaved(`Saved for ${coordinatorsCount(saved)}.`);
+  const parts = [];
+  if (done.summary && !bad) parts.push(el("p", "lp-lead", done.summary));
+  parts.push(limitsRows(done.results, (row) => el("span", ["refused", "unknown"].includes(row.outcome) ? "no" : "", row.text)));
+  const buttons = [limitsButton("Done", done.check ? "" : "primary", limitsReviewClose)];
+  if (done.check) {
+    parts.push(el("p", "", done.check.text));
+    buttons.push(limitsButton("Check now", "primary", () => limitsCheckNow(done.check.loops)));
+  }
+  limitsReviewShow(!bad ? "Saved" : saved ? "Some were not saved" : "Not saved", parts, buttons);
+}
+
+async function limitsCheckNow(loops) {
+  limitsReview.busy = true;
+  limitsReviewShow("Checking…", [el("p", "calm-line", "This can take a minute.")], []);
+  const ready = await limitsPost("limits/check/prepare", { loops });
+  const answer = ready.ok ? await limitsPost("limits/check/confirm", { confirmation: ready.data.confirmation }) : ready;
+  limitsReview.busy = false;
+  loadLimitsPlan();
+  const close = [limitsButton("Done", "primary", limitsReviewClose)];
+  if (answer.ok && Array.isArray(answer.data.results)) {
+    const failed = answer.data.results.some((r) => r.outcome !== "passed");
+    limitsReviewShow(failed ? "Some steps are not ready" : "Ready", [limitsRows(answer.data.results, (row) => el("span", row.outcome === "passed" ? "" : "no", row.text))], close);
+    return;
+  }
+  const line = el("p", "error-line", ready.ok && !answer.answered ? "Looptender did not answer, so a check may have run. Look at the last check on Routes before trying again." : `${answer.error || "Looptender did not answer."} Nothing was checked.`);
+  line.setAttribute("role", "alert");
+  limitsReviewShow("Not checked", [line], close);
+}
+
+function openLimitsReview(request) {
+  if (document.body.dataset.mode === "remote" || document.body.dataset.person === "false") return;
+  if (!limitsReview.dialog) {
+    limitsReview.dialog = document.getElementById("lp-review");
+    limitsReview.dialog.addEventListener("cancel", (event) => {
+      if (limitsReview.busy) event.preventDefault();
+    });
+  }
+  limitsReview.request = { loops: request.loops, steps: request.steps, default: false };
+  limitsReview.onSaved = request.onSaved || null;
+  limitsReview.busy = false;
+  limitsReview.dialog.showModal();
+  limitsReviewPrepare("");
+}
+
+function validAskSetup(setup) {
+  const text = (value) => typeof value === "string" && Boolean(value);
+  if (!setup || typeof setup !== "object" || setup.kind !== "fallbacks" || !Array.isArray(setup.pick) || !Array.isArray(setup.steps)) return false;
+  if (!setup.pick.every((p) => p && text(p.key) && text(p.title))) return false;
+  if (!setup.steps.every((s) => s && text(s.provider) && text(s.model))) return false;
+  if (setup.question) return text(setup.question.text) && Array.isArray(setup.question.choices) && setup.question.choices.every((c) => c && text(c.label) && text(c.say));
+  return setup.pick.length > 0 && setup.steps.length > 0;
+}
+
+function askSetupQuestion(node, state, question) {
+  node.append(el("h3", "", question.text));
+  const options = el("div", "lp-opts");
+  for (const choice of question.choices) {
+    const button = el("button", "", choice.label);
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(state.said === choice.say));
+    button.disabled = Boolean(state.said);
+    if (choice.note) button.append(el("small", "", choice.note));
+    button.addEventListener("click", async () => {
+      if (ask.pending || state.said) return;
+      state.said = choice.say;
+      for (const other of options.children) other.disabled = true;
+      button.setAttribute("aria-pressed", "true");
+      if (await askSend({ question: choice.say, ...(ask.conv ? { conversation: ask.conv } : {}) })) return;
+      state.said = "";
+      for (const other of options.children) other.disabled = false;
+      button.setAttribute("aria-pressed", "false");
+    });
+    options.append(button);
+  }
+  node.append(options);
+}
+
+function askSetupNode(exID, setup) {
+  const node = el("div", "lp-ask");
+  node.dataset.askSetup = exID;
+  if (!ask.setups.has(exID)) ask.setups.set(exID, { ticked: new Set(setup.pick.filter((p) => p.ticked && p.can !== false).map((p) => p.key)), said: "", done: "" });
+  const state = ask.setups.get(exID);
+  if (setup.question) {
+    askSetupQuestion(node, state, setup.question);
+    return node;
+  }
+  const allowed = document.body.dataset.mode !== "remote" && document.body.dataset.person !== "false";
+  const done = el("p", "lp-done", state.done);
+  done.setAttribute("role", "status");
+  const review = limitsButton("Review", "primary", () => {
+    openLimitsReview({
+      loops: setup.pick.filter((p) => state.ticked.has(p.key)).map((p) => p.key),
+      steps: setup.steps,
+      onSaved: (text) => {
+        state.done = text;
+        const now = document.querySelector(`[data-ask-setup="${CSS.escape(exID)}"] .lp-done`);
+        if (now) now.textContent = text;
+      },
+    });
+  });
+  review.disabled = !state.ticked.size;
+  const group = el("fieldset", "lp-pickset");
+  group.append(el("legend", "", "Which coordinators"));
+  const list = el("ul", "lp-picks");
+  const apart = setup.pick.filter((p) => !p.ticked);
+  for (const p of [...setup.pick.filter((q) => q.ticked), ...apart]) {
+    const li = el("li", p === apart[0] ? "apart" : "");
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = state.ticked.has(p.key);
+    box.disabled = !allowed || p.can === false;
+    box.addEventListener("change", () => {
+      if (box.checked) state.ticked.add(p.key);
+      else state.ticked.delete(p.key);
+      review.disabled = !state.ticked.size;
+    });
+    const text = el("span", "", p.title);
+    if (p.text) text.append(el("small", "", p.text));
+    label.append(box, text);
+    li.append(label);
+    list.append(li);
+  }
+  group.append(list);
+  const own = setup.steps.some((s) => s.lanes && s.lanes.model);
+  const steps = el("ol", "lp-steps");
+  for (const step of setup.steps) {
+    const lanes = step.lanes && step.lanes.model ? ` · lanes on ${limitModel(step.lanes)}` : "";
+    steps.append(limitStepLine(`${limitModel(step)}${lanes}`, limitProvider(step), ""));
+  }
+  node.append(group, el("h3", "", own ? "When a limit hits, they go to" : "When a limit hits, they and their lanes go to"), steps);
+  if (setup.note) node.append(el("p", "said", setup.note));
+  if (allowed) node.append(review, done);
+  else node.append(el("p", "said", "To change this, open Studio yourself on the device it runs on."));
+  return node;
 }
 
 const atLimitClasses = { next: "good", waits: "limit", holds: "attn", held: "attn", stopped: "muted" };
