@@ -52,7 +52,7 @@ for (const scheme of ["light", "dark"]) {
     await expect(editor(page).locator(".lp-step").first()).toContainText("leaves early at 80%");
     await editor(page).getByRole("button", { name: /^Edit: / }).first().click();
     await expect(early(page)).toHaveValue("80");
-    await expect(early(page)).toHaveAccessibleDescription("Then the first other step that is ready takes over. Empty: it stays until its limit.");
+    await expect(early(page)).toHaveAccessibleDescription("Then the first other step that is ready takes over. Empty: no early leaving set here.");
     await noViolations(page, "#lp-edit");
     await early(page).fill("70");
     await expect(early(page)).toBeFocused();
@@ -173,7 +173,7 @@ test("with several coordinators, a value one of them keeps is said", async ({ pa
   await editor(page).getByRole("button", { name: "Remove" }).click();
   await editor(page).getByRole("button", { name: /^Edit: GPT-5\.3-Codex/ }).click();
   await expect(early(page)).toHaveValue("");
-  await expect(early(page)).toHaveAccessibleDescription("Then the first other step that is ready takes over. Empty: it stays until its limit. Example docs keeps 80%.");
+  await expect(early(page)).toHaveAccessibleDescription("Then the first other step that is ready takes over. Empty: no early leaving set here. Example docs keeps 80%.");
   await early(page).fill("0");
   expect((await reviewed(page)).steps.at(-1).switchAt).toBe(0);
 });

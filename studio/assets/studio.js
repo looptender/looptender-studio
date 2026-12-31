@@ -11700,7 +11700,7 @@ function limitsEarlyField(step, i) {
   const mark = () => input.setAttribute("aria-invalid", String(step.earlyText !== undefined));
   mark();
   const box = el("div", "lp-noted lp-early");
-  const small = el("small", "", [alone ? "Does nothing here: there is no other step to go to." : "Then the first other step that is ready takes over. Empty: it stays until its limit.", limitsEarlyKept(step)].filter(Boolean).join(" "));
+  const small = el("small", "", [alone ? "Does nothing here: there is no other step to go to." : "Then the first other step that is ready takes over. Empty: no early leaving set here.", limitsEarlyKept(step)].filter(Boolean).join(" "));
   small.id = `lp-early-note-${i}`;
   input.setAttribute("aria-describedby", small.id);
   input.addEventListener("input", () => {
