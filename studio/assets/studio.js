@@ -10709,11 +10709,12 @@ function limitDetails(loop, id) {
     row.append(el("dt", "", label), dd);
     facts.append(row);
   };
+  const here = limitsState.can.has(loop.key);
   if (loop.state !== "watched") {
     for (const gap of loop.gaps) {
       if (gap.code === "held") continue;
       const value = [el("span", "", gap.text === gap.action.label ? gap.text : `${gap.text} ${gap.action.label}`)];
-      if (gap.action.command) value.push(limitCopy(gap.action.command));
+      if (gap.action.command && !(here && ["check_now", "add_step"].includes(gap.action.code))) value.push(limitCopy(gap.action.command));
       fact("To fix", value);
     }
   } else if (loop.gaps[0]) {
@@ -10729,7 +10730,6 @@ function limitDetails(loop, id) {
   if (loop.steps.length) {
     const own = loop.steps.some((s) => s.lanes.ownModel);
     const list = { default: "Default list", own: "Own list", profile: loop.listName ? `List “${loop.listName}”` : "Named list" }[loop.list] || "Unknown list";
-    const here = limitsState.can.has(loop.key);
     const edit = el(here ? "button" : "a", "lp-link", "Edit");
     if (here) {
       edit.type = "button";
@@ -10739,7 +10739,8 @@ function limitDetails(loop, id) {
     }
     edit.setAttribute("aria-label", `Edit fallbacks of ${loop.title}`);
     fact("Fallbacks", own ? `${list}, lanes on their own models` : list, edit);
-    const check = here ? el("button", "lp-link", "Check now") : null;
+    const onRow = limitActs[loop.gaps[0]?.code]?.label === "Check now" && limitStatus(loop).kind === "gap";
+    const check = here && !onRow ? el("button", "lp-link", "Check now") : null;
     if (check) {
       check.type = "button";
       check.setAttribute("aria-label", `Check now: ${loop.title}`);
