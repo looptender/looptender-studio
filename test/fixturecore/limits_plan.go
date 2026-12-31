@@ -229,7 +229,10 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 	}
 	doc := fields{
 		"schemaVersion": 1, "readAt": now, "identifiers": identifiers && c.changes != "remote", "complete": true,
-		"default": fields{"state": "ok", "followers": 3}, "notShown": fields{"archived": 1, "off": 1, "completed": 0},
+		"default": fields{"state": "ok", "followers": 3}, "notShown": fields{"archived": 1, "off": 1, "completed": 0, "loops": []any{
+			fields{"key": "k-old", "name": "example-old", "title": "Example old · Coordinator", "state": "off"},
+			fields{"key": "k-past", "name": "example-past", "title": "Example past · Coordinator", "state": "archived"},
+		}},
 		"summary": fmt.Sprintf("%d loops.", len(loops)), "loops": loops,
 	}
 	if c.limitsPlan == "partial" {

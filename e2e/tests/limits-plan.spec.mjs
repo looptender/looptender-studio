@@ -119,20 +119,50 @@ test("the core's own example renders every state it can send", async ({ page, re
 
 test("a reason this Studio has no label for is shown in the core's words", async ({ page, request }) => {
   const view = await open(page, request);
+  let code = "not_checking";
   let text = "Not checking since 12:10.";
   await page.route(/\/limits\/plan/, async (route) => {
     const response = await route.fetch();
     const doc = await response.json();
-    doc.loops.find((loop) => loop.key === "k-api").gaps = [{ code: "not_checking", text, action: { code: "inspect", label: "Start its supervisor again." } }];
+    doc.loops.find((loop) => loop.key === "k-api").gaps = [{ code, text, action: { code: "inspect", label: "Start its supervisor again." } }];
     await route.fulfill({ response, json: doc });
   });
   await page.reload();
   await expect(row(view, "k-api").locator(".chip")).toHaveText("Not checking since 12:10");
+  text = "Nothing has checked this loop since 12:10, so nothing would move.";
+  await page.reload();
+  await expect(row(view, "k-api").locator(".chip")).toHaveText("Not checking");
+  code = "something_new";
   text = "The supervisor of this loop has not answered since 12:10, so nothing would move.";
   await page.reload();
   await expect(row(view, "k-api").locator(".chip")).toHaveText("Needs a look");
   await row(view, "k-api").locator(".lp-open").click();
   await expect(row(view, "k-api").locator(".lp-more")).toContainText(text);
+});
+
+test("a step whose check passed is not called ready when nothing would move", async ({ page, request }) => {
+  const view = await open(page, request);
+  let outcome = "holds";
+  await page.route(/\/limits\/plan/, async (route) => {
+    const response = await route.fetch();
+    const doc = await response.json();
+    const loop = doc.loops.find((l) => l.key === "k-api");
+    Object.assign(loop, { outcome, gaps: [], subscriptionSwitching: true });
+    for (const step of loop.steps) Object.assign(step, { ready: false, reason: { code: "passed", text: "Its check passed, but nothing moves now." } });
+    await route.fulfill({ response, json: doc });
+  });
+  for (const [value, label] of [["holds", "Holds for you"], ["stopped", "Stopped"], ["unknown", "Unknown"], ["waits", "Waits"]]) {
+    outcome = value;
+    await page.reload();
+    await expect(row(view, "k-api").locator(".chip")).toHaveText(label);
+  }
+  await row(view, "k-api").locator(".lp-open").click();
+  await expect(row(view, "k-api").locator(".lp-more")).toContainText("Tried firstAnother Claude subscription with room");
+});
+
+test("loops that are off or archived are named, so they are not taken for missing", async ({ page, request }) => {
+  const view = await open(page, request);
+  await expect(view.locator(".lp-hidden")).toHaveText("Not shown: Example old · Coordinator (off), Example past · Coordinator (archived).");
 });
 
 test("private identifiers are asked for only when the person turned them on", async ({ page, request }) => {
