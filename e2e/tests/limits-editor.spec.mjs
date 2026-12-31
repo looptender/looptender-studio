@@ -357,6 +357,21 @@ test("a change of account or permission is named in the review", async ({ page, 
   await expect(review(page).locator(".lp-each li").first()).toContainText("Same steps. Step 1 edits files only. Step 2 goes to its usual account. It was on claude-b.");
 });
 
+test("a new conversation on the same provider says that lanes keep their own model", async ({ page, request }) => {
+  await rewrite(page, /\/limits\/setup\?identifiers=1$/, (doc) => {
+    const own = doc.loops.find((l) => l.key === "k-docs");
+    own.steps = [{ provider: "claude-code", model: "claude-haiku-5-5", modelName: "Haiku 5.5", kind: "new_conversation" }];
+  });
+  const view = await open(page, request);
+  await row(view, "k-docs").locator(".lp-open").click();
+  await view.getByRole("button", { name: "Edit fallbacks of Example docs · Coordinator" }).click();
+  await editor(page).getByRole("button", { name: "Edit: Haiku 5.5" }).click();
+  const lanes = editor(page).getByRole("combobox", { name: "Lanes", exact: true });
+  await expect(lanes).toHaveAccessibleDescription("Lanes are moved under the new conversation and keep their own model and permission.");
+  await lanes.selectOption("keep");
+  await expect(lanes).toHaveAccessibleDescription("");
+});
+
 test("a coordinator that has moved off its first model is asked for the permission it saved", async ({ page, request }) => {
   await rewrite(page, /\/limits\/plan/, (doc) => {
     const docs = doc.loops.find((l) => l.key === "k-docs");
@@ -372,7 +387,7 @@ test("a coordinator that has moved off its first model is asked for the permissi
   await editor(page).getByRole("button", { name: "Edit: GPT-5.3-Codex high" }).click();
   const permission = editor(page).getByRole("combobox", { name: "Permission", exact: true });
   await expect(permission).toHaveValue("accept-edits");
-  await expect(editor(page).getByRole("combobox", { name: "Lanes", exact: true })).toHaveAccessibleDescription("");
+  await expect(editor(page).getByRole("combobox", { name: "Lanes", exact: true })).toHaveAccessibleDescription("Lanes are moved under the new conversation and keep their own model and permission.");
   await permission.selectOption("");
   await expect(permission).toBeVisible();
   await permission.selectOption("accept-edits");

@@ -11314,13 +11314,19 @@ function limitsLanesNote(step) {
   const shown = (l) => !limitsState.doc || limitsState.doc.loops.some((p) => p.key === l.key);
   const chosen = doc.loops.filter((l) => shown(l) && (target === "default" ? l.list === "default" : ticked.has(l.key)));
   const plan = new Map((limitsState.doc ? limitsState.doc.loops : []).map((l) => [l.key, l]));
-  const stay = chosen.filter((l) => {
+  const goes = (l) => {
     const now = plan.get(l.key);
-    return now && now.now && ((!limitsMoved(now) && now.now.provider === step.provider && !limitsApart[step.kind]) || (now.runsIn && now.runsIn.code !== "bb_thread"));
-  });
-  if (!stay.length) return "";
-  const text = "anes stay on their own model at this step for now.";
-  return stay.length === chosen.length ? `L${text}` : `${limitsNames(stay.map((l) => limitsShort(l.title)))}: l${text}`;
+    if (!now || !now.now) return "";
+    if (step.kind === "headless" || (now.runsIn && now.runsIn.code !== "bb_thread")) return "stay";
+    if (now.now.provider !== step.provider) return "";
+    return limitsMoved(now) || step.kind === "new_conversation" ? "move" : "stay";
+  };
+  const say = (what, text) => {
+    const those = chosen.filter((l) => goes(l) === what);
+    if (!those.length) return "";
+    return those.length === chosen.length ? `L${text}` : `${limitsNames(those.map((l) => limitsShort(l.title)))}: l${text}`;
+  };
+  return [say("stay", "anes stay on their own model at this step for now."), say("move", "anes are moved under the new conversation and keep their own model and permission.")].filter(Boolean).join(" ");
 }
 
 function limitsFromText() {
