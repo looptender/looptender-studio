@@ -231,6 +231,20 @@ test("Check now on a row says how many requests it sends before it sends them", 
   expect(posts).toEqual(["check/prepare", "check/prepare", "check/confirm"]);
 });
 
+test("Check now is offered once, and the command only where the button does not work", async ({ page, request }) => {
+  const view = await open(page, request);
+  for (const key of ["k-docs", "k-api"]) {
+    await row(view, key).locator(".lp-open").click();
+    await expect(row(view, key).getByRole("button", { name: /^Check now/ })).toHaveCount(1);
+    await expect(row(view, key).locator("code")).toHaveCount(0);
+  }
+  await expect(row(view, "k-docs").locator(".lp-more")).toContainText("A check is one small real request.");
+  await open(page, request, "", "older");
+  await row(view, "k-docs").locator(".lp-open").click();
+  await expect(row(view, "k-docs").getByRole("button", { name: /^Check now/ })).toHaveCount(0);
+  await expect(row(view, "k-docs").locator("code")).toHaveText("looptender fallbacks check --loop example-docs");
+});
+
 test("no button where it could not work: an older core, or a session that is not a person's", async ({ page, request }) => {
   let view = await open(page, request, "", "older");
   await expect(view.getByRole("button", { name: /Set up|Check now|Edit fallbacks/ })).toHaveCount(0);

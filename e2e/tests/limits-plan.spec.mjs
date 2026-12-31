@@ -67,6 +67,8 @@ test("a row opens by keyboard, stays open after Refresh and shows the rest", asy
 
 test("an opened row says what is missing, and a held one links to Work", async ({ page, request }) => {
   const view = await open(page, request);
+  await request.post("/fixture/limits-setup?value=older");
+  await page.reload();
   const docs = row(view, "k-docs");
   await docs.locator(".lp-open").click();
   await expect(docs.locator(".lp-more")).toContainText("A check is one small real request.");
