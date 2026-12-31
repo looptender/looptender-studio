@@ -10573,7 +10573,16 @@ const limitGapLabels = {
   too_few_ready: "Too few ready",
   conversation_unconfirmed: "Unconfirmed",
   unreadable: "Can't read",
+  not_checking: "Not checking",
+  current_account_held: "Account on hold",
+  refusal_open: "Refused",
+  allowance_spent: "No wakes left",
+  person_in_session: "You're in it",
+  outside_hours: "Outside hours",
+  pay_per_use_blocked: "Pay per use",
 };
+
+const limitOutcomeLabels = { waits: "Waits", holds: "Holds for you", held: "On hold", stopped: "Stopped", unknown: "Unknown" };
 
 const limitStillStates = { held: "On hold", paused: "Paused", stopped: "Stopped", off: "Off", completed: "Finished", watched: "Can't move" };
 
@@ -10629,10 +10638,10 @@ function limitStatus(loop) {
   if (loop.gaps.length) {
     const { code, text } = loop.gaps[0];
     const said = String(text || "").replace(/\.$/, "");
-    return { kind: "gap", label: limitGapLabels[code] || (said && said.length <= 28 ? said : "Needs a look"), cls: "attn" };
+    return { kind: "gap", label: said && said.length <= 28 ? said : limitGapLabels[code] || "Needs a look", cls: "attn" };
   }
   if (loop.outcome === "next") return { kind: "ready", label: "Ready", cls: "good" };
-  return { kind: "gap", label: "Waits", cls: "attn" };
+  return { kind: "gap", label: limitOutcomeLabels[loop.outcome] || "Needs a look", cls: "attn" };
 }
 
 function limitStepLine(text, provider, cls) {
@@ -10738,6 +10747,7 @@ function limitDetails(loop, id) {
     }
     fact("Last check", limitCheckText(loop), check);
   }
+  if (loop.subscriptionSwitching) fact("Tried first", "Another Claude subscription with room");
   for (const entry of loop.skipped) if (entry.code !== "in_use_now") fact("Not used", `${limitModel(entry)}: ${entry.text}`);
   const first = loop.now && limitFirst(loop.now);
   for (const limit of (loop.now && loop.now.limits) || []) if (limit !== first) fact(limit.label, limitUse(limit));
@@ -10856,6 +10866,12 @@ function renderLimitsPlan(doc) {
     summary.append(limitIcon("open"), `Other loops (${others.length})`);
     more.append(summary, rows(others));
     parts.push(more);
+  }
+  const hidden = doc.notShown && Array.isArray(doc.notShown.loops) ? doc.notShown.loops : [];
+  if (hidden.length) {
+    const words = { off: "off", completed: "finished", archived: "archived" };
+    const named = hidden.slice(0, 3).map((l) => `${l.title} (${words[l.state] || l.state})`);
+    parts.push(el("p", "lp-hidden", `Not shown: ${named.join(", ")}${hidden.length > 3 ? ` and ${hidden.length - 3} more` : ""}.`));
   }
   root.replaceChildren(...parts);
   root.querySelector(".lp-end .btn")?.classList.add("primary");
