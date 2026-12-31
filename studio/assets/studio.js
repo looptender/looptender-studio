@@ -10906,6 +10906,15 @@ async function limitsPost(path, body) {
   }
 }
 
+const limitsNothing = (error, what) => (/\bnothing was /i.test(error) ? error : `${error || "Looptender did not answer."} Nothing was ${what}.`);
+
+function limitsAskedStep({ account, provider, model, effort, kind, permission, off, lanes }) {
+  const step = { account, provider, model, effort, kind, permission, off };
+  if (lanes && lanes.keep) step.lanes = { keep: true };
+  else if (lanes && lanes.model) step.lanes = { model: lanes.model, effort: lanes.effort, permission: lanes.permission };
+  return step;
+}
+
 function limitsReviewShow(title, parts, buttons) {
   const { dialog } = limitsReview;
   const heading = el("h2", "", title);
@@ -10953,10 +10962,10 @@ function limitsReviewPreview(answer, note) {
   if (note) parts.push(el("p", "lp-note", note));
   if (preview.lead) {
     const lead = el("p", "lp-lead");
-    const steps = Array.isArray(preview.steps) ? preview.steps : request.steps;
-    lead.append(el("small", "", `When a limit hits, ${limitsLanesApart(steps) ? "coordinators" : "coordinators and lanes"} go to`), preview.lead);
-    parts.push(lead, ...steps.filter(limitsLaneText).map((s) => el("p", "lp-lanes", `${limitModel(s)}: ${limitsLaneText(s)}`)));
+    lead.append(el("small", "", "When a limit hits, coordinators go to"), preview.lead);
+    parts.push(lead);
   }
+  if (Array.isArray(preview.notes)) parts.push(...preview.notes.map((text) => el("p", "lp-lanes", text)));
   parts.push(limitsRows(preview.loops, (row) => limitsChangeLine(row, Boolean(preview.lead))));
   if (preview.allows.length) {
     const allow = el("div", "lp-allow");
@@ -10968,8 +10977,9 @@ function limitsReviewPreview(answer, note) {
     parts.push(allow);
   }
   const changed = preview.loops.filter((row) => row.change === "changed").length;
-  const save = limitsButton(changed ? `Save for ${coordinatorsCount(changed)}` : request.default ? "Save" : "Nothing to save", "primary", () => limitsReviewSave(answer.confirmation));
-  save.disabled = !changed && !request.default;
+  const can = Boolean(answer.confirmation);
+  const save = limitsButton(!can ? "Nothing to save" : changed ? `Save for ${coordinatorsCount(changed)}` : "Save", "primary", () => limitsReviewSave(answer.confirmation));
+  save.disabled = !can;
   if (preview.default) {
     const label = el("label", "lp-new");
     const box = document.createElement("input");
@@ -11004,7 +11014,7 @@ async function limitsReviewPrepare(note, quiet) {
   const answer = await limitsPost("limits/prepare", { loops, steps, default: useDefault });
   if (run !== limitsReview.run || !limitsReview.dialog.open) return;
   if (answer.ok && answer.data.preview && Array.isArray(answer.data.preview.loops) && Array.isArray(answer.data.preview.allows)) limitsReviewPreview(answer.data, note);
-  else limitsReviewProblem(`${answer.error || "Looptender did not answer."} Nothing was changed.`, () => limitsReviewPrepare(""));
+  else limitsReviewProblem(limitsNothing(answer.error, "changed"), () => limitsReviewPrepare(""));
 }
 
 async function limitsReviewSave(confirmation) {
@@ -11013,15 +11023,15 @@ async function limitsReviewSave(confirmation) {
   limitsReview.dialog.querySelector(".btn.primary").textContent = "Saving…";
   const answer = await limitsPost("limits/confirm", { confirmation });
   limitsReview.busy = false;
-  if (answer.status === 409 && answer.code === "changed") {
-    await limitsReviewPrepare(`${answer.error} This is the new one.`);
+  if (answer.status === 409 && ["changed", "expired"].includes(answer.code)) {
+    await limitsReviewPrepare(answer.code === "changed" ? "Something changed since you reviewed this. Nothing was saved; this is the new review." : "That review had expired. Nothing was saved; this is a new one.");
     return;
   }
   limitsState.at = 0;
   loadLimitsPlan();
   limitSummarySync();
   if (!answer.sent || (answer.answered && !answer.ok && answer.status < 500)) {
-    limitsReviewProblem(`${answer.error} Nothing was changed.`, null);
+    limitsReviewProblem(limitsNothing(answer.error, "changed"), null);
     return;
   }
   if (!answer.ok || !Array.isArray(answer.data.results)) {
@@ -11059,7 +11069,7 @@ async function limitsCheckNow(loops) {
     limitsReviewShow(failed ? "Some steps are not ready" : "Ready", [limitsRows(answer.data.results, (row) => el("span", row.outcome === "passed" ? "" : "no", row.text))], close);
     return;
   }
-  const line = el("p", "error-line", ready.ok && !answer.answered ? "Looptender did not answer, so a check may have run. Look at the last check on Routes before trying again." : `${answer.error || "Looptender did not answer."} Nothing was checked.`);
+  const line = el("p", "error-line", ready.ok && !answer.answered ? "Looptender did not answer, so a check may have run. Look at the last check on Routes before trying again." : limitsNothing(answer.error, "checked"));
   line.setAttribute("role", "alert");
   limitsReviewShow("Not checked", [line], close);
 }
@@ -11072,7 +11082,7 @@ function openLimitsReview(request) {
       if (limitsReview.busy) event.preventDefault();
     });
   }
-  limitsReview.request = { loops: request.loops, steps: request.steps, default: false };
+  limitsReview.request = { loops: request.loops, steps: request.steps.map(limitsAskedStep), default: false };
   limitsReview.onSaved = request.onSaved || null;
   limitsReview.busy = false;
   limitsReview.dialog.showModal();

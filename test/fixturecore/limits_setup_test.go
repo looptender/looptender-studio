@@ -41,7 +41,14 @@ func TestLimitsSetupPreparesConfirmsAndChecks(t *testing.T) {
 		t.Fatal("a wrong form value was accepted")
 	}
 	c.SetLimitsSetup("changed")
-	_, err = c.confirmLimits(confirmation(c.prepareLimits(ask, token)), token)
+	if raw, err := c.prepareLimits(ask, token); err != nil || !strings.Contains(string(raw), `"can":false`) || strings.Contains(string(raw), "confirmation") {
+		t.Fatalf("a list that is already set can be saved again: %s %v", raw, err)
+	}
+	if _, err := c.prepareLimits(json.RawMessage(`{"loops":["k-api"],"steps":[{"provider":"codex","model":"gpt-6.3-astra","modelName":"GPT-6.3-Astra"}]}`), token); err == nil {
+		t.Fatal("a field the core does not know was accepted")
+	}
+	other := json.RawMessage(strings.Replace(string(ask), "medium", "high", 1))
+	_, err = c.confirmLimits(confirmation(c.prepareLimits(other, token)), token)
 	if err == nil || !strings.Contains(err.Error(), `"code":"changed"`) {
 		t.Fatalf("a changed list answered %v", err)
 	}

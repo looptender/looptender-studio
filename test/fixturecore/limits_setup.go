@@ -1,6 +1,7 @@
 package fixturecore
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -13,7 +14,6 @@ type limitsStep struct {
 	Account    string       `json:"account,omitempty"`
 	Provider   string       `json:"provider"`
 	Model      string       `json:"model"`
-	ModelName  string       `json:"modelName,omitempty"`
 	Effort     string       `json:"effort,omitempty"`
 	Kind       string       `json:"kind,omitempty"`
 	Permission string       `json:"permission,omitempty"`
@@ -22,9 +22,10 @@ type limitsStep struct {
 }
 
 type limitsLanes struct {
-	Text   string `json:"text,omitempty"`
-	Model  string `json:"model,omitempty"`
-	Effort string `json:"effort,omitempty"`
+	Keep       bool   `json:"keep,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Effort     string `json:"effort,omitempty"`
+	Permission string `json:"permission,omitempty"`
 }
 
 type limitsPending struct {
@@ -77,12 +78,12 @@ func usedSteps(now limitsStep, steps []limitsStep) []limitsStep {
 func alreadyOn(now limitsStep, steps []limitsStep) string {
 	next := usedSteps(now, steps)
 	if len(next) == 0 {
-		return "Already on " + now.name() + ", so nothing takes over"
+		return "Already on " + now.name() + ", so nothing takes over."
 	}
 	if next[0].Provider == "codex" {
-		return "Already on " + now.name() + ", so next is Codex"
+		return "Already on " + now.name() + ", so next is Codex."
 	}
-	return "Already on " + now.name() + ", so next is " + next[0].words()
+	return "Already on " + now.name() + ", so next is " + next[0].words() + "."
 }
 
 func (s limitsStep) said() string {
@@ -117,6 +118,13 @@ func joinSteps(steps []limitsStep) string {
 	return strings.Join(words, ", then ")
 }
 
+func limitsNamesLine(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
 func (c *Core) seenLoops() (map[string]limitsSeen, error) {
 	raw, err := c.limitsPlanDoc(true)
 	if err != nil {
@@ -139,8 +147,13 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 		Steps   []limitsStep `json:"steps"`
 		Default bool         `json:"default"`
 	}
-	if err := json.Unmarshal(body, &req); err != nil || len(req.Loops) == 0 || len(req.Steps) == 0 {
-		return nil, limitsRefusal(http.StatusBadRequest, "invalid", "Choose at least one coordinator and one step.")
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.DisallowUnknownFields()
+	if d.Decode(&req) != nil {
+		return nil, limitsRefusal(http.StatusBadRequest, "not_understood", "This list could not be read. Nothing was changed.")
+	}
+	if len(req.Loops) == 0 || len(req.Steps) == 0 {
+		return nil, limitsRefusal(http.StatusUnprocessableEntity, "refused", "Choose at least one coordinator and one step. Nothing was changed.")
 	}
 	seen, err := c.seenLoops()
 	if err != nil {
@@ -152,29 +165,38 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 		return nil, limitsRefusal(http.StatusForbidden, "session", "This page is out of date. Reload it.")
 	}
 	pending := limitsPending{loops: req.Loops, changes: map[string]string{}, titles: map[string]string{}, checks: map[string]int{}, steps: req.Steps, expires: c.now().Add(10 * time.Minute)}
-	rows, more := []any{}, []string{}
+	rows, stays, more, can := []any{}, []string{}, []string{}, false
+	asked := slices.ContainsFunc(req.Steps, func(s limitsStep) bool { return !s.Off && s.Permission == "full" })
 	for i, key := range req.Loops {
 		l, ok := seen[key]
 		if !ok {
 			return nil, limitsRefusal(http.StatusNotFound, "unknown_loop", "One of these coordinators is not here any more.")
 		}
 		before, after := joinSteps(l.Steps), joinSteps(req.Steps)
-		change, text := "changed", "Had "+before
+		had := "Had " + before + "."
+		if before == "" {
+			had = "Had no fallbacks."
+		}
+		change, text := "changed", had
 		switch {
 		case l.State == "watched":
 			change, text = "refused", "Looptender can see this session but cannot move it."
 		case c.limitsSetup == "refused" && i == 0:
-			change, text = "refused", "Say which permission a new Codex conversation gets first."
+			change, text = "refused", "It is archived, or another coordinator carries on its work."
 		case before == after:
-			change, text = "same", "Already set this way"
+			change, text = "same", "Already set this way."
 		case slices.ContainsFunc(req.Steps, func(s limitsStep) bool { return s.words() == l.Now.words() }):
-			text = alreadyOn(l.Now, req.Steps)
-		case before == "":
-			text = "Had no fallbacks"
+			text = had + " " + alreadyOn(l.Now, req.Steps)
 		}
 		pending.changes[key], pending.titles[key], pending.checks[key] = change, l.Title, len(usedSteps(l.Now, req.Steps))
-		if change == "changed" && l.Now.Permission != "full" {
-			more = append(more, l.Title)
+		if change == "changed" {
+			can = true
+			switch name := strings.TrimSuffix(l.Title, " · Coordinator"); {
+			case l.Now.Permission == "full":
+				stays = append(stays, name)
+			case asked:
+				more = append(more, name)
+			}
 		}
 		rows = append(rows, fields{"key": key, "title": l.Title, "change": change, "before": before, "after": after, "text": text})
 	}
@@ -182,26 +204,37 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 	if slices.ContainsFunc(req.Steps, func(s limitsStep) bool { return s.Provider == "codex" }) {
 		allows = append(allows, fields{"code": "new_conversation", "title": "Starts new conversations on Codex.", "text": "At most 3 per coordinator, an hour apart."})
 	}
-	full := fields{"code": "full_permission", "title": "Full permission on every step,", "text": "as now: any file, any command, without asking."}
-	if len(more) > 0 {
-		full["title"], full["text"] = "Full permission on every step:", "any file, any command, without asking. That is more than now for "+strings.Join(more, " and ")+"."
+	if len(stays) > 0 {
+		allows = append(allows, fields{"code": "full_permission", "title": "Full permission stays for " + limitsNamesLine(stays) + ":", "text": "any file, any command, without asking."})
 	}
-	allows = append(allows, full)
-	steps := []limitsStep{}
-	for _, s := range req.Steps {
-		s.ModelName = s.name()
-		if s.Provider == "claude-code" && (s.Lanes == nil || s.Lanes.Text == "") {
-			s.Lanes = &limitsLanes{Text: "Lanes stay on their own model at this step for now."}
+	if len(more) > 0 {
+		allows = append(allows, fields{"code": "full_permission", "title": "Full permission, more than now, for " + limitsNamesLine(more) + ":", "text": "any file, any command, without asking."})
+	}
+	notes := []string{}
+	for i, s := range req.Steps {
+		switch {
+		case s.Off:
+			notes = append(notes, fmt.Sprintf("Step %d is off.", i+1))
+		case s.Provider == "claude-code" || s.Lanes != nil && s.Lanes.Keep:
+			notes = append(notes, fmt.Sprintf("Step %d: lanes stay on their own model at this step for now.", i+1))
+		case s.Lanes != nil && s.Lanes.Model != "":
+			notes = append(notes, fmt.Sprintf("Step %d: lanes go to %s.", i+1, limitsStep{Model: s.Lanes.Model, Effort: s.Lanes.Effort}.words()))
+		default:
+			notes = append(notes, fmt.Sprintf("Step %d: lanes go to it too.", i+1))
 		}
-		steps = append(steps, s)
+	}
+	reply := fields{"schemaVersion": 1, "preview": fields{
+		"lead": joinSteps(req.Steps), "notes": notes, "loops": rows, "allows": allows, "can": can || req.Default,
+		"default": fields{"change": "changed", "text": "Changes the default list, which Example-site also follows.", "followers": []string{"Example-site · Coordinator"}},
+	}}
+	if !can && !req.Default {
+		return json.Marshal(reply)
 	}
 	c.limitsSeq++
 	id := fmt.Sprintf("limits-%d", c.limitsSeq)
 	c.limitsPendings[id] = pending
-	return json.Marshal(fields{"confirmation": id, "expiresAt": pending.expires, "preview": fields{
-		"lead": joinSteps(req.Steps), "steps": steps, "loops": rows, "allows": allows,
-		"default": fields{"text": "Changes the default list, which Example-site also follows.", "followers": []string{"Example-site · Coordinator"}},
-	}})
+	reply["confirmation"], reply["expiresAt"] = id, pending.expires
+	return json.Marshal(reply)
 }
 
 func (c *Core) takeLimits(body json.RawMessage, form string, check bool) (limitsPending, error) {
@@ -213,7 +246,7 @@ func (c *Core) takeLimits(body json.RawMessage, form string, check bool) (limits
 		return p, limitsRefusal(http.StatusForbidden, "session", "This page is out of date. Reload it.")
 	}
 	if !ok || p.check != check || c.now().After(p.expires) {
-		return p, limitsRefusal(http.StatusConflict, "changed", "This review has expired.")
+		return p, limitsRefusal(http.StatusConflict, "expired", "This review expired or was already used. Review again; nothing was changed.")
 	}
 	return p, nil
 }
@@ -227,7 +260,7 @@ func (c *Core) confirmLimits(body json.RawMessage, form string) (json.RawMessage
 	}
 	if c.limitsSetup == "changed" {
 		c.limitsSetup = ""
-		return nil, limitsRefusal(http.StatusConflict, "changed", "A list changed since this review.")
+		return nil, limitsRefusal(http.StatusConflict, "changed", "Something changed since this review. Nothing was changed; review again.")
 	}
 	results, saved, requests := []any{}, []string{}, 0
 	for i, key := range p.loops {
@@ -314,7 +347,12 @@ func (c *Core) applySavedLimits(now time.Time, loops []any) {
 			if s.Provider == "codex" {
 				provider, kind, after = "Codex", "new_conversation", "provider"
 			}
-			steps = append(steps, planStep(now, i+1, planRoute(s.Provider, provider, s.Model, limitsNames[s.Model], s.Effort, "claude-a"), kind, after, saved.checked))
+			to := planRoute(s.Provider, provider, s.Model, limitsNames[s.Model], s.Effort, "claude-a")
+			to["permission"], to["permissionText"] = route["permission"], route["permissionText"]
+			if s.Permission == "full" {
+				to["permission"], to["permissionText"] = "full", "Full"
+			}
+			steps = append(steps, planStep(now, i+1, to, kind, after, saved.checked))
 		}
 		loop["steps"], loop["list"] = steps, "own"
 		if loop["state"] == "held" {

@@ -11,7 +11,7 @@ const vague = "if example billing hits its limit go to opus med, then codex 6.3 
 const lanesStay = "Lanes stay on their own model at this step for now.";
 const steps = [
   { provider: "claude-code", providerName: "Claude Code", model: "claude-opus-5-6", modelName: "Opus 5.6", effort: "medium", lanes: { text: lanesStay } },
-  { provider: "codex", providerName: "Codex", model: "gpt-6.3-astra", modelName: "GPT-6.3-Astra", effort: "medium", kind: "new_conversation", permission: "full" },
+  { provider: "codex", providerName: "Codex", model: "gpt-6.3-astra", modelName: "GPT-6.3-Astra", effort: "medium", kind: "new_conversation" },
 ];
 const setup = {
   kind: "fallbacks",
@@ -121,11 +121,12 @@ for (const scheme of ["light", "dark"]) {
     await expect(review.locator(".lp-lead")).toContainText("Opus 5.6 medium, then Codex GPT-6.3-Astra medium");
     await expect(review.locator(".lp-each li")).toHaveCount(4);
     await expect(review.locator(".lp-lead")).toContainText("When a limit hits, coordinators go to");
-    await expect(review.locator(".lp-lanes")).toHaveText(`Opus 5.6 medium: ${lanesStay}`);
-    await expect(review.locator(".lp-each li").filter({ hasText: "Example mobile" })).toContainText("Already on Opus 5.6, so next is Codex");
+    await expect(review.locator(".lp-lanes")).toHaveText(["Step 1: lanes stay on their own model at this step for now.", "Step 2: lanes go to it too."]);
+    await expect(review.locator(".lp-each li").filter({ hasText: "Example mobile" })).toContainText("Had Sonnet 5.5 medium, then Sonnet 5.5 low, then Haiku 5.5, then Codex GPT-5.3-Codex high. Already on Opus 5.6, so next is Codex.");
     await expect(review.locator(".lp-each li").filter({ hasText: "Example billing" })).toContainText("Had no fallbacks");
     await expect(review.locator(".lp-allow")).toContainText("Starts new conversations on Codex.");
-    await expect(review.locator(".lp-allow")).toContainText("Full permission on every step: any file, any command, without asking. That is more than now for Example docs · Coordinator.");
+    await expect(review.locator(".lp-allow")).toContainText("Full permission stays for Example API, Example billing and Example mobile: any file, any command, without asking.");
+    await expect(review.locator(".lp-allow")).not.toContainText("more than now");
     const box = review.getByRole("checkbox", { name: /Use this for new coordinators too/ });
     await expect(box).not.toBeChecked();
     await expect(review.locator(".lp-new")).toContainText("Example-site also follows");
@@ -188,12 +189,25 @@ test("a sentence that names one model gets no question, and one that fits two ge
   await expect(first.getByRole("button", { name: /Opus 5.5/ })).toBeDisabled();
 });
 
-test("the review says as now only when nobody ticked gets more permission", async ({ page, request }, testInfo) => {
-  await openAsk(page, request, testInfo);
-  await card(page).getByRole("checkbox", { name: /Example docs/ }).uncheck();
+test("full permission is new for a coordinator only when the person asked for it", async ({ page, request }, testInfo) => {
+  const asked = { ...setup, steps: [steps[0], { ...steps[1], permission: "full" }] };
+  await openAsk(page, request, testInfo, { answer: () => ({ text: "This is what I understood.", setup: asked }) });
   await card(page).getByRole("button", { name: "Review" }).click();
-  await expect(dialog(page).locator(".lp-allow")).toContainText("Full permission on every step, as now: any file");
-  await expect(dialog(page).locator(".lp-allow")).not.toContainText("more than now");
+  await expect(dialog(page).locator(".lp-allow p")).toHaveText([
+    /^Starts new conversations on Codex\./,
+    "Full permission stays for Example API, Example billing and Example mobile: any file, any command, without asking.",
+    "Full permission, more than now, for Example docs: any file, any command, without asking.",
+  ]);
+});
+
+test("only the fields the core knows are sent, and a missing permission stays missing", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo);
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await card(page).getByRole("button", { name: "Review" }).click();
+  expect((await sent).postDataJSON().steps).toEqual([
+    { provider: "claude-code", model: "claude-opus-5-6", effort: "medium" },
+    { provider: "codex", model: "gpt-6.3-astra", effort: "medium", kind: "new_conversation" },
+  ]);
 });
 
 test("the number of requests is the core's, not a count of steps", async ({ page, request }, testInfo) => {
@@ -214,8 +228,7 @@ test("lanes are said to go along when no step keeps them apart", async ({ page, 
   await openAsk(page, request, testInfo, { answer: () => ({ text: "This is what I understood.", setup: together }) });
   await expect(card(page)).toContainText("When a limit hits, they and their lanes go to");
   await card(page).getByRole("button", { name: "Review" }).click();
-  await expect(dialog(page).locator(".lp-lead")).toContainText("coordinators and lanes go to");
-  await expect(dialog(page).locator(".lp-lanes")).toHaveCount(0);
+  await expect(dialog(page).locator(".lp-lanes")).toHaveText("Step 1: lanes go to it too.");
 });
 
 test("ticking the box prepares the review again and keeps the focus", async ({ page, request }, testInfo) => {
@@ -243,7 +256,7 @@ test("a refused or unknown result is named and never sent again", async ({ page,
   await dialog(page).getByRole("button", { name: "Done" }).click();
   await request.post("/fixture/limits-setup?value=refused");
   await card(page).getByRole("button", { name: "Review" }).click();
-  await expect(dialog(page)).toContainText("Will not change. Say which permission");
+  await expect(dialog(page)).toContainText("Will not change. It is archived");
   await dialog(page).getByRole("button", { name: "Back" }).click();
   expect(confirms).toBe(1);
 });
@@ -253,7 +266,7 @@ test("a list that changed since the review is shown again before anything is sav
   await request.post("/fixture/limits-setup?value=changed");
   await card(page).getByRole("button", { name: "Review" }).click();
   await dialog(page).getByRole("button", { name: /^Save for/ }).click();
-  await expect(dialog(page)).toContainText("A list changed since this review. This is the new one.");
+  await expect(dialog(page)).toContainText("Something changed since you reviewed this. Nothing was saved; this is the new review.");
   await dialog(page).getByRole("button", { name: /^Save for/ }).click();
   await expect(dialog(page).getByRole("heading")).toHaveText("Saved");
 });
