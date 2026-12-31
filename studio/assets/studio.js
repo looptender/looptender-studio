@@ -10917,6 +10917,8 @@ const coordinatorsCount = (n) => `${n} ${n === 1 ? "coordinator" : "coordinators
 const limitsLaneText = (step) => (step.lanes && typeof step.lanes.text === "string" ? step.lanes.text : "");
 const limitsLanesApart = (steps) => steps.some((s) => limitsLaneText(s) || (s.lanes && s.lanes.model));
 
+const limitsMayChange = () => document.body.dataset.mode !== "remote" && document.body.dataset.person !== "false" && (document.body.dataset.changes || "all") === "all";
+
 const limitsReview = { dialog: null, run: 0, busy: false, request: null, onSaved: null };
 
 async function limitsPost(path, body) {
@@ -10980,8 +10982,10 @@ function limitsRows(rows, line) {
   return list;
 }
 
+const limitsHad = (row) => (!row.before || row.before === "No fallbacks" ? "Had no fallbacks." : `Had ${row.before}.`);
+
 function limitsRest(row) {
-  const had = !row.before || row.before === "No fallbacks" ? "Had no fallbacks." : `Had ${row.before}.`;
+  const had = limitsHad(row);
   const text = row.text || "";
   return text.startsWith(had) ? text.slice(had.length).trim() : text;
 }
@@ -11041,7 +11045,7 @@ function limitsReviewPreview(answer, note) {
     label.append(box, text);
     parts.push(label);
   } else if (standard && !request.loops.length && standard.change === "refused") parts.push(el("p", "lp-said no", `The default list stays as it is.${following.some((row) => row.change === "refused") ? "" : ` ${standard.text}`}`));
-  else if (standard && !request.loops.length) parts.push(el("p", "lp-said", standard.text));
+  else if (standard && !request.loops.length) parts.push(el("p", "lp-said", `${standard.text}${standard.before && !following.length ? ` ${limitsHad(standard)}` : ""}`));
   limitsReviewShow("Review", parts, [limitsButton("Back", "", limitsReviewClose), save]);
 }
 
@@ -11099,15 +11103,20 @@ function limitsReviewResults(done) {
   const buttons = [limitsButton("Done", done.check ? "" : "primary", limitsReviewClose)];
   if (done.check) {
     parts.push(el("p", "", done.check.text));
-    buttons.push(limitsButton("Check now", "primary", () => limitsCheckNow(done.check.loops)));
+    buttons.push(limitsButton("Check now", "primary", () => limitsCheckNow(done.check.loops, null, done.check.requests)));
   }
   limitsReviewShow(!bad ? "Saved" : saved ? "Some were not saved" : "Not saved", parts, buttons);
 }
 
-async function limitsCheckNow(loops) {
+async function limitsCheckNow(loops, prepared, shown) {
   limitsReview.busy = true;
   limitsReviewShow("Checking…", [el("p", "calm-line", "This can take a minute.")], []);
-  const ready = await limitsPost("limits/check/prepare", { loops });
+  const ready = prepared || (await limitsPost("limits/check/prepare", { loops }));
+  if (ready.ok && !prepared && ready.data.requests !== shown) {
+    limitsReview.busy = false;
+    limitsReviewShow("Check now", [el("p", "lp-note", "The number of requests changed. Nothing was sent."), el("p", "", ready.data.text)], [limitsButton("Done", "", limitsReviewClose), limitsButton("Check now", "primary", () => limitsCheckNow(loops, ready))]);
+    return;
+  }
   const answer = ready.ok ? await limitsPost("limits/check/confirm", { confirmation: ready.data.confirmation }) : ready;
   limitsReview.busy = false;
   loadLimitsPlan();
@@ -11123,7 +11132,7 @@ async function limitsCheckNow(loops) {
 }
 
 function openLimitsReview(request) {
-  if (document.body.dataset.mode === "remote" || document.body.dataset.person === "false") return;
+  if (!limitsMayChange()) return;
   if (!limitsReview.dialog) {
     limitsReview.dialog = document.getElementById("lp-review");
     limitsReview.dialog.addEventListener("cancel", (event) => {
@@ -11147,6 +11156,7 @@ function validAskSetup(setup) {
 }
 
 function askSetupQuestion(node, state, question) {
+  if (typeof question.lead === "string" && question.lead) node.append(el("p", "said", question.lead));
   node.append(el("h3", "", question.text));
   const options = el("div", "lp-opts");
   for (const choice of question.choices) {
@@ -11179,7 +11189,7 @@ function askSetupNode(exID, setup) {
     askSetupQuestion(node, state, setup.question);
     return node;
   }
-  const allowed = document.body.dataset.mode !== "remote" && document.body.dataset.person !== "false";
+  const allowed = limitsMayChange();
   const done = el("p", "lp-done", state.done);
   done.setAttribute("role", "status");
   const review = limitsButton("Review", "primary", () => {
