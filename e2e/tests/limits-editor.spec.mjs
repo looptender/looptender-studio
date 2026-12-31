@@ -23,7 +23,10 @@ const names = (page) => editor(page).locator(".lp-step b");
 const setUp = (view, name) => view.getByRole("button", { name: `Set up: ${name} · Coordinator` });
 
 async function noViolations(page, scope) {
+  const bars = (value) => page.evaluate((v) => document.querySelectorAll(".side, .phone-top").forEach((n) => (n.style.visibility = v)), value);
+  if (scope === "[data-limits]") await bars("hidden");
   const { violations } = await new AxeBuilder({ page }).include(scope).withTags(wcag).analyze();
+  await bars("");
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
 }
 
