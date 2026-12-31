@@ -10879,8 +10879,7 @@ async function loadLimitsPlan() {
   root.hidden = false;
 }
 
-async function limitSummarySync() {
-  if (!document.querySelector("[data-limit-summary]")) return;
+async function limitsPlanDoc() {
   if (!limitsState.doc || Date.now() - limitsState.at > 60000) {
     limitsState.pending ||= readLimitsPlan().finally(() => {
       limitsState.pending = null;
@@ -10889,6 +10888,12 @@ async function limitSummarySync() {
     limitsState.doc = doc || null;
     limitsState.at = Date.now();
   }
+  return limitsState.doc;
+}
+
+async function limitSummarySync() {
+  if (!document.querySelector("[data-limit-summary]")) return;
+  await limitsPlanDoc();
   const line = document.querySelector("[data-limit-summary]");
   const loop = line && limitsState.doc && limitsState.doc.loops.find((l) => l.key === line.dataset.limitSummary);
   if (!loop) return;
@@ -11216,6 +11221,14 @@ function askSetupNode(exID, setup) {
   const newOnly = setup.default === true && !setup.pick.some((p) => p.ticked);
   node.append(group, el("h3", "", newOnly ? "When a limit hits, new coordinators go to" : own ? "When a limit hits, they go to" : "When a limit hits, they and their lanes go to"), steps);
   if (setup.note) node.append(el("p", "said", setup.note));
+  const basis = el("p", "lp-basis");
+  basis.hidden = true;
+  node.append(basis);
+  limitsPlanDoc().then((doc) => {
+    if (!doc || !doc.basis) return;
+    basis.textContent = doc.basis;
+    basis.hidden = false;
+  });
   if (allowed) node.append(review, done);
   else node.append(el("p", "said", "To change this, open Studio yourself on the device it runs on."));
   return node;
