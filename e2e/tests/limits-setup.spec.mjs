@@ -475,6 +475,44 @@ test("a change of one step is said in words and sent as Ask gave it, and a follo
   expect((await next).postDataJSON().ticked).toEqual(["k-docs"]);
 });
 
+test("what Ask guessed is marked where it stands, and its note says it in words", async ({ page, request }, testInfo) => {
+  const note = "I took “the docs one” as Example docs. I chose medium effort, because you named none.";
+  const guesses = (id) => card(page, id).locator(".lp-guess");
+  let guessed = ["coordinator", "effort", "lanes"];
+  await openAsk(page, request, testInfo, { answer: () => ({ text: "This is what I understood.", setup: { ...setup, note, guessed } }) });
+  await expect(guesses("ex-1")).toHaveText(["A guess: who is meant.", "A guess: the effort and the lanes."]);
+  await expect(card(page)).toContainText(note);
+  await noViolations(page, "#ask");
+  await shoot(page, testInfo, "setup-guessed");
+  guessed = ["op", "effort"];
+  await page.locator("#ask-input").fill("again");
+  await page.locator("#ask-send").click();
+  await expect(guesses("ex-2")).toHaveText(["A guess: what to change and the effort."]);
+  guessed = undefined;
+  await page.locator("#ask-input").fill("once more");
+  await page.locator("#ask-send").click();
+  await expect(card(page, "ex-3")).toBeVisible();
+  await expect(guesses("ex-3")).toHaveCount(0);
+});
+
+test("a default list refused beside coordinators is said, and they can still be saved", async ({ page, request }, testInfo) => {
+  const text = "It would not be saved, because Example API would get these steps too and cannot get a list of its own now. Leave it out here if it should follow the default list.";
+  await openAsk(page, request, testInfo);
+  let first;
+  await page.route(/\/limits\/prepare$/, async (route) => {
+    const asked = route.request().postDataJSON().default;
+    if (!first) first = await (await route.fetch()).json();
+    const standard = asked ? { change: "refused", text } : { change: "changed", text: "Changes the default list." };
+    await route.fulfill({ json: { ...first, preview: { ...first.preview, default: { ...first.preview.default, ...standard } } } });
+  });
+  await card(page).getByRole("button", { name: "Review" }).click();
+  await dialog(page).getByRole("checkbox").check();
+  await expect(dialog(page).locator(".lp-new")).toContainText(text);
+  await expect(dialog(page).getByRole("checkbox")).toBeChecked();
+  await expect(dialog(page).getByRole("button", { name: /^Save for/ })).toBeEnabled();
+  await noViolations(page, "#lp-review");
+});
+
 test("asking a larger model keeps the ticks", async ({ page, request }, testInfo) => {
   await openAsk(page, request, testInfo, { models: ["claude-haiku-5-5", "claude-sonnet-5-5"] });
   await card(page).getByRole("checkbox", { name: /Example docs/ }).uncheck();
