@@ -49,13 +49,20 @@ test("set up a coordinator with no list, save, and read it back", async ({ page,
 });
 
 test("sending back an unchanged own list changes nothing", async ({ page, request }) => {
-  for (const name of ["example-own", "example-api"]) {
-    await open(page, request);
-    await edit(page, name);
-    await editor(page).getByRole("button", { name: "Review" }).click();
-    await expect(review(page).locator(".lp-each")).toContainText("No change.");
-    await expect(review(page).getByRole("button", { name: "Nothing to save" })).toBeDisabled();
-  }
+  await open(page, request);
+  await edit(page, "example-own");
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  await expect(review(page).locator(".lp-each")).toContainText("No change.");
+  await expect(review(page).getByRole("button", { name: "Nothing to save" })).toBeDisabled();
+});
+
+test("a follower that sends back the default list's steps gets a list of its own", async ({ page, request }) => {
+  await open(page, request);
+  await edit(page, "example-api");
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  await expect(review(page).locator(".lp-each")).toContainText("It gets a list of its own");
+  await expect(review(page).getByRole("button", { name: "Save for 1 coordinator" })).toBeEnabled();
+  await say(page, "pin");
 });
 
 test("headless: add a codex step and reorder", async ({ page, request }) => {
