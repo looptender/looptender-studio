@@ -11138,7 +11138,7 @@ function limitsReviewPreview(answer, note) {
       limitsReview.dialog.querySelector(".lp-new input")?.focus({ preventScroll: true });
     });
     const text = el("span", "", "Use this for new coordinators too");
-    text.append(el("small", "", `${standard.text}${request.default ? apart : ""}`));
+    text.append(el("small", request.default && standard.change === "refused" ? "no" : "", `${standard.text}${request.default ? apart : ""}`));
     label.append(box, text);
     parts.push(label);
   } else if (standard && !request.loops.length && standard.change === "refused") parts.push(el("p", "lp-said no", `The default list stays as it is.${following.some((row) => row.change === "refused") ? "" : ` ${standard.text}`}`));
@@ -11815,6 +11815,13 @@ function askSetupQuestion(node, state, question) {
   node.append(options);
 }
 
+const askGuesses = { coordinator: "who is meant", op: "what to change", effort: "the effort", lanes: "the lanes" };
+
+function askGuessed(node, setup, parts) {
+  const words = parts.filter((p) => Array.isArray(setup.guessed) && setup.guessed.includes(p)).map((p) => askGuesses[p]);
+  if (words.length) node.append(el("p", "lp-guess", `A guess: ${words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0]}.`));
+}
+
 function askSetupFixed() {
   const { mode, person, changes } = document.body.dataset;
   if (mode !== "remote" && person !== "false" && changes === "controls") return "This session only allows loop controls: pause, stop and resume. Fallbacks cannot be changed here.";
@@ -11850,6 +11857,7 @@ function askSetupNode(exID, setup) {
   review.disabled = !state.ticked.size && setup.default !== true;
   const group = el("fieldset", "lp-pickset");
   group.append(el("legend", "", "Which coordinators"));
+  askGuessed(group, setup, ["coordinator"]);
   const pick = setup.pick.map((p) => ({ ...p, after: one && p.can !== false ? p.after : "", apart: !p.ticked, fixed: !allowed || p.can === false }));
   const list = limitsPickList(pick, state.ticked, () => {
     review.disabled = !state.ticked.size && setup.default !== true;
@@ -11867,8 +11875,9 @@ function askSetupNode(exID, setup) {
   }
   if (!setup.pick.length) group.hidden = true;
   const newOnly = setup.default === true && !setup.pick.some((p) => p.ticked);
-  if (one) node.append(group, el("h3", "", setup.changeText));
-  else node.append(group, el("h3", "", newOnly ? "When a limit hits, new coordinators go to" : own ? "When a limit hits, they go to" : "When a limit hits, they and their lanes go to"), steps);
+  node.append(group, el("h3", "", one ? setup.changeText : newOnly ? "When a limit hits, new coordinators go to" : own ? "When a limit hits, they go to" : "When a limit hits, they and their lanes go to"));
+  askGuessed(node, setup, ["op", "effort", "lanes"]);
+  if (!one) node.append(steps);
   if (setup.note) node.append(el("p", "said", setup.note));
   const basis = el("p", "lp-basis");
   basis.hidden = true;

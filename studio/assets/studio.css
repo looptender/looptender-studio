@@ -9624,6 +9624,12 @@ body:has(#skill-editor[open]) #review {
   overflow-wrap: anywhere;
 }
 
+.lp-guess {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--attn);
+}
+
 .lp-each .lp-others,
 .lp-picks .lp-others {
   display: block;
