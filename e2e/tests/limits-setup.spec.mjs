@@ -398,16 +398,18 @@ test("an older review that answers late does not replace the newer one", async (
   const slow = page.waitForRequest((r) => r.url().endsWith("/limits/prepare") && r.postDataJSON().default);
   await box.check();
   await slow;
+  const saved = page.waitForRequest(/\/limits\/confirm$/);
   const quick = page.waitForResponse((r) => r.url().endsWith("/limits/prepare") && !r.request().postDataJSON().default);
   await box.uncheck();
-  await quick;
+  const { confirmation } = await (await quick).json();
   await expect(dialog(page).getByRole("button", { name: /^Save for/ })).toBeEnabled();
   const late = page.waitForResponse((r) => r.url().endsWith("/limits/prepare") && r.request().postDataJSON().default);
   release();
   await (await late).finished();
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 50))));
   await expect(box).not.toBeChecked();
-  await expect(dialog(page).locator(".lp-each")).not.toContainText("Example-site");
+  await dialog(page).getByRole("button", { name: /^Save for/ }).click();
+  expect((await saved).postDataJSON().confirmation).toBe(confirmation);
 });
 
 test("Check now asks again when the number of requests is not the one shown", async ({ page, request }, testInfo) => {
@@ -423,12 +425,54 @@ test("Check now asks again when the number of requests is not the one shown", as
     await route.fulfill({ response: answer, json: { ...(await answer.json()), requests: 99, text: "Sends 99 small real requests, one for each step." } });
   });
   await dialog(page).getByRole("button", { name: "Check now" }).click();
-  await expect(dialog(page)).toContainText("The number of requests changed. Nothing was sent.");
+  await expect(dialog(page)).toContainText("What would be checked changed. Nothing was sent.");
   await expect(dialog(page)).toContainText("Sends 99 small real requests");
   expect(confirms).toBe(0);
+  await page.route(/\/limits\/check\/confirm$/, (route) => route.fulfill({ status: 409, json: { error: "The steps changed.", code: "changed" } }), { times: 1 });
+  await dialog(page).getByRole("button", { name: "Check now" }).click();
+  await expect(dialog(page)).toContainText("What would be checked changed. Nothing was sent.");
   await dialog(page).getByRole("button", { name: "Check now" }).click();
   await expect(dialog(page).getByRole("heading")).toHaveText("Ready");
-  expect(confirms).toBe(1);
+  expect(confirms).toBe(2);
+});
+
+test("the core's sentence for each change is shown once, also for the same steps", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo);
+  await page.route(/\/limits\/prepare$/, async (route) => {
+    const answer = await route.fetch();
+    const data = await answer.json();
+    const [first, second] = data.preview.loops;
+    Object.assign(first, { before: first.after, text: `Had ${first.after}.`, changes: ["Step 1 goes to claude-b. It was on claude-a.", "Step 2 edits files only. It had full permission."] });
+    second.changes = ["Step 1 moves on early, at 70% used."];
+    await route.fulfill({ response: answer, json: data });
+  });
+  await card(page).getByRole("button", { name: "Review" }).click();
+  const rows = dialog(page).locator(".lp-each li > span");
+  await expect(rows.nth(0)).toHaveText("Same steps. Step 1 goes to claude-b. It was on claude-a. Step 2 edits files only. It had full permission.");
+  await expect(rows.nth(1)).toContainText("Step 1 moves on early, at 70% used.");
+});
+
+test("a change of one step is said in words and sent as Ask gave it, and a follow-up keeps the ticks", async ({ page, request }, testInfo) => {
+  const change = { op: "add_last", steps: [{ provider: "claude-code", model: "claude-haiku-5-5", effort: "low" }] };
+  const pick = setup.pick.map((p) => ({ ...p, after: "Codex GPT-5.3-Codex high, then Haiku 5.5 low" }));
+  await openAsk(page, request, testInfo, { answer: () => ({ text: "This is what I understood.", setup: { kind: "fallbacks", op: "add_last", pick, steps: [], change, changeText: "Adds Haiku 5.5 low as the last step." } }) });
+  await expect(card(page)).toContainText("Adds Haiku 5.5 low as the last step.");
+  await expect(card(page)).toContainText("Would have Codex GPT-5.3-Codex high, then Haiku 5.5 low.");
+  await noViolations(page, "#ask");
+  await shoot(page, testInfo, "setup-one-step");
+  for (const p of setup.pick.filter((q) => q.ticked && q.key !== "k-docs")) await card(page).getByRole("checkbox", { name: new RegExp(p.title.split(" ·")[0]) }).uncheck();
+  await page.route(/\/limits\/prepare$/, (route) =>
+    route.fulfill({ json: { schemaVersion: 1, preview: { loops: [{ key: "k-docs", title: "Example docs · Coordinator", change: "changed", before: "Codex GPT-5.3-Codex high", after: "Codex GPT-5.3-Codex high, then Haiku 5.5 low", text: "Had Codex GPT-5.3-Codex high.", changes: [] }], allows: [], can: true }, confirmation: "limits-1" } }),
+  );
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await card(page).getByRole("button", { name: "Review" }).click();
+  expect((await sent).postDataJSON()).toEqual({ loops: ["k-docs"], change });
+  await expect(dialog(page)).toContainText("After: Codex GPT-5.3-Codex high, then Haiku 5.5 low");
+  await dialog(page).getByRole("button", { name: "Back" }).click();
+  const next = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/v2/ask"));
+  await page.locator("#ask-input").fill("make it haiku high");
+  await page.locator("#ask-send").click();
+  expect((await next).postDataJSON().ticked).toEqual(["k-docs"]);
 });
 
 test("a default list nobody follows says what it had", async ({ page, request }, testInfo) => {
