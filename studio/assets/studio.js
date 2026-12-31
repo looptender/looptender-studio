@@ -11251,7 +11251,7 @@ const limitsLanesApart = (steps) => steps.some((s) => limitsLaneText(s) || (s.la
 
 const limitsMayChange = () => document.body.dataset.mode !== "remote" && document.body.dataset.person !== "false" && (document.body.dataset.changes || "all") === "all";
 
-const limitsReview = { dialog: null, run: 0, busy: false, request: null, settled: false, others: false, onSaved: null, onClose: null };
+const limitsReview = { dialog: null, run: 0, busy: false, request: null, settled: false, others: false, refused: false, onSaved: null, onClose: null };
 
 async function limitsPost(path, body) {
   const info = await readSessionInfo();
@@ -11369,6 +11369,7 @@ function limitsReviewPreview(answer, note) {
   const said = new Set(rows.flatMap(limitsChanges));
   const apart = limitsChanges(preview.default).filter((text) => !said.has(text)).map((text) => ` ${text}`).join("");
   const changed = preview.loops.filter((row) => row.change === "changed").length;
+  limitsReview.refused = [...rows, preview.default || {}].some((row) => row.change === "refused");
   limitsReview.others = preview.loops.some((row) => row.other && row.change === "changed");
   const can = Boolean(answer.confirmation);
   const save = limitsButton(!can ? "Nothing to save" : changed ? `Save for ${coordinatorsCount(changed, limitsReview.others)}` : "Save default list", "primary", () => limitsReviewSave(answer.confirmation));
@@ -11500,7 +11501,7 @@ function openLimitsReview(request) {
   limitsReview.request = { loops: request.loops, steps: request.steps.map(limitsAskedStep), change: request.change, default: Boolean(request.default), follow: Boolean(request.follow) };
   limitsReview.onSaved = request.onSaved || null;
   limitsReview.onClose = request.onClose || null;
-  limitsReview.busy = limitsReview.settled = false;
+  limitsReview.busy = limitsReview.settled = limitsReview.refused = false;
   limitsReview.dialog.showModal();
   limitsReviewPrepare("");
 }
@@ -11545,7 +11546,7 @@ function limitsStepName(step) {
 
 function limitsAsksPermission(step) {
   const { target, ticked } = limitsEditor;
-  if (step.permission || step.asks) return true;
+  if (step.permission || step.asks || limitsEditor.refused) return true;
   const apart = Boolean(limitsApart[step.kind]);
   if (target === "default") {
     const followers = limitsFollowers();
@@ -12052,6 +12053,7 @@ function limitsEditorReview(follow) {
         limitsFocusBack();
         return;
       }
+      limitsEditor.refused = limitsEditor.refused || limitsReview.refused;
       dialog.showModal();
       limitsEditorRender(follow ? "follow" : "review");
     },
@@ -12078,7 +12080,7 @@ async function openLimitsEditor(key) {
     });
   }
   const read = ++editor.read;
-  Object.assign(editor, { back: key || "", target: key ? "chosen" : "default", ticked: new Set(key ? [key] : []), who: false, steps: [], editing: -1, changed: false, drafts: {}, drag: -1, reviewing: false });
+  Object.assign(editor, { back: key || "", target: key ? "chosen" : "default", ticked: new Set(key ? [key] : []), who: false, steps: [], editing: -1, changed: false, drafts: {}, drag: -1, reviewing: false, refused: false });
   const title = el("h2", "", "Fallbacks");
   title.id = "lp-edit-title";
   title.tabIndex = -1;
