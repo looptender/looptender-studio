@@ -4017,7 +4017,7 @@ function askTicked() {
 }
 
 async function askSend(body) {
-  if (body.question && body.conversation) Object.assign(body, askTicked());
+  if (body.conversation) Object.assign(body, askTicked());
   ask.pending = true;
   askEnableInput(false);
   let reply = await askFetch("ask", body);
@@ -11099,9 +11099,10 @@ function limitsReviewPreview(answer, note) {
   const { request } = limitsReview;
   const parts = [];
   if (note) parts.push(el("p", "lp-note", note));
+  limitsReview.others = preview.loops.some((row) => row.other && row.change === "changed");
   if (preview.lead) {
     const lead = el("p", "lp-lead");
-    lead.append(el("small", "", "When a limit hits, coordinators go to"), preview.lead);
+    lead.append(el("small", "", `When a limit hits, ${limitsReview.others ? "loops" : "coordinators"} go to`), preview.lead);
     parts.push(lead);
   }
   if (Array.isArray(preview.notes)) parts.push(...preview.notes.map((text) => el("p", "lp-lanes", text)));
@@ -11121,7 +11122,6 @@ function limitsReviewPreview(answer, note) {
   const apart = limitsChanges(preview.default).filter((text) => !said.has(text)).map((text) => ` ${text}`).join("");
   const changed = preview.loops.filter((row) => row.change === "changed").length;
   limitsReview.refused = [...rows, preview.default || {}].some((row) => row.change === "refused");
-  limitsReview.others = preview.loops.some((row) => row.other && row.change === "changed");
   const can = Boolean(answer.confirmation);
   const save = limitsButton(!can ? "Nothing to save" : changed ? `Save for ${coordinatorsCount(changed, limitsReview.others)}` : "Save default list", "primary", () => limitsReviewSave(answer.confirmation));
   save.disabled = !can;
@@ -11809,6 +11809,12 @@ function askSetupQuestion(node, state, question) {
   node.append(options);
 }
 
+function askSetupFixed() {
+  const { mode, person, changes } = document.body.dataset;
+  if (mode !== "remote" && person !== "false" && changes === "controls") return "This session only allows loop controls: pause, stop and resume. Fallbacks cannot be changed here.";
+  return "To change this, open Studio yourself on the device it runs on.";
+}
+
 function askSetupNode(exID, setup) {
   const node = el("div", "lp-ask");
   node.dataset.askSetup = exID;
@@ -11867,7 +11873,7 @@ function askSetupNode(exID, setup) {
     basis.hidden = false;
   });
   if (allowed) node.append(review, done);
-  else node.append(el("p", "said", "To change this, open Studio yourself on the device it runs on."));
+  else node.append(el("p", "said", askSetupFixed()));
   return node;
 }
 
