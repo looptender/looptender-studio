@@ -10964,6 +10964,20 @@ function limitCounts(loops) {
   return [gaps ? `${gaps} ${gaps === 1 ? "needs" : "need"} a fix` : "", ready ? `${ready} ready` : "", still ? `${still} won't move` : ""].filter(Boolean).join(" · ");
 }
 
+function limitFocusAt(root, active) {
+  const row = active?.closest("[data-limit-loop]");
+  if (!row) return () => {};
+  const parts = (from) => [...from.querySelectorAll(".lp-extra :is(button, input, summary)")];
+  const at = parts(row).indexOf(active);
+  return () => {
+    const now = root.querySelector(`[data-limit-loop="${CSS.escape(row.dataset.limitLoop)}"]`);
+    if (!now) return;
+    const same = at < 0 ? null : parts(now)[at];
+    const to = same && same.tagName === active.tagName ? same : now.querySelector(".lp-open");
+    to?.focus({ preventScroll: true });
+  };
+}
+
 function renderLimitsPlan(doc) {
   const root = document.querySelector("[data-limits]");
   if (!root) return;
@@ -10992,7 +11006,7 @@ function renderLimitsPlan(doc) {
     head.append(edit);
   }
   const active = root.contains(document.activeElement) ? document.activeElement : null;
-  const focused = active?.closest("[data-limit-loop]")?.dataset.limitLoop;
+  const focusBack = limitFocusAt(root, active);
   const editFocused = active?.matches("[data-limits-edit]");
   const parts = [head];
   if (limitsState.failed) parts.push(readFailedLine("Can't read what can be changed here.", { reason: limitsState.failed, retry: loadLimitsPlan }));
@@ -11020,7 +11034,7 @@ function renderLimitsPlan(doc) {
   root.querySelector(".lp-end .btn")?.classList.add("primary");
   root.hidden = false;
   if (editFocused) root.querySelector("[data-limits-edit]")?.focus({ preventScroll: true });
-  if (focused) root.querySelector(`[data-limit-loop="${CSS.escape(focused)}"] .lp-open`)?.focus({ preventScroll: true });
+  focusBack();
 }
 
 async function readLimitsPlan() {
@@ -12807,6 +12821,8 @@ function buildRouteAddForm(accounts, opts) {
   return { toggle, form, usable: usable.length > 0 };
 }
 
+const loopTyped = new Map();
+
 const loopNumbers = {
   allowance: {
     action: "set_send_allowance",
@@ -12835,9 +12851,10 @@ function loopNumberEdit(lp, kind, label) {
   input.max = String(set.max);
   input.step = "1";
   input.className = "routes-num-input";
-  input.value = String(set.now(lp));
-  input.setAttribute("aria-label", set.label(lp));
   input.id = `${kind}-${lp.key}`;
+  input.value = loopTyped.get(input.id) ?? String(set.now(lp));
+  input.addEventListener("input", () => loopTyped.set(input.id, input.value));
+  input.setAttribute("aria-label", set.label(lp));
   input.dataset[kind === "allowance" ? "loopAllowanceInput" : "loopReserveInput"] = lp.key;
   const save = el("button", "btn quiet small", label ? `Set ${kind}…` : "Set…");
   save.type = "button";
@@ -12854,7 +12871,11 @@ function loopNumberEdit(lp, kind, label) {
       confirmPath: "routes/confirm",
       prepareBody: { action: set.action, loop: lp.key, [kind]: n },
       confirmBody: { action: set.action, loop: lp.key },
-      onConfirmed: () => loadRoutes(),
+      onConfirmed: () => {
+        loopTyped.delete(input.id);
+        loadRoutes();
+        loadLimitsPlan();
+      },
     });
   });
   if (label) {

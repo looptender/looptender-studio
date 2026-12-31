@@ -133,6 +133,33 @@ test("wakes and the timing reserve are set from the row, and More stays open", a
   await expect(more).toContainText("Moves earlyAt 85% use of Opus 5.5 high");
 });
 
+test("a redraw keeps a number that was typed and the focus in More", async ({ page, request }) => {
+  await open(page, request);
+  const more = await openMore(page, "k-api");
+  const wakes = more.getByRole("spinbutton", { name: /^Max sends/ });
+  await wakes.fill("321");
+  await page.evaluate(() => loadLimitsPlan());
+  await expect(wakes).toHaveValue("321");
+  await expect(wakes).toBeFocused();
+  await more.locator("summary").focus();
+  await page.evaluate(() => loadLimitsPlan());
+  await expect(more.locator("summary")).toBeFocused();
+});
+
+test("setting the wakes reads the list again", async ({ page, request }) => {
+  await open(page, request);
+  const more = await openMore(page, "k-api");
+  await more.getByRole("spinbutton", { name: /^Max sends/ }).fill("321");
+  await more.getByRole("button", { name: /Max sends/ }).click();
+  const reads = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/limits/plan")) reads.push(r.url());
+  });
+  await page.locator("dialog[open]").getByRole("button", { name: /^Confirm/ }).click();
+  await expect.poll(() => reads.length).toBeGreaterThan(0);
+  await expect(more.getByRole("spinbutton", { name: /^Max sends/ })).toHaveValue("321");
+});
+
 test("each moved control is in one place: the row when there is one, the old list when there is not", async ({ page, request }) => {
   await open(page, request);
   await openMore(page, "k-api");
