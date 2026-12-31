@@ -11392,7 +11392,12 @@ function limitsReviewPreview(answer, note) {
     parts.push(label);
   } else if (standard && !request.loops.length && standard.change === "refused") parts.push(el("p", "lp-said no", `The default list stays as it is.${following.some((row) => row.change === "refused") ? "" : ` ${standard.text}`}`));
   else if (standard && !request.loops.length) parts.push(el("p", "lp-said", `${standard.text}${standard.before && !following.length ? ` ${limitsHad(standard)}` : ""}${apart}`));
-  limitsReviewShow("Review", parts, [limitsButton("Back", "", limitsReviewClose), save]);
+  const own = request.onOwn && !can && limitsReview.refused;
+  const instead = own && limitsButton("Edit as its own list", "", () => {
+    request.onOwn();
+    limitsReviewClose();
+  });
+  limitsReviewShow("Review", parts, [limitsButton("Back", "", limitsReviewClose), instead || save]);
 }
 
 function limitsReviewProblem(text, retry, title) {
@@ -11498,7 +11503,7 @@ function limitsReviewDialog() {
 function openLimitsReview(request) {
   if (!limitsMayChange()) return;
   limitsReviewDialog();
-  limitsReview.request = { loops: request.loops, steps: request.steps.map(limitsAskedStep), change: request.change, default: Boolean(request.default), follow: Boolean(request.follow) };
+  limitsReview.request = { loops: request.loops, steps: request.steps.map(limitsAskedStep), change: request.change, default: Boolean(request.default), follow: Boolean(request.follow), onOwn: request.onOwn };
   limitsReview.onSaved = request.onSaved || null;
   limitsReview.onClose = request.onClose || null;
   limitsReview.busy = limitsReview.settled = limitsReview.refused = false;
@@ -12046,6 +12051,12 @@ function limitsEditorReview(follow) {
     loops: target === "default" ? [] : doc.loops.filter((l) => ticked.has(l.key)).map((l) => l.key),
     default: target === "default",
     follow,
+    onOwn: follow
+      ? () => {
+          Object.assign(limitsEditor, { steps: limitsSuggested(doc.default.steps), changed: true, from: { suggested: true }, editing: -1 });
+          follow = false;
+        }
+      : null,
     steps: follow ? [] : steps.map((s) => ({ ...s, account: s.account || (s.usual ? "usual" : undefined) })),
     onClose: (settled) => {
       limitsEditor.reviewing = false;

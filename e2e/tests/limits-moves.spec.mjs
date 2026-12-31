@@ -237,6 +237,29 @@ test("a default list that cannot be changed here keeps the older sections, and A
   await expect(editor(page)).toBeHidden();
 });
 
+test("when the default list is refused, its steps can be edited as an own list", async ({ page, request }, testInfo) => {
+  const text = "Step 2 of the default list has more permission than its own list allowed: full. Give it these steps as a list of its own, and choose the permission there.";
+  await open(page, request);
+  await edit(page, "k-docs");
+  await page.route(/\/limits\/prepare$/, (route) =>
+    route.fulfill({ json: { schemaVersion: 1, preview: { loops: [{ key: "k-docs", title: "Example docs · Coordinator", change: "refused", before: "Codex GPT-5.3-Codex high", after: "", text, changes: [] }], allows: [], can: false } } }),
+  );
+  await editor(page).getByRole("button", { name: "Use the default list…" }).click();
+  await expect(review(page)).toContainText(`Will not change. ${text}`);
+  await noViolations(page, "#lp-review");
+  await shoot(page, testInfo, "follow-refused");
+  await review(page).getByRole("button", { name: "Edit as its own list" }).click();
+  await expect(editor(page).locator(".lp-step")).toHaveCount(2);
+  await expect(editor(page).locator(".lp-from")).toHaveText("Suggested. Nothing is saved until you review it.");
+  await editor(page).getByRole("button", { name: "Edit: Sonnet 5.5 medium" }).click();
+  await editor(page).getByRole("combobox", { name: "Permission", exact: true }).selectOption("accept-edits");
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  const body = (await sent).postDataJSON();
+  expect(body.loops).toEqual(["k-docs"]);
+  expect(body.steps.map((s) => s.permission)).toEqual([undefined, "accept-edits"]);
+});
+
 test("no Use the default list where there is none, and its state is said", async ({ page, request }) => {
   await open(page, request, { setup: "default-missing", also: ["routes-empty"] });
   await edit(page, "k-docs");
