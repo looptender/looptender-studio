@@ -128,7 +128,7 @@ for (const scheme of ["light", "dark"]) {
     await expect(review.locator(".lp-allow")).toContainText("Full permission stays for Example API, Example billing and Example mobile: any file, any command, without asking.");
     await expect(review.locator(".lp-allow")).not.toContainText("more than now");
     await expect(review.getByRole("checkbox")).toHaveCount(0);
-    await expect(review.locator(".lp-said")).toHaveText("The default list stays as it is. Step 2: Example API and Example docs have different permissions now, and the default list holds one. Choose one for this step.");
+    await expect(review).not.toContainText("default list");
     await expect(review.locator(".btn.primary")).toHaveCount(1);
     await noViolations(page, "#lp-review");
     await shoot(page, testInfo, `setup-review-${scheme}`);
@@ -263,11 +263,11 @@ test("a question about new coordinators only saves the default list with nobody 
   await expect(card(page).locator(".lp-done")).toHaveText("Default list saved.");
 });
 
-test("a default list that cannot take the steps says why and is not offered", async ({ page, request }, testInfo) => {
+test("a default list that cannot take the steps is not offered, and nothing is said about it", async ({ page, request }, testInfo) => {
   await openAsk(page, request, testInfo);
   await request.post("/fixture/limits-setup?value=default-refused");
   await card(page).getByRole("button", { name: "Review" }).click();
-  await expect(dialog(page).locator(".lp-said")).toContainText("The default list stays as it is. Example-site follows this list. It runs Opus 5.5 now, which the new list leaves out.");
+  await expect(dialog(page)).not.toContainText("default list");
   await expect(dialog(page).getByRole("checkbox")).toHaveCount(0);
   await expect(dialog(page).getByRole("button", { name: "Save for 4 coordinators" })).toBeEnabled();
 });
