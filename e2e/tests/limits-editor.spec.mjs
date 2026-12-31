@@ -238,7 +238,7 @@ test("the default list offers Permission, keeps the one it has, and does not off
   await editor(page).getByRole("button", { name: "Edit: GPT-5.3-Codex high" }).click();
   const permission = editor(page).getByRole("combobox", { name: "Permission", exact: true });
   await expect(permission).toHaveValue("full");
-  await expect(permission.locator("option").first()).toHaveText("What they have now");
+  await expect(permission.locator("option").first()).toHaveText("Leave as it is");
   await expect(editor(page).getByRole("combobox", { name: "Lanes", exact: true }).locator("option")).toHaveText(["Same model", "Another model"]);
   await permission.selectOption("accept-edits");
   const sent = page.waitForRequest(/\/limits\/prepare$/);
