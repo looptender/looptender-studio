@@ -98,7 +98,7 @@ test("the default list alone, then ticked beside a coordinator", async ({ page, 
   await say(page, "both");
 });
 
-test("a refused default list and different permissions", async ({ page, request }) => {
+test("a refused default list, and a permission that changes only when it is chosen", async ({ page, request }) => {
   await open(page, request, "refused");
   await page.getByRole("button", { name: "Edit fallbacks", exact: true }).click();
   await editor(page).getByRole("button", { name: /^Edit: Sonnet/ }).click();
@@ -111,12 +111,14 @@ test("a refused default list and different permissions", async ({ page, request 
   await editor(page).getByRole("button", { name: /^Edit: GPT/ }).click();
   await editor(page).getByRole("combobox", { name: "Permission", exact: true }).selectOption("");
   await editor(page).getByRole("button", { name: "Review" }).click();
-  await expect(review(page).getByRole("alert")).toContainText("different permissions now");
+  await expect(review(page)).toContainText("The default list already has these steps.");
+  await expect(review(page).getByRole("button", { name: "Nothing to save" })).toBeDisabled();
   await say(page, "two permissions");
   await review(page).getByRole("button", { name: "Back" }).click();
   await editor(page).getByRole("combobox", { name: "Permission", exact: true }).selectOption("full");
   await editor(page).getByRole("button", { name: "Review" }).click();
   await expect(review(page).getByRole("button", { name: "Save default list" })).toBeEnabled();
+  await expect(review(page)).toContainText("Step 2 gets another permission: full. It was editing files only.");
   await say(page, "chosen");
 });
 
