@@ -9497,6 +9497,13 @@ body:has(#skill-editor[open]) #review {
   display: none;
 }
 
+.lp-hidden {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 .lp-others > .lp-box {
   margin-top: 8px;
 }
