@@ -38,7 +38,7 @@ const ready = { text: "This is what I understood.", setup };
 const which = { text: "Two models fit.", setup: { kind: "fallbacks", pick: [], steps: [], question } };
 const understood = (text) => (/opus 5\.\d/i.test(text) ? ready : which);
 
-async function openAsk(page, request, testInfo, { value = "fable", person = true, changes = "all", sentence = said, answer = understood } = {}) {
+async function openAsk(page, request, testInfo, { value = "fable", person = true, changes = "all", sentence = said, answer = understood, models = ["claude-haiku-5-5"] } = {}) {
   await request.post("/fixture/reset");
   await request.post(`/fixture/limits-plan?value=${value}`);
   const exchanges = [];
@@ -50,8 +50,8 @@ async function openAsk(page, request, testInfo, { value = "fable", person = true
   await page.route(/\/api\/v2\/ask\/settings$/, (route) =>
     route.fulfill({
       json: {
-        config: { version: 1, routes: [{ account: "acct-b", model: "claude-haiku-5-5", effort: "low" }], caps: { toolCalls: 8, seconds: 120, perDay: 60 }, retention: { days: 30, conversations: 500, dontKeep: false } },
-        choices: [{ account: "acct-b", label: "Example B", provider: "claude-code", supported: true, models: ["claude-haiku-5-5"] }],
+        config: { version: 1, routes: models.map((model) => ({ account: "acct-b", model, effort: "low" })), caps: { toolCalls: 8, seconds: 120, perDay: 60 }, retention: { days: 30, conversations: 500, dontKeep: false } },
+        choices: [{ account: "acct-b", label: "Example B", provider: "claude-code", supported: true, models }],
         status: {},
       },
     }),
@@ -475,6 +475,14 @@ test("a change of one step is said in words and sent as Ask gave it, and a follo
   expect((await next).postDataJSON().ticked).toEqual(["k-docs"]);
 });
 
+test("asking a larger model keeps the ticks", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo, { models: ["claude-haiku-5-5", "claude-sonnet-5-5"] });
+  await card(page).getByRole("checkbox", { name: /Example docs/ }).uncheck();
+  const next = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/v2/ask"));
+  await page.locator('[data-larger="ex-1"]').click();
+  expect((await next).postDataJSON()).toEqual({ conversation: conv, larger: "ex-1", ticked: ["k-api", "k-billing", "k-mobile"] });
+});
+
 test("other loops have a heading of their own, and the same model twice says where each works", async ({ page, request }, testInfo) => {
   const other = { key: "k-batch", title: "Nightly report", text: "Its list has no such step.", ticked: false, can: false, after: "Haiku 5.5", other: true };
   const twice = [
@@ -498,6 +506,7 @@ test("other loops have a heading of their own, and the same model twice says whe
   expect((await sent).postDataJSON().steps.map((s) => s.kind)).toEqual(["new_conversation", "headless"]);
   await expect(dialog(page).locator(".lp-each li")).toHaveText(["Example APIHad no fallbacks.", "Other loops", "Nightly reportHad no fallbacks."]);
   await expect(dialog(page).getByRole("button", { name: "Save for 2 loops" })).toBeEnabled();
+  await expect(dialog(page).locator(".lp-lead small")).toHaveText("When a limit hits, loops go to");
   await noViolations(page, "#lp-review");
   await shoot(page, testInfo, "review-other");
 });
@@ -520,6 +529,8 @@ test("a session with loop controls only can read the answer but gets no Review",
   await expect(card(page).locator(".lp-steps li")).toHaveCount(2);
   await expect(card(page).getByRole("button", { name: "Review" })).toHaveCount(0);
   await expect(card(page).locator(".lp-picks input:enabled")).toHaveCount(0);
+  await expect(card(page)).toContainText("This session only allows loop controls: pause, stop and resume. Fallbacks cannot be changed here.");
+  await expect(card(page)).not.toContainText("open Studio yourself");
 });
 
 test("a lost answer to Save says it is not known and offers no second try", async ({ page, request }, testInfo) => {
