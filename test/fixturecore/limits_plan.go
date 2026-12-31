@@ -17,7 +17,7 @@ var limitsPlanExampleJSON []byte
 type fields = map[string]any
 
 func (c *Core) SetLimitsPlan(value string) bool {
-	if !slices.Contains([]string{"", "ready", "long", "many", "older", "failed", "partial", "empty", "headless", "watched", "core"}, value) {
+	if !slices.Contains([]string{"", "ready", "long", "many", "older", "failed", "partial", "empty", "headless", "watched", "core", "fable"}, value) {
 		return false
 	}
 	c.mu.Lock()
@@ -137,6 +137,13 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 		r["limits"] = []any{planLimit("model", "Opus weekly", 96, resets, true), planLimit("account", "Claude weekly", 76, weekly, false)}
 		return r
 	}
+	if c.limitsPlan == "fable" {
+		opus = func() fields {
+			r := planRoute("claude-code", "Claude Code", "claude-fable-5-2", "Fable 5.2", "medium", "claude-a")
+			r["limits"] = []any{planLimit("model", "Fable weekly", 96, resets, true), planLimit("account", "Claude weekly", 76, weekly, false)}
+			return r
+		}
+	}
 	claude := func(rank int, model, name, effort string) fields {
 		return planStep(now, rank, planRoute("claude-code", "Claude Code", model, name, effort, "claude-b"), "same_conversation", "model", true)
 	}
@@ -158,12 +165,21 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 	mobile["now"], mobile["caps"] = planRoute("claude-code", "Claude Code", "claude-opus-5-5", "Opus 5.5", "medium", "claude-a"), caps
 	mobile["steps"] = []any{claude(1, "claude-sonnet-5-5", "Sonnet 5.5", "medium"), claude(2, "claude-sonnet-5-5", "Sonnet 5.5", "low"), claude(3, "claude-haiku-5-5", "Haiku 5.5", ""), codex(4, true)}
 
+	if c.limitsPlan == "fable" {
+		mobile["now"] = planRoute("claude-code", "Claude Code", "claude-opus-5-6", "Opus 5.6", "medium", "claude-a")
+		api["history"] = []any{}
+	}
+
 	loops := []any{api, mobile}
 	if c.limitsPlan != "ready" && c.limitsPlan != "empty" {
 		docs := planLoop("k-docs", "example-docs", "Example docs · Coordinator", "coordinator", "working", "Working.", "own", "waits",
 			"At a Claude limit: it waits for the reset, because none of its fallbacks can take over now.")
 		docs["now"], docs["steps"], docs["caps"] = planRoute("claude-code", "Claude Code", "claude-sonnet-5-5", "Sonnet 5.5", "medium", "claude-a"), []any{codex(1, false)}, caps
 		docs["now"].(fields)["limits"] = []any{planLimit("account", "Claude weekly", 76, weekly, true)}
+		if c.limitsPlan == "fable" {
+			docs["now"] = opus()
+		}
+		docs["now"].(fields)["permission"], docs["now"].(fields)["permissionText"] = "accept-edits", "accept-edits"
 		docs["gaps"] = []any{planGap("never_checked", "Step 1 (Codex GPT-5.3-Codex high): it has never been checked, and only a step that passed a check is used.", "check_now", "Check it now. A check is one small real request.", "looptender fallbacks check --loop example-docs")}
 
 		billing := planLoop("k-billing", "example-billing", "Example billing · Coordinator", "coordinator", "working", "Working.", "none", "waits",
@@ -220,7 +236,7 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 	for _, entry := range loops {
 		c.planRunsIn(entry.(fields))
 	}
-	if c.limitsPlan == "watched" {
+	if c.limitsPlan == "watched" || c.limitsPlan == "fable" {
 		seen := planLoop("k-watched", "example-editor", "Example editor · Coordinator", "coordinator", "watched", "Looptender can see this session but cannot move it.", "not_possible", "waits", "At a Claude limit: nothing moves. Looptender can see this session but cannot move it.")
 		seen["now"] = opus()
 		seen["runsIn"] = fields{"code": "watched", "text": "Another app, watched through sessionpipe"}

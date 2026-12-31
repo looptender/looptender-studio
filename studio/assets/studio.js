@@ -10882,6 +10882,9 @@ async function limitSummarySync() {
 
 const coordinatorsCount = (n) => `${n} ${n === 1 ? "coordinator" : "coordinators"}`;
 
+const limitsLaneText = (step) => (step.lanes && typeof step.lanes.text === "string" ? step.lanes.text : "");
+const limitsLanesApart = (steps) => steps.some((s) => limitsLaneText(s) || (s.lanes && s.lanes.model));
+
 const limitsReview = { dialog: null, run: 0, busy: false, request: null, onSaved: null };
 
 async function limitsPost(path, body) {
@@ -10950,9 +10953,9 @@ function limitsReviewPreview(answer, note) {
   if (note) parts.push(el("p", "lp-note", note));
   if (preview.lead) {
     const lead = el("p", "lp-lead");
-    const lanes = request.steps.some((s) => s.lanes && s.lanes.model);
-    lead.append(el("small", "", `When a limit hits, ${lanes ? "coordinators" : "coordinators and lanes"} go to`), preview.lead);
-    parts.push(lead);
+    const steps = Array.isArray(preview.steps) ? preview.steps : request.steps;
+    lead.append(el("small", "", `When a limit hits, ${limitsLanesApart(steps) ? "coordinators" : "coordinators and lanes"} go to`), preview.lead);
+    parts.push(lead, ...steps.filter(limitsLaneText).map((s) => el("p", "lp-lanes", `${limitModel(s)}: ${limitsLaneText(s)}`)));
   }
   parts.push(limitsRows(preview.loops, (row) => limitsChangeLine(row, Boolean(preview.lead))));
   if (preview.allows.length) {
@@ -11156,11 +11159,13 @@ function askSetupNode(exID, setup) {
     list.append(li);
   }
   group.append(list);
-  const own = setup.steps.some((s) => s.lanes && s.lanes.model);
+  const own = limitsLanesApart(setup.steps);
   const steps = el("ol", "lp-steps");
   for (const step of setup.steps) {
-    const lanes = step.lanes && step.lanes.model ? ` · lanes on ${limitModel(step.lanes)}` : "";
-    steps.append(limitStepLine(`${limitModel(step)}${lanes}`, limitProvider(step), ""));
+    const lanes = limitsLaneText(step) || (step.lanes && step.lanes.model ? `Lanes on ${limitModel(step.lanes)}` : "");
+    const line = limitStepLine(limitModel(step), limitProvider(step), "");
+    if (lanes) line.append(el("em", "lp-lanes", lanes));
+    steps.append(line);
   }
   node.append(group, el("h3", "", own ? "When a limit hits, they go to" : "When a limit hits, they and their lanes go to"), steps);
   if (setup.note) node.append(el("p", "said", setup.note));

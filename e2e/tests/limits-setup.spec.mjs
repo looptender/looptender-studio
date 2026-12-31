@@ -5,25 +5,39 @@ import { expect, test } from "@playwright/test";
 
 const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const conv = "0123456789abcdef";
-const said = "If our active coordinators hit usage limits on Opus 5.5, go to Opus 5.6 med. If Claude usage is hit, go to Codex 6.3 Astra med, on coordinators and lanes.";
+const said =
+  "hey if our active coordinators (make sure to clarify which ones) hit usage limits on claude fable 5.2 go to opus 5.6 med if claude usage is hit go to codex 6.3 astra med on coordinators and lanes";
+const vague = "if example billing hits its limit go to opus med, then codex 6.3 astra med";
+const lanesStay = "Lanes stay on their own model at this step for now.";
 const steps = [
-  { provider: "claude-code", providerName: "Claude Code", model: "claude-opus-5-6", modelName: "Opus 5.6", effort: "medium" },
+  { provider: "claude-code", providerName: "Claude Code", model: "claude-opus-5-6", modelName: "Opus 5.6", effort: "medium", lanes: { text: lanesStay } },
   { provider: "codex", providerName: "Codex", model: "gpt-6.3-astra", modelName: "GPT-6.3-Astra", effort: "medium", kind: "new_conversation", permission: "full" },
 ];
 const setup = {
   kind: "fallbacks",
   pick: [
-    { key: "k-docs", title: "Example docs · Coordinator", text: "Working on Sonnet 5.5", ticked: true, can: true },
-    { key: "k-api", title: "Example API · Coordinator", text: "Working on Opus 5.5", ticked: true, can: true },
-    { key: "k-mobile", title: "Example mobile · Coordinator", text: "Idle on Opus 5.5", ticked: true, can: true },
+    { key: "k-api", title: "Example API · Coordinator", text: "Working on Fable 5.2", ticked: true, can: true },
+    { key: "k-billing", title: "Example billing · Coordinator", text: "Working on Fable 5.2. No fallbacks.", ticked: true, can: true },
+    { key: "k-docs", title: "Example docs · Coordinator", text: "Working on Fable 5.2", ticked: true, can: true },
+    { key: "k-mobile", title: "Example mobile · Coordinator", text: "Idle, already on Opus 5.6", ticked: true, can: true },
     { key: "k-site", title: "Example-site · Coordinator", text: "On hold since 29 Dec. Won't move until you resume it.", ticked: false, can: true },
     { key: "k-watched", title: "Example editor · Coordinator", text: "Looptender can see this session but cannot move it.", ticked: false, can: false },
   ],
   steps,
   note: "If all of Claude is used up, it goes straight to Codex.",
 };
+const question = {
+  text: "Which Opus?",
+  choices: [
+    { label: "Opus 5.6", note: "claude-opus-5-6", say: "Opus 5.6" },
+    { label: "Opus 5.5", note: "claude-opus-5-5", say: "Opus 5.5" },
+  ],
+};
+const ready = { text: "This is what I understood.", setup };
+const which = { text: "Two models fit.", setup: { kind: "fallbacks", pick: [], steps: [], question } };
+const understood = (text) => (/opus 5\.\d/i.test(text) ? ready : which);
 
-async function openAsk(page, request, testInfo, answers, { value = "", person = true } = {}) {
+async function openAsk(page, request, testInfo, { value = "fable", person = true, sentence = said, answer = understood } = {}) {
   await request.post("/fixture/reset");
   await request.post(`/fixture/limits-plan?value=${value}`);
   const exchanges = [];
@@ -43,16 +57,16 @@ async function openAsk(page, request, testInfo, answers, { value = "", person = 
   );
   await page.route(/\/api\/v2\/ask$/, (route) => {
     if (route.request().method() !== "POST") return route.fulfill({ json: { state: "ready", byAccount: [], today: asked.length, perDay: 60 } });
-    const { question } = route.request().postDataJSON();
-    const answer = answers[asked.length];
-    asked.push(question);
+    const { question: text } = route.request().postDataJSON();
+    const reply = answer(text);
+    asked.push(text);
     exchanges.push({
       id: `ex-${asked.length}`,
-      question,
+      question: text,
       outcome: "answered",
       routeIndex: 0,
       route: { account: "acct-b", label: "Example B", provider: "claude-code", model: "claude-haiku-5-5", effort: "low" },
-      answer: { parts: [{ t: answer.text }], sources: [{ call: "call_1", label: "limit plan", readAt: "2026-12-07T09:00:00Z" }], setup: answer.setup },
+      answer: { parts: [{ t: reply.text }], sources: [{ call: "call_1", label: "limit plan", readAt: "2026-12-07T09:00:00Z" }], setup: reply.setup },
     });
     return route.fulfill({ status: 202, json: { conversation: conv, exchange: `ex-${asked.length}` } });
   });
@@ -63,7 +77,7 @@ async function openAsk(page, request, testInfo, answers, { value = "", person = 
   if (testInfo.project.name.startsWith("phone")) await page.locator(".nav-more").click();
   await page.locator(".side-nav a.nav-ask").click();
   await expect(page.locator("#ask-input")).toBeEnabled();
-  await page.locator("#ask-input").fill(said);
+  await page.locator("#ask-input").fill(sentence);
   await page.locator("#ask-send").click();
   return asked;
 }
@@ -82,8 +96,6 @@ async function shoot(page, testInfo, name) {
   await page.screenshot({ path: join(process.env.SCREENSHOT_DIR, `${testInfo.project.name}-${name}.png`) });
 }
 
-const ready = { text: "This is what I understood.", setup };
-
 for (const scheme of ["light", "dark"]) {
   test(`Ask's answer names the coordinators and opens one review that saves and checks, in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
@@ -91,13 +103,15 @@ for (const scheme of ["light", "dark"]) {
     page.on("request", (r) => {
       if (r.method() === "POST" && r.url().includes("/limits/")) posts.push(r.url().split("/limits/")[1]);
     });
-    await openAsk(page, request, testInfo, [ready]);
+    await openAsk(page, request, testInfo);
     const answer = card(page);
-    await expect(answer.locator(".lp-picks input:checked")).toHaveCount(3);
+    await expect(answer.locator(".lp-picks input:checked")).toHaveCount(4);
     await expect(answer.getByRole("checkbox", { name: /Example-site/ })).not.toBeChecked();
     await expect(answer.getByRole("checkbox", { name: /Example editor/ })).toBeDisabled();
     await expect(answer.locator(".lp-steps li > span")).toHaveText(["Opus 5.6 medium", "GPT-6.3-Astra medium"]);
-    await expect(answer).toContainText("When a limit hits, they and their lanes go to");
+    await expect(answer).toContainText("When a limit hits, they go to");
+    await expect(answer.locator(".lp-steps li").first()).toContainText(lanesStay);
+    await expect(answer).not.toContainText("Which Opus?");
     await noViolations(page, "#ask");
     await shoot(page, testInfo, `setup-ask-${scheme}`);
     expect(posts).toEqual([]);
@@ -105,9 +119,13 @@ for (const scheme of ["light", "dark"]) {
     await answer.getByRole("button", { name: "Review" }).click();
     const review = dialog(page);
     await expect(review.locator(".lp-lead")).toContainText("Opus 5.6 medium, then Codex GPT-6.3-Astra medium");
-    await expect(review.locator(".lp-each li")).toHaveCount(3);
+    await expect(review.locator(".lp-each li")).toHaveCount(4);
+    await expect(review.locator(".lp-lead")).toContainText("When a limit hits, coordinators go to");
+    await expect(review.locator(".lp-lanes")).toHaveText(`Opus 5.6 medium: ${lanesStay}`);
+    await expect(review.locator(".lp-each li").filter({ hasText: "Example mobile" })).toContainText("Already on Opus 5.6, so next is Codex");
+    await expect(review.locator(".lp-each li").filter({ hasText: "Example billing" })).toContainText("Had no fallbacks");
     await expect(review.locator(".lp-allow")).toContainText("Starts new conversations on Codex.");
-    await expect(review.locator(".lp-allow")).toContainText("Full permission on every step");
+    await expect(review.locator(".lp-allow")).toContainText("Full permission on every step: any file, any command, without asking. That is more than now for Example docs · Coordinator.");
     const box = review.getByRole("checkbox", { name: /Use this for new coordinators too/ });
     await expect(box).not.toBeChecked();
     await expect(review.locator(".lp-new")).toContainText("Example-site also follows");
@@ -116,9 +134,9 @@ for (const scheme of ["light", "dark"]) {
     await shoot(page, testInfo, `setup-review-${scheme}`);
     expect(posts).toEqual(["prepare"]);
 
-    await review.getByRole("button", { name: "Save for 3 coordinators" }).click();
+    await review.getByRole("button", { name: "Save for 4 coordinators" }).click();
     await expect(review.getByRole("heading")).toHaveText("Saved");
-    await expect(review).toContainText("A check sends 2 small real requests, one per step.");
+    await expect(review).toContainText("Each coordinator checks its own steps: 7 small real requests in all.");
     await noViolations(page, "#lp-review");
     await shoot(page, testInfo, `setup-saved-${scheme}`);
     expect(posts).toEqual(["prepare", "confirm"]);
@@ -127,34 +145,37 @@ for (const scheme of ["light", "dark"]) {
     await expect(review.getByRole("heading")).toHaveText("Ready");
     await review.getByRole("button", { name: "Done" }).click();
     await expect(review).toBeHidden();
-    await expect(answer.locator(".lp-done")).toHaveText("Saved for 3 coordinators.");
+    await expect(answer.locator(".lp-done")).toHaveText("Saved for 4 coordinators.");
     await expect(page.locator('[data-limit-loop="k-docs"] .chip')).toHaveText("Ready");
     expect(posts).toEqual(["prepare", "confirm", "check/prepare", "check/confirm"]);
   });
 }
 
 test("the person's ticks decide who is in the review, and none means no review", async ({ page, request }, testInfo) => {
-  await openAsk(page, request, testInfo, [ready]);
+  await openAsk(page, request, testInfo);
   const answer = card(page);
   await answer.getByRole("checkbox", { name: /Example docs/ }).uncheck();
   await answer.getByRole("checkbox", { name: /Example-site/ }).check();
   await answer.getByRole("button", { name: "Review" }).click();
-  await expect(dialog(page).locator(".lp-each b")).toHaveText(["Example API · Coordinator", "Example mobile · Coordinator", "Example-site · Coordinator"]);
+  await expect(dialog(page).locator(".lp-each b")).toHaveText(["Example API · Coordinator", "Example billing · Coordinator", "Example mobile · Coordinator", "Example-site · Coordinator"]);
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
-  for (const name of [/Example API/, /Example mobile/, /Example-site/]) await answer.getByRole("checkbox", { name }).uncheck();
+  for (const name of [/Example API/, /Example billing/, /Example mobile/, /Example-site/]) await answer.getByRole("checkbox", { name }).uncheck();
   await expect(answer.getByRole("button", { name: "Review" })).toBeDisabled();
 });
 
-test("a name that fits several models becomes one question with the real choices", async ({ page, request }, testInfo) => {
-  const question = {
-    text: "Which Opus?",
-    choices: [
-      { label: "Opus 5.6", note: "claude-opus-5-6", say: "Opus 5.6" },
-      { label: "Opus 5.5", note: "claude-opus-5-5", say: "Opus 5.5" },
-    ],
-  };
-  const asked = await openAsk(page, request, testInfo, [{ text: "Two models fit.", setup: { kind: "fallbacks", pick: [], steps: [], question } }, ready]);
+test("the answer lists every coordinator the view behind it shows", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo);
+  await expect(card(page)).toBeVisible();
+  const shown = await page.locator("[data-limits] > .lp-box .lp-row h3").allTextContents();
+  const listed = setup.pick.map((p) => p.title);
+  expect(shown.length).toBe(6);
+  expect([...listed].sort()).toEqual([...shown].sort());
+  for (const p of setup.pick) await expect(card(page).locator(".lp-picks li").filter({ hasText: p.title })).toContainText(p.text);
+});
+
+test("a sentence that names one model gets no question, and one that fits two gets the real choices", async ({ page, request }, testInfo) => {
+  const asked = await openAsk(page, request, testInfo, { sentence: vague });
   const first = card(page);
   await expect(first.getByRole("heading")).toHaveText("Which Opus?");
   await expect(first.getByRole("button", { name: "Review" })).toHaveCount(0);
@@ -162,12 +183,43 @@ test("a name that fits several models becomes one question with the real choices
   await shoot(page, testInfo, "setup-which");
   await first.getByRole("button", { name: /Opus 5.6/ }).click();
   await expect(card(page, "ex-2").getByRole("button", { name: "Review" })).toBeEnabled();
-  expect(asked).toEqual([said, "Opus 5.6"]);
+  await expect(card(page, "ex-2")).not.toContainText("Which Opus?");
+  expect(asked).toEqual([vague, "Opus 5.6"]);
   await expect(first.getByRole("button", { name: /Opus 5.5/ })).toBeDisabled();
 });
 
+test("the review says as now only when nobody ticked gets more permission", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo);
+  await card(page).getByRole("checkbox", { name: /Example docs/ }).uncheck();
+  await card(page).getByRole("button", { name: "Review" }).click();
+  await expect(dialog(page).locator(".lp-allow")).toContainText("Full permission on every step, as now: any file");
+  await expect(dialog(page).locator(".lp-allow")).not.toContainText("more than now");
+});
+
+test("the number of requests is the core's, not a count of steps", async ({ page, request }, testInfo) => {
+  await openAsk(page, request, testInfo);
+  await page.route(/\/limits\/confirm$/, async (route) => {
+    const response = await route.fetch();
+    const done = await response.json();
+    await route.fulfill({ response, json: { ...done, check: { ...done.check, requests: 11, text: "This sends 11 small real requests." } } });
+  });
+  await card(page).getByRole("button", { name: "Review" }).click();
+  await dialog(page).getByRole("button", { name: /^Save for/ }).click();
+  await expect(dialog(page)).toContainText("This sends 11 small real requests.");
+  await expect(dialog(page)).not.toContainText(/\b[27] small/);
+});
+
+test("lanes are said to go along when no step keeps them apart", async ({ page, request }, testInfo) => {
+  const together = { ...setup, steps: [steps[1]] };
+  await openAsk(page, request, testInfo, { answer: () => ({ text: "This is what I understood.", setup: together }) });
+  await expect(card(page)).toContainText("When a limit hits, they and their lanes go to");
+  await card(page).getByRole("button", { name: "Review" }).click();
+  await expect(dialog(page).locator(".lp-lead")).toContainText("coordinators and lanes go to");
+  await expect(dialog(page).locator(".lp-lanes")).toHaveCount(0);
+});
+
 test("ticking the box prepares the review again and keeps the focus", async ({ page, request }, testInfo) => {
-  await openAsk(page, request, testInfo, [ready]);
+  await openAsk(page, request, testInfo);
   await card(page).getByRole("button", { name: "Review" }).click();
   const box = dialog(page).getByRole("checkbox", { name: /Use this for new coordinators too/ });
   const again = page.waitForRequest((r) => r.url().endsWith("/limits/prepare") && r.postDataJSON().default === true);
@@ -178,7 +230,7 @@ test("ticking the box prepares the review again and keeps the focus", async ({ p
 });
 
 test("a refused or unknown result is named and never sent again", async ({ page, request }, testInfo) => {
-  await openAsk(page, request, testInfo, [ready]);
+  await openAsk(page, request, testInfo);
   await request.post("/fixture/limits-setup?value=unknown");
   let confirms = 0;
   page.on("request", (r) => {
@@ -197,7 +249,7 @@ test("a refused or unknown result is named and never sent again", async ({ page,
 });
 
 test("a list that changed since the review is shown again before anything is saved", async ({ page, request }, testInfo) => {
-  await openAsk(page, request, testInfo, [ready]);
+  await openAsk(page, request, testInfo);
   await request.post("/fixture/limits-setup?value=changed");
   await card(page).getByRole("button", { name: "Review" }).click();
   await dialog(page).getByRole("button", { name: /^Save for/ }).click();
@@ -207,7 +259,7 @@ test("a list that changed since the review is shown again before anything is sav
 });
 
 test("a lost answer to Save says it is not known and offers no second try", async ({ page, request }, testInfo) => {
-  await openAsk(page, request, testInfo, [ready]);
+  await openAsk(page, request, testInfo);
   await page.route(/\/limits\/confirm$/, (route) => route.abort());
   await card(page).getByRole("button", { name: "Review" }).click();
   await dialog(page).getByRole("button", { name: /^Save for/ }).click();
@@ -216,13 +268,13 @@ test("a lost answer to Save says it is not known and offers no second try", asyn
 });
 
 test("a session that is not a person's can read the answer but not change anything", async ({ page, request }, testInfo) => {
-  await openAsk(page, request, testInfo, [ready], { person: false });
+  await openAsk(page, request, testInfo, { person: false });
   await expect(card(page).getByRole("button", { name: "Review" })).toHaveCount(0);
   await expect(card(page).locator(".lp-picks input:enabled")).toHaveCount(0);
 });
 
 test("with no BB loops the answer, the review and the result never mention BB", async ({ page, request }, testInfo) => {
-  await openAsk(page, request, testInfo, [ready], { value: "headless" });
+  await openAsk(page, request, testInfo, { value: "headless" });
   await expect(card(page)).not.toContainText("BB");
   await card(page).getByRole("button", { name: "Review" }).click();
   await expect(dialog(page).getByRole("button", { name: /^Save for/ })).toBeEnabled();
@@ -233,7 +285,7 @@ test("the answer and the review fit every width @layout", async ({ page, request
   const wide = JSON.parse(JSON.stringify(setup));
   wide.steps[0].modelName = "";
   wide.steps[0].model = "example-organisation/example-model-with-a-long-name-1";
-  await openAsk(page, request, testInfo, [{ text: "This is what I understood.", setup: wide }]);
+  await openAsk(page, request, testInfo, { answer: () => ({ text: "This is what I understood.", setup: wide }) });
   await card(page).getByRole("button", { name: "Review" }).evaluate((button) => button.click());
   await expect(dialog(page).getByRole("button", { name: /^Save for/ })).toBeVisible();
   for (const width of [320, 390, 768, 1024, 1440]) {
