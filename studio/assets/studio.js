@@ -10553,7 +10553,7 @@ async function loadLoopDirectory(signal) {
   }
 }
 
-const limitsState = { read: 0, at: 0, doc: null, open: new Set(), others: null, pending: null, can: new Set(), more: new Set(), missing: false };
+const limitsState = { read: 0, at: 0, doc: null, open: new Set(), others: null, pending: null, can: new Set(), more: new Set(), used: new Map(), missing: false };
 
 const limitGapLabels = {
   no_fallback: "No fallbacks",
@@ -10770,9 +10770,9 @@ function limitNames() {
 }
 
 function limitExtra(loop) {
+  if (loop.state === "watched") return null;
   const lp = routesState.doc && routesState.doc.loops.find((l) => l.key === loop.key);
-  if (!lp || loop.state === "watched") return null;
-  const can = routesState.canEdit && Array.isArray(lp.can) ? lp.can : [];
+  const can = lp && routesState.canEdit && Array.isArray(lp.can) ? lp.can : [];
   const extra = el("details", "lp-extra");
   extra.open = limitsState.more.has(loop.key);
   extra.addEventListener("toggle", () => {
@@ -10790,67 +10790,83 @@ function limitExtra(loop) {
     row.append(el("dt", "", label), dd);
     facts.append(row);
   };
-  if (!routesState.kept) fact("What if", limitWhatIf(loop, lp));
-  const wakes = lp.sendAllowance;
-  if (wakes) {
-    const text = wakes.unreadable ? "Can't be read" : wakes.configured ? `${wakes.used} of ${wakes.max} used` : `${wakes.used} used, no limit`;
-    fact("Wakes", el("span", "", text), can.includes("set_send_allowance") ? loopNumberEdit(lp, "allowance") : null);
+  if (loop.steps.length && loop.state !== "unknown" && !limitStillStates[loop.state]) fact("What if", limitWhatIf(loop));
+  if (lp) {
+    const wakes = lp.sendAllowance;
+    if (wakes) {
+      const text = wakes.unreadable ? "Can't be read" : wakes.configured ? `${wakes.used} of ${wakes.max} used` : `${wakes.used} used, no limit`;
+      fact("Wakes", el("span", "", text), can.includes("set_send_allowance") ? loopNumberEdit(lp, "allowance") : null);
+    }
+    if (lp.timing) fact("Kept for you", limitReserve(lp.timing), can.includes("set_timing_reserve") ? loopNumberEdit(lp, "reserve") : null);
+    fact("Moves at a limit", lp.handoff === "on" ? "On" : "Off");
+    if (lp.first && lp.first.switchAt) fact("Moves early", `At ${formatRouteSwitchPct(lp.first.switchAt)} use of ${limitModel({ ...lp.first, modelName: limitNames().get(lp.first.model) })}`);
   }
-  if (lp.timing) fact("Timing reserve", el("span", "", `${lp.timing.reserve || "0%"}, ${lp.timing.active ? "on" : "off"}`), can.includes("set_timing_reserve") ? loopNumberEdit(lp, "reserve") : null);
-  fact("Moves at a limit", lp.handoff === "on" ? "On" : "Off");
-  if (lp.first && lp.first.switchAt) fact("Moves early", `At ${formatRouteSwitchPct(lp.first.switchAt)} use of ${limitModel({ ...lp.first, modelName: limitNames().get(lp.first.model) })}`);
+  if (!facts.children.length) return null;
   extra.append(summary, facts);
   return extra;
 }
 
-function limitWhatIf(loop, lp) {
-  const names = limitNames();
-  const routes = [lp.first, ...(lp.routes || [])].filter(Boolean);
-  const name = (rank) => {
-    const route = routes.find((r) => r.rank === rank);
-    return route ? limitModel({ ...route, modelName: names.get(route.model) }) : `step ${rank}`;
-  };
-  const form = el("form", "lp-what");
+function limitReserve(timing) {
+  const share = timing.reserve && parseFloat(timing.reserve) > 0 ? `${timing.reserve} of usage` : "None";
+  const line = el("span", "", timing.active ? share : `${share}, timing is off`);
+  const text = "The timing reserve: the share of a usage window kept for your own use. Timing never plans to spend it. It moves up to a stronger model only while more than this would be left.";
+  line.append(" ", ...awayNote("What is kept for you", timing.active ? text : `${text} It does nothing while timing is off.`));
+  return line;
+}
+
+function limitFullName(route) {
+  return route.provider === "claude-code" ? limitModel(route) : `${limitProvider(route)} ${limitModel(route)}`.trim();
+}
+
+function limitWhy(step) {
+  return step.reason.code === "never_checked" ? `${limitFullName(step)} has never been checked.` : `${limitFullName(step)}: ${step.reason.text}`;
+}
+
+function limitAnswer(loop, used) {
+  const left = loop.steps.filter((step) => !used.has(step.rank));
+  const moves = loop.outcome === "next";
+  const winner = moves ? left.find((step) => step.ready) : null;
+  if (winner) {
+    const passed = left.slice(0, left.indexOf(winner));
+    return { said: `It moves to step ${winner.rank}, ${limitFullName(winner)}.`, why: passed.map((step) => `Not step ${step.rank}: ${limitWhy(step)}`) };
+  }
+  const resets = limitClock(loop.now && limitFirst(loop.now)?.resetsAt);
+  if (!left.length) return { said: `Nothing takes over.${resets ? ` The limit resets ${resets}.` : ""}`, why: [] };
+  const own = left.filter((step) => !["ready", "passed"].includes(step.reason.code));
+  if (own.length) return { said: `${moves ? "Nothing takes over" : "Nothing moves yet"}: ${limitWhy(own[0])}`, why: own.slice(1).map((step) => `Not step ${step.rank}: ${limitWhy(step)}`) };
+  return { said: `Nothing moves yet. ${loop.gaps[0]?.text || loop.summary}`, why: [] };
+}
+
+function limitWhatIf(loop) {
+  const form = el("div", "lp-what");
   const set = el("fieldset");
-  set.append(el("legend", "", "If these are used up"));
-  for (const route of routes) {
+  set.append(el("legend", "", "If these are used up too"));
+  const result = el("div", "lp-result");
+  result.setAttribute("role", "status");
+  const used = limitsState.used.get(loop.key) || new Set();
+  const show = () => {
+    const { said, why } = limitAnswer(loop, used);
+    const list = el("ul");
+    list.append(...why.map((text) => el("li", "", text)));
+    result.replaceChildren(el("p", "said", said), ...(why.length ? [list] : []), el("p", "", "Only a preview. Nothing changes."));
+  };
+  for (const step of loop.steps) {
     const label = el("label", "lp-use");
     const box = document.createElement("input");
     box.type = "checkbox";
-    box.value = String(route.rank);
-    box.checked = route.rank === 1;
-    label.append(box, `${route.rank === 1 ? "First" : `Step ${route.rank - 1}`}: ${name(route.rank)}`);
+    box.value = String(step.rank);
+    box.checked = used.has(step.rank);
+    box.addEventListener("change", () => {
+      if (box.checked) used.add(step.rank);
+      else used.delete(step.rank);
+      limitsState.used.set(loop.key, used);
+      show();
+    });
+    label.append(box, `Step ${step.rank}: ${limitFullName(step)}`);
     set.append(label);
   }
-  const show = el("button", "btn small", "Show");
-  show.type = "submit";
-  show.setAttribute("aria-label", `Show what ${loop.title} would do`);
-  const result = el("div", "lp-result");
-  result.setAttribute("role", "status");
-  form.append(set, show, result);
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const limited = [...set.querySelectorAll("input:checked")].map((box) => box.value);
-    const query = new URLSearchParams({ scope: "loop", loop: loop.key, host: loop.runsIn && loop.runsIn.code !== "bb_thread" ? "headless" : "chat" });
-    if (limited.length) query.set("limited", limited.join(","));
-    result.replaceChildren(el("p", "", "Working it out…"));
-    const { doc, reason } = await readDoc(`routes/preview?${query}`, (d) => Boolean(d.plan && d.plan.simulation));
-    if (!doc) {
-      result.replaceChildren(el("p", "", `Can't work it out. ${reason}`));
-      return;
-    }
-    const { simulation, ladder } = doc.plan;
-    const winner = simulation.winnerRank;
-    const back = limitClock(simulation.returnsAt);
-    const said = winner === 1 ? `It stays on ${name(1)}.` : winner > 1 ? `It moves to step ${winner - 1}, ${name(winner)}.` : simulation.verdict || "Nothing takes over.";
-    const skipped = (Array.isArray(ladder) ? ladder : []).filter((r) => r.rank !== winner && r.skipReason && !limited.includes(String(r.rank)));
-    const why = el("ul");
-    why.append(...skipped.map((r) => el("li", "", `Step ${r.rank - 1}, ${name(r.rank)}: ${r.skipReason}`)));
-    const parts = [el("p", "said", [said, simulation.fixHint, back ? `Back at ${back}.` : ""].filter(Boolean).join(" "))];
-    if (skipped.length) parts.push(why);
-    parts.push(el("p", "", "Only a preview. Nothing changed."));
-    result.replaceChildren(...parts);
-  });
+  form.append(set, result);
+  show();
   return form;
 }
 
@@ -12663,8 +12679,8 @@ const loopNumbers = {
     min: 0,
     max: 99,
     now: (lp) => (lp.timing ? Math.round(Number(lp.timing.reservePercent || 0)) : 0),
-    label: (lp) => `Timing reserve percent for ${lp.name}`,
-    title: (lp) => `Set timing reserve for ${lp.name}`,
+    label: (lp) => `Percent kept for you in ${lp.name}`,
+    title: (lp) => `Set what is kept for you in ${lp.name}`,
   },
 };
 

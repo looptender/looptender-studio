@@ -499,14 +499,8 @@ func (c *Core) RoutesPreview(_ context.Context, scope, loopKey, limitedRaw, host
 		if cfg.mode == "own" {
 			src = cfg.ownRoutes
 		} else if cfg.mode == "standard" {
-			for _, rt := range c.standardRoutes {
-				if cfg.follows(rt) {
-					src = append(src, rt)
-				}
-			}
+			src = c.standardRoutes
 		}
-		first := fixtureStandardRoute{id: cfg.first.ID, provider: cfg.first.Provider, providerName: cfg.first.ProviderName, model: cfg.first.Model, effort: cfg.first.Effort, group: cfg.first.Group, enter: cfg.first.Enter, switchAt: cfg.first.SwitchAt}
-		src = append([]fixtureStandardRoute{first}, src...)
 	} else {
 		rev = c.standardRevisionStringLocked()
 		src = c.standardRoutes

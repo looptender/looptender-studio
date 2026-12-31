@@ -35,40 +35,82 @@ async function shoot(page, testInfo, name) {
 for (const scheme of ["light", "dark"]) {
   test(`What if says who takes over and changes nothing, in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
-    const posts = [];
+    const sent = [];
     page.on("request", (r) => {
-      if (r.method() === "POST" && r.url().includes("/api/")) posts.push(r.url());
+      if (r.url().includes("/api/") && (r.method() === "POST" || r.url().includes("routes/preview"))) sent.push(r.url());
     });
     await open(page, request);
-    const more = await openMore(page, "k-docs");
-    await expect(more.locator("dt")).toHaveText(["What if", "Wakes", "Timing reserve", "Moves at a limit"]);
-    const boxes = more.getByRole("checkbox");
-    await expect(boxes).toHaveCount(3);
-    await expect(more.locator(".lp-use")).toHaveText(["First: Sonnet 5.5 medium", "Step 1: Sonnet 5.5 medium", "Step 2: GPT-5.3-Codex high"]);
-    await expect(boxes.first()).toBeChecked();
-    await boxes.nth(1).check();
-    await more.getByRole("button", { name: "Show what Example docs · Coordinator would do" }).click();
-    await expect(more.getByRole("status")).toContainText("It moves to step 2, GPT-5.3-Codex high.");
-    await expect(more.getByRole("status")).toContainText("Only a preview. Nothing changed.");
+    const more = await openMore(page, "k-api");
+    const said = more.getByRole("status");
+    await expect(more.locator("dt")).toHaveText(["What if", "Wakes", "Kept for you", "Moves at a limit", "Moves early"]);
+    const steps = await row(page, "k-api").locator(".lp-steps li > span").allTextContents();
+    await expect(more.locator(".lp-use")).toHaveText(["Step 1: Codex GPT-5.3-Codex high", "Step 2: Sonnet 5.5 medium"]);
+    expect(steps).toEqual(["GPT-5.3-Codex high", "Sonnet 5.5 medium"]);
+    await expect(said).toContainText("It moves to step 1, Codex GPT-5.3-Codex high.");
+    await more.getByRole("checkbox").first().check();
+    await expect(said).toContainText("It moves to step 2, Sonnet 5.5 medium.");
+    await expect(said).toContainText("Only a preview. Nothing changes.");
     await noViolations(page);
     await more.scrollIntoViewIfNeeded();
     await shoot(page, testInfo, `more-${scheme}`);
-    await boxes.nth(2).check();
-    await more.getByRole("button", { name: /^Show what/ }).click();
-    await expect(more.getByRole("status")).toContainText("No available fallback route");
-    expect(posts).toEqual([]);
+    await more.getByRole("checkbox").nth(1).check();
+    await expect(said).toContainText("Nothing takes over. The limit resets");
+    expect(sent).toEqual([]);
   });
 }
 
-test("a preview that fails says so and can be asked again", async ({ page, request }) => {
+test("What if gives the reason a step cannot take over yet", async ({ page, request }, testInfo) => {
   await open(page, request);
   const more = await openMore(page, "k-docs");
-  await page.route(/\/routes\/preview/, (route) => route.abort());
-  await more.getByRole("button", { name: /^Show what/ }).click();
-  await expect(more.getByRole("status")).toContainText("Can't work it out. Looptender did not answer.");
-  await page.unroute(/\/routes\/preview/);
-  await more.getByRole("button", { name: /^Show what/ }).click();
-  await expect(more.getByRole("status")).toContainText("It moves to");
+  await expect(more.getByRole("status")).toContainText("Nothing moves yet: Codex GPT-5.3-Codex high has never been checked.");
+  await more.scrollIntoViewIfNeeded();
+  await shoot(page, testInfo, "more-not-yet");
+});
+
+test("What if and the row never disagree", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  let compared = 0;
+  for (const value of ["", "ready", "long", "many", "partial", "headless", "watched", "core", "fable"]) {
+    const read = page.waitForResponse((r) => r.url().includes("/limits/plan") && r.ok());
+    await open(page, request, { value });
+    const { loops } = await (await read).json();
+    await expect(page.locator("[data-limits] .lp-row")).toHaveCount(loops.length);
+    const shown = await page.locator("[data-limits] .lp-row").evaluateAll((rows) => rows.map((r) => ({
+      key: r.dataset.limitLoop,
+      chip: r.querySelector(".chip").textContent,
+      steps: [...r.querySelectorAll(".lp-steps li:not(:has(.quiet, .gap)) > span")].map((n) => n.textContent),
+      uses: [...r.querySelectorAll(".lp-use")].map((n) => n.textContent),
+      said: r.querySelector(".lp-result .said")?.textContent ?? null,
+    })));
+    for (const seen of shown) {
+      const at = `${value || "default"} ${seen.key}`;
+      const loop = loops.find((l) => l.key === seen.key);
+      const winner = loop.outcome === "next" ? loop.steps.find((s) => s.ready) : null;
+      expect(seen.uses.length, at).toBe(seen.steps.length);
+      seen.uses.forEach((use, i) => {
+        expect(use.startsWith(`Step ${loop.steps[i].rank}: `), at).toBe(true);
+        expect(use.endsWith(seen.steps[i]), at).toBe(true);
+      });
+      if (seen.chip === "Ready") expect(seen.said, at).toMatch(/^It moves to step /);
+      if (!seen.steps.length) {
+        expect(seen.said, at).toBeNull();
+        continue;
+      }
+      if (winner) expect(seen.said.startsWith(`It moves to step ${winner.rank}, `), at).toBe(true);
+      else expect(seen.said, at).toMatch(/^Nothing moves yet/);
+      compared++;
+    }
+  }
+  expect(compared).toBeGreaterThan(20);
+});
+
+test("what is kept for you says what it does", async ({ page, request }) => {
+  await open(page, request);
+  const more = await openMore(page, "k-api");
+  await more.getByRole("button", { name: "What is kept for you" }).click();
+  await expect(more.locator(".note-pop")).toBeVisible();
+  await expect(more.locator(".note-pop")).toContainText("the share of a usage window kept for your own use. Timing never plans to spend it.");
+  await noViolations(page);
 });
 
 test("wakes and the timing reserve are set from the row, and More stays open", async ({ page, request }) => {
@@ -87,7 +129,7 @@ test("wakes and the timing reserve are set from the row, and More stays open", a
   await expect(review).toBeVisible();
   await page.locator("#review-confirm").click();
   await expect(review).toBeHidden();
-  await expect(more).toContainText("25%");
+  await expect(more).toContainText("25% of usage");
   await expect(more).toContainText("Moves earlyAt 85% use of Opus 5.5 high");
 });
 
@@ -130,8 +172,7 @@ test("a session that cannot change anything still reads and previews", async ({ 
     const more = await openMore(page, "k-docs");
     await expect(more).toContainText("186 of 200 used");
     await expect(more.locator("[data-loop-allowance-save], [data-loop-reserve-save]")).toHaveCount(0);
-    await more.getByRole("button", { name: /^Show what/ }).click();
-    await expect(more.getByRole("status")).toContainText("It moves to");
+    await expect(more.getByRole("status")).toContainText("Nothing moves yet");
   }
 });
 
@@ -140,8 +181,7 @@ test("More fits every width @layout", async ({ page, request }, testInfo) => {
   await row(page, "k-docs").locator(".lp-open").evaluate((b) => b.click());
   const more = row(page, "k-docs").locator(".lp-extra");
   await more.locator("summary").evaluate((b) => b.click());
-  await more.getByRole("button", { name: /^Show what/ }).evaluate((b) => b.click());
-  await expect(more.getByRole("status")).toContainText("It moves to");
+  await expect(more.getByRole("status")).toContainText("Nothing moves yet");
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const wide = await more.evaluate((root) => {
