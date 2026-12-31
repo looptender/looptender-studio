@@ -1184,6 +1184,18 @@ async function prepare() {
     }
     if (
       review.scope === "accounts" &&
+      accountHoldTitles[review.action] &&
+      ((info.changes && info.changes !== "all") || info.person === false)
+    ) {
+      showPreviewDetails("", [], []);
+      showResult({
+        outcome: "refused",
+        text: "Only a person's local Studio session with changes enabled can change an account hold.",
+      });
+      return;
+    }
+    if (
+      review.scope === "accounts" &&
       review.action === "remove" &&
       ((info.changes && info.changes !== "all") || info.person === false)
     ) {
@@ -2130,10 +2142,22 @@ function moveToPayload(button) {
   return payload;
 }
 
+const accountHoldTitles = {
+  clear_account_hold: "Clear the hold on",
+  clear_provider_restriction: "Clear the hold on",
+  narrow_provider_restriction: "Hold only the refused account of",
+};
+
+function accountHoldPayload(action, data) {
+  if (action === "clear_account_hold") return { account: data.accountId };
+  if (action === "clear_provider_restriction") return { provider: data.accountProvider };
+  return { provider: data.accountProvider, account: data.accountId };
+}
+
 function openAccountReview(action, payload, title) {
   if (document.body.dataset.mode === "remote") return;
   if (
-    (action === "remove" || action === "pause_usage_updates") &&
+    (action === "remove" || action === "pause_usage_updates" || accountHoldTitles[action]) &&
     (document.body.dataset.person === "false" ||
       (document.body.dataset.changes && document.body.dataset.changes !== "all"))
   ) {
@@ -3244,6 +3268,14 @@ document.addEventListener("DOMContentLoaded", () => {
         const account = accountButton.dataset.accountId;
         const label = accountButton.dataset.accountLabel || account;
         openAccountReview(action, { account }, `Pause usage updates for ${label}`);
+        return;
+      }
+      if (accountHoldTitles[action]) {
+        openAccountReview(
+          action,
+          accountHoldPayload(action, accountButton.dataset),
+          `${accountHoldTitles[action]} ${accountButton.dataset.accountLabel}`,
+        );
         return;
       }
       if (action === "remove") {

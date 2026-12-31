@@ -338,8 +338,25 @@ type AccountsPart struct {
 	DefaultRoutesDiffer bool           `json:"defaultRoutesDiffer,omitempty"`
 	Switching           *Switching     `json:"switching,omitempty"`
 	Providers           []ProviderUse  `json:"providers,omitempty"`
+	Holds               []AccountHold  `json:"holds,omitempty"`
+	HoldsUnread         bool           `json:"holdsUnread,omitempty"`
 	Items               []Account      `json:"items"`
 	Omitted             int            `json:"omitted,omitempty"`
+}
+
+type AccountHold struct {
+	Scope          string    `json:"scope"`
+	Provider       string    `json:"provider"`
+	ProviderName   string    `json:"providerName"`
+	Account        string    `json:"account,omitempty"`
+	AccountLabel   string    `json:"accountLabel,omitempty"`
+	Since          time.Time `json:"since"`
+	Signal         string    `json:"signal,omitempty"`
+	SeveralRefused bool      `json:"severalRefused,omitempty"`
+	SetBy          string    `json:"setBy,omitempty"`
+	Loops          []string  `json:"loops"`
+	Can            []string  `json:"can"`
+	NarrowBlocked  string    `json:"narrowBlocked,omitempty"`
 }
 
 type DefaultRoute struct {
