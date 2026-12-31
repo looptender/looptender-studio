@@ -105,7 +105,7 @@ func asLimitLines(e studio.UnknownError) [][]studio.TextPart {
 	if e.LooksLikeALimit {
 		next = []studio.TextPart{{T: "The next check steps down from claude-opus-5-5 to claude-sonnet-5-5, on the same account, claude-b."}}
 	}
-	return [][]studio.TextPart{next, {{T: "It counts as a usage limit once, for this error only."}}, {{T: "It creates no new BB thread."}}}
+	return [][]studio.TextPart{next, {{T: "It counts as a usage limit once, for this error only. The counts of re-prompts and nudges start over."}}, {{T: "It creates no new BB thread."}}}
 }
 
 func asLimitDone(text string) string {

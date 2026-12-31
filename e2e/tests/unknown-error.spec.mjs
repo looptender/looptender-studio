@@ -49,7 +49,8 @@ for (const path of ["?loop=k-site", "work?loop=k-site"]) {
     expect(prepare.postDataJSON()).toEqual({ action: "resume", asLimit: question });
     await expect(ui.confirm).toHaveText("Treat it as a limit");
     await expect(ui.dialog).toContainText("The next check steps down from claude-opus-5-5 to claude-sonnet-5-5, on the same account, claude-b.");
-    await expect(ui.dialog).toContainText("Ends the wait for your answer.");
+    await expect(ui.dialog).toContainText("It counts as a usage limit once, for this error only. The counts of re-prompts and nudges start over.");
+    await expect(ui.dialog).not.toContainText("Ends the wait");
     await expect(ui.dialog).toContainText("It creates no new BB thread.");
     await shoot(page, testInfo, `review-${path.startsWith("work") ? "work" : "overview"}`);
     const [confirm] = await Promise.all([page.waitForRequest("**/loops/k-site/confirm"), ui.confirm.click()]);

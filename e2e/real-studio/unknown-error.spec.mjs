@@ -51,11 +51,13 @@ for (const path of ["studio/", "studio/work"]) {
     await expect(ui.error).toContainText("It looks like a limit");
     await expect(ui.error).not.toContainText("T00:00:00Z");
     await expect(ui.detail).toContainText("Looptender does not recognise this error.");
+    await expect(page.locator("body")).not.toContainText("seven_day");
     console.log(`--- detail\n${(await ui.error.innerText()).replace(/\n+/g, "\n")}`);
     await shoot(page, testInfo, `detail-${path === "studio/" ? "overview" : "work"}`);
     await ui.answer.click();
     await expect(ui.confirm).toHaveText("Treat it as a limit");
-    await expect(ui.dialog).toContainText("Ends the wait for your answer.");
+    await expect(ui.dialog).toContainText("It counts as a usage limit once, for this error only. The counts of re-prompts and nudges start over.");
+    await expect(ui.dialog).not.toContainText("Ends the wait");
     await expect(ui.dialog).not.toContainText("T00:00:00Z");
     await say(ui, "as a limit");
     await shoot(page, testInfo, "review");

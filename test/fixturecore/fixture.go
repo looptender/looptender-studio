@@ -820,8 +820,10 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 		if loop.UnknownError != nil {
 			ends = "Ends the wait for your answer."
 		}
+		if asLimit == "" {
+			lines = append(lines, []studio.TextPart{{T: ends}})
+		}
 		lines = append(lines,
-			[]studio.TextPart{{T: ends}},
 			[]studio.TextPart{{T: "Next check by "}, {At: at(now.Add(time.Minute)), F: "clock"}},
 		)
 	}
