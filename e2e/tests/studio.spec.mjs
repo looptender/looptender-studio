@@ -14,6 +14,13 @@ async function openOlderRoutes(page, request) {
   await expect(page.locator("[data-routes-preview-section]")).toBeVisible();
 }
 
+async function openOld(page, request, path) {
+  await request.post("/fixture/reset");
+  await request.post("/fixture/limits-plan?value=older");
+  await page.goto(studio + path);
+  await expect(page.locator("[data-routes-old]").first()).toBeVisible();
+}
+
 async function open(page, request, path = "") {
   await request.post("/fixture/reset");
   await page.goto(studio + path);
@@ -4549,7 +4556,7 @@ test("the standard routes table shows every row control without scrolling at lap
   test.skip(isPhone(testInfo), "laptop widths");
   for (const width of [1024, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    await open(page, request, "routes");
+    await openOld(page, request, "routes");
     const table = page.locator("table.routes-table").first();
     await expect(table.locator("tbody tr").first()).toBeVisible();
     const report = await table.evaluate((el) => {
@@ -4698,7 +4705,8 @@ test("the default route order has its own strip, and each provider says whether 
   await expect(strip.locator("details")).toHaveAttribute("open", "");
   await noViolations(page);
   await strip.locator("[data-route-order-edit]").click();
-  await expect(page).toHaveURL(/routes#h-routes-standard$/);
+  await expect(page.locator("#lp-edit").getByRole("radio", { name: "Default list" })).toBeChecked();
+  await expect(page).toHaveURL(/routes#when-a-limit-hits$/);
 });
 
 test("a linked order that differs is written only after its review, and keeps routes between providers", async ({ page, request }) => {
@@ -5289,6 +5297,7 @@ test("the review's text never reaches the rows its buttons are in", async ({ pag
 
 test("an empty default route order is one state, and loops say they wait", async ({ page, request }, testInfo) => {
   await request.post("/fixture/reset");
+  await request.post("/fixture/limits-plan?value=older");
   await request.post("/fixture/routes-empty");
   await page.goto(studio + "routes");
   await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
@@ -5306,6 +5315,7 @@ test("an empty default route order is one state, and loops say they wait", async
 
 test("at-limit notes open, and each kind keeps its chip on the live Routes page", async ({ page, request }) => {
   await request.post("/fixture/reset");
+  await request.post("/fixture/limits-plan?value=older");
   await page.goto(studio + "?loop=k-api");
   const detail = page.locator(".loop-detail [data-at-limit]");
   await detail.locator("button.note").click();
@@ -5335,6 +5345,7 @@ test("at-limit notes open, and each kind keeps its chip on the live Routes page"
 
 test("a person adds a route to an empty default route order and to a loop's own list", async ({ page, request }, testInfo) => {
   await request.post("/fixture/reset");
+  await request.post("/fixture/limits-plan?value=older");
   await request.post("/fixture/routes-empty");
   await page.goto(studio + "routes");
   await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
@@ -5432,6 +5443,7 @@ test("a person adds a route to an empty default route order and to a loop's own 
 
 test("a loop's detail opens its own routes, where a person adds one after a review", async ({ page, request }, testInfo) => {
   await open(page, request, "?loop=k-batch");
+  await request.post("/fixture/limits-plan?value=older");
   const link = page.locator(".loop-detail [data-loop-routes-edit]");
   await expect(link).toHaveText("Edit routes…");
   await link.scrollIntoViewIfNeeded();
@@ -5466,7 +5478,7 @@ test("a loop's detail opens its own routes, where a person adds one after a revi
 });
 
 test("a routes address for one loop shows a retired loop, a BB loop's reason, or says there is no such loop", async ({ page, request }, testInfo) => {
-  await open(page, request, "routes?loop=k-old");
+  await openOld(page, request, "routes?loop=k-old");
   const old = page.locator('[data-route-loop="k-old"]');
   await expect(old).toHaveAttribute("aria-current", "true");
   await expect(old).toBeInViewport();
@@ -5506,6 +5518,7 @@ test("a loop's detail offers Edit routes only where a person can change them", a
 
 test("adding a route pre-fills the limit label used on that account, and shows a refusal and a review again", async ({ page, request }, testInfo) => {
   await request.post("/fixture/reset");
+  await request.post("/fixture/limits-plan?value=older");
   await page.goto(studio + "routes");
   await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await page.locator('[data-route-add-open="standard"]').click();
@@ -5547,6 +5560,7 @@ test("adding a route pre-fills the limit label used on that account, and shows a
 
 test("add route keeps a slash in the reviewed and saved model on both lists", async ({ page, request }) => {
   await request.post("/fixture/reset");
+  await request.post("/fixture/limits-plan?value=older");
   await request.post("/fixture/routes-empty");
   await page.goto(studio + "routes");
   const dialog = page.locator("#review");
@@ -5607,6 +5621,7 @@ test("add route keeps a slash in the reviewed and saved model on both lists", as
 
 test("add route form rejects invalid inputs before review via keyboard and pointer", async ({ page, request }) => {
   await request.post("/fixture/reset");
+  await request.post("/fixture/limits-plan?value=older");
   await request.post("/fixture/route-add-efforts?value=older");
   await page.goto(studio + "routes");
   await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
@@ -5708,6 +5723,7 @@ test("add route form rejects invalid inputs before review via keyboard and point
 
 test("a default route order written with no routes is Empty on the live Routes page", async ({ page, request }) => {
   await request.post("/fixture/reset");
+  await request.post("/fixture/limits-plan?value=older");
   await page.goto(studio + "routes");
   await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await expect(page.locator("[data-routes-standard-chip]")).toHaveText("Configured");
@@ -5806,7 +5822,7 @@ test("a due item keeps a neutral row and its amber chip", async ({ page, request
 });
 
 test("every info button uses the one ringed icon and says what it explains", async ({ page, request }) => {
-  await open(page, request, "routes");
+  await openOld(page, request, "routes");
   const timing = page.locator(".routes-timing-title .note");
   await expect(timing).toHaveAttribute("aria-label", "About the device timing switch");
   await expect(timing.locator(".note-i")).toHaveCount(1);

@@ -9,6 +9,7 @@ const codexLevels = ["", "minimal", "low", "medium", "high", "xhigh", "max", "ul
 
 async function openForm(page, request, { value = "", list = "standard" } = {}) {
   await request.post("/fixture/reset");
+  await request.post("/fixture/limits-plan?value=older");
   await request.post(`/fixture/route-add-efforts?value=${value}`);
   await page.goto("/s/dev/studio/routes");
   await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
@@ -184,6 +185,7 @@ test("no effort is offered: the choice is hidden and the route can still be adde
 
 test("opening the form reads the efforts again, because the first read has no models", async ({ page, request }) => {
   await request.post("/fixture/reset");
+  await request.post("/fixture/limits-plan?value=older");
   await request.post("/fixture/route-add-efforts?value=first");
   const [first] = await Promise.all([page.waitForResponse("**/api/v2/routes?identifiers=1"), page.goto("/s/dev/studio/routes")]);
   expect((await first.json()).addEfforts[0]).not.toHaveProperty("models");
@@ -198,6 +200,7 @@ test("opening the form reads the efforts again, because the first read has no mo
 
 test("a failed second read keeps the efforts the page has", async ({ page, request }) => {
   await request.post("/fixture/reset");
+  await request.post("/fixture/limits-plan?value=older");
   await page.goto("/s/dev/studio/routes");
   await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
   await page.route("**/api/v2/routes?identifiers=1", (route) => route.fulfill({ status: 503 }));

@@ -9324,7 +9324,8 @@ body:has(#skill-editor[open]) #review {
 }
 
 .lp-open[aria-expanded="true"] .icon,
-.lp-others[open] > summary .icon {
+.lp-others[open] > summary .icon,
+.lp-retired[open] > summary .icon {
   transform: rotate(90deg);
 }
 
@@ -9559,11 +9560,13 @@ body:has(#skill-editor[open]) #review {
   overflow-wrap: anywhere;
 }
 
-.lp-others {
+.lp-others,
+.lp-retired {
   margin-top: 20px;
 }
 
-.lp-others > summary {
+.lp-others > summary,
+.lp-retired > summary {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -9574,18 +9577,45 @@ body:has(#skill-editor[open]) #review {
   cursor: pointer;
 }
 
-.lp-others > summary::-webkit-details-marker {
+.lp-others > summary::-webkit-details-marker,
+.lp-retired > summary::-webkit-details-marker {
   display: none;
 }
 
-.lp-hidden {
-  margin: 12px 0 0;
-  font-size: 13px;
-  color: var(--muted);
-  overflow-wrap: anywhere;
+.lp-gone {
+  padding: 12px 16px;
 }
 
-.lp-others > .lp-box {
+.lp-gone + .lp-gone {
+  border-top: 1px solid var(--rule);
+}
+
+.lp-gone-head {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.lp-gone small {
+  color: var(--muted);
+}
+
+.lp-gone .lp-more {
+  padding: 0;
+}
+
+.lp-gone h3:focus {
+  outline: none;
+}
+
+.lp-rows > [aria-current] {
+  background: var(--good-soft);
+}
+
+.lp-others > .lp-box,
+.lp-retired > .lp-box {
   margin-top: 8px;
 }
 
@@ -10005,6 +10035,10 @@ body:has(#skill-editor[open]) #review {
   font: 400 14px/1.4 var(--sans);
 }
 
+.lp-field input[aria-invalid="true"] {
+  border-color: var(--attn);
+}
+
 .lp-form-end {
   grid-column: 1 / -1;
   display: flex;
@@ -10012,8 +10046,17 @@ body:has(#skill-editor[open]) #review {
   align-items: center;
 }
 
-.lp-dlg .lp-add {
+.lp-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 12px;
+}
+
+.lp-dlg .lp-omitted {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--muted);
 }
 
 .lp-ask {

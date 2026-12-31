@@ -162,11 +162,6 @@ test("a step whose check passed is not called ready when nothing would move", as
   await expect(row(view, "k-api").locator(".lp-more")).toContainText("Tried firstAnother Claude subscription with room");
 });
 
-test("loops that are off or archived are named, so they are not taken for missing", async ({ page, request }) => {
-  const view = await open(page, request);
-  await expect(view.locator(".lp-hidden")).toHaveText("Not shown: Example old · Coordinator (off), Example past · Coordinator (archived).");
-});
-
 test("private identifiers are asked for only when the person turned them on", async ({ page, request }) => {
   const reads = [];
   page.on("request", (r) => {

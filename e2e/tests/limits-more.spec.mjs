@@ -140,8 +140,6 @@ test("each moved control is in one place: the row when there is one, the old lis
   await expect(page.locator('.routes-loop-row [data-loop-reserve-save="k-api"]')).toHaveCount(0);
   await expect(page.locator("[data-routes-preview-section]")).toBeHidden();
   await expect(page.locator("[data-routes-preview-jump]")).toBeHidden();
-  await page.locator("[data-routes-retired] input").check();
-  await expect(page.locator('.routes-loop-row [data-loop-reserve-save="k-old"]')).toHaveCount(1);
   await request.post("/fixture/limits-plan?value=older");
   await page.reload();
   await expect(page.locator('.routes-loop-row [data-loop-reserve-save="k-api"]')).toHaveCount(1);
@@ -153,13 +151,14 @@ test("a new core whose read failed does not bring the old preview back", async (
   await request.post("/fixture/limits-plan?value=failed");
   await page.goto("/s/dev/studio/routes");
   await expect(page.locator("[data-limits]").getByRole("alert")).toBeVisible();
-  await expect(page.locator('[data-route-loop="k-api"]')).toBeVisible();
+  await expect(page.locator('[data-route-loop="k-api"]')).toBeHidden();
   await expect(page.locator("[data-routes-preview-section]")).toBeHidden();
 });
 
 test("the timing switch is at the foot of the page and still works there", async ({ page, request }) => {
   await open(page, request);
-  const last = page.locator("[data-routes-root] > section").last();
+  const last = page.locator("[data-routes-root] > section:visible");
+  await expect(last).toHaveCount(1);
   await expect(last).toHaveAttribute("aria-labelledby", "h-routes-timing");
   await last.locator('[data-routes-timing-action="timing_off"]').click();
   await page.locator("#review-confirm").click();
