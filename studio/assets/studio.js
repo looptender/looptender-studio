@@ -10633,6 +10633,7 @@ function limitStatus(loop) {
     return { kind: "gap", label: said && said.length <= 28 ? said : limitGapLabels[code] || "Needs a look", cls: "attn" };
   }
   if (loop.outcome === "next") return { kind: "ready", label: "Ready", cls: "good" };
+  if (loop.outcome === "waits") return { kind: "still", label: limitOutcomeLabels.waits, cls: "" };
   return { kind: "gap", label: limitOutcomeLabels[loop.outcome] || "Needs a look", cls: "attn" };
 }
 
@@ -10827,6 +10828,7 @@ function renderLimitsPlan(doc) {
     more.append(summary, rows(others));
     parts.push(more);
   }
+  if (doc.basis && sorted.length) parts.push(el("p", "lp-basis", doc.basis));
   const hidden = doc.notShown && Array.isArray(doc.notShown.loops) ? doc.notShown.loops : [];
   if (hidden.length) {
     const words = { off: "off", completed: "finished", archived: "archived" };
