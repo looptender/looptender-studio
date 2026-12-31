@@ -113,6 +113,7 @@ type Core struct {
 	memoryFailed             string
 	memoryMissing            string
 	readFailed               string
+	limitsPlan               string
 	device                   string
 	routeBilling             string
 	notices                  []studio.Notice
@@ -219,6 +220,7 @@ func (c *Core) seed() {
 	c.memoryFailed = ""
 	c.memoryMissing = ""
 	c.readFailed = ""
+	c.limitsPlan = ""
 	c.device = ""
 	c.routeBilling = ""
 	c.notices = nil

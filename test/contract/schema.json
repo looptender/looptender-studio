@@ -9010,6 +9010,661 @@
         }
       },
       "additionalProperties": false
+    },
+    "limitsPlanLine": {
+      "type": "object",
+      "required": [
+        "code",
+        "text"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "limitsPlanLimit": {
+      "type": "object",
+      "required": [
+        "scope",
+        "label"
+      ],
+      "properties": {
+        "scope": {
+          "enum": [
+            "model",
+            "account"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "usedPercent": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Absent when unknown."
+        },
+        "resetsAt": {
+          "$ref": "#/$defs/time"
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "reached": {
+          "type": "boolean"
+        },
+        "next": {
+          "type": "boolean",
+          "description": "True on the limit that stops the coordinator first."
+        }
+      }
+    },
+    "limitsPlanNow": {
+      "type": "object",
+      "required": [
+        "accountLabel",
+        "accountBy",
+        "limits",
+        "firstRoute"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "modelName": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "accountLabel": {
+          "type": "string"
+        },
+        "accountBy": {
+          "type": "string"
+        },
+        "accountHandle": {
+          "type": "string"
+        },
+        "permission": {
+          "type": "string"
+        },
+        "permissionText": {
+          "type": "string"
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/limitsPlanLimit"
+          }
+        },
+        "firstRoute": {
+          "type": "boolean"
+        },
+        "routeId": {
+          "type": "string"
+        }
+      }
+    },
+    "limitsPlanStep": {
+      "type": "object",
+      "required": [
+        "rank",
+        "kind",
+        "after",
+        "accountLabel",
+        "accountBy",
+        "limits",
+        "lanes",
+        "check",
+        "ready",
+        "reason",
+        "next"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "modelName": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "accountLabel": {
+          "type": "string"
+        },
+        "accountBy": {
+          "type": "string"
+        },
+        "accountHandle": {
+          "type": "string"
+        },
+        "permission": {
+          "type": "string"
+        },
+        "permissionText": {
+          "type": "string"
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/limitsPlanLimit"
+          }
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "id": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "next": {
+          "type": "boolean"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "runsIn": {
+          "$ref": "#/$defs/limitsPlanLine"
+        },
+        "after": {
+          "enum": [
+            "model",
+            "account",
+            "provider"
+          ],
+          "description": "What must be used up before this step is reached."
+        },
+        "lanes": {
+          "type": "object",
+          "required": [
+            "what",
+            "follow",
+            "text",
+            "ownModel"
+          ],
+          "properties": {
+            "what": {
+              "type": "string"
+            },
+            "follow": {
+              "type": "boolean"
+            },
+            "model": {
+              "type": "string"
+            },
+            "effort": {
+              "type": "string"
+            },
+            "permission": {
+              "type": "string"
+            },
+            "atOnce": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "used": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "text": {
+              "type": "string"
+            },
+            "ownModel": {
+              "type": "boolean"
+            }
+          }
+        },
+        "check": {
+          "type": "object",
+          "required": [
+            "result",
+            "text"
+          ],
+          "properties": {
+            "result": {
+              "enum": [
+                "passed",
+                "failed",
+                "never"
+              ]
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "nextAt": {
+              "$ref": "#/$defs/time"
+            },
+            "problem": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "reason": {
+          "$ref": "#/$defs/limitsPlanLine"
+        }
+      }
+    },
+    "limitsPlanGap": {
+      "type": "object",
+      "required": [
+        "code",
+        "text",
+        "action"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        },
+        "action": {
+          "type": "object",
+          "required": [
+            "code",
+            "label"
+          ],
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "command": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "limitsPlanLoop": {
+      "type": "object",
+      "required": [
+        "key",
+        "name",
+        "title",
+        "state",
+        "stateText",
+        "summary",
+        "outcome",
+        "list",
+        "gaps",
+        "steps",
+        "skipped",
+        "triggers",
+        "historyState",
+        "history"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "coordinator",
+            "other"
+          ]
+        },
+        "runsIn": {
+          "$ref": "#/$defs/limitsPlanLine"
+        },
+        "state": {
+          "type": "string"
+        },
+        "stateText": {
+          "type": "string"
+        },
+        "stateSince": {
+          "$ref": "#/$defs/time"
+        },
+        "note": {
+          "type": "string"
+        },
+        "checkedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "list": {
+          "type": "string"
+        },
+        "listName": {
+          "type": "string"
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/limitsPlanGap"
+          }
+        },
+        "now": {
+          "$ref": "#/$defs/limitsPlanNow"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/limitsPlanStep"
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "code",
+              "text"
+            ],
+            "properties": {
+              "provider": {
+                "type": "string"
+              },
+              "providerName": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "modelName": {
+                "type": "string"
+              },
+              "effort": {
+                "type": "string"
+              },
+              "accountLabel": {
+                "type": "string"
+              },
+              "accountBy": {
+                "type": "string"
+              },
+              "accountHandle": {
+                "type": "string"
+              },
+              "permission": {
+                "type": "string"
+              },
+              "permissionText": {
+                "type": "string"
+              },
+              "limits": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/limitsPlanLimit"
+                }
+              },
+              "routeId": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "triggers": {
+          "type": "object",
+          "required": [
+            "moves",
+            "stays"
+          ],
+          "properties": {
+            "moves": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/limitsPlanLine"
+              }
+            },
+            "stays": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/limitsPlanLine"
+              }
+            }
+          }
+        },
+        "return": {
+          "type": "object",
+          "required": [
+            "by",
+            "text"
+          ],
+          "properties": {
+            "by": {
+              "enum": [
+                "automatic",
+                "person"
+              ]
+            },
+            "after": {
+              "$ref": "#/$defs/time"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "caps": {
+          "type": "object",
+          "required": [
+            "newConversations",
+            "spacingMinutes",
+            "text"
+          ],
+          "properties": {
+            "newConversations": {
+              "type": "object",
+              "required": [
+                "used",
+                "max"
+              ],
+              "properties": {
+                "used": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "spacingMinutes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "lastAt": {
+              "$ref": "#/$defs/time"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "lanes": {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "working": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "historyState": {
+          "type": "string"
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "at",
+              "kind",
+              "text"
+            ],
+            "properties": {
+              "at": {
+                "$ref": "#/$defs/time"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "resetsAt": {
+                "$ref": "#/$defs/time"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "limitsPlan": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "identifiers",
+        "default",
+        "complete",
+        "summary",
+        "notShown",
+        "loops"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "identifiers": {
+          "type": "boolean"
+        },
+        "default": {
+          "type": "object",
+          "required": [
+            "state",
+            "followers"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "ok",
+                "missing",
+                "unreadable"
+              ]
+            },
+            "revision": {
+              "type": "string"
+            },
+            "followers": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "notShown": {
+          "type": "object",
+          "required": [
+            "archived",
+            "off",
+            "completed"
+          ],
+          "properties": {
+            "archived": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "off": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "completed": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "loops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/limitsPlanLoop"
+          }
+        }
+      },
+      "description": "GET api/v2/limits/plan: what each loop runs now, the steps it takes in order when a limit hits, and what stops it. Unreleased."
     }
   }
 }
