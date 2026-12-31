@@ -48,7 +48,7 @@ for (const path of ["?loop=k-site", "work?loop=k-site"]) {
     const [prepare] = await Promise.all([page.waitForRequest("**/loops/k-site/prepare"), ui.answer.click()]);
     expect(prepare.postDataJSON()).toEqual({ action: "resume", asLimit: question });
     await expect(ui.confirm).toHaveText("Treat it as a limit");
-    await expect(ui.dialog).toContainText("The next check steps down from opus to sonnet, on the same account, claude-b.");
+    await expect(ui.dialog).toContainText("The next check steps down from claude-opus-5-5 to claude-sonnet-5-5, on the same account, claude-b.");
     await expect(ui.dialog).toContainText("Ends the wait for your answer.");
     await expect(ui.dialog).toContainText("It creates no new BB thread.");
     await shoot(page, testInfo, `review-${path.startsWith("work") ? "work" : "overview"}`);
@@ -64,7 +64,7 @@ test("Try again is a plain resume and says nothing about a limit", async ({ page
   const ui = await open(page, request, "limit");
   const [prepare] = await Promise.all([page.waitForRequest("**/loops/k-site/prepare"), ui.again.click()]);
   expect(prepare.postDataJSON()).toEqual({ action: "resume" });
-  await expect(ui.confirm).toHaveText("Resume");
+  await expect(ui.confirm).toHaveText("Try again");
 });
 
 test("a question that changed before the review closes the answer and reads the loop again", async ({ page, request }) => {
@@ -86,6 +86,15 @@ test("a question that closed before the confirm changes nothing", async ({ page,
   await expect(ui.confirm).toBeHidden();
   await expect(ui.error).toHaveCount(0);
   await shoot(page, testInfo, "closed");
+});
+
+test("a window that has reset since is said, and the other answer stays", async ({ page, request }) => {
+  const ui = await open(page, request, "limit");
+  await request.post("/fixture/unknown-error?value=window-reset");
+  await ui.answer.click();
+  await expect(ui.result).toContainText("That window has reset. Try again instead.");
+  await expect(ui.confirm).toBeHidden();
+  await expect(ui.again).toBeAttached();
 });
 
 test("an answer that could not be saved says so", async ({ page, request }) => {

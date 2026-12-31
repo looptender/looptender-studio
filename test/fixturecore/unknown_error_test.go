@@ -27,6 +27,7 @@ func TestAnErrorIsTreatedAsALimitOnce(t *testing.T) {
 		{"limit", "replaced", "", "question_changed"},
 		{"limit", "closed", "", "question_changed"},
 		{"limit", "unsaved", "", "as_limit_unsaved"},
+		{"limit", "window-reset", "", "window_reset"},
 	} {
 		c := New(nil)
 		c.SetUnknownError(tc.start)

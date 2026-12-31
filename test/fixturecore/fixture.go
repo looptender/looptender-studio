@@ -798,7 +798,7 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 		if c.changes == "remote" || action != "resume" {
 			return nil, &Refusal{Status: http.StatusBadRequest, Text: "refused"}
 		}
-		if r := asLimitRefusal(loop, asLimit); r != nil {
+		if r := asLimitRefusal(loop, asLimit, c.now()); r != nil {
 			return reply(studio.ChangeReply{Result: r})
 		}
 	}
@@ -811,6 +811,8 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 	if asLimit != "" {
 		lines = asLimitLines(*loop.UnknownError)
 		title, confirm = "Treat the error of "+loop.InternalName+" as a limit?", "Treat it as a limit"
+	} else if action == "resume" && loop.UnknownError != nil {
+		title, confirm = "Let "+loop.InternalName+" try again?", "Try again"
 	}
 	var details [][]studio.TextPart
 	if action == "resume" {
@@ -946,7 +948,7 @@ func (c *Core) Confirm(_ context.Context, _ string, key string, body json.RawMes
 	i := c.loopIndex(key)
 	loop := &c.loops[i]
 	if p.asLimit != "" {
-		r := asLimitRefusal(*loop, p.asLimit)
+		r := asLimitRefusal(*loop, p.asLimit, c.now())
 		if r == nil && c.unknownErrorUnsaved {
 			r = &studio.Result{Outcome: "refused", Code: "as_limit_unsaved", Text: "The answer could not be saved, so the loop is still waiting for you. Nothing was changed."}
 		}

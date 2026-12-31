@@ -50,7 +50,7 @@ The fixture core (`test/fixturecore`) implements `studio.Backend` and the core's
 | `POST /fixture/route-billing?value=metered` | give Example API a metered and a local route after its first: `metered` ($3.20 of the route's $5.00 and the loop's $10.00 daily limit), `at-least` (the same with a running turn and two guessed prices), `at-limit` (the route's $5.00 spent, so it is held) or `unreadable` (the spend record cannot be read, so no amount is sent); `local` adds only a local route, and `older` answers as a core that sends no billing for any loop. An empty value or `reset` restores subscription routes only |
 | `POST /fixture/lane-files?value=report-unreadable` | make one file of every Looptender lane unreadable, in the lane record and in the requests that read it, as the core does: `brief-unreadable`, `brief-too-large`, `report-unreadable`, `report-gone` (the record still lists report.md, but it is gone when opened), `transcript-unreadable`, `transcript-too-large`, `transcript-damaged` (listed as available, but `events` fails and the stream sends nothing) or `diff-unavailable` (no worktree). An empty value restores them |
 | `POST /fixture/loop-history?value=all` | set the history fields of Example API and Example old: `all` (they continue each other, with a migration review, a permission request and a running Sessionpipe wake) or `unlisted` (the other loop is not listed, permission history is unavailable and the next wake is held). An empty value or `reset` removes them, as with an older core |
-| `POST /fixture/unknown-error?value=limit` | make example-site wait on an error the core does not know: `limit` (its usage looks like a limit and the review names the step down), `unread` (its usage could not be read), `no-fields` (the same without a code or status, as with identifiers off) or `not-offered` (the question does not take the limit answer). `replaced` (another question is open), `closed` and `unsaved` (the answer cannot be saved) change the core without telling the page. An empty value or `reset` removes it, as with an older core |
+| `POST /fixture/unknown-error?value=limit` | make example-site wait on an error the core does not know: `limit` (its usage looks like a limit and the review names the step down), `unread` (its usage could not be read), `no-fields` (the same without a code or status, as with identifiers off) or `not-offered` (the question does not take the limit answer). `replaced` (another question is open), `closed`, `window-reset` (the shown window has reset) and `unsaved` (the answer cannot be saved) change the core without telling the page. An empty value or `reset` removes it, as with an older core |
 | `POST /fixture/approvals?state=pending` | set the waiting approvals: `pending` (a handoff, an enrollment and a withdrawal), `cleanup` (one lane cleanup, with the lane disk total) or `cleanup-older` (the same from a core that sends no total). An empty state removes them |
 | `POST /fixture/host?level=unknown` | set the host level: `ok`, `warning`, `critical` or `unknown` (neither load nor disk could be read) |
 | `POST /fixture/switching?value=true` | subscription switching on, as after its review, so Claude Code loops' at-limit tooltips name the router (`value=false` turns it off) |
@@ -141,6 +141,16 @@ cd e2e
 ```
 
 The job does not run `playwright install-deps`. The GitHub runner image already has every library Chromium needs, and that step only added fallback fonts for other scripts, downloaded from a mirror that sometimes took minutes. If a new runner image lacks a library, Chromium does not start and every browser job fails.
+
+### Against the real core
+
+The fixture core says what the core is expected to say. To see what it does say, let a core commit serve this checkout's pages, for the **Unknown error** question in a loop's detail:
+
+```sh
+test/realcore/run-studio.sh ../looptender <commit>
+```
+
+The script copies that commit to a temporary folder, points its Studio module at this checkout, and starts it on a port of its own (`CORE_PORT`, 8899 by default) with a temporary home and fictional loops. It then runs `e2e/real-studio` on desktop and phone and removes the copy. The core checkout is only read, and no agent, account or live loop is used. CI does not run it: run it when either side of that contract changes, and name the core commit in the pull request.
 
 ## No comments
 

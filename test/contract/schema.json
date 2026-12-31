@@ -435,10 +435,12 @@
           "type": "string"
         },
         "category": {
-          "type": "string"
+          "type": "string",
+          "description": "Only when identifiers are shown."
         },
         "code": {
-          "type": "string"
+          "type": "string",
+          "description": "Only when identifiers are shown."
         },
         "httpStatus": {
           "type": "string"
