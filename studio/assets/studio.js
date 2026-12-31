@@ -160,6 +160,7 @@ function swapBoard(html, force = false) {
   if (view() === "overview") {
     loadApprovals();
   }
+  limitSummarySync();
   autosaveSync();
   syncDeviceName();
   if (focusKey) {
@@ -10310,6 +10311,7 @@ async function loadPresenceStatus() {
 }
 
 function schedulesAndSettingsInit() {
+  limitSummarySync();
   const v = view();
   if (v === "schedules") {
     loadSchedules();
@@ -10544,6 +10546,361 @@ async function loadLoopDirectory(signal) {
   } catch {
     return null;
   }
+}
+
+const limitsState = { read: 0, at: 0, doc: null, open: new Set(), others: null, pending: null, none: false };
+
+const limitGapLabels = {
+  no_fallback: "No fallbacks",
+  never_checked: "Not checked",
+  check_failed: "Check failed",
+  check_too_old: "Check too old",
+  same_limit: "Same limit",
+  cap_spent: "None left",
+  moving_off: "Moving is off",
+  more_lanes_than_can_move: "Too many lanes",
+  one_account: "One account",
+  limit_not_seen: "Limit not seen",
+  new_conversation_not_allowed: "Not allowed",
+  watched: "Can't move",
+  not_usable_here: "Can't use a step",
+  account_held: "Account on hold",
+  too_few_ready: "Too few ready",
+  conversation_unconfirmed: "Unconfirmed",
+  unreadable: "Can't read",
+  not_checking: "Not checking",
+  current_account_held: "Account on hold",
+  refusal_open: "Refused",
+  allowance_spent: "No wakes left",
+  person_in_session: "You're in it",
+  outside_hours: "Outside hours",
+  pay_per_use_blocked: "Pay per use",
+};
+
+const limitCheckGaps = { never_checked: "not checked", check_failed: "failed its check", check_too_old: "checked too long ago" };
+
+const limitOutcomeLabels = { waits: "Waits", holds: "Holds for you", held: "On hold", stopped: "Stopped", unknown: "Unknown" };
+
+const limitStillStates = { held: "On hold", paused: "Paused", stopped: "Stopped", off: "Off", completed: "Finished", watched: "Can't move" };
+
+const limitStateWords = { working: "Working", idle: "Idle", waiting: "Waiting for a limit", watched: "Open in another app", unknown: "Unknown" };
+
+const limitIcons = {
+  arrow: "M4 12h15M14 7l5 5-5 5",
+  open: "M10 7l5 5-5 5",
+};
+
+function limitIcon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("icon");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", limitIcons[name]);
+  svg.append(path);
+  return svg;
+}
+
+function limitClock(iso) {
+  const t = new Date(iso);
+  if (!iso || Number.isNaN(t.getTime())) return "";
+  const time = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return t.toDateString() === new Date().toDateString() ? time : `${t.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+}
+
+function limitModel(route) {
+  return [route.modelName || route.model || route.providerName || "Unknown model", route.effort].filter(Boolean).join(" ");
+}
+
+function limitProvider(route) {
+  return route.provider === "claude-code" ? "Claude" : route.providerName || route.provider || "";
+}
+
+function limitUse(limit) {
+  const used = Number.isFinite(limit.usedPercent) ? `${limit.usedPercent}% used` : limit.reached ? "reached" : "not read";
+  const resets = limitClock(limit.resetsAt);
+  return resets ? `${used} · resets ${resets}` : used;
+}
+
+function limitFirst(route) {
+  const limits = Array.isArray(route.limits) ? route.limits : [];
+  return limits.find((l) => l.next) || limits[0] || null;
+}
+
+function limitStatus(loop) {
+  if (limitStillStates[loop.state]) return { kind: "still", label: limitStillStates[loop.state], cls: "" };
+  if (loop.gaps.length) {
+    const { code, text, step } = loop.gaps[0];
+    const next = loop.outcome === "next" && loop.steps.find((s) => s.next);
+    if (next && step > next.rank && limitCheckGaps[code]) return { kind: "ready", label: `Ready, step ${step} ${limitCheckGaps[code]}`, cls: "good" };
+    if (code === "no_fallback" && loop.skipped.length) return { kind: "gap", label: "None usable", cls: "attn" };
+    const said = String(text || "").replace(/\.$/, "");
+    return { kind: "gap", label: said && said.length <= 28 ? said : limitGapLabels[code] || "Needs a look", cls: "attn" };
+  }
+  if (loop.outcome === "next") return { kind: "ready", label: "Ready", cls: "good" };
+  if (loop.outcome === "waits") return { kind: "still", label: limitOutcomeLabels.waits, cls: "" };
+  return { kind: "gap", label: limitOutcomeLabels[loop.outcome] || "Needs a look", cls: "attn" };
+}
+
+function limitStepLine(text, provider, cls) {
+  const li = el("li");
+  li.append(limitIcon("arrow"), el("span", cls, text));
+  if (provider) li.append(el("small", "", provider));
+  return li;
+}
+
+function limitSteps(loop) {
+  const list = el("ol", "lp-steps lp-next");
+  list.setAttribute("aria-label", "When a limit hits");
+  if (loop.state === "watched") list.append(limitStepLine(loop.stateText, "", "quiet"));
+  else if (["held", "paused"].includes(loop.state)) list.append(limitStepLine("Won't move until you resume it.", "", "quiet"));
+  else if (limitStillStates[loop.state]) list.append(limitStepLine("Won't move.", "", "quiet"));
+  else if (loop.state === "unknown") list.append(limitStepLine("Unknown.", "", "quiet"));
+  else {
+    const none = !loop.steps.length;
+    const nothing = loop.skipped.length ? "None of its fallbacks can be used." : loop.state === "waiting" ? "No fallbacks." : "Nothing set. It stops and waits.";
+    if (loop.state === "waiting") list.append(limitStepLine(none ? `Waiting for its limit to reset. ${nothing}` : "Waiting for its limit to reset.", "", "gap"));
+    else if (none) list.append(limitStepLine(nothing, "", "gap"));
+    list.append(...loop.steps.map((step) => limitStepLine(limitModel(step), limitProvider(step), "")));
+  }
+  return list;
+}
+
+function limitCheckText(loop) {
+  const times = loop.steps.map((s) => s.check.at).filter(Boolean).sort();
+  const failed = loop.steps.some((s) => s.check.result === "failed");
+  const never = loop.steps.filter((s) => s.check.result === "never").length;
+  if (!times.length) return "Never checked";
+  if (failed) return `${limitClock(times[0])}, a step failed`;
+  return never ? `${limitClock(times[0])}, ${never} not checked` : `${limitClock(times[0])}, passed`;
+}
+
+function limitPermission(loop) {
+  const names = [...new Set(loop.steps.map((s) => s.permissionText || s.permission || "Unknown"))];
+  if (names.length === 1) return `${names[0][0].toUpperCase()}${names[0].slice(1)}${loop.steps.length > 1 ? " on every step" : ""}`;
+  return loop.steps.map((s) => `${limitModel(s)}: ${s.permissionText || s.permission || "unknown"}`).join(" · ");
+}
+
+function limitCopy(command) {
+  const wrap = el("span", "lp-command");
+  const copy = el("button", "lp-link", "Copy");
+  copy.type = "button";
+  copy.setAttribute("aria-label", "Copy command");
+  copy.addEventListener("click", async () => {
+    copy.textContent = (await copyText(command)) ? "Copied" : "Not copied";
+  });
+  wrap.append(el("code", "", command), copy);
+  return wrap;
+}
+
+function limitDetails(loop, id) {
+  const more = el("div", "lp-more");
+  more.id = id;
+  const facts = document.createElement("dl");
+  const fact = (label, value, link) => {
+    const row = el("div");
+    const dd = document.createElement("dd");
+    dd.append(...(Array.isArray(value) ? value : [value]));
+    if (link) {
+      dd.classList.add("lp-linked");
+      dd.replaceChildren(el("span", "", dd.textContent), link);
+    }
+    row.append(el("dt", "", label), dd);
+    facts.append(row);
+  };
+  if (loop.state !== "watched") {
+    for (const gap of loop.gaps) {
+      if (gap.code === "held") continue;
+      const value = [el("span", "", gap.text === gap.action.label ? gap.text : `${gap.text} ${gap.action.label}`)];
+      if (gap.action.command) value.push(limitCopy(gap.action.command));
+      fact("To fix", value);
+    }
+  } else if (loop.gaps[0]) {
+    fact("To let it move", loop.gaps[0].action.label);
+  }
+  if (["held", "paused"].includes(loop.state)) {
+    const open = el("a", "lp-link", "Open in Work");
+    open.href = `work?loop=${encodeURIComponent(loop.key)}`;
+    open.setAttribute("aria-label", `Open in Work: ${loop.title}`);
+    fact("To resume", "Resume it when it should carry on.", open);
+  }
+  if (loop.runsIn) fact("Runs in", loop.runsIn.text);
+  if (loop.steps.length) {
+    const own = loop.steps.some((s) => s.lanes.ownModel);
+    const list = { default: "Default list", own: "Own list", profile: loop.listName ? `List “${loop.listName}”` : "Named list" }[loop.list] || "Unknown list";
+    const edit = el("a", "lp-link", "Edit");
+    edit.href = loop.list === "default" ? "#h-routes-standard" : `routes?loop=${encodeURIComponent(loop.key)}`;
+    edit.setAttribute("aria-label", `Edit fallbacks of ${loop.title}`);
+    fact("Fallbacks", own ? `${list}, lanes on their own models` : list, edit);
+    fact("Last check", limitCheckText(loop));
+  }
+  if (loop.subscriptionSwitching) fact("Tried first", "Another Claude subscription with room");
+  for (const entry of loop.skipped) if (entry.code !== "in_use_now") fact("Not used", `${limitModel(entry)}: ${entry.text}`);
+  const first = loop.now && limitFirst(loop.now);
+  for (const limit of (loop.now && loop.now.limits) || []) if (limit !== first) fact(limit.label, limitUse(limit));
+  if (loop.caps) fact("New conversations", `${loop.caps.newConversations.used} of ${loop.caps.newConversations.max} used`);
+  if (loop.steps.some((s) => s.kind === "headless")) fact("On a move", "A fresh session starts with a brief");
+  if (loop.steps.length) fact("Permission", limitPermission(loop));
+  const last = loop.history.find((h) => h.kind === "move");
+  if (last) fact("Last move", `${limitClock(last.at)} · ${last.from} to ${last.to}`);
+  more.append(facts);
+  return more;
+}
+
+function limitRow(loop, twins) {
+  const row = el("li", "lp-row");
+  row.dataset.limitLoop = loop.key;
+  const status = limitStatus(loop);
+  const id = `lp-more-${loop.key}`;
+  const main = el("div", "lp-main");
+  const toggle = el("button", "lp-open");
+  toggle.type = "button";
+  toggle.setAttribute("aria-label", `Details of ${loop.title}`);
+  toggle.setAttribute("aria-controls", id);
+  toggle.append(limitIcon("open"));
+  const more = limitDetails(loop, id);
+  const setOpen = (on) => {
+    toggle.setAttribute("aria-expanded", String(on));
+    more.hidden = !on;
+    if (on) limitsState.open.add(loop.key);
+    else limitsState.open.delete(loop.key);
+  };
+  toggle.addEventListener("click", () => setOpen(more.hidden));
+  setOpen(limitsState.open.has(loop.key));
+  const name = el("div", "lp-name");
+  name.append(el("h3", "", loop.title));
+  const since = limitClock(loop.stateSince);
+  let words = limitStateWords[loop.state] || limitStillStates[loop.state] || loop.stateText;
+  if (loop.state === "held" && since) words = `On hold since ${since}`;
+  if (twins && loop.runsIn) words = `${words} · ${loop.runsIn.text}`;
+  name.append(el("small", "", words));
+  const now = el("div", "lp-now");
+  if (loop.now) {
+    const first = limitFirst(loop.now);
+    now.append(el("span", "visually-hidden", "Runs now: "), el("b", "", limitModel(loop.now)));
+    now.append(el("small", "", first ? `${first.label} ${limitUse(first)}` : "Usage unknown"));
+  } else {
+    now.append(el("small", "", "Unknown"));
+  }
+  const end = el("div", "lp-end");
+  end.append(el("span", `chip ${status.cls}`.trim(), status.label));
+  main.append(toggle, name, now, limitSteps(loop), end);
+  row.append(main, more);
+  return row;
+}
+
+function limitCounts(loops) {
+  const count = (kind) => loops.filter((l) => limitStatus(l).kind === kind).length;
+  const gaps = count("gap");
+  const ready = count("ready");
+  const still = count("still");
+  return [gaps ? `${gaps} ${gaps === 1 ? "needs" : "need"} a fix` : "", ready ? `${ready} ready` : "", still ? `${still} won't move` : ""].filter(Boolean).join(" · ");
+}
+
+function renderLimitsPlan(doc) {
+  const root = document.querySelector("[data-limits]");
+  if (!root) return;
+  const order = { gap: 0, ready: 1, still: 2 };
+  const rank = (loop) => order[limitStatus(loop).kind] * 2 + (loop.state === "waiting" ? 0 : 1);
+  const sorted = doc.loops.toSorted((a, b) => rank(a) - rank(b));
+  const titles = new Map();
+  for (const loop of sorted) titles.set(loop.title, (titles.get(loop.title) || 0) + 1);
+  const others = sorted.filter((l) => l.role === "other");
+  const coordinators = sorted.filter((l) => l.role !== "other");
+  const rows = (loops) => {
+    const box = el("div", "lp-box");
+    const list = el("ul", "lp-rows");
+    list.append(...loops.map((l) => limitRow(l, titles.get(l.title) > 1)));
+    box.append(list);
+    return box;
+  };
+  const head = el("div", "lp-head");
+  const title = el("h2", "", "When a limit hits");
+  title.id = "h-limits";
+  head.append(title);
+  if (sorted.length) head.append(el("p", "", limitCounts(sorted)));
+  const focused = root.contains(document.activeElement) ? document.activeElement.closest("[data-limit-loop]")?.dataset.limitLoop : "";
+  const parts = [head];
+  if (!doc.complete) parts.push(el("p", "error-line", doc.problem || "Not every coordinator could be read."));
+  parts.push(coordinators.length ? rows(coordinators) : el("p", "calm-line", "No coordinators yet."));
+  if (others.length) {
+    const more = el("details", "lp-others");
+    more.open = others.some((l) => limitStatus(l).kind === "gap") || (limitsState.others ?? others.length <= 5);
+    more.addEventListener("toggle", () => {
+      limitsState.others = more.open;
+    });
+    const summary = document.createElement("summary");
+    summary.append(limitIcon("open"), `Other loops (${others.length})`);
+    more.append(summary, rows(others));
+    parts.push(more);
+  }
+  if (doc.basis && sorted.length) parts.push(el("p", "lp-basis", doc.basis));
+  const hidden = doc.notShown && Array.isArray(doc.notShown.loops) ? doc.notShown.loops : [];
+  if (hidden.length) {
+    const words = { off: "off", completed: "finished", archived: "archived" };
+    const named = hidden.slice(0, 3).map((l) => `${l.title} (${words[l.state] || l.state})`);
+    parts.push(el("p", "lp-hidden", `Not shown: ${named.join(", ")}${hidden.length > 3 ? ` and ${hidden.length - 3} more` : ""}.`));
+  }
+  root.replaceChildren(...parts);
+  root.hidden = false;
+  if (focused) root.querySelector(`[data-limit-loop="${CSS.escape(focused)}"] .lp-open`)?.focus({ preventScroll: true });
+}
+
+async function readLimitsPlan() {
+  const info = await readSessionInfo();
+  await identifiersReady;
+  const names = info && info.changes !== "remote" && identifiersWanted();
+  return readDoc(`limits/plan${names ? "?identifiers=1" : ""}`, (doc) => Array.isArray(doc.loops) && Boolean(doc.default));
+}
+
+async function loadLimitsPlan() {
+  const root = document.querySelector("[data-limits]");
+  if (!root) return;
+  const read = ++limitsState.read;
+  const answer = await readLimitsPlan();
+  if (read !== limitsState.read) return;
+  if (answer.doc) {
+    limitsState.doc = answer.doc;
+    limitsState.at = Date.now();
+    renderLimitsPlan(answer.doc);
+    return;
+  }
+  if (answer.reason === "HTTP 404") {
+    limitsState.none = true;
+    root.hidden = true;
+    return;
+  }
+  if (!limitsState.doc) {
+    const title = el("h2", "", "When a limit hits");
+    title.id = "h-limits";
+    const head = el("div", "lp-head");
+    head.append(title);
+    root.replaceChildren(head);
+  }
+  root.querySelector(".error-line[data-read-failed]")?.remove();
+  root.querySelector(".lp-head").after(readFailedLine("Can't read this.", { reason: answer.reason, at: limitsState.at, retry: loadLimitsPlan }));
+  root.hidden = false;
+}
+
+async function limitSummarySync() {
+  if (!document.querySelector("[data-limit-summary]")) return;
+  if (limitsState.none) return;
+  if (!limitsState.doc || Date.now() - limitsState.at > 60000) {
+    limitsState.pending ||= readLimitsPlan().finally(() => {
+      limitsState.pending = null;
+    });
+    const { doc, reason } = await limitsState.pending;
+    limitsState.none = reason === "HTTP 404";
+    limitsState.doc = doc || null;
+    limitsState.at = Date.now();
+  }
+  const line = document.querySelector("[data-limit-summary]");
+  const loop = line && limitsState.doc && limitsState.doc.loops.find((l) => l.key === line.dataset.limitSummary);
+  if (!loop) return;
+  const link = el("a", "", "When a limit hits");
+  link.href = "routes#when-a-limit-hits";
+  line.replaceChildren(loop.summary, " ", link);
+  line.hidden = false;
 }
 
 const atLimitClasses = { next: "good", waits: "limit", holds: "attn", held: "attn", stopped: "muted" };
@@ -11915,9 +12272,13 @@ function routesFailed(root, reason) {
 
 function routesInit() {
   loadRoutes();
+  loadLimitsPlan();
   const refreshBtn = document.querySelector("[data-routes-refresh]");
   if (refreshBtn) {
-    refreshBtn.addEventListener("click", () => loadRoutes());
+    refreshBtn.addEventListener("click", () => {
+      loadRoutes();
+      loadLimitsPlan();
+    });
   }
   const previewForm = document.querySelector("[data-routes-preview-form]");
   if (previewForm) {

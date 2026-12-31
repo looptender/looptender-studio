@@ -70,6 +70,8 @@ func (c *Core) API() http.Handler {
 			respond(w)(c.Settings(r.Context(), r.URL.Query().Get("identifiers") == "1"))
 		case "routes":
 			respond(w)(c.Routes(r.Context(), r.URL.Query().Get("identifiers") == "1"))
+		case "limits/plan":
+			respond(w)(c.limitsPlanDoc(r.URL.Query().Get("identifiers") == "1"))
 		case "routes/preview":
 			q := r.URL.Query()
 			respond(w)(c.RoutesPreview(r.Context(), q.Get("scope"), q.Get("loop"), q.Get("limited"), q.Get("host"), q.Get("identifiers") == "1"))
@@ -491,6 +493,11 @@ func (c *Core) Controls() http.Handler {
 			}
 		case "memory-imports-unread":
 			if !c.SetMemoryImportsUnread(r.URL.Query().Get("value")) {
+				http.Error(w, "unknown value", http.StatusBadRequest)
+				return
+			}
+		case "limits-plan":
+			if !c.SetLimitsPlan(r.URL.Query().Get("value")) {
 				http.Error(w, "unknown value", http.StatusBadRequest)
 				return
 			}

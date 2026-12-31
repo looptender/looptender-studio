@@ -12,6 +12,7 @@
 {{template "ask-button"}}
 </div>
 </header>
+<section id="when-a-limit-hits" class="lp" aria-labelledby="h-limits" data-limits hidden></section>
 <nav class="section-jumps" aria-label="Jump to routes section" data-routes-jumps{{if and .Routes.Failed (not .Routes.ReadAge)}} hidden{{end}}><a class="btn small quiet" href="#h-routes-standard">Standard routes</a><a class="btn small quiet" href="#h-routes-preview" data-routes-preview-jump{{if .Routes.Failed}} hidden{{end}}>Preview</a><a class="btn small quiet" href="#h-routes-loops">Loop routes</a></nav>
 {{with .Routes.Failed}}<p class="error-line" role="alert" data-read-failed>Can't read routes.{{template "read-failed" .}}</p>{{end}}
 <div id="routes-root" class="routes-root" data-routes-root{{if .Routes.ReadAge}} data-read-age="{{.Routes.ReadAge}}"{{else if .Routes.Failed}} hidden{{end}}>
