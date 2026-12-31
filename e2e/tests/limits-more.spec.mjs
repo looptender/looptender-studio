@@ -155,7 +155,7 @@ test("setting the wakes reads the list again", async ({ page, request }) => {
   page.on("request", (r) => {
     if (r.url().includes("/limits/plan")) reads.push(r.url());
   });
-  await page.locator("dialog[open]").getByRole("button", { name: /^Confirm/ }).click();
+  await page.locator("#review-confirm").click();
   await expect.poll(() => reads.length).toBeGreaterThan(0);
   await expect(more.getByRole("spinbutton", { name: /^Max sends/ })).toHaveValue("321");
 });
