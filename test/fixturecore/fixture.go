@@ -814,8 +814,12 @@ func (c *Core) Prepare(_ context.Context, _ string, key string, body json.RawMes
 	}
 	var details [][]studio.TextPart
 	if action == "resume" {
+		ends := "Clears: " + loop.Reason
+		if loop.UnknownError != nil {
+			ends = "Ends the wait for your answer."
+		}
 		lines = append(lines,
-			[]studio.TextPart{{T: "Clears: " + loop.Reason}},
+			[]studio.TextPart{{T: ends}},
 			[]studio.TextPart{{T: "Next check by "}, {At: at(now.Add(time.Minute)), F: "clock"}},
 		)
 	}

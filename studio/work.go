@@ -653,7 +653,7 @@ func coordinatorDetail(l Loop, noteAge string, q workQuery, now time.Time) *Work
 		UnknownError: buildUnknownError(l),
 		Route:        coordinatorRoute(l),
 		Close:        workHref(q.filter, "", "", false),
-		Actions:      loopActions(l),
+		Actions:      actionsBesideTheQuestion(l),
 		IgnoreAction: loopIgnoreAction(l),
 	}
 	checked := dash

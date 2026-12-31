@@ -19,6 +19,8 @@ type UnknownErrorView struct {
 	UsageAfter   string
 	Facts        []string
 	Offer        bool
+	LikelyLimit  bool
+	TryAgain     bool
 }
 
 var questionID = regexp.MustCompile(`^q_[0-9a-f]{32}$`)
@@ -35,6 +37,8 @@ func buildUnknownError(l Loop) *UnknownErrorView {
 		Question:     e.Question,
 		Route:        e.RouteText,
 		Usage:        e.UsageText,
+		LikelyLimit:  e.LooksLikeALimit,
+		TryAgain:     slices.Contains(l.Can, "resume"),
 		Offer:        slices.Contains(e.Answers, "as_limit") && slices.Contains(l.Can, "resume") && questionID.MatchString(e.Question),
 	}
 	if e.ResetsAt != nil {
@@ -50,4 +54,19 @@ func buildUnknownError(l Loop) *UnknownErrorView {
 		}
 	}
 	return v
+}
+
+func actionsBesideTheQuestion(l Loop) []ActionView {
+	actions := loopActions(l)
+	if l.UnknownError == nil {
+		return actions
+	}
+	return slices.DeleteFunc(actions, func(a ActionView) bool { return a.Action == "resume" })
+}
+
+func atLimitBesideTheQuestion(l Loop, notes *noteSet) *AtLimitView {
+	if l.UnknownError != nil {
+		return nil
+	}
+	return buildAtLimit(l.AtLimit, notes)
 }

@@ -42,7 +42,7 @@ func (c *Core) SetUnknownError(value string) {
 	}
 	switch value {
 	case "limit":
-		e.Category, e.HTTPStatus, e.LooksLikeALimit = "server_error", "529", true
+		e.Code, e.HTTPStatus, e.LooksLikeALimit = "example_new_code", "429", true
 		e.UsedPercent, e.ResetsAt = "100", &reset
 		e.UsageText = "100% used in the weekly window, which resets at " + reset.Format(time.RFC3339) + ". It looks like a limit."
 	case "unread":
@@ -50,17 +50,19 @@ func (c *Core) SetUnknownError(value string) {
 		e.UsageNotRead = "timed_out"
 		e.UsageText = "Usage not read (timed out)."
 	case "not-offered":
-		e.Category = "unknown"
 		e.UsedPercent, e.ResetsAt = "12", &reset
 		e.UsageText = "12% used in the 5-hour window, which resets at " + reset.Format(time.RFC3339) + "."
 		e.Answers = []string{"try_again", "leave_held"}
+	case "no-fields":
+		e.UsageNotRead = "timed_out"
+		e.UsageText = "Usage not read (timed out)."
 	default:
 		e = nil
 	}
 	loop.UnknownError = e
 	loop.Reason = "Its own thread asked for a person."
 	if e != nil {
-		loop.Reason = "Looptender does not know what an error means."
+		loop.Reason = "Looptender does not recognise this error."
 	}
 	for i := range c.needs {
 		if c.needs[i].Key == unknownErrorLoop {
@@ -94,7 +96,7 @@ func asLimitRefusal(loop studio.Loop, question string) *studio.Result {
 func asLimitLines(e studio.UnknownError) [][]studio.TextPart {
 	next := []studio.TextPart{{T: "The next check does one of three things: it steps down to a weaker model on the same account, moves to another configured route, or waits for the limit to reset."}}
 	if e.LooksLikeALimit {
-		next = []studio.TextPart{{T: "The next check steps down from opus to sonnet, on the same account."}}
+		next = []studio.TextPart{{T: "The next check steps down from opus to sonnet, on the same account, claude-b."}}
 	}
 	return [][]studio.TextPart{next, {{T: "It counts as a usage limit once, for this error only."}}, {{T: "It creates no new BB thread."}}}
 }

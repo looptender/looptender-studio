@@ -21,7 +21,8 @@ async function open(page, request, value, { path = "?loop=k-site", person, chang
     detail,
     error: detail.locator("[data-unknown-error]"),
     answer: detail.getByRole("button", { name: "Treat it as a limit…" }),
-    resume: detail.getByRole("button", { name: "Resume…" }),
+    again: detail.getByRole("button", { name: "Try again…" }),
+    primary: detail.locator(".btn.primary"),
     dialog: page.locator("#review"),
     confirm: page.locator("#review-confirm"),
     result: page.locator("#review-result"),
@@ -41,25 +42,27 @@ test.afterAll(async ({ request }) => {
 for (const path of ["?loop=k-site", "work?loop=k-site"]) {
   test(`an error is treated as a limit after one review, from ${path}`, async ({ page, request }, testInfo) => {
     const ui = await open(page, request, "limit", { path });
-    await expect(ui.error).toContainText("HTTP 529");
+    await expect(ui.error).toContainText("HTTP 429");
     await expect(ui.error).toContainText("It looks like a limit.");
     await shoot(page, testInfo, `detail-${path.startsWith("work") ? "work" : "overview"}`);
     const [prepare] = await Promise.all([page.waitForRequest("**/loops/k-site/prepare"), ui.answer.click()]);
     expect(prepare.postDataJSON()).toEqual({ action: "resume", asLimit: question });
     await expect(ui.confirm).toHaveText("Treat it as a limit");
-    await expect(ui.dialog).toContainText("The next check steps down from opus to sonnet, on the same account.");
+    await expect(ui.dialog).toContainText("The next check steps down from opus to sonnet, on the same account, claude-b.");
+    await expect(ui.dialog).toContainText("Ends the wait for your answer.");
     await expect(ui.dialog).toContainText("It creates no new BB thread.");
     await shoot(page, testInfo, `review-${path.startsWith("work") ? "work" : "overview"}`);
     const [confirm] = await Promise.all([page.waitForRequest("**/loops/k-site/confirm"), ui.confirm.click()]);
     expect(confirm.postDataJSON()).toEqual({ action: "resume" });
     await expect(ui.dialog).toBeHidden();
     await expect(ui.error).toHaveCount(0);
+    await expect(ui.detail.locator('[data-action="resume"]')).toHaveCount(0);
   });
 }
 
-test("Resume still tries again and says nothing about a limit", async ({ page, request }) => {
+test("Try again is a plain resume and says nothing about a limit", async ({ page, request }) => {
   const ui = await open(page, request, "limit");
-  const [prepare] = await Promise.all([page.waitForRequest("**/loops/k-site/prepare"), ui.resume.click()]);
+  const [prepare] = await Promise.all([page.waitForRequest("**/loops/k-site/prepare"), ui.again.click()]);
   expect(prepare.postDataJSON()).toEqual({ action: "resume" });
   await expect(ui.confirm).toHaveText("Resume");
 });
@@ -100,7 +103,22 @@ test("an unread usage is said, never shown as a number", async ({ page, request 
   await expect(ui.error).toContainText("Usage not read (timed out).");
   await expect(ui.error).not.toContainText("%");
   await expect(ui.answer).toBeVisible();
+  await expect(ui.primary).toHaveText("Try again…");
   await shoot(page, testInfo, "unread");
+});
+
+test("the two answers sit together, one is filled and nothing below repeats or contradicts them", async ({ page, request }) => {
+  let ui = await open(page, request, "limit");
+  await expect(ui.answer).toBeVisible();
+  await expect(ui.primary).toHaveText("Treat it as a limit…");
+  await expect(ui.error.getByRole("button")).toHaveText(["Treat it as a limit…", "Try again…"]);
+  await expect(ui.detail.getByRole("button", { name: "Resume…" })).toHaveCount(0);
+  await expect(ui.detail.locator("[data-at-limit]")).toHaveCount(0);
+  ui = await open(page, request, "no-fields");
+  await expect(ui.error.getByText("Error", { exact: true })).toHaveCount(0);
+  ui = await open(page, request, "");
+  await expect(ui.detail.getByRole("button", { name: "Resume…" })).toHaveCount(1);
+  await expect(ui.detail.getByRole("button", { name: "Try again…" })).toHaveCount(0);
 });
 
 test("the answer is offered only by the question and only to a person's local session", async ({ page, request }) => {
@@ -133,7 +151,7 @@ test("the reset is in the person's own time zone", async ({ browser, request }) 
 
 test("after an update the focus stays on the button that had it", async ({ page, request }) => {
   const ui = await open(page, request, "limit");
-  for (const button of [ui.resume, ui.answer]) {
+  for (const button of [ui.again, ui.answer]) {
     await button.focus();
     await page.evaluate(() => {
       document.querySelector("[data-unknown-error]").dataset.old = "true";
@@ -151,5 +169,4 @@ test("the answer passes axe and fits a narrow screen", async ({ page, request })
   expect(violations).toEqual([]);
   await page.setViewportSize({ width: 320, height: 700 });
   expect(await ui.detail.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  expect(await page.locator(".ld-error .btn.primary").count()).toBe(0);
 });

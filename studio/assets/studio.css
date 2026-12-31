@@ -1807,14 +1807,14 @@ td.limit,
   overflow-wrap: anywhere;
 }
 
-.ld-error-answer {
+.ld-error-answers {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 12px 0 0;
 }
 
-body:not([data-answers]) [data-as-limit-offer] {
+body:not([data-answers]) [data-as-limit] {
   display: none;
 }
 
