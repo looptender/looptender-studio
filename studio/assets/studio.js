@@ -11011,10 +11011,20 @@ function limitsRows(rows, line) {
   return list;
 }
 
+function limitsRest(row) {
+  const had = !row.before || row.before === "No fallbacks" ? "Had no fallbacks." : `Had ${row.before}.`;
+  const text = row.text || "";
+  return text.startsWith(had) ? text.slice(had.length).trim() : text;
+}
+
 function limitsChangeLine(row, shared) {
-  if (shared || row.change !== "changed") return el("span", row.change === "refused" ? "no" : "", row.change === "refused" ? `Will not change. ${row.text}` : row.text);
+  if (row.change === "refused") return el("span", "no", `Will not change. ${row.text || ""}`.trim());
+  if (row.change === "same") return el("span", "", `No change. ${limitsRest(row)}`.trim());
+  if (shared) return el("span", "", row.text || "");
   const wrap = el("span");
-  wrap.append(el("span", "lp-was", `Before: ${row.before || "no fallbacks"}`), el("span", "", `After: ${row.after}`));
+  wrap.append(el("span", "lp-was", `Before: ${row.before || "No fallbacks"}`), el("span", "", `After: ${row.after}`));
+  const rest = limitsRest(row);
+  if (rest) wrap.append(el("span", "lp-was", rest));
   return wrap;
 }
 
@@ -11029,9 +11039,9 @@ function limitsReviewPreview(answer, note) {
     parts.push(lead);
   }
   if (Array.isArray(preview.notes)) parts.push(...preview.notes.map((text) => el("p", "lp-lanes", text)));
-  const following = !request.loops.length && preview.default && Array.isArray(preview.default.loops) ? preview.default.loops : [];
-  if (following.length) parts.push(limitsRows(following, (row) => limitsChangeLine(row, true)));
-  if (preview.loops.length) parts.push(limitsRows(preview.loops, (row) => limitsChangeLine(row, Boolean(preview.lead))));
+  const following = request.default && preview.default && Array.isArray(preview.default.loops) ? preview.default.loops : [];
+  const rows = [...preview.loops, ...following.filter((f) => !preview.loops.some((row) => row.key === f.key))];
+  if (rows.length) parts.push(limitsRows(rows, (row) => limitsChangeLine(row, Boolean(preview.lead) && (!row.after || row.after === preview.lead))));
   if (preview.allows.length) {
     const allow = el("div", "lp-allow");
     for (const item of preview.allows) {
@@ -11043,10 +11053,10 @@ function limitsReviewPreview(answer, note) {
   }
   const changed = preview.loops.filter((row) => row.change === "changed").length;
   const can = Boolean(answer.confirmation);
-  const save = limitsButton(!can ? "Nothing to save" : changed ? `Save for ${coordinatorsCount(changed)}` : request.loops.length ? "Save" : "Save default list", "primary", () => limitsReviewSave(answer.confirmation));
+  const save = limitsButton(!can ? "Nothing to save" : changed ? `Save for ${coordinatorsCount(changed)}` : "Save default list", "primary", () => limitsReviewSave(answer.confirmation));
   save.disabled = !can;
-  if (preview.default && !request.loops.length) parts.push(el("p", "", preview.default.text));
-  else if (preview.default) {
+  const standard = preview.default;
+  if (standard && request.loops.length && (request.default || standard.change === "changed")) {
     const label = el("label", "lp-new");
     const box = document.createElement("input");
     box.type = "checkbox";
@@ -11058,10 +11068,11 @@ function limitsReviewPreview(answer, note) {
       limitsReview.dialog.querySelector(".lp-new input")?.focus({ preventScroll: true });
     });
     const text = el("span", "", "Use this for new coordinators too");
-    text.append(el("small", "", preview.default.text));
+    text.append(el("small", standard.change === "refused" ? "no" : "", standard.text));
     label.append(box, text);
     parts.push(label);
-  }
+  } else if (standard && standard.change === "refused") parts.push(el("p", "lp-said no", `The default list stays as it is. ${standard.text}`));
+  else if (standard) parts.push(el("p", "lp-said", standard.text));
   limitsReviewShow("Review", parts, [limitsButton("Back", "", limitsReviewClose), save]);
 }
 
@@ -11097,7 +11108,7 @@ async function limitsReviewSave(confirmation) {
   loadLimitsPlan();
   limitSummarySync();
   if (!answer.sent || (answer.answered && !answer.ok && answer.status < 500)) {
-    limitsReviewProblem(limitsNothing(answer.error, "changed"), null);
+    limitsReviewProblem(limitsNothing(answer.error, "changed"), answer.code === "busy" ? () => limitsReviewPrepare("") : null);
     return;
   }
   limitsReview.settled = true;
@@ -11109,9 +11120,11 @@ async function limitsReviewSave(confirmation) {
 }
 
 function limitsReviewResults(done) {
-  const saved = done.results.filter((r) => r.outcome === "saved").length;
+  const kept = done.results.filter((r) => r.outcome === "saved");
+  const saved = kept.length;
+  const loops = kept.filter((r) => r.key).length;
   const bad = done.results.filter((r) => ["refused", "unknown"].includes(r.outcome)).length;
-  if (saved && limitsReview.onSaved) limitsReview.onSaved(`Saved for ${coordinatorsCount(saved)}.`);
+  if (saved && limitsReview.onSaved) limitsReview.onSaved(loops ? `Saved for ${coordinatorsCount(loops)}.` : "Default list saved.");
   const parts = [];
   if (done.summary && !bad) parts.push(el("p", "lp-lead", done.summary));
   parts.push(limitsRows(done.results, (row) => el("span", ["refused", "unknown"].includes(row.outcome) ? "no" : "", row.text)));
@@ -11191,7 +11204,9 @@ const limitsMaxSteps = 16;
 const limitsNames = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 const limitsShort = (title) => title.replace(/ · Coordinator$/, "");
 const limitsAccountOf = (step) => limitsEditor.doc.accounts.find((a) => a.account && a.account === step.account);
-const limitsStepKey = (step) => [step.provider, step.model.toLowerCase(), step.account || ""].join("\n");
+const limitsStepKey = (step) => [step.provider, step.model.toLowerCase(), step.account || "", step.kind || ""].join("\n");
+const limitsInBB = (loop) => Boolean(loop.runsIn && loop.runsIn.code === "bb_thread");
+const limitsFollowers = () => (limitsState.doc ? limitsState.doc.loops : []).filter((l) => l.list === "default" && l.state !== "watched");
 const limitsSameStep = (steps, i) => steps.findIndex((s, at) => at < i && s.model && limitsStepKey(s) === limitsStepKey(steps[i]));
 
 function limitsStepName(step) {
@@ -11201,19 +11216,25 @@ function limitsStepName(step) {
 
 function limitsAsksPermission(step) {
   const { target, ticked } = limitsEditor;
-  if (target === "default") return false;
+  const apart = step.kind === "new_conversation";
+  if (target === "default") {
+    const followers = limitsFollowers();
+    if (followers.length) return followers.some((l) => limitsInBB(l) && (apart || !l.now || l.now.provider !== step.provider));
+    return (limitsState.doc ? limitsState.doc.loops : []).some(limitsInBB) && (apart || step.provider !== limitsEditor.steps[0].provider);
+  }
   const loops = (limitsState.doc ? limitsState.doc.loops : []).filter((l) => ticked.has(l.key));
-  return loops.some((l) => !l.now || l.now.provider !== step.provider || (l.runsIn && l.runsIn.code !== "bb_thread"));
+  return loops.some((l) => apart || !l.now || l.now.provider !== step.provider || (l.runsIn && l.runsIn.code !== "bb_thread"));
 }
 
 function limitsLanesNote(step) {
   if (step.lanes && step.lanes.keep) return "";
   const { doc, target, ticked } = limitsEditor;
-  const chosen = doc.loops.filter((l) => (target === "default" ? l.list === "default" : ticked.has(l.key)));
+  const shown = (l) => !limitsState.doc || limitsState.doc.loops.some((p) => p.key === l.key);
+  const chosen = doc.loops.filter((l) => shown(l) && (target === "default" ? l.list === "default" : ticked.has(l.key)));
   const plan = new Map((limitsState.doc ? limitsState.doc.loops : []).map((l) => [l.key, l]));
   const stay = chosen.filter((l) => {
     const now = plan.get(l.key);
-    return now && now.now && (now.now.provider === step.provider || (now.runsIn && now.runsIn.code !== "bb_thread"));
+    return now && now.now && ((now.now.provider === step.provider && step.kind !== "new_conversation") || (now.runsIn && now.runsIn.code !== "bb_thread"));
   });
   if (!stay.length) return "";
   const text = "anes stay on their own model at this step for now.";
@@ -11232,9 +11253,11 @@ function limitsFromText() {
 
 function limitsStartSteps() {
   const { doc, target, ticked } = limitsEditor;
-  const first = doc.loops.find((l) => ticked.has(l.key) && l.steps.length);
+  const lists = doc.loops.filter((l) => ticked.has(l.key) && l.steps.length);
+  const first = lists.find((l) => l.key === limitsEditor.back) || lists[0];
   const from = target === "default" || !first ? doc.default.steps : first.steps;
-  limitsEditor.steps = from.map((s) => ({ ...s, lanes: s.lanes ? { ...s.lanes } : undefined }));
+  const suggested = target === "chosen" && !first;
+  limitsEditor.steps = from.map((s) => ({ ...s, lanes: s.lanes ? { ...s.lanes } : undefined, permission: suggested ? undefined : s.permission }));
   limitsEditor.editing = -1;
   limitsEditor.from = target === "default" || !ticked.size ? null : first ? { title: limitsShort(first.title) } : { suggested: true };
 }
@@ -11293,7 +11316,7 @@ function limitsStepForm(step, i) {
   const { accounts } = limitsEditor.doc;
   const providers = new Map(accounts.map((a) => [a.provider, limitProvider(a)]));
   if (!providers.has(step.provider)) providers.set(step.provider, limitProvider(step));
-  const places = accounts.map((a) => [`${a.provider}\n${a.account}`, `${limitProvider(a)} · ${a.label}`]);
+  const places = accounts.filter((a) => a.account).map((a) => [`${a.provider}\n${a.account}`, `${limitProvider(a)} · ${a.label}`]);
   for (const [provider, name] of providers) places.push([`${provider}\n`, `${name} · its usual account`]);
   const account = limitsAccountOf(step);
   const models = (account || accounts.find((a) => a.provider === step.provider) || { models: [] }).models;
@@ -11318,7 +11341,7 @@ function limitsStepForm(step, i) {
   );
   const lanes = step.lanes || {};
   const mode = lanes.keep ? "keep" : lanes.model ? "own" : "";
-  const lanesField = limitsSelect("Lanes", `lanes-${i}`, [["", "Same model"], ["keep", "Keep their own"], ["own", "Another model"]], mode, (value) => {
+  const lanesField = limitsSelect("Lanes", `lanes-${i}`, [["", "Same model"], ...(limitsEditor.target === "default" && mode !== "keep" ? [] : [["keep", "Keep their own"]]), ["own", "Another model"]], mode, (value) => {
     step.lanes = value === "keep" ? { keep: true } : value === "own" ? { model: step.model, effort: step.effort } : undefined;
   });
   const lanesBox = el("div", "lp-noted");
@@ -11338,7 +11361,10 @@ function limitsStepForm(step, i) {
     );
   }
   if (limitsAsksPermission(step)) {
-    form.append(limitsSelect("Permission", `permission-${i}`, [["", "What each has now"], ...Object.entries(limitsPermissions)], step.permission || "", (value) => (step.permission = value || undefined)));
+    const standard = limitsEditor.target === "default";
+    const alone = standard && !limitsFollowers().length;
+    const none = alone ? [] : [["", standard ? "What they have now" : "What each has now"]];
+    form.append(limitsSelect("Permission", `permission-${i}`, [...none, ...Object.entries(limitsPermissions)], step.permission || (alone ? "accept-edits" : ""), (value) => (step.permission = value || undefined)));
   }
   const end = el("div", "lp-form-end");
   const use = el("label", "lp-use");
@@ -11380,6 +11406,7 @@ function limitsStepItem(step, i) {
   const lanes = step.lanes || {};
   const about = [limitProvider(step), account ? account.label : step.accountLabel, lanes.keep ? "lanes keep their own model" : lanes.model ? `lanes on ${limitsStepName({ ...lanes, provider: step.provider })}` : ""];
   if (step.permission && limitsAsksPermission(step)) about.push({ full: "full permission", auto: "auto permission", "accept-edits": "edits files only" }[step.permission]);
+  if (step.kind === "new_conversation") about.push("in a new conversation");
   if (step.off) about.push("off");
   text.append(title, el("small", "", about.filter(Boolean).join(" · ")));
   const twin = limitsSameStep(steps, i);
@@ -11465,7 +11492,7 @@ function limitsEditorWho() {
   const { doc, ticked } = limitsEditor;
   const plan = new Map((limitsState.doc ? limitsState.doc.loops : []).map((l) => [l.key, l]));
   const pick = doc.loops
-    .filter((l) => (plan.get(l.key) || {}).role !== "other" || ticked.has(l.key))
+    .filter((l) => ticked.has(l.key) || (plan.has(l.key) ? plan.get(l.key).role !== "other" : !plan.size))
     .map((l) => {
       const now = plan.get(l.key);
       const state = now ? limitStateWords[now.state] || limitStillStates[now.state] || l.stateText : l.stateText;
@@ -11494,7 +11521,7 @@ function limitsEditorWho() {
 }
 
 function limitsEditorRender(mark) {
-  const { body, dialog, steps, target, ticked } = limitsEditor;
+  const { body, dialog, doc, steps, target, ticked } = limitsEditor;
   const top = dialog.scrollTop;
   const title = el("h2", "", "Fallbacks");
   title.id = "lp-edit-title";
@@ -11550,7 +11577,9 @@ function limitsEditorRender(mark) {
   parts.push(add);
   const twin = steps.findIndex((s, i) => s.model && limitsSameStep(steps, i) >= 0);
   const why =
-    target === "chosen" && !ticked.size
+    target === "default" && doc.default.can === false
+      ? doc.default.text || "The default list can't be changed here."
+      : target === "chosen" && !ticked.size
       ? "Choose at least one coordinator."
       : !steps.length
         ? "Add at least one step."
@@ -11583,7 +11612,7 @@ function limitsEditorReview() {
   openLimitsReview({
     loops: target === "default" ? [] : doc.loops.filter((l) => ticked.has(l.key)).map((l) => l.key),
     default: target === "default",
-    steps: steps.map((s) => ({ ...s, kind: undefined, permission: limitsAsksPermission(s) ? s.permission : undefined })),
+    steps: steps.map((s) => ({ ...s, permission: limitsAsksPermission(s) ? s.permission : undefined })),
     onClose: (settled) => {
       limitsEditor.reviewing = false;
       if (settled) {
@@ -11645,7 +11674,7 @@ function validAskSetup(setup) {
   if (!setup.pick.every((p) => p && text(p.key) && text(p.title))) return false;
   if (!setup.steps.every((s) => s && text(s.provider) && text(s.model))) return false;
   if (setup.question) return text(setup.question.text) && Array.isArray(setup.question.choices) && setup.question.choices.every((c) => c && text(c.label) && text(c.say));
-  return setup.pick.length > 0 && setup.steps.length > 0;
+  return (setup.pick.length > 0 || setup.default === true) && setup.steps.length > 0;
 }
 
 function askSetupQuestion(node, state, question) {
@@ -11688,6 +11717,7 @@ function askSetupNode(exID, setup) {
     openLimitsReview({
       loops: setup.pick.filter((p) => state.ticked.has(p.key)).map((p) => p.key),
       steps: setup.steps,
+      default: setup.default === true,
       onSaved: (text) => {
         state.done = text;
         const now = document.querySelector(`[data-ask-setup="${CSS.escape(exID)}"] .lp-done`);
@@ -11695,12 +11725,12 @@ function askSetupNode(exID, setup) {
       },
     });
   });
-  review.disabled = !state.ticked.size;
+  review.disabled = !state.ticked.size && setup.default !== true;
   const group = el("fieldset", "lp-pickset");
   group.append(el("legend", "", "Which coordinators"));
   const pick = setup.pick.map((p) => ({ ...p, apart: !p.ticked, fixed: !allowed || p.can === false }));
   const list = limitsPickList(pick, state.ticked, () => {
-    review.disabled = !state.ticked.size;
+    review.disabled = !state.ticked.size && setup.default !== true;
   });
   group.append(list);
   const own = limitsLanesApart(setup.steps);
@@ -11711,7 +11741,9 @@ function askSetupNode(exID, setup) {
     if (lanes) line.append(el("em", "lp-lanes", lanes));
     steps.append(line);
   }
-  node.append(group, el("h3", "", own ? "When a limit hits, they go to" : "When a limit hits, they and their lanes go to"), steps);
+  if (!setup.pick.length) group.hidden = true;
+  const newOnly = setup.default === true && !setup.pick.some((p) => p.ticked);
+  node.append(group, el("h3", "", newOnly ? "When a limit hits, new coordinators go to" : own ? "When a limit hits, they go to" : "When a limit hits, they and their lanes go to"), steps);
   if (setup.note) node.append(el("p", "said", setup.note));
   if (allowed) node.append(review, done);
   else node.append(el("p", "said", "To change this, open Studio yourself on the device it runs on."));
