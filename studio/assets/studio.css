@@ -9455,6 +9455,7 @@ body:has(#skill-editor[open]) #review {
 }
 
 .lp-link {
+  flex: none;
   padding: 0;
   border: 0;
   background: none;
@@ -9462,6 +9463,7 @@ body:has(#skill-editor[open]) #review {
   font: 500 13.5px/20px var(--sans);
   text-decoration: underline;
   text-underline-offset: 3px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
