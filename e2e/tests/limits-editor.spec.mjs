@@ -209,6 +209,80 @@ test("one list goes to several chosen coordinators, and one that cannot change c
   await shoot(page, testInfo, "edit-chosen");
 });
 
+test("the default list offers Permission, keeps the one it has, and does not offer what it cannot say", async ({ page, request }) => {
+  const view = await open(page, request);
+  await view.getByRole("button", { name: "Edit fallbacks", exact: true }).click();
+  await expect(editor(page).locator(".lp-step small").first()).toHaveText("Codex · codex-a · full permission");
+  await editor(page).getByRole("button", { name: "Edit: GPT-5.3-Codex high" }).click();
+  const permission = editor(page).getByRole("combobox", { name: "Permission", exact: true });
+  await expect(permission).toHaveValue("full");
+  await expect(permission.locator("option").first()).toHaveText("What they have now");
+  await expect(editor(page).getByRole("combobox", { name: "Lanes", exact: true }).locator("option")).toHaveText(["Same model", "Another model"]);
+  await permission.selectOption("accept-edits");
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  const body = (await sent).postDataJSON();
+  expect([body.loops, body.default, body.steps.map((s) => s.permission)]).toEqual([[], true, ["accept-edits", undefined]]);
+});
+
+test("ticking another coordinator keeps the list the person came from", async ({ page, request }) => {
+  const view = await open(page, request);
+  await row(view, "k-mobile").locator(".lp-open").click();
+  await view.getByRole("button", { name: "Edit fallbacks of Example mobile · Coordinator" }).click();
+  await editor(page).locator(".lp-who summary").click();
+  await editor(page).getByRole("checkbox", { name: /Example API/ }).check();
+  await expect(editor(page).locator(".lp-from")).toHaveText("Starting from Example mobile's list. It replaces the list of each one ticked.");
+  await expect(names(page)).toHaveCount(4);
+});
+
+test("a suggestion from the default list brings no permission with it", async ({ page, request }) => {
+  const view = await open(page, request);
+  await setUp(view, "Example billing").click();
+  await expect(editor(page).locator(".lp-from")).toContainText("Suggested.");
+  await expect(editor(page).locator(".lp-edit")).not.toContainText("full permission");
+});
+
+test("the default list with steps this page cannot change says why and has no review", async ({ page, request }) => {
+  const view = await open(page, request, "", "default-fixed");
+  await view.getByRole("button", { name: "Edit fallbacks", exact: true }).click();
+  const go = editor(page).getByRole("button", { name: "Review" });
+  await expect(go).toBeDisabled();
+  await expect(go).toHaveAccessibleDescription("The default list has a step that is paid by use, which can only be changed with looptender routes.");
+  await editor(page).getByRole("radio", { name: "Chosen coordinators" }).check();
+  await expect(editor(page).locator(".lp-picks")).not.toContainText(/Example (old|past)/);
+});
+
+test("a provider with no saved account is one plain choice and sends no account", async ({ page, request }) => {
+  const view = await open(page, request, "", "usual");
+  await setUp(view, "Example billing").click();
+  await editor(page).getByRole("button", { name: "Add step" }).click();
+  const account = editor(page).getByRole("combobox", { name: "Account", exact: true });
+  await expect(account.locator("option")).toHaveText(["Claude · claude-a", "Claude · claude-b", "Claude · its usual account", "Codex · its usual account"]);
+  await account.selectOption({ label: "Codex · its usual account" });
+  await editor(page).getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "GPT-6.3-Astra" });
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  expect((await sent).postDataJSON().steps.at(-1)).toEqual({ provider: "codex", model: "gpt-6.3-astra", effort: "" });
+});
+
+test("a step that starts a new conversation on the same provider stays one", async ({ page, request }) => {
+  await page.route(/\/limits\/setup\?identifiers=1$/, async (route) => {
+    const response = await route.fetch();
+    const doc = await response.json();
+    doc.loops.find((l) => l.key === "k-mobile").steps[0].kind = "new_conversation";
+    await route.fulfill({ response, json: doc });
+  });
+  const view = await open(page, request, "ready");
+  await row(view, "k-mobile").locator(".lp-open").click();
+  await view.getByRole("button", { name: "Edit fallbacks of Example mobile · Coordinator" }).click();
+  await expect(editor(page).locator(".lp-step small").first()).toContainText("in a new conversation");
+  await editor(page).getByRole("button", { name: "Edit: Sonnet 5.5 medium" }).click();
+  await expect(editor(page).getByRole("combobox", { name: "Permission", exact: true })).toBeVisible();
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  expect((await sent).postDataJSON().steps.map((s) => s.kind)).toEqual(["new_conversation", undefined, undefined, undefined]);
+});
+
 test("Check now on a row says how many requests it sends before it sends them", async ({ page, request }, testInfo) => {
   const view = await open(page, request);
   const posts = [];
