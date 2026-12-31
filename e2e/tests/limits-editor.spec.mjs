@@ -33,6 +33,28 @@ async function shoot(page, testInfo, name) {
   await page.screenshot({ path: join(process.env.SCREENSHOT_DIR, `${testInfo.project.name}-${name}.png`) });
 }
 
+test("after a refusal every step offers a permission", async ({ page, request }) => {
+  const text = "Step 1, Haiku 5.5: the permission the steps it replaces had could not be read, so choose one for this step.";
+  const view = await open(page, request);
+  await setUp(view, "Example billing").click();
+  await expect(editor(page).locator(".lp-which")).toBeVisible();
+  await editor(page).getByRole("button", { name: "Edit: Sonnet 5.5 medium" }).click();
+  const permission = editor(page).getByRole("combobox", { name: "Permission", exact: true });
+  await expect(permission).toHaveCount(0);
+  await page.route(/\/limits\/prepare$/, (route) =>
+    route.fulfill({ json: { schemaVersion: 1, preview: { loops: [{ key: "k-billing", title: "Example billing", change: "refused", before: "No fallbacks", after: "", text, changes: [] }], allows: [], can: false } } }),
+  );
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  await expect(review(page)).toContainText(`Will not change. ${text}`);
+  await expect(review(page).getByRole("button", { name: "Nothing to save" })).toBeDisabled();
+  await review(page).getByRole("button", { name: "Back" }).click();
+  await expect(permission).toBeVisible();
+  await permission.selectOption("accept-edits");
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  expect((await sent).postDataJSON().steps[1].permission).toBe("accept-edits");
+});
+
 for (const scheme of ["light", "dark"]) {
   test(`Set up starts from the default list, and one review saves and checks it, in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
