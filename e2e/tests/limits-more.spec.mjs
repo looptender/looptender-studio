@@ -42,7 +42,7 @@ for (const scheme of ["light", "dark"]) {
     await open(page, request);
     const more = await openMore(page, "k-api");
     const said = more.getByRole("status");
-    await expect(more.locator("dt")).toHaveText(["What if", "Wakes", "Kept for you", "Moves at a limit", "Moves early"]);
+    await expect(more.locator("dt")).toHaveText(["What if", "Wakes", "Kept for you", "Moves at a limit", "Leaves early"]);
     const steps = await row(page, "k-api").locator(".lp-steps li > span").allTextContents();
     await expect(more.locator(".lp-use")).toHaveText(["Step 1: Codex GPT-5.3-Codex high", "Step 2: Sonnet 5.5 medium"]);
     expect(steps).toEqual(["GPT-5.3-Codex high", "Sonnet 5.5 medium"]);
@@ -130,7 +130,7 @@ test("wakes and the timing reserve are set from the row, and More stays open", a
   await page.locator("#review-confirm").click();
   await expect(review).toBeHidden();
   await expect(more).toContainText("25% of usage");
-  await expect(more).toContainText("Moves earlyAt 85% use of Opus 5.5 high");
+  await expect(more).toContainText("Leaves earlyAt 85% use of Opus 5.5 high");
 });
 
 test("each moved control is in one place: the row when there is one, the old list when there is not", async ({ page, request }) => {

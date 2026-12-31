@@ -18,7 +18,7 @@ const view = (page) => page.locator("[data-limits]");
 const row = (page, key) => page.locator(`[data-limit-loop="${key}"]`);
 const editor = (page) => page.locator("#lp-edit");
 const review = (page) => page.locator("#lp-review");
-const early = (page) => editor(page).getByRole("textbox", { name: "Switch early at, % used" });
+const early = (page) => editor(page).getByRole("textbox", { name: "Leave this model early at, % used" });
 const old = (page) => page.locator("[data-routes-old], [data-routes-jumps]");
 
 async function edit(page, key) {
@@ -45,28 +45,30 @@ async function shoot(page, testInfo, name) {
 }
 
 for (const scheme of ["light", "dark"]) {
-  test(`Switch early at shows what is set, and one review changes it, in ${scheme}`, async ({ page, request }, testInfo) => {
+  test(`Leave early shows what is set, and one review changes it, in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, request, { setup: "early" });
     await edit(page, "k-docs");
-    await expect(editor(page).locator(".lp-step").first()).toContainText("switches early at 80%");
+    await expect(editor(page).locator(".lp-step").first()).toContainText("leaves early at 80%");
     await editor(page).getByRole("button", { name: /^Edit: / }).first().click();
     await expect(early(page)).toHaveValue("80");
-    await expect(early(page)).toHaveAccessibleDescription("Empty: only at its limit.");
+    await expect(early(page)).toHaveAccessibleDescription("Then the first other step that is ready takes over. Empty: it stays until its limit.");
     await noViolations(page, "#lp-edit");
     await early(page).fill("70");
     await expect(early(page)).toBeFocused();
-    await expect(editor(page).locator(".lp-step").first()).toContainText("switches early at 70%");
+    await expect(editor(page).locator(".lp-step").first()).toContainText("leaves early at 70%");
     await early(page).evaluate((n) => n.scrollIntoView({ block: "center" }));
     await shoot(page, testInfo, `early-${scheme}`);
     expect((await reviewed(page)).steps[0].switchAt).toBe(0.7);
-    await expect(review(page)).toContainText("Step 1 switches early, at 70% used.");
+    await expect(review(page)).toContainText("Leaves Codex GPT-5.3-Codex high early, at 70% used, for the first other step that is ready.");
+    await expect(review(page).locator(".lp-each")).toContainText("Same steps. New: Codex GPT-5.3-Codex high: leaves early at 70%, was 80%.");
+    await expect(review(page)).not.toContainText("default list");
     await noViolations(page, "#lp-review");
     await shoot(page, testInfo, `early-review-${scheme}`);
     await review(page).getByRole("button", { name: "Save for 1 coordinator" }).click();
     await review(page).getByRole("button", { name: "Done" }).click();
     await row(page, "k-docs").getByRole("button", { name: /^Edit fallbacks of/ }).click();
-    await expect(editor(page).locator(".lp-step").first()).toContainText("switches early at 70%");
+    await expect(editor(page).locator(".lp-step").first()).toContainText("leaves early at 70%");
   });
 }
 
@@ -76,12 +78,13 @@ test("an empty value clears the early switch, and one that was never set sends n
   await editor(page).getByRole("button", { name: /^Edit: / }).first().click();
   await early(page).fill("");
   expect((await reviewed(page)).steps[0].switchAt).toBe(0);
-  await expect(review(page)).toContainText("Step 1 does not switch early.");
+  await expect(review(page)).toContainText("Stays on Codex GPT-5.3-Codex high until its limit.");
+  await expect(review(page).locator(".lp-each")).toContainText("stays until its limit, left early at 80%");
   await review(page).getByRole("button", { name: "Back" }).click();
   await expect(early(page)).toHaveValue("");
 
   await open(page, request);
-  await edit(page, "k-docs");
+  await edit(page, "k-api");
   await editor(page).getByRole("button", { name: /^Edit: / }).first().click();
   await expect(early(page)).toHaveValue("");
   await expect(early(page)).not.toHaveAttribute("placeholder");
@@ -99,7 +102,7 @@ test("a value that is no whole percentage cannot be reviewed, and says which ste
   for (const value of ["101", "-1", "7.5", "soon"]) {
     await early(page).fill(value);
     await expect(go).toBeDisabled();
-    await expect(go).toHaveAccessibleDescription("Step 1: switch early takes a whole number from 1 to 99, or nothing.");
+    await expect(go).toHaveAccessibleDescription("Step 1: leaving early takes a whole number from 1 to 99, or nothing.");
     await expect(early(page)).toHaveAttribute("aria-invalid", "true");
     await expect(early(page)).toHaveValue(value);
   }
@@ -108,10 +111,53 @@ test("a value that is no whole percentage cannot be reviewed, and says which ste
   expect((await reviewed(page)).steps[0].switchAt).toBe(0.9);
 });
 
+test("one step alone has nowhere to go, so the field is not offered, and a value it has is explained", async ({ page, request }) => {
+  await open(page, request);
+  await edit(page, "k-docs");
+  await editor(page).getByRole("button", { name: /^Edit: / }).click();
+  await expect(editor(page).locator(".lp-form")).toBeVisible();
+  await expect(early(page)).toHaveCount(0);
+  await open(page, request, { setup: "early" });
+  await edit(page, "k-docs");
+  await editor(page).getByRole("button", { name: "Edit: Haiku 5.5" }).click();
+  await editor(page).getByRole("checkbox", { name: "Use this step" }).uncheck();
+  await editor(page).getByRole("button", { name: /^Edit: GPT/ }).click();
+  await expect(early(page)).toHaveAccessibleDescription("Does nothing here: there is no other step to go to.");
+  await reviewed(page);
+  await expect(review(page)).toContainText("80% used on Codex GPT-5.3-Codex high changes nothing: there is no other step to go to.");
+});
+
+test("a review of the same steps names what is new", async ({ page, request }) => {
+  await open(page, request, { setup: "early" });
+  await edit(page, "k-docs");
+  await editor(page).getByRole("button", { name: /^Edit: GPT/ }).click();
+  await early(page).fill("70");
+  await editor(page).getByRole("combobox", { name: "Permission", exact: true }).selectOption("full");
+  await editor(page).getByRole("combobox", { name: "Lanes", exact: true }).selectOption("keep");
+  await reviewed(page);
+  await expect(review(page).locator(".lp-each")).toContainText("New: Codex GPT-5.3-Codex high: full permission; lanes keep their own model; leaves early at 70%, was 80%.");
+});
+
+test("a session that cannot change anything still reads the default list", async ({ page, request }, testInfo) => {
+  await open(page, request);
+  await expect(page.locator("[data-limits-default]")).toHaveCount(0);
+  for (const also of ["changes?value=remote", "changes?value=controls", "person?value=false"]) {
+    await open(page, request, { also: [also] });
+    const line = page.locator("[data-limits-default]");
+    await expect(line).toHaveText(/^Default list: Opus 5\.5 high, then .+\.$/);
+    await expect(line.locator("a, button, input")).toHaveCount(0);
+  }
+  await noViolations(page, "[data-limits]");
+  await page.locator("[data-limits-default]").scrollIntoViewIfNeeded();
+  await shoot(page, testInfo, "read-only");
+  await open(page, request, { also: ["changes?value=remote", "routes-empty"] });
+  await expect(page.locator("[data-limits-default]")).toHaveText("Default list: not set up.");
+});
+
 test("the default list keeps its exact early switch, and a suggestion from it brings none", async ({ page, request }) => {
   await open(page, request, { setup: "early" });
   await page.locator("[data-limits-edit]").click();
-  await expect(editor(page).locator(".lp-step").first()).toContainText("switches early at 86%");
+  await expect(editor(page).locator(".lp-step").first()).toContainText("leaves early at 86%");
   expect((await reviewed(page)).steps[0].switchAt).toBe(0.855);
   await review(page).getByRole("button", { name: "Back" }).click();
   await editor(page).getByRole("button", { name: "Cancel" }).click();
@@ -130,7 +176,7 @@ test("with several coordinators, a value one of them keeps is said", async ({ pa
   await editor(page).getByRole("button", { name: "Remove" }).click();
   await editor(page).getByRole("button", { name: /^Edit: GPT-5\.3-Codex/ }).click();
   await expect(early(page)).toHaveValue("");
-  await expect(early(page)).toHaveAccessibleDescription("Empty: only at its limit. Example docs keeps 80%.");
+  await expect(early(page)).toHaveAccessibleDescription("Then the first other step that is ready takes over. Empty: it stays until its limit. Example docs keeps 80%.");
   await early(page).fill("0");
   expect((await reviewed(page)).steps.at(-1).switchAt).toBe(0);
 });

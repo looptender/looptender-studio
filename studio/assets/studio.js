@@ -10799,7 +10799,7 @@ function limitExtra(loop) {
     }
     if (lp.timing) fact("Kept for you", limitReserve(lp.timing), can.includes("set_timing_reserve") ? loopNumberEdit(lp, "reserve") : null);
     fact("Moves at a limit", lp.handoff === "on" ? "On" : "Off");
-    if (lp.first && lp.first.switchAt) fact("Moves early", `At ${formatRouteSwitchPct(lp.first.switchAt)} use of ${limitModel({ ...lp.first, modelName: limitNames().get(lp.first.model) })}`);
+    if (lp.first && lp.first.switchAt) fact("Leaves early", `At ${formatRouteSwitchPct(lp.first.switchAt)} use of ${limitModel({ ...lp.first, modelName: limitNames().get(lp.first.model) })}`);
   } else if (routesState.doc && routesState.doc.omitted > 0) {
     fact("Wakes and timing", "Not read: this device has more loops than one read lists.");
   }
@@ -10938,6 +10938,16 @@ function limitGone(doc) {
   return gone;
 }
 
+function limitDefaultText() {
+  const list = routesState.doc && routesState.doc.standard;
+  if (!list) return "";
+  if (!["ok", "missing"].includes(list.state)) return "can't be read.";
+  const names = limitNames();
+  const steps = (list.routes || []).filter((r) => !r.disabled).map((r) => limitFullName({ ...r, modelName: names.get(r.model) }));
+  const shown = steps.filter((name, i) => steps.indexOf(name) === i);
+  return shown.length ? `${shown.join(", then ")}.` : "not set up.";
+}
+
 function limitRetired(gone) {
   const more = el("details", "lp-retired");
   more.dataset.limitsRetired = "";
@@ -11050,6 +11060,12 @@ function renderLimitsPlan(doc) {
     summary.append(limitIcon("open"), `Other loops (${others.length})`);
     more.append(summary, rows(others));
     parts.push(more);
+  }
+  const standard = limitsState.edit || limitsState.old ? "" : limitDefaultText();
+  if (standard) {
+    const line = el("p", "lp-default", `Default list: ${standard}`);
+    line.dataset.limitsDefault = "";
+    parts.push(line);
   }
   if (gone.length) parts.push(limitRetired(gone));
   root.replaceChildren(...parts);
@@ -11212,12 +11228,41 @@ function limitsRest(row) {
 function limitsChangeLine(row, shared) {
   if (row.change === "refused") return el("span", "no", `Will not change. ${row.text || ""}`.trim());
   if (row.change === "same") return el("span", "", `No change. ${limitsRest(row)}`.trim());
+  const news = row.before === row.after ? limitsNews(limitsReview.request, row.key) : [];
+  if (news.length) return el("span", "", `Same steps. New: ${news.join(". ")}. ${limitsRest(row)}`.trim());
   if (shared) return el("span", "", row.text || "");
   const wrap = el("span");
   wrap.append(el("span", "lp-was", `Before: ${row.before || "No fallbacks"}`), el("span", "", `After: ${row.after}`));
   const rest = limitsRest(row);
   if (rest) wrap.append(el("span", "lp-was", rest));
   return wrap;
+}
+
+function limitsEarlyLine({ steps, names }, i) {
+  const { switchAt, off } = steps[i];
+  if (typeof switchAt !== "number" || off) return "";
+  if (!switchAt) return `Stays on ${names[i]} until its limit.`;
+  const at = formatRouteSwitchPct(switchAt);
+  if (!steps.some((s, at) => at !== i && !s.off)) return `${at} used on ${names[i]} changes nothing: there is no other step to go to.`;
+  return `Leaves ${names[i]} early, at ${at} used, for the first other step that is ready.`;
+}
+
+function limitsNews({ steps, names, was }, key) {
+  const had = was && was.get(key);
+  if (!had) return [];
+  const words = { "accept-edits": "edits files only", auto: "auto permission", full: "full permission" };
+  const lanes = (l) => (l && l.keep ? "keep" : l && l.model ? [l.model, l.effort || "", l.permission || ""].join("\n") : "");
+  return steps.flatMap((step, i) => {
+    const old = had.find((s) => s.provider === step.provider && s.model.toLowerCase() === step.model.toLowerCase() && (s.account || "") === (step.account || "")) || had[i];
+    if (!old) return [];
+    const news = [];
+    if ((old.account || "") !== (step.account || "")) news.push("another account");
+    if (step.permission && step.permission !== old.permission) news.push(words[step.permission]);
+    if (lanes(old.lanes) !== lanes(step.lanes)) news.push(step.lanes && step.lanes.keep ? "lanes keep their own model" : step.lanes && step.lanes.model ? "lanes on another model" : "lanes on the same model");
+    const before = old.switchAt || 0;
+    if (typeof step.switchAt === "number" && step.switchAt !== before) news.push(step.switchAt ? `leaves early at ${formatRouteSwitchPct(step.switchAt)}${before ? `, was ${formatRouteSwitchPct(before)}` : ""}` : `stays until its limit, left early at ${formatRouteSwitchPct(before)}`);
+    return news.length ? [steps.length > 1 ? `${names[i]}: ${news.join("; ")}` : news.join("; ")] : [];
+  });
 }
 
 function limitsReviewPreview(answer, note) {
@@ -11230,7 +11275,7 @@ function limitsReviewPreview(answer, note) {
     lead.append(el("small", "", "When a limit hits, coordinators go to"), preview.lead);
     parts.push(lead);
   }
-  const early = request.steps.flatMap((s, i) => (typeof s.switchAt !== "number" || s.off ? [] : [s.switchAt > 0 ? `Step ${i + 1} switches early, at ${formatRouteSwitchPct(s.switchAt)} used.` : `Step ${i + 1} does not switch early.`]));
+  const early = request.steps.map((s, i) => limitsEarlyLine(request, i)).filter(Boolean);
   parts.push(...[...(Array.isArray(preview.notes) ? preview.notes : []), ...early].map((text) => el("p", "lp-lanes", text)));
   const following = request.default && preview.default && Array.isArray(preview.default.loops) ? preview.default.loops : [];
   const rows = [...preview.loops, ...following.filter((f) => !preview.loops.some((row) => row.key === f.key))];
@@ -11363,7 +11408,7 @@ function limitsReviewDialog() {
 function openLimitsReview(request) {
   if (document.body.dataset.mode === "remote" || document.body.dataset.person === "false") return;
   limitsReviewDialog();
-  limitsReview.request = { loops: request.loops, steps: request.steps.map(limitsAskedStep), default: Boolean(request.default), follow: Boolean(request.follow) };
+  limitsReview.request = { loops: request.loops, steps: request.steps.map(limitsAskedStep), default: Boolean(request.default), follow: Boolean(request.follow), names: request.steps.map((s) => limitFullName(s)), was: request.was };
   limitsReview.onSaved = request.onSaved || null;
   limitsReview.onClose = request.onClose || null;
   limitsReview.busy = limitsReview.settled = false;
@@ -11521,6 +11566,8 @@ function limitsEarlyKept(step) {
 }
 
 function limitsEarlyField(step, i) {
+  const alone = !limitsEditor.steps.some((s, at) => at !== i && !s.off);
+  if (alone && !step.early && !step.switchAt && step.earlyText === undefined) return "";
   const wrap = el("label", "lp-field");
   const input = document.createElement("input");
   input.type = "text";
@@ -11531,8 +11578,8 @@ function limitsEarlyField(step, i) {
   input.value = step.earlyText ?? (step.switchAt > 0 ? String(Math.round(step.switchAt * 100)) : "");
   const mark = () => input.setAttribute("aria-invalid", String(step.earlyText !== undefined));
   mark();
-  const box = el("div", "lp-noted");
-  const small = el("small", "", ["Empty: only at its limit.", limitsEarlyKept(step)].filter(Boolean).join(" "));
+  const box = el("div", "lp-noted lp-early");
+  const small = el("small", "", [alone ? "Does nothing here: there is no other step to go to." : "Then the first other step that is ready takes over. Empty: it stays until its limit.", limitsEarlyKept(step)].filter(Boolean).join(" "));
   small.id = `lp-early-note-${i}`;
   input.setAttribute("aria-describedby", small.id);
   input.addEventListener("input", () => {
@@ -11544,7 +11591,7 @@ function limitsEarlyField(step, i) {
     mark();
     limitsStepSync(i);
   });
-  wrap.append(el("span", "", "Switch early at, % used"), input);
+  wrap.append(el("span", "", "Leave this model early at, % used"), input);
   box.append(wrap, small);
   return box;
 }
@@ -11640,7 +11687,7 @@ function limitsStepText(step, i) {
   const about = [limitProvider(step), account ? account.label : step.accountLabel, lanes.keep ? "lanes keep their own model" : lanes.model ? `lanes on ${limitsStepName({ ...lanes, provider: step.provider })}` : ""];
   if (step.permission && limitsAsksPermission(step)) about.push({ full: "full permission", auto: "auto permission", "accept-edits": "edits files only" }[step.permission]);
   if (step.kind === "new_conversation") about.push("in a new conversation");
-  if (step.switchAt > 0) about.push(`switches early at ${formatRouteSwitchPct(step.switchAt)}`);
+  if (step.switchAt > 0) about.push(`leaves early at ${formatRouteSwitchPct(step.switchAt)}`);
   if (step.off) about.push("off");
   text.append(title, el("small", "", about.filter(Boolean).join(" · ")));
   const twin = limitsSameStep(steps, i);
@@ -11862,7 +11909,7 @@ function limitsEditorFoot() {
           : twin >= 0
             ? `Step ${twin + 1} repeats an earlier model. Change or remove it.`
             : bad >= 0
-              ? `Step ${bad + 1}: switch early takes a whole number from 1 to 99, or nothing.`
+              ? `Step ${bad + 1}: leaving early takes a whole number from 1 to 99, or nothing.`
               : "";
   const foot = el("div", "lp-foot");
   const review = limitsButton("Review", "primary", () => limitsEditorReview(false));
@@ -11886,7 +11933,8 @@ function limitsEditorReview(follow) {
     loops: target === "default" ? [] : doc.loops.filter((l) => ticked.has(l.key)).map((l) => l.key),
     default: target === "default",
     follow,
-    steps: follow ? [] : steps.map((s) => ({ ...s, permission: limitsAsksPermission(s) ? s.permission : undefined })),
+    steps: follow ? [] : steps.map((s) => ({ ...s, modelName: limitsStepName({ ...s, effort: "" }), permission: limitsAsksPermission(s) ? s.permission : undefined })),
+    was: follow ? null : new Map(doc.loops.map((l) => [l.key, l.steps])),
     onClose: (settled) => {
       limitsEditor.reviewing = false;
       if (settled) {

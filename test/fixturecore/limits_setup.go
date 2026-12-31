@@ -133,6 +133,12 @@ func (c *Core) SetLimitsSetup(value string) bool {
 	}
 	c.mu.Lock()
 	c.limitsSetup = value
+	if value == "early" {
+		c.limitsSaved["k-docs"] = &limitsSavedList{list: "own", steps: []limitsStep{
+			{Account: "acct-codex-a", Provider: "codex", Model: "gpt-5.3-codex", Effort: "high", SwitchAt: limitsShare(0.8)},
+			{Account: "acct-claude-b", Provider: "claude-code", Model: "claude-haiku-5-5"},
+		}}
+	}
 	c.mu.Unlock()
 	return true
 }
@@ -234,8 +240,6 @@ func (c *Core) limitsSetupDoc(identifiers bool) (json.RawMessage, error) {
 			if saved.list != "" {
 				list = saved.list
 			}
-		} else if c.limitsSetup == "early" && l.Key == "k-docs" && len(steps) > 0 {
-			steps[0].SwitchAt = limitsShare(0.8)
 		}
 		loop := fields{"key": l.Key, "title": l.Title, "stateText": l.StateText, "list": list, "can": l.State != "watched", "steps": show(steps)}
 		if identifiers && l.State != "watched" {

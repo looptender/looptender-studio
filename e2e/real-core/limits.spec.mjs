@@ -129,10 +129,10 @@ test("several at once and a check that says how many", async ({ page, request })
   await say(page, "several saved");
 });
 
-test("Switch early at is saved, read back and cleared", async ({ page, request }) => {
+test("Leaving early is saved, read back and cleared", async ({ page, request }) => {
   await open(page, request);
-  await edit(page, "example-own");
-  const early = editor(page).getByRole("textbox", { name: "Switch early at, % used" });
+  await edit(page, "example-cedar");
+  const early = editor(page).getByRole("textbox", { name: "Leave this model early at, % used" });
   const change = async (value) => {
     await editor(page).getByRole("button", { name: /^Edit: / }).first().click();
     await early.fill(value);
@@ -142,11 +142,11 @@ test("Switch early at is saved, read back and cleared", async ({ page, request }
     await review(page).getByRole("button", { name: "Save for 1 coordinator" }).click();
     await expect(review(page).getByRole("heading")).toHaveText("Saved");
     await review(page).getByRole("button", { name: "Done" }).click();
-    await row(page, "example-own").getByRole("button", { name: /^Edit fallbacks of/ }).click();
+    await row(page, "example-cedar").getByRole("button", { name: /^Edit fallbacks of/ }).click();
     await expect(editor(page).locator(".lp-step").first()).toBeVisible();
   };
   await change("70");
-  await expect(editor(page).locator(".lp-step").first()).toContainText("switches early at 70%");
+  await expect(editor(page).locator(".lp-step").first()).toContainText("leaves early at 70%");
   await change("");
   await expect(editor(page).locator(".lp-step").first()).not.toContainText("early");
 });
