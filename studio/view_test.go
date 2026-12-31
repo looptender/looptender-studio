@@ -657,15 +657,16 @@ func TestNotUpdatingSelectionOffersReview(t *testing.T) {
 
 func TestNotUpdatingReasonOffersItsFix(t *testing.T) {
 	cases := []struct {
-		action, label, title string
+		provider, name, action, label, title string
 	}{
-		{"use_current_program", "Use current Claude Code…", "Use current Claude Code for claude-x"},
-		{"keep_usage_updated", "Poll usage…", "Poll usage for claude-x"},
-		{"check_sign_in", "Check sign-in…", "Check sign-in for claude-x"},
+		{"claude-code", "claude-x", "use_current_program", "Use current Claude Code…", "Use current Claude Code for claude-x"},
+		{"codex", "codex-x", "use_current_program", "Use current Codex…", "Use current Codex for codex-x"},
+		{"claude-code", "claude-x", "keep_usage_updated", "Poll usage…", "Poll usage for claude-x"},
+		{"codex", "codex-x", "check_sign_in", "Check sign-in…", "Check sign-in for codex-x"},
 	}
 	for _, c := range cases {
 		a := account(window("week", 100, time.Hour, &Burn{State: "exhausted"}))
-		a.ID, a.Label = "acct-fix", "claude-x"
+		a.ID, a.Label, a.Provider = "acct-fix", c.name, c.provider
 		a.ObservedAt = ptr(testNow.Add(-time.Hour))
 		a.Stale = true
 		a.Updates = &AccountUpdates{State: "not_running", Reason: "r", Label: "r", Action: c.action}
