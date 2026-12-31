@@ -39,7 +39,7 @@ test("each coordinator shows what it runs, its steps in order and the one fix, g
   await expect(row(view, "k-site").locator(".lp-steps")).toHaveText("Won't move until you resume it.");
   await expect(row(view, "k-batch").locator(".lp-steps")).toHaveText("Waiting for its limit to reset. No fallbacks.");
   await expect(row(view, "k-batch").locator(".lp-now small")).toContainText("Codex weekly reached · resets");
-  await expect(view.locator(".btn")).toHaveCount(0);
+  await expect(view.locator(".btn")).toHaveText(["Edit fallbacks", "Check now", "Set up", "Set up"]);
   await noViolations(page);
   await shoot(page, testInfo, "limits-gaps");
 });
@@ -79,7 +79,7 @@ test("an opened row says what is missing, and a held one links to Work", async (
 test("with no gaps the count says only ready", async ({ page, request }, testInfo) => {
   const view = await open(page, request, "ready");
   await expect(view.locator(".lp-head p")).toHaveText("2 ready");
-  await expect(view.locator(".btn")).toHaveCount(0);
+  await expect(view.locator(".btn")).toHaveText(["Edit fallbacks"]);
   await shoot(page, testInfo, "limits-ready");
 });
 

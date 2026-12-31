@@ -9239,7 +9239,15 @@ body:has(#skill-editor[open]) #review {
 }
 
 .lp-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 16px;
+  align-items: center;
   margin: 0 0 12px;
+}
+
+.lp-head .btn {
+  grid-area: 1 / 2 / span 2;
 }
 
 .lp-head h2 {
@@ -9404,6 +9412,10 @@ body:has(#skill-editor[open]) #review {
   height: 22px;
   margin-top: 12px;
   padding-left: 24px;
+}
+
+.lp-end .btn {
+  margin-left: auto;
 }
 
 .lp-end .chip {
@@ -9640,6 +9652,10 @@ body:has(#skill-editor[open]) #review {
   margin-top: 6px;
 }
 
+.lp-dlg .lp-allow + p {
+  margin-top: 16px;
+}
+
 .lp-allow b {
   font-weight: 600;
 }
@@ -9675,6 +9691,234 @@ body:has(#skill-editor[open]) #review {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 24px;
+}
+
+.lp-foot .lp-why {
+  margin: 0 auto 0 0;
+  align-self: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.lp-which {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 8px 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.lp-which label,
+.lp-use {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.lp-which input,
+.lp-use input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent-ink);
+}
+
+.lp-who {
+  margin: 0 0 16px;
+}
+
+.lp-who > summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+  font-weight: 600;
+  list-style: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.lp-who > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lp-who > summary .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.lp-who[open] > summary .icon {
+  transform: rotate(90deg);
+}
+
+.lp-who .lp-picks {
+  padding-left: 24px;
+}
+
+.lp-edit {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-edit .when {
+  padding: 0 0 2px 37px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.lp-step + .when {
+  padding-top: 8px;
+}
+
+.lp-step {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 0 8px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+}
+
+.lp-step > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lp-step b {
+  display: block;
+  font-weight: 600;
+}
+
+.lp-step small {
+  display: block;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.lp-step .gap {
+  color: var(--attn);
+}
+
+.lp-step.off b {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.lp-step.dragging {
+  opacity: 0.5;
+}
+
+.lp-step.before {
+  box-shadow: 0 -3px 0 var(--accent-line);
+}
+
+.lp-step.after {
+  box-shadow: 0 3px 0 var(--accent-line);
+}
+
+.lp-step .icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.lp-grip {
+  padding: 8px 2px;
+  color: var(--muted);
+  cursor: grab;
+}
+
+.lp-grip .icon {
+  stroke-width: 2.6;
+}
+
+.lp-act {
+  display: flex;
+  gap: 4px;
+}
+
+.lp-act > button:not(.btn) {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.lp-act > button:not(.btn):hover:enabled {
+  background: var(--bg-quiet);
+  color: var(--fg);
+}
+
+.lp-act > button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.lp-act .btn {
+  min-width: 4rem;
+}
+
+.lp-form {
+  grid-column: 2 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.lp-field {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+
+.lp-field > span {
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.lp-field select,
+.lp-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding-block: 7px;
+  padding-inline-start: 10px;
+  border: 1px solid var(--border-ui);
+  border-radius: var(--radius-control);
+  background-color: var(--bg);
+  color: var(--fg);
+  font: 400 14px/1.4 var(--sans);
+}
+
+.lp-form-end {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.lp-dlg .lp-add {
+  margin-top: 12px;
 }
 
 .lp-ask {
@@ -9780,9 +10024,35 @@ body:has(#skill-editor[open]) #review {
   cursor: default;
 }
 
-@media (max-width: 479px) {
+@media (max-width: 639px) {
   .lp-dlg {
     padding: 16px;
+  }
+
+  .lp-step {
+    grid-template-columns: 20px minmax(0, 1fr);
+  }
+
+  .lp-act {
+    grid-column: 2;
+    margin: 4px 0 0 -8px;
+  }
+
+  .lp-act .btn {
+    margin-left: 4px;
+  }
+
+  .lp-form {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lp-foot {
+    flex-wrap: wrap;
+  }
+
+  .lp-foot .lp-why {
+    flex-basis: 100%;
   }
 
   .lp-each li {

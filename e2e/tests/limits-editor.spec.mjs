@@ -1,0 +1,270 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+
+const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+const wide = [320, 390, 768, 1024, 1440];
+
+async function open(page, request, value = "", setup = "") {
+  await request.post("/fixture/reset");
+  await request.post(`/fixture/limits-plan?value=${value}`);
+  if (setup) await request.post(`/fixture/limits-setup?value=${setup}`);
+  await page.goto("/s/dev/studio/routes");
+  const view = page.locator("[data-limits]");
+  await expect(view.locator(".lp-row").first()).toBeVisible();
+  return view;
+}
+
+const row = (view, key) => view.locator(`[data-limit-loop="${key}"]`);
+const editor = (page) => page.locator("#lp-edit");
+const review = (page) => page.locator("#lp-review");
+const names = (page) => editor(page).locator(".lp-step b");
+const setUp = (view, name) => view.getByRole("button", { name: `Set up: ${name} · Coordinator` });
+
+async function noViolations(page, scope) {
+  const { violations } = await new AxeBuilder({ page }).include(scope).withTags(wcag).analyze();
+  expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
+}
+
+async function shoot(page, testInfo, name) {
+  if (!process.env.SCREENSHOT_DIR) return;
+  mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true });
+  await page.screenshot({ path: join(process.env.SCREENSHOT_DIR, `${testInfo.project.name}-${name}.png`) });
+}
+
+for (const scheme of ["light", "dark"]) {
+  test(`Set up starts from the default list, and one review saves and checks it, in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const view = await open(page, request);
+    await expect(view.locator(".btn.primary")).toHaveCount(1);
+    await noViolations(page, "[data-limits]");
+    await shoot(page, testInfo, `edit-view-${scheme}`);
+    await setUp(view, "Example billing").click();
+    await expect(names(page)).toHaveText(["Step 1: GPT-5.3-Codex high", "Step 2: Sonnet 5.5 medium"]);
+    await expect(editor(page).locator(".when")).toHaveText(["If the model it runs on is used up", "If all of Codex is used up"]);
+    await expect(editor(page).getByRole("radio", { name: "Chosen coordinators" })).toBeChecked();
+    await expect(editor(page).locator(".lp-who summary")).toHaveText("Example billing");
+    await noViolations(page, "#lp-edit");
+    await shoot(page, testInfo, `edit-${scheme}`);
+    await editor(page).getByRole("button", { name: "Edit: GPT-5.3-Codex high" }).click();
+    await expect(editor(page).getByRole("combobox", { name: "Account", exact: true })).toBeFocused();
+    await editor(page).getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "GPT-6.3-Astra" });
+    await editor(page).getByRole("combobox", { name: "Effort", exact: true }).selectOption("medium");
+    await noViolations(page, "#lp-edit");
+    await shoot(page, testInfo, `edit-step-${scheme}`);
+    const sent = page.waitForRequest(/\/limits\/prepare$/);
+    await editor(page).getByRole("button", { name: "Review" }).click();
+    expect((await sent).postDataJSON()).toEqual({
+      loops: ["k-billing"],
+      default: false,
+      steps: [
+        { account: "acct-codex-a", provider: "codex", model: "gpt-6.3-astra", effort: "medium" },
+        { account: "acct-claude-b", provider: "claude-code", model: "claude-sonnet-5-5", effort: "medium" },
+      ],
+    });
+    await expect(editor(page)).toBeHidden();
+    await expect(review(page).locator(".lp-each")).toContainText("Had no fallbacks.");
+    await review(page).getByRole("button", { name: "Save for 1 coordinator" }).click();
+    await expect(review(page).getByRole("heading")).toHaveText("Saved");
+    await review(page).getByRole("button", { name: "Check now" }).click();
+    await expect(review(page).getByRole("heading")).toHaveText("Ready");
+    await review(page).getByRole("button", { name: "Done" }).click();
+    await expect(editor(page)).toBeHidden();
+    await expect(row(view, "k-billing").locator(".chip")).toHaveText("Ready");
+    await expect(row(view, "k-billing").locator(".lp-steps li > span")).toHaveText(["GPT-6.3-Astra medium", "Sonnet 5.5 medium"]);
+  });
+}
+
+test("Back from the review keeps every edit, and Cancel changes nothing", async ({ page, request }) => {
+  const view = await open(page, request);
+  const writes = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/limits/confirm")) writes.push(r.url());
+  });
+  await setUp(view, "Example billing").click();
+  await editor(page).getByRole("button", { name: "Move down: GPT-5.3-Codex high" }).click();
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  await review(page).getByRole("button", { name: "Back" }).click();
+  await expect(names(page)).toHaveText(["Step 1: Sonnet 5.5 medium", "Step 2: GPT-5.3-Codex high"]);
+  await expect(editor(page).getByRole("button", { name: "Review" })).toBeFocused();
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  await expect(review(page).getByRole("button", { name: /^Save for/ })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(editor(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(editor(page)).toBeHidden();
+  await expect(setUp(view, "Example billing")).toBeFocused();
+  expect(writes).toEqual([]);
+});
+
+test("steps are reordered by keyboard, with focus and an announcement that follow", async ({ page, request }) => {
+  const view = await open(page, request, "long");
+  await row(view, "k-mobile").locator(".lp-open").click();
+  await row(view, "k-mobile").getByRole("button", { name: "Edit fallbacks of Example mobile · Coordinator" }).click();
+  await expect(names(page)).toHaveCount(4);
+  const down = editor(page).getByRole("button", { name: "Move down: Haiku 5.5" });
+  await expect(editor(page).getByRole("button", { name: "Move up: Sonnet 5.5 medium" })).toBeDisabled();
+  await down.focus();
+  await page.keyboard.press("Enter");
+  await expect(names(page).nth(3)).toHaveText("Step 4: Haiku 5.5");
+  await expect(editor(page).getByRole("status")).toHaveText("Haiku 5.5 is step 4 of 4.");
+  await expect(editor(page).getByRole("button", { name: "Move up: Haiku 5.5" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(names(page).nth(2)).toHaveText("Step 3: Haiku 5.5");
+});
+
+test("steps are reordered by dragging", async ({ page, request }, testInfo) => {
+  test.skip(testInfo.project.name.startsWith("phone"), "a phone uses the buttons");
+  const view = await open(page, request);
+  await setUp(view, "Example billing").click();
+  await editor(page).locator(".lp-grip").nth(1).dragTo(editor(page).locator(".lp-step").nth(0));
+  await expect(names(page)).toHaveText(["Step 1: Sonnet 5.5 medium", "Step 2: GPT-5.3-Codex high"]);
+  await expect(editor(page).locator(".when")).toHaveText(["If the model it runs on is used up", "If all of Claude is used up"]);
+});
+
+test("any number of steps, with a repeat marked before anything is sent", async ({ page, request }, testInfo) => {
+  const view = await open(page, request);
+  await setUp(view, "Example billing").click();
+  const go = editor(page).getByRole("button", { name: "Review" });
+  for (const model of ["Opus 5.6", "Haiku 5.5"]) {
+    await editor(page).getByRole("button", { name: "Add step" }).click();
+    await expect(go).toBeDisabled();
+    await expect(go).toHaveAccessibleDescription("Choose a model for each step.");
+    await editor(page).getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: model });
+  }
+  await expect(names(page)).toHaveText(["Step 1: GPT-5.3-Codex high", "Step 2: Sonnet 5.5 medium", "Step 3: Opus 5.6", "Step 4: Haiku 5.5"]);
+  await expect(go).toBeEnabled();
+  await expect(editor(page).locator(".lp-step small").nth(3)).toHaveText("Claude · claude-b");
+  await editor(page).getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "Sonnet 5.5" });
+  await expect(editor(page).locator(".lp-step").nth(3)).toContainText("Same model as step 2, so it can't help.");
+  await expect(go).toBeDisabled();
+  await shoot(page, testInfo, "edit-repeat");
+  await editor(page).getByRole("button", { name: "Remove" }).click();
+  await expect(names(page)).toHaveCount(3);
+  await expect(go).toBeEnabled();
+});
+
+test("lanes, an off step and more permission are said on the step and sent only when chosen", async ({ page, request }) => {
+  const view = await open(page, request);
+  await setUp(view, "Example billing").click();
+  await editor(page).getByRole("button", { name: "Edit: GPT-5.3-Codex high" }).click();
+  await expect(editor(page).getByRole("combobox", { name: "Permission", exact: true })).toHaveValue("");
+  await editor(page).getByRole("combobox", { name: "Lanes", exact: true }).selectOption({ label: "Another model" });
+  await editor(page).getByRole("combobox", { name: "Lane effort", exact: true }).selectOption("low");
+  await editor(page).getByRole("combobox", { name: "Permission", exact: true }).selectOption("full");
+  await expect(editor(page).locator(".lp-step small").first()).toHaveText("Codex · codex-a · lanes on GPT-5.3-Codex low · full permission");
+  await editor(page).getByRole("button", { name: "Done: GPT-5.3-Codex high" }).click();
+  await editor(page).getByRole("button", { name: "Edit: Sonnet 5.5 medium" }).click();
+  await expect(editor(page).getByRole("combobox", { name: "Permission", exact: true })).toHaveCount(0);
+  await editor(page).getByRole("checkbox", { name: "Use this step" }).uncheck();
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  expect((await sent).postDataJSON().steps).toEqual([
+    { account: "acct-codex-a", provider: "codex", model: "gpt-5.3-codex", effort: "high", permission: "full", lanes: { model: "gpt-5.3-codex", effort: "low" } },
+    { account: "acct-claude-b", provider: "claude-code", model: "claude-sonnet-5-5", effort: "medium", off: true },
+  ]);
+});
+
+test("the default list is saved by itself and says who follows it", async ({ page, request }, testInfo) => {
+  const view = await open(page, request);
+  await view.getByRole("button", { name: "Edit fallbacks", exact: true }).click();
+  await expect(editor(page).getByRole("radio", { name: "Default list" })).toBeChecked();
+  await editor(page).getByRole("button", { name: "Move down: GPT-5.3-Codex high" }).click();
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  await expect(review(page)).toContainText("Changes the default list, which Example API and Example-site also follow.");
+  await expect(review(page).getByRole("checkbox")).toHaveCount(0);
+  await noViolations(page, "#lp-review");
+  await shoot(page, testInfo, "edit-default-review");
+  await review(page).getByRole("button", { name: "Save default list" }).click();
+  await expect(review(page)).toContainText("Default list");
+  await review(page).getByRole("button", { name: "Done" }).click();
+  await expect(row(view, "k-api").locator(".lp-steps li > span")).toHaveText(["Sonnet 5.5 medium", "GPT-5.3-Codex high"]);
+  await expect(view.getByRole("button", { name: "Edit fallbacks", exact: true })).toBeFocused();
+});
+
+test("one list goes to several chosen coordinators, and one that cannot change cannot be chosen", async ({ page, request }, testInfo) => {
+  const view = await open(page, request, "fable");
+  await view.getByRole("button", { name: "Edit fallbacks", exact: true }).click();
+  await editor(page).getByRole("radio", { name: "Chosen coordinators" }).check();
+  await expect(editor(page).getByRole("button", { name: "Review" })).toHaveAccessibleDescription("Choose at least one coordinator.");
+  await expect(editor(page).getByRole("checkbox", { name: /Example editor/ })).toBeDisabled();
+  await expect(editor(page).locator(".lp-picks")).not.toContainText("Nightly report");
+  await editor(page).getByRole("checkbox", { name: /Example billing/ }).check();
+  await editor(page).getByRole("checkbox", { name: /Example mobile/ }).check();
+  await expect(editor(page).getByRole("checkbox", { name: /Example mobile/ })).toBeFocused();
+  await expect(editor(page).locator(".lp-who summary")).toHaveText("Example billing, Example mobile");
+  await noViolations(page, "#lp-edit");
+  await shoot(page, testInfo, "edit-chosen");
+});
+
+test("Check now on a row says how many requests it sends before it sends them", async ({ page, request }, testInfo) => {
+  const view = await open(page, request);
+  const posts = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().includes("/limits/")) posts.push(r.url().split("/limits/")[1]);
+  });
+  const check = row(view, "k-docs").locator(".lp-end").getByRole("button", { name: "Check now: Example docs · Coordinator" });
+  await check.click();
+  await expect(review(page)).toContainText("Sends 1 small real request");
+  await noViolations(page, "#lp-review");
+  await shoot(page, testInfo, "edit-check");
+  await review(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(check).toBeFocused();
+  expect(posts).toEqual(["check/prepare"]);
+  await check.click();
+  await review(page).getByRole("button", { name: "Check now" }).click();
+  await expect(review(page).getByRole("heading")).toHaveText("Ready");
+  await review(page).getByRole("button", { name: "Done" }).click();
+  await expect(row(view, "k-docs").locator(".chip")).toHaveText("Ready");
+  expect(posts).toEqual(["check/prepare", "check/prepare", "check/confirm"]);
+});
+
+test("no button where it could not work: an older core, or a session that is not a person's", async ({ page, request }) => {
+  let view = await open(page, request, "", "older");
+  await expect(view.getByRole("button", { name: /Set up|Check now|Edit fallbacks/ })).toHaveCount(0);
+  await page.route(/\/api\/v2\/$/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), person: false } });
+  });
+  view = await open(page, request);
+  await expect(view.getByRole("button", { name: /Set up|Check now|Edit fallbacks/ })).toHaveCount(0);
+});
+
+test("a read that fails says so in the editor and can be tried again", async ({ page, request }) => {
+  const view = await open(page, request);
+  let fail = true;
+  await page.route(/\/limits\/setup\?identifiers=1$/, (route) => (fail ? route.fulfill({ status: 500, body: "no" }) : route.fallback()));
+  await setUp(view, "Example billing").click();
+  await expect(editor(page).getByRole("alert")).toContainText("Can't read the fallbacks.");
+  fail = false;
+  await editor(page).getByRole("link", { name: "Try again" }).click();
+  await expect(names(page)).toHaveCount(2);
+});
+
+test("with no BB loops the editor never mentions BB", async ({ page, request }) => {
+  const view = await open(page, request, "headless");
+  await setUp(view, "Example billing").click();
+  await editor(page).getByRole("button", { name: "Edit: Sonnet 5.5 medium" }).click();
+  await expect(editor(page).getByRole("combobox", { name: "Permission", exact: true })).toHaveValue("");
+  await expect(editor(page)).not.toContainText("BB");
+});
+
+test("the editor fits every width with long names and an open step @layout", async ({ page, request }, testInfo) => {
+  const view = await open(page, request, "long");
+  await row(view, "k-long").locator(".lp-open").evaluate((b) => b.click());
+  await row(view, "k-long").getByRole("button", { name: /^Edit fallbacks/ }).evaluate((b) => b.click());
+  await expect(names(page)).toHaveCount(7);
+  await editor(page).locator('[data-at="edit-1"]').evaluate((b) => b.click());
+  for (const width of wide) {
+    await page.setViewportSize({ width, height: 900 });
+    const found = await editor(page).evaluate((root) => {
+      const edge = root.getBoundingClientRect();
+      const seen = [...root.querySelectorAll("*")].filter((n) => n.getClientRects().length && !n.closest(".visually-hidden"));
+      const lefts = (q) => new Set([...root.querySelectorAll(q)].map((n) => Math.round(n.getBoundingClientRect().left))).size;
+      return { wide: seen.filter((n) => n.getBoundingClientRect().right > edge.right + 1 || n.getBoundingClientRect().left < edge.left - 1).length, off: edge.left < 0 || edge.right > innerWidth, columns: [".lp-step b", '[data-at^="up-"]', '[data-at^="edit-"]'].map(lefts) };
+    });
+    expect(found, String(width)).toEqual({ wide: 0, off: false, columns: [1, 1, 1] });
+    await shoot(page, testInfo, `edit-long-${width}`);
+  }
+});
