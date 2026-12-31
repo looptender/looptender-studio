@@ -133,11 +133,12 @@ test("Leaving early is saved, read back and cleared", async ({ page, request }) 
   await open(page, request);
   await edit(page, "example-cedar");
   const early = editor(page).getByRole("textbox", { name: "Leave this model early at, % used" });
-  const change = async (value) => {
+  const change = async (value, sentence) => {
     await editor(page).getByRole("button", { name: /^Edit: / }).first().click();
     await early.fill(value);
     await editor(page).getByRole("button", { name: "Review" }).click();
     await expect(review(page).getByRole("button", { name: "Save for 1 coordinator" })).toBeEnabled();
+    await expect(review(page).locator(".lp-each")).toContainText(sentence);
     await say(page, `early ${value || "empty"}`);
     await review(page).getByRole("button", { name: "Save for 1 coordinator" }).click();
     await expect(review(page).getByRole("heading")).toHaveText("Saved");
@@ -145,9 +146,9 @@ test("Leaving early is saved, read back and cleared", async ({ page, request }) 
     await row(page, "example-cedar").getByRole("button", { name: /^Edit fallbacks of/ }).click();
     await expect(editor(page).locator(".lp-step").first()).toBeVisible();
   };
-  await change("70");
+  await change("70", "Step 1 moves on early, at 70% used.");
   await expect(editor(page).locator(".lp-step").first()).toContainText("leaves early at 70%");
-  await change("");
+  await change("", "Step 1 no longer moves on early. It did at 70% used.");
   await expect(editor(page).locator(".lp-step").first()).not.toContainText("early");
 });
 
