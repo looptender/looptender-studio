@@ -251,6 +251,7 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 			fields{"key": "k-past", "name": "example-past", "title": "Example past · Coordinator", "state": "archived"},
 		}},
 		"summary": fmt.Sprintf("%d loops.", len(loops)), "loops": loops,
+		"basis": "This is what is known now. The check at the limit decides: it tries a step once more before moving to it, and goes on to the next one if that fails.",
 	}
 	if c.limitsPlan == "partial" {
 		doc["complete"], doc["problem"] = false, "Reading stopped before every coordinator was read."

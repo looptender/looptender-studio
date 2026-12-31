@@ -160,6 +160,39 @@ test("a step whose check passed is not called ready when nothing would move", as
   await expect(row(view, "k-api").locator(".lp-more")).toContainText("Tried firstAnother Claude subscription with room");
 });
 
+test("one line under the list says the check at the limit decides, and an older core shows nothing there", async ({ page, request }) => {
+  const view = await open(page, request);
+  const basis = view.locator(".lp-basis");
+  await expect(basis).toHaveCount(1);
+  await expect(basis).toContainText("The check at the limit decides");
+  await noViolations(page);
+  await page.route("**/api/v2/limits/plan*", async (route) => {
+    const answer = await route.fetch();
+    const doc = await answer.json();
+    delete doc.basis;
+    await route.fulfill({ response: answer, json: doc });
+  });
+  await page.reload();
+  await expect(row(view, "k-api")).toBeVisible();
+  await expect(basis).toHaveCount(0);
+  await expect(view).not.toContainText("undefined");
+});
+
+test("a loop that only waits, with nothing to fix, is not counted as needing a fix", async ({ page, request }) => {
+  await page.route("**/api/v2/limits/plan*", async (route) => {
+    const answer = await route.fetch();
+    const doc = await answer.json();
+    const loop = doc.loops.find((l) => l.key === "k-api");
+    loop.outcome = "waits";
+    loop.summary = "At a Claude limit: nothing moves at its next check, because a person resumed it after a message that may have been delivered. After that check it can move again.";
+    for (const step of loop.steps) step.ready = step.next = false;
+    await route.fulfill({ response: answer, json: doc });
+  });
+  const view = await open(page, request);
+  await expect(row(view, "k-api").locator(".chip")).toHaveText("Waits");
+  await expect(view.locator(".lp-head p")).toHaveText("3 need a fix · 1 ready · 2 won't move");
+});
+
 test("loops that are off or archived are named, so they are not taken for missing", async ({ page, request }) => {
   const view = await open(page, request);
   await expect(view.locator(".lp-hidden")).toHaveText("Not shown: Example old · Coordinator (off), Example past · Coordinator (archived).");
