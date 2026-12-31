@@ -11595,7 +11595,7 @@ function limitsStepForm(step, i) {
   if (limitsAsksPermission(step)) {
     const standard = limitsEditor.target === "default";
     const alone = standard && !limitsFollowers().length;
-    const none = alone ? [] : [["", standard ? "What they have now" : "What each has now"]];
+    const none = alone ? [] : [["", "Leave as it is"]];
     form.append(limitsSelect("Permission", `permission-${i}`, [...none, ...Object.entries(limitsPermissions)], step.permission || (alone ? "accept-edits" : ""), (value) => (step.permission = value || undefined)));
   }
   const end = el("div", "lp-form-end");
