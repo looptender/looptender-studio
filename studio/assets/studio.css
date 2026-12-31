@@ -9401,26 +9401,14 @@ body:has(#skill-editor[open]) #review {
   grid-area: end;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  height: 28px;
+  height: 22px;
   margin-top: 12px;
   padding-left: 24px;
-}
-
-.lp-end:not(:has(.btn)) {
-  height: 22px;
 }
 
 .lp-end .chip {
   height: 22px;
   line-height: 20px;
-}
-
-.lp-end .btn {
-  height: 28px;
-  min-height: 28px;
-  padding: 0 10px;
 }
 
 .lp-more {
@@ -9547,8 +9535,7 @@ body:has(#skill-editor[open]) #review {
     padding: 0;
   }
 
-  .lp-end,
-  .lp-end:not(:has(.btn)) {
+  .lp-end {
     height: 28px;
     margin: -4px 0;
     padding: 0;

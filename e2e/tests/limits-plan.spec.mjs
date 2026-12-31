@@ -27,16 +27,19 @@ const row = (view, key) => view.locator(`[data-limit-loop="${key}"]`);
 
 test("each coordinator shows what it runs, its steps in order and the one fix, gaps first", async ({ page, request }, testInfo) => {
   const view = await open(page, request);
-  await expect(view.locator(".lp-head p")).toHaveText("2 need a fix · 2 ready · 1 won't move");
+  await expect(view.locator(".lp-head p")).toHaveText("3 need a fix · 2 ready · 1 won't move");
   const rows = view.locator(":scope > .lp-box .lp-row");
+  const steps = (key) => row(view, key).locator(".lp-steps li > span");
   await expect(rows.locator("h3")).toHaveText(["Example docs · Coordinator", "Example billing · Coordinator", "Example API · Coordinator", "Example mobile · Coordinator", "Example-site · Coordinator"]);
   await expect(rows.locator(".chip")).toHaveText(["Not checked", "No fallbacks", "Ready", "Ready", "On hold"]);
-  await expect(row(view, "k-api").locator(".lp-steps li > span")).toHaveText(["Opus 5.6 medium", "Sonnet 5.6 medium", "Haiku 5.5", "GPT-6.3-Astra medium"]);
-  await expect(row(view, "k-api").locator(".lp-now")).toContainText("Fable limit 96% used · resets");
+  await expect(steps("k-api")).toHaveText(["GPT-5.3-Codex high", "Sonnet 5.5 medium"]);
+  await expect(steps("k-mobile")).toHaveText(["Sonnet 5.5 medium", "Sonnet 5.5 low", "Haiku 5.5", "GPT-5.3-Codex high"]);
+  await expect(row(view, "k-api").locator(".lp-now")).toContainText("Opus weekly 96% used · resets");
   await expect(row(view, "k-billing").locator(".lp-steps")).toHaveText("Nothing set. It stops and waits.");
   await expect(row(view, "k-site").locator(".lp-steps")).toHaveText("Won't move until you resume it.");
-  await expect(row(view, "k-site").getByRole("link", { name: "Review Example-site · Coordinator" })).toHaveAttribute("href", "work?loop=k-site");
-  await expect(view.locator(".btn.primary")).toHaveCount(1);
+  await expect(row(view, "k-batch").locator(".lp-steps")).toHaveText("Waiting for its limit to reset. No fallbacks.");
+  await expect(row(view, "k-batch").locator(".lp-now small")).toContainText("Codex weekly reached · resets");
+  await expect(view.locator(".btn")).toHaveCount(0);
   await noViolations(page);
   await shoot(page, testInfo, "limits-gaps");
 });
@@ -62,19 +65,21 @@ test("a row opens by keyboard, stays open after Refresh and shows the rest", asy
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
 });
 
-test("Fix opens the row at the step that fixes it", async ({ page, request }) => {
+test("an opened row says what is missing, and a held one links to Work", async ({ page, request }) => {
   const view = await open(page, request);
   const docs = row(view, "k-docs");
-  await docs.getByRole("button", { name: "Fix Example docs · Coordinator: Not checked" }).click();
+  await docs.locator(".lp-open").click();
   await expect(docs.locator(".lp-more")).toContainText("A check is one small real request.");
   await expect(docs.locator("code")).toHaveText("looptender fallbacks check --loop example-docs");
-  await expect(docs.getByRole("button", { name: "Copy command" })).toBeFocused();
+  await expect(docs.getByRole("button", { name: "Copy command" })).toBeVisible();
+  await row(view, "k-site").locator(".lp-open").click();
+  await expect(row(view, "k-site").getByRole("link", { name: "Open in Work: Example-site · Coordinator" })).toHaveAttribute("href", "work?loop=k-site");
 });
 
-test("with no gaps nothing is filled and the count says ready", async ({ page, request }, testInfo) => {
+test("with no gaps the count says only ready", async ({ page, request }, testInfo) => {
   const view = await open(page, request, "ready");
   await expect(view.locator(".lp-head p")).toHaveText("2 ready");
-  await expect(view.locator(".btn.primary")).toHaveCount(0);
+  await expect(view.locator(".btn")).toHaveCount(0);
   await shoot(page, testInfo, "limits-ready");
 });
 
@@ -88,12 +93,11 @@ test("with no BB loops nothing mentions BB or the same conversation", async ({ p
   await shoot(page, testInfo, "limits-headless");
 });
 
-test("a watched session says it cannot be moved and offers no fix button", async ({ page, request }, testInfo) => {
+test("a watched session says it cannot be moved and offers no way to move it here", async ({ page, request }, testInfo) => {
   const view = await open(page, request, "watched");
   const seen = row(view, "k-watched");
   await expect(seen.locator(".lp-steps")).toHaveText("Looptender can see this session but cannot move it.");
   await expect(seen.locator(".chip")).toHaveText("Can't move");
-  await expect(seen.locator(".lp-end .btn")).toHaveCount(0);
   await seen.locator(".lp-open").click();
   await expect(seen.locator(".lp-more")).toContainText("start it as a loop Looptender runs itself.");
   await shoot(page, testInfo, "limits-watched");
@@ -113,10 +117,21 @@ test("the core's own example renders every state it can send", async ({ page, re
   await shoot(page, testInfo, "limits-core");
 });
 
-test("other loops come after, closed when there are more than five", async ({ page, request }) => {
+test("other loops come after, and open when one of them needs something", async ({ page, request }) => {
   let view = await open(page, request);
   await expect(view.locator(".lp-others")).toHaveAttribute("open", "");
   view = await open(page, request, "many");
+  await expect(view.locator(".lp-others summary")).toHaveText("Other loops (6)");
+  await expect(view.locator(".lp-others")).toHaveAttribute("open", "");
+  await expect(view.locator(".lp-others .lp-row").first()).toHaveAttribute("data-limit-loop", "k-batch");
+  await page.route(/\/limits\/plan/, async (route) => {
+    const response = await route.fetch();
+    const doc = await response.json();
+    doc.loops = doc.loops.filter((loop) => loop.key !== "k-batch");
+    doc.loops.push({ ...doc.loops.at(-1), key: "k-job-9", title: "Example job 9" });
+    await route.fulfill({ response, json: doc });
+  });
+  await page.reload();
   await expect(view.locator(".lp-others summary")).toHaveText("Other loops (6)");
   await expect(view.locator(".lp-others")).not.toHaveAttribute("open", "");
 });
@@ -138,7 +153,7 @@ test("an older core shows no section, a failed read says so, a partial one is ma
 test("a loop's detail on Work gives the same sentence and links to the view", async ({ page, request }) => {
   await open(page, request, "", "work?loop=k-api");
   const line = page.locator('[data-limit-summary="k-api"]');
-  await expect(line).toContainText("Opus 5.6 medium takes over in the same conversation.");
+  await expect(line).toContainText("At a Claude limit: Codex GPT-5.3-Codex high takes over in a new conversation.");
   await line.getByRole("link", { name: "When a limit hits" }).click();
   await expect(page).toHaveURL(/routes#when-a-limit-hits$/);
 });

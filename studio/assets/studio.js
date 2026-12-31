@@ -10637,8 +10637,12 @@ function limitSteps(loop) {
   else if (["held", "paused"].includes(loop.state)) list.append(limitStepLine("Won't move until you resume it.", "", "quiet"));
   else if (limitStillStates[loop.state]) list.append(limitStepLine("Won't move.", "", "quiet"));
   else if (loop.state === "unknown") list.append(limitStepLine("Unknown.", "", "quiet"));
-  else if (!loop.steps.length) list.append(limitStepLine("Nothing set. It stops and waits.", "", "gap"));
-  else list.append(...loop.steps.map((step) => limitStepLine(limitModel(step), limitProvider(step), "")));
+  else {
+    const none = !loop.steps.length;
+    if (loop.state === "waiting") list.append(limitStepLine(none ? "Waiting for its limit to reset. No fallbacks." : "Waiting for its limit to reset.", "", "gap"));
+    else if (none) list.append(limitStepLine("Nothing set. It stops and waits.", "", "gap"));
+    list.append(...loop.steps.map((step) => limitStepLine(limitModel(step), limitProvider(step), "")));
+  }
   return list;
 }
 
@@ -10694,6 +10698,12 @@ function limitDetails(loop, id) {
   } else if (loop.gaps[0]) {
     fact("To let it move", loop.gaps[0].action.label);
   }
+  if (["held", "paused"].includes(loop.state)) {
+    const open = el("a", "lp-link", "Open in Work");
+    open.href = `work?loop=${encodeURIComponent(loop.key)}`;
+    open.setAttribute("aria-label", `Open in Work: ${loop.title}`);
+    fact("To resume", "Resume it when it should carry on.", open);
+  }
   if (loop.runsIn) fact("Runs in", loop.runsIn.text);
   if (loop.steps.length) {
     const own = loop.steps.some((s) => s.lanes.ownModel);
@@ -10716,7 +10726,7 @@ function limitDetails(loop, id) {
   return more;
 }
 
-function limitRow(loop, twins, primary) {
+function limitRow(loop, twins) {
   const row = el("li", "lp-row");
   row.dataset.limitLoop = loop.key;
   const status = limitStatus(loop);
@@ -10753,21 +10763,6 @@ function limitRow(loop, twins, primary) {
   }
   const end = el("div", "lp-end");
   end.append(el("span", `chip ${status.cls}`.trim(), status.label));
-  let action = null;
-  if (["held", "paused"].includes(loop.state)) {
-    action = el("a", "btn small", "Review");
-    action.href = `work?loop=${encodeURIComponent(loop.key)}`;
-    action.setAttribute("aria-label", `Review ${loop.title}`);
-  } else if (status.kind === "gap" && loop.gaps[0]) {
-    action = el("button", primary ? "btn small primary" : "btn small", "Fix");
-    action.type = "button";
-    action.setAttribute("aria-label", `Fix ${loop.title}: ${status.label}`);
-    action.addEventListener("click", () => {
-      setOpen(true);
-      (more.querySelector("button, a") || toggle).focus();
-    });
-  }
-  if (action) end.append(action);
   main.append(toggle, name, now, limitSteps(loop), end);
   row.append(main, more);
   return row;
@@ -10785,16 +10780,16 @@ function renderLimitsPlan(doc) {
   const root = document.querySelector("[data-limits]");
   if (!root) return;
   const order = { gap: 0, ready: 1, still: 2 };
-  const sorted = doc.loops.toSorted((a, b) => order[limitStatus(a).kind] - order[limitStatus(b).kind]);
+  const rank = (loop) => order[limitStatus(loop).kind] * 2 + (loop.state === "waiting" ? 0 : 1);
+  const sorted = doc.loops.toSorted((a, b) => rank(a) - rank(b));
   const titles = new Map();
   for (const loop of sorted) titles.set(loop.title, (titles.get(loop.title) || 0) + 1);
   const others = sorted.filter((l) => l.role === "other");
   const coordinators = sorted.filter((l) => l.role !== "other");
-  const firstGap = coordinators.find((l) => limitStatus(l).kind === "gap");
   const rows = (loops) => {
     const box = el("div", "lp-box");
     const list = el("ul", "lp-rows");
-    list.append(...loops.map((l) => limitRow(l, titles.get(l.title) > 1, l === firstGap)));
+    list.append(...loops.map((l) => limitRow(l, titles.get(l.title) > 1)));
     box.append(list);
     return box;
   };
@@ -10802,14 +10797,14 @@ function renderLimitsPlan(doc) {
   const title = el("h2", "", "When a limit hits");
   title.id = "h-limits";
   head.append(title);
-  if (coordinators.length) head.append(el("p", "", limitCounts(coordinators)));
+  if (sorted.length) head.append(el("p", "", limitCounts(sorted)));
   const focused = root.contains(document.activeElement) ? document.activeElement.closest("[data-limit-loop]")?.dataset.limitLoop : "";
   const parts = [head];
   if (!doc.complete) parts.push(el("p", "error-line", doc.problem || "Not every coordinator could be read."));
   parts.push(coordinators.length ? rows(coordinators) : el("p", "calm-line", "No coordinators yet."));
   if (others.length) {
     const more = el("details", "lp-others");
-    more.open = limitsState.others ?? others.length <= 5;
+    more.open = others.some((l) => limitStatus(l).kind === "gap") || (limitsState.others ?? others.length <= 5);
     more.addEventListener("toggle", () => {
       limitsState.others = more.open;
     });
