@@ -379,10 +379,11 @@ test("the answer and the review fit every width @layout", async ({ page, request
   await expect(dialog(page).getByRole("button", { name: /^Save for/ })).toBeVisible();
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    const out = await dialog(page).evaluate((root) => {
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width);
+    const out = () => dialog(page).evaluate((root) => {
       const edge = root.getBoundingClientRect();
       return [...root.querySelectorAll("*")].filter((n) => n.getClientRects().length && (n.getBoundingClientRect().right > edge.right + 1 || n.getBoundingClientRect().left < edge.left - 1)).length + (edge.left < 0 || edge.right > innerWidth ? 1 : 0);
     });
-    expect(out, String(width)).toBe(0);
+    await expect.poll(out, { message: String(width) }).toBe(0);
   }
 });
