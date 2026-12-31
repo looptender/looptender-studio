@@ -95,8 +95,22 @@ test("a watched session says it cannot be moved and offers no fix button", async
   await expect(seen.locator(".chip")).toHaveText("Can't move");
   await expect(seen.locator(".lp-end .btn")).toHaveCount(0);
   await seen.locator(".lp-open").click();
-  await expect(seen.locator(".lp-more")).toContainText("Start it from Looptender to let it move.");
+  await expect(seen.locator(".lp-more")).toContainText("start it as a loop Looptender runs itself.");
   await shoot(page, testInfo, "limits-watched");
+});
+
+test("the core's own example renders every state it can send", async ({ page, request }, testInfo) => {
+  const view = await open(page, request, "core");
+  await expect(view.locator(".lp-row")).toHaveCount(9);
+  await expect(view.locator(".lp-row", { hasText: "example-ember" }).locator(".chip")).toHaveText("On hold");
+  await expect(view.locator(".lp-row", { hasText: "example-fjord" }).locator(".chip")).toHaveText("Paused");
+  await expect(view.locator(".lp-row", { hasText: "example-juniper" }).locator(".chip")).toHaveText("Can't move");
+  await expect(view.locator(".lp-row", { hasText: "example-juniper" }).locator(".lp-now b")).toHaveText("Codex");
+  await expect(view.locator(".lp-row", { hasText: "example-delta" }).locator(".lp-now small")).toContainText("limit reached · resets");
+  for (const open of await view.locator(".lp-open").all()) await open.click();
+  await expect(view).not.toContainText(/undefined|null|NaN|Unknown list|Default model/);
+  await noViolations(page);
+  await shoot(page, testInfo, "limits-core");
 });
 
 test("other loops come after, closed when there are more than five", async ({ page, request }) => {

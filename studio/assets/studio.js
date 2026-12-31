@@ -10560,6 +10560,9 @@ const limitGapLabels = {
   moving_off: "Moving is off",
   more_lanes_than_can_move: "Too many lanes",
   one_account: "One account",
+  limit_not_seen: "Limit not seen",
+  new_conversation_not_allowed: "Not allowed",
+  watched: "Can't move",
   not_usable_here: "Can't use a step",
   account_held: "Account on hold",
   too_few_ready: "Too few ready",
@@ -10595,7 +10598,7 @@ function limitClock(iso) {
 }
 
 function limitModel(route) {
-  return [route.modelName || route.model || "Default model", route.effort].filter(Boolean).join(" ");
+  return [route.modelName || route.model || route.providerName || "Unknown model", route.effort].filter(Boolean).join(" ");
 }
 
 function limitProvider(route) {
@@ -10603,7 +10606,7 @@ function limitProvider(route) {
 }
 
 function limitUse(limit) {
-  const used = Number.isFinite(limit.usedPercent) ? `${limit.usedPercent}% used` : "usage unknown";
+  const used = Number.isFinite(limit.usedPercent) ? `${limit.usedPercent}% used` : limit.reached ? "reached" : "not read";
   const resets = limitClock(limit.resetsAt);
   return resets ? `${used} · resets ${resets}` : used;
 }
@@ -10650,7 +10653,7 @@ function limitCheckText(loop) {
 
 function limitPermission(loop) {
   const names = [...new Set(loop.steps.map((s) => s.permissionText || s.permission || "Unknown"))];
-  if (names.length === 1) return `${names[0]} on every step`;
+  if (names.length === 1) return `${names[0][0].toUpperCase()}${names[0].slice(1)}${loop.steps.length > 1 ? " on every step" : ""}`;
   return loop.steps.map((s) => `${limitModel(s)}: ${s.permissionText || s.permission || "unknown"}`).join(" · ");
 }
 
@@ -10681,29 +10684,31 @@ function limitDetails(loop, id) {
     row.append(el("dt", "", label), dd);
     facts.append(row);
   };
-  if (!["held", "watched"].includes(loop.state)) {
+  if (loop.state !== "watched") {
     for (const gap of loop.gaps) {
+      if (gap.code === "held") continue;
       const value = [el("span", "", gap.text === gap.action.label ? gap.text : `${gap.text} ${gap.action.label}`)];
       if (gap.action.command) value.push(limitCopy(gap.action.command));
       fact("To fix", value);
     }
-  } else if (loop.state === "watched" && loop.gaps[0]) {
-    fact("To let it move", loop.gaps[0].text);
+  } else if (loop.gaps[0]) {
+    fact("To let it move", loop.gaps[0].action.label);
   }
   if (loop.runsIn) fact("Runs in", loop.runsIn.text);
   if (loop.steps.length) {
     const own = loop.steps.some((s) => s.lanes.ownModel);
-    const list = { default: "Default list", own: "Own list", profile: loop.listName ? `List “${loop.listName}”` : "Named list" }[loop.list] || "Own list";
+    const list = { default: "Default list", own: "Own list", profile: loop.listName ? `List “${loop.listName}”` : "Named list" }[loop.list] || "Unknown list";
     const edit = el("a", "lp-link", "Edit");
     edit.href = loop.list === "default" ? "#h-routes-standard" : `routes?loop=${encodeURIComponent(loop.key)}`;
     edit.setAttribute("aria-label", `Edit fallbacks of ${loop.title}`);
     fact("Fallbacks", own ? `${list}, lanes on their own models` : list, edit);
     fact("Last check", limitCheckText(loop));
   }
+  for (const entry of loop.skipped) if (entry.code !== "in_use_now") fact("Not used", `${limitModel(entry)}: ${entry.text}`);
   const first = loop.now && limitFirst(loop.now);
   for (const limit of (loop.now && loop.now.limits) || []) if (limit !== first) fact(limit.label, limitUse(limit));
   if (loop.caps) fact("New conversations", `${loop.caps.newConversations.used} of ${loop.caps.newConversations.max} used`);
-  else if (loop.steps.some((s) => s.kind === "headless")) fact("On a move", "A fresh session starts with a brief");
+  if (loop.steps.some((s) => s.kind === "headless")) fact("On a move", "A fresh session starts with a brief");
   if (loop.steps.length) fact("Permission", limitPermission(loop));
   const last = loop.history.find((h) => h.kind === "move");
   if (last) fact("Last move", `${limitClock(last.at)} · ${last.from} to ${last.to}`);

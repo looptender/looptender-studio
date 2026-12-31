@@ -1,19 +1,22 @@
 package fixturecore
 
 import (
+	"bytes"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
 	"time"
-
-	"github.com/looptender/looptender-studio/studio"
 )
+
+//go:embed limits-plan.example.json
+var limitsPlanExampleJSON []byte
 
 type fields = map[string]any
 
 func (c *Core) SetLimitsPlan(value string) bool {
-	if !slices.Contains([]string{"", "ready", "long", "many", "older", "failed", "partial", "empty", "headless", "watched"}, value) {
+	if !slices.Contains([]string{"", "ready", "long", "many", "older", "failed", "partial", "empty", "headless", "watched", "core"}, value) {
 		return false
 	}
 	c.mu.Lock()
@@ -36,7 +39,8 @@ func planLimit(scope, label string, used int, resets time.Time, next bool) field
 func planRoute(provider, providerName, model, modelName, effort, account string) fields {
 	out := fields{
 		"provider": provider, "providerName": providerName, "model": model, "modelName": modelName,
-		"accountLabel": account, "accountBy": "looptender", "firstRoute": true, "permission": "full", "permissionText": "Full", "limits": []any{},
+		"can":          fields{"seesLimit": "yes", "saysReset": "yes", "showsUsage": "sometimes", "movesAway": "yes", "takesOver": "yes", "resumesOwnSession": "yes", "lanes": "yes"},
+		"accountLabel": account, "accountBy": "stated", "firstRoute": true, "permission": "full", "permissionText": "Full", "limits": []any{},
 	}
 	if effort != "" {
 		out["effort"] = effort
@@ -46,6 +50,7 @@ func planRoute(provider, providerName, model, modelName, effort, account string)
 
 func planStep(now time.Time, rank int, route fields, kind, after string, ready bool) fields {
 	delete(route, "firstRoute")
+	delete(route, "can")
 	route["rank"], route["kind"], route["after"], route["ready"], route["next"] = rank, kind, after, ready, rank == 1
 	route["lanes"] = fields{"what": "follow", "follow": true, "ownModel": false, "text": "Lanes follow."}
 	route["check"] = fields{"result": "passed", "at": now.Add(-20 * time.Minute), "nextAt": now.Add(12 * time.Hour), "text": "Passed 20m ago."}
@@ -72,16 +77,17 @@ func planLoop(key, name, title, role, state, stateText, list, outcome, summary s
 func (c *Core) planRunsIn(loop fields) {
 	headless := func(route fields) fields {
 		if route["provider"] == "codex" {
-			return fields{"code": "headless_codex", "text": "Codex, headless"}
+			return fields{"code": "codex_headless", "text": "Codex, headless"}
 		}
-		return fields{"code": "headless_claude", "text": "Claude Code, headless"}
+		return fields{"code": "claude_headless", "text": "Claude Code, headless"}
 	}
 	now, _ := loop["now"].(fields)
 	alone := c.limitsPlan == "headless" || loop["key"] == "k-mobile" || loop["role"] == "other"
-	loop["runsIn"] = fields{"code": "bb", "text": "BB thread"}
+	loop["runsIn"] = fields{"code": "bb_thread", "text": "BB thread"}
 	if alone {
 		loop["runsIn"] = headless(now)
 	}
+	now["runsIn"] = loop["runsIn"]
 	for _, entry := range loop["steps"].([]any) {
 		step := entry.(fields)
 		step["runsIn"] = loop["runsIn"]
@@ -94,7 +100,7 @@ func (c *Core) planRunsIn(loop fields) {
 	}
 	delete(loop, "caps")
 	if loop["outcome"] == "next" {
-		loop["summary"] = "At a Claude Code limit: " + loop["steps"].([]any)[0].(fields)["modelName"].(string) + " takes over in a fresh session with a brief. Ready; checked 20m ago."
+		loop["summary"] = "At a Claude Code limit: " + loop["steps"].([]any)[0].(fields)["modelName"].(string) + " takes over in a session of its own, starting from a brief. Ready; checked 20m ago."
 	}
 }
 
@@ -114,6 +120,9 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 	}
 	if c.limitsPlan == "failed" {
 		return nil, &Refusal{Status: http.StatusInternalServerError, Text: "The plan could not be read."}
+	}
+	if c.limitsPlan == "core" {
+		return bytes.Clone(limitsPlanExampleJSON), nil
 	}
 	now := c.now().UTC().Truncate(time.Second)
 	resets, weekly := now.Add(160*time.Minute), now.Add(66*time.Hour)
@@ -192,14 +201,15 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 		c.planRunsIn(entry.(fields))
 	}
 	if c.limitsPlan == "watched" {
-		seen := planLoop("k-watched", "example-editor", "Example editor · Coordinator", "coordinator", "watched", "Looptender can see this session but cannot move it.", "none", "watched", "At a Claude Code limit: nothing moves. Looptender can see this session but cannot move it.")
+		seen := planLoop("k-watched", "example-editor", "Example editor · Coordinator", "coordinator", "watched", "Looptender can see this session but cannot move it.", "not_possible", "waits", "At a Claude Code limit: nothing moves. Looptender can see this session but cannot move it.")
 		seen["now"] = fable()
-		seen["runsIn"] = fields{"code": "watched", "text": "Claude Code, in another app"}
-		seen["gaps"] = []any{planGap("watched", "Start it from Looptender to let it move.", "none", "Start it from Looptender to let it move.", "")}
+		seen["runsIn"] = fields{"code": "watched", "text": "Another app, watched through sessionpipe"}
+		seen["now"].(fields)["runsIn"] = seen["runsIn"]
+		seen["gaps"] = []any{planGap("watched", "Looptender can see this session but cannot move it.", "none", "To give this work fallbacks, start it as a loop Looptender runs itself.", "")}
 		loops = append(loops, seen)
 	}
 	doc := fields{
-		"schemaVersion": studio.SchemaVersion, "readAt": now, "identifiers": identifiers && c.changes != "remote", "complete": true,
+		"schemaVersion": 1, "readAt": now, "identifiers": identifiers && c.changes != "remote", "complete": true,
 		"default": fields{"state": "ok", "followers": 3}, "notShown": fields{"archived": 1, "off": 1, "completed": 0},
 		"summary": fmt.Sprintf("%d loops.", len(loops)), "loops": loops,
 	}
