@@ -112,6 +112,7 @@ for (const scheme of ["light", "dark"]) {
     await expect(answer).toContainText("When a limit hits, they go to");
     await expect(answer.locator(".lp-steps li").first()).toContainText(lanesStay);
     await expect(answer).not.toContainText("Which Opus?");
+    await expect(answer.locator(".lp-basis")).toHaveText(/The check at the limit decides/);
     await noViolations(page, "#ask");
     await shoot(page, testInfo, `setup-ask-${scheme}`);
     expect(posts).toEqual([]);
@@ -162,6 +163,20 @@ test("the person's ticks decide who is in the review, and none means no review",
   await expect(dialog(page)).toBeHidden();
   for (const name of [/Example API/, /Example billing/, /Example mobile/, /Example-site/]) await answer.getByRole("checkbox", { name }).uncheck();
   await expect(answer.getByRole("button", { name: "Review" })).toBeDisabled();
+});
+
+test("with an older core the answer says nothing in place of the line on what is known now", async ({ page, request }, testInfo) => {
+  await page.route("**/api/v2/limits/plan*", async (route) => {
+    const answer = await route.fetch();
+    const doc = await answer.json();
+    delete doc.basis;
+    await route.fulfill({ response: answer, json: doc });
+  });
+  await openAsk(page, request, testInfo);
+  await expect(card(page).getByRole("button", { name: "Review" })).toBeVisible();
+  await expect(page.locator("[data-limits] .lp-row").first()).toBeAttached();
+  await expect(card(page).locator(".lp-basis")).toBeHidden();
+  await expect(card(page)).not.toContainText("undefined");
 });
 
 test("the answer lists every coordinator the view behind it shows", async ({ page, request }, testInfo) => {

@@ -10641,6 +10641,7 @@ function limitStatus(loop) {
     return { kind: "gap", label: said && said.length <= 28 ? said : limitGapLabels[code] || "Needs a look", cls: "attn" };
   }
   if (loop.outcome === "next") return { kind: "ready", label: "Ready", cls: "good" };
+  if (loop.outcome === "waits") return { kind: "still", label: limitOutcomeLabels.waits, cls: "" };
   return { kind: "gap", label: limitOutcomeLabels[loop.outcome] || "Needs a look", cls: "attn" };
 }
 
@@ -10868,6 +10869,7 @@ function renderLimitsPlan(doc) {
     more.append(summary, rows(others));
     parts.push(more);
   }
+  if (doc.basis && sorted.length) parts.push(el("p", "lp-basis", doc.basis));
   const hidden = doc.notShown && Array.isArray(doc.notShown.loops) ? doc.notShown.loops : [];
   if (hidden.length) {
     const words = { off: "off", completed: "finished", archived: "archived" };
@@ -10924,8 +10926,7 @@ async function loadLimitsPlan() {
   root.hidden = false;
 }
 
-async function limitSummarySync() {
-  if (!document.querySelector("[data-limit-summary]")) return;
+async function limitsPlanDoc() {
   if (!limitsState.doc || Date.now() - limitsState.at > 60000) {
     limitsState.pending ||= readLimitsPlan().finally(() => {
       limitsState.pending = null;
@@ -10934,6 +10935,12 @@ async function limitSummarySync() {
     limitsState.doc = doc || null;
     limitsState.at = Date.now();
   }
+  return limitsState.doc;
+}
+
+async function limitSummarySync() {
+  if (!document.querySelector("[data-limit-summary]")) return;
+  await limitsPlanDoc();
   const line = document.querySelector("[data-limit-summary]");
   const loop = line && limitsState.doc && limitsState.doc.loops.find((l) => l.key === line.dataset.limitSummary);
   if (!loop) return;
@@ -11745,6 +11752,14 @@ function askSetupNode(exID, setup) {
   const newOnly = setup.default === true && !setup.pick.some((p) => p.ticked);
   node.append(group, el("h3", "", newOnly ? "When a limit hits, new coordinators go to" : own ? "When a limit hits, they go to" : "When a limit hits, they and their lanes go to"), steps);
   if (setup.note) node.append(el("p", "said", setup.note));
+  const basis = el("p", "lp-basis");
+  basis.hidden = true;
+  node.append(basis);
+  limitsPlanDoc().then((doc) => {
+    if (!doc || !doc.basis) return;
+    basis.textContent = doc.basis;
+    basis.hidden = false;
+  });
   if (allowed) node.append(review, done);
   else node.append(el("p", "said", "To change this, open Studio yourself on the device it runs on."));
   return node;
