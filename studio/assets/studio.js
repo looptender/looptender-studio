@@ -10548,7 +10548,7 @@ async function loadLoopDirectory(signal) {
   }
 }
 
-const limitsState = { read: 0, at: 0, doc: null, open: new Set(), others: null, pending: null };
+const limitsState = { read: 0, at: 0, doc: null, open: new Set(), others: null, pending: null, none: false };
 
 const limitGapLabels = {
   no_fallback: "No fallbacks",
@@ -10576,6 +10576,8 @@ const limitGapLabels = {
   outside_hours: "Outside hours",
   pay_per_use_blocked: "Pay per use",
 };
+
+const limitCheckGaps = { never_checked: "not checked", check_failed: "failed its check", check_too_old: "checked too long ago" };
 
 const limitOutcomeLabels = { waits: "Waits", holds: "Holds for you", held: "On hold", stopped: "Stopped", unknown: "Unknown" };
 
@@ -10628,7 +10630,10 @@ function limitFirst(route) {
 function limitStatus(loop) {
   if (limitStillStates[loop.state]) return { kind: "still", label: limitStillStates[loop.state], cls: "" };
   if (loop.gaps.length) {
-    const { code, text } = loop.gaps[0];
+    const { code, text, step } = loop.gaps[0];
+    const next = loop.outcome === "next" && loop.steps.find((s) => s.next);
+    if (next && step > next.rank && limitCheckGaps[code]) return { kind: "ready", label: `Ready, step ${step} ${limitCheckGaps[code]}`, cls: "good" };
+    if (code === "no_fallback" && loop.skipped.length) return { kind: "gap", label: "None usable", cls: "attn" };
     const said = String(text || "").replace(/\.$/, "");
     return { kind: "gap", label: said && said.length <= 28 ? said : limitGapLabels[code] || "Needs a look", cls: "attn" };
   }
@@ -10653,8 +10658,9 @@ function limitSteps(loop) {
   else if (loop.state === "unknown") list.append(limitStepLine("Unknown.", "", "quiet"));
   else {
     const none = !loop.steps.length;
-    if (loop.state === "waiting") list.append(limitStepLine(none ? "Waiting for its limit to reset. No fallbacks." : "Waiting for its limit to reset.", "", "gap"));
-    else if (none) list.append(limitStepLine("Nothing set. It stops and waits.", "", "gap"));
+    const nothing = loop.skipped.length ? "None of its fallbacks can be used." : loop.state === "waiting" ? "No fallbacks." : "Nothing set. It stops and waits.";
+    if (loop.state === "waiting") list.append(limitStepLine(none ? `Waiting for its limit to reset. ${nothing}` : "Waiting for its limit to reset.", "", "gap"));
+    else if (none) list.append(limitStepLine(nothing, "", "gap"));
     list.append(...loop.steps.map((step) => limitStepLine(limitModel(step), limitProvider(step), "")));
   }
   return list;
@@ -10860,6 +10866,7 @@ async function loadLimitsPlan() {
     return;
   }
   if (answer.reason === "HTTP 404") {
+    limitsState.none = true;
     root.hidden = true;
     return;
   }
@@ -10877,11 +10884,13 @@ async function loadLimitsPlan() {
 
 async function limitSummarySync() {
   if (!document.querySelector("[data-limit-summary]")) return;
+  if (limitsState.none) return;
   if (!limitsState.doc || Date.now() - limitsState.at > 60000) {
     limitsState.pending ||= readLimitsPlan().finally(() => {
       limitsState.pending = null;
     });
-    const { doc } = await limitsState.pending;
+    const { doc, reason } = await limitsState.pending;
+    limitsState.none = reason === "HTTP 404";
     limitsState.doc = doc || null;
     limitsState.at = Date.now();
   }
