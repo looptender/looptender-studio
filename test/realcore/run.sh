@@ -30,6 +30,9 @@ done
 echo "Core $(git -C "$core" rev-parse "$ref")"
 git -C "$core" archive "$ref" | tar -x -C "$work/core"
 cp "$here/testdata/serve_limits_test.go" "$work/core/cmd/looptender/zz_serve_limits_test.go"
+if [ -f "$work/core/cmd/looptender/limits_ask.go" ]; then
+  cp "$here/testdata/serve_ask_test.go" "$work/core/cmd/looptender/zz_serve_ask_test.go"
+fi
 (cd "$work/core" && go test -c -o "$work/core.test" ./cmd/looptender)
 cd "$work/core/cmd/looptender"
 env -i PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" TMPDIR="$work/home" SERVE_LIMITS="127.0.0.1:$port" \

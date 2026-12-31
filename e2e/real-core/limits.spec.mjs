@@ -136,6 +136,18 @@ test("several at once and a check that says how many", async ({ page, request })
   await say(page, "several saved");
 });
 
+test("a step without a chosen permission never gets more than the list it replaces", async ({ page, request }) => {
+  await open(page, request);
+  await edit(page, "example-cedar");
+  await editor(page).locator(".lp-who summary").click();
+  await editor(page).getByRole("checkbox", { name: /example-own/ }).check();
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  const own = review(page).locator(".lp-each li").filter({ hasText: "example-own" });
+  await expect(own).toContainText("Step 2 gets editing files only, as in the list it had. The coordinator has full now.");
+  await expect(review(page)).not.toContainText("Full permission, more than now");
+  await say(page, "keeps editing files only");
+});
+
 test("Leaving early is saved, read back and cleared", async ({ page, request }) => {
   await open(page, request);
   await edit(page, "example-cedar");

@@ -18,6 +18,8 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
+var serveAskForStudio func(*testing.T) http.HandlerFunc
+
 func TestServeLimitsForStudio(t *testing.T) {
 	addr := os.Getenv("SERVE_LIMITS")
 	if addr == "" {
@@ -25,6 +27,7 @@ func TestServeLimitsForStudio(t *testing.T) {
 	}
 	var w *limitsTestWorld
 	var c *panelChanges
+	var asking http.HandlerFunc
 	build := func(which string) {
 		w = newLimitsTestWorld(t, limitsTestDefault)
 		w.standInPermission(t, limitsPermissionFull)
@@ -59,6 +62,7 @@ func TestServeLimitsForStudio(t *testing.T) {
 		c.now = func() time.Time { return w.now }
 	}
 	build("")
+	bbModels, codexModels := limitsBBModels, limitsCodexModels
 	stop := make(chan struct{})
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -68,7 +72,16 @@ func TestServeLimitsForStudio(t *testing.T) {
 		p := strings.TrimPrefix(r.URL.Path, "/")
 		switch {
 		case p == "world":
+			limitsBBModels, limitsCodexModels = bbModels, codexModels
 			build(r.URL.Query().Get("value"))
+		case p == "ask-world":
+			if serveAskForStudio == nil {
+				http.Error(rw, "this core has no fallback setup in Ask", http.StatusNotFound)
+				return
+			}
+			asking = serveAskForStudio(t)
+		case strings.HasPrefix(p, "ask"):
+			asking(rw, r)
 		case p == "stop":
 			close(stop)
 		case p == studioLimitsSetupPath:
