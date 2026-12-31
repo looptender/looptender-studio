@@ -17,7 +17,7 @@ var limitsPlanExampleJSON []byte
 type fields = map[string]any
 
 func (c *Core) SetLimitsPlan(value string) bool {
-	if !slices.Contains([]string{"", "ready", "long", "many", "older", "failed", "partial", "empty", "headless", "watched", "core", "fable"}, value) {
+	if !slices.Contains([]string{"", "ready", "long", "many", "older", "failed", "partial", "empty", "headless", "watched", "core", "fable", "last-step", "later-step"}, value) {
 		return false
 	}
 	c.mu.Lock()
@@ -169,6 +169,13 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 		mobile["now"] = planRoute("claude-code", "Claude Code", "claude-opus-5-6", "Opus 5.6", "medium", "claude-a")
 		api["history"] = []any{}
 	}
+	if c.limitsPlan == "later-step" {
+		last := mobile["steps"].([]any)[3].(fields)
+		last["ready"], last["check"], last["reason"] = false, fields{"result": "never", "text": "Never checked."}, fields{"code": "never_checked", "text": "It has never been checked, and only a step that passed a check is used."}
+		gap := planGap("never_checked", "Step 4 (Codex GPT-5.3-Codex high): it has never been checked, and only a step that passed a check is used.", "check_now", "Check it now. A check is one small real request.", "looptender fallbacks check --loop example-mobile")
+		gap["step"] = 4
+		mobile["gaps"] = []any{gap}
+	}
 
 	loops := []any{api, mobile}
 	if c.limitsPlan != "ready" && c.limitsPlan != "empty" {
@@ -191,6 +198,14 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 			"At a Claude limit: nothing moves. Held for a person, so nothing moves until someone resumes it.")
 		site["now"], site["stateSince"], site["steps"] = opus(), now.Add(-41*time.Hour), standard()
 		site["gaps"] = []any{planGap("held", "Held for a person, so nothing moves until someone resumes it.", "resume", "Resume it in Studio when it should carry on.", "")}
+
+		if c.limitsPlan == "last-step" {
+			billing["list"], billing["summary"] = "own", "At a Codex limit: it waits for the reset, because none of its fallbacks can take over now."
+			billing["now"] = planRoute("codex", "Codex", "gpt-5.3-codex", "GPT-5.3-Codex", "high", "codex-a")
+			skipped := planRoute("codex", "Codex", "gpt-5.3-codex", "GPT-5.3-Codex", "high", "codex-a")
+			billing["skipped"] = []any{fields{"provider": "codex", "providerName": "Codex", "model": skipped["model"], "modelName": skipped["modelName"], "effort": "high", "code": "in_use_now", "text": "It runs on this one now."}}
+			billing["gaps"] = []any{planGap("no_fallback", "None of its fallbacks can be used, so at a limit nothing takes over.", "add_step", "Add a step that draws on another limit.", "looptender fallbacks add --loop example-billing")}
+		}
 
 		loops = []any{api, mobile, docs, site, billing}
 	}

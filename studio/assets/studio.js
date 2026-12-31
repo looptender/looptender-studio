@@ -4010,13 +4010,21 @@ function askFinish() {
   askRefresh();
 }
 
+function askTicked() {
+  const last = [...document.querySelectorAll("[data-ask-setup]")].filter((card) => card.querySelector(".lp-picks")).at(-1);
+  const state = last && ask.setups.get(last.dataset.askSetup);
+  return state ? { ticked: [...state.ticked] } : {};
+}
+
 async function askSend(body) {
+  if (body.question && body.conversation) Object.assign(body, askTicked());
   ask.pending = true;
   askEnableInput(false);
   let reply = await askFetch("ask", body);
   if (reply.status === 404 && body.conversation) {
     askClearLog();
     delete body.conversation;
+    delete body.ticked;
     reply = await askFetch("ask", body);
   }
   if (!reply.ok) {
@@ -10553,7 +10561,7 @@ async function loadLoopDirectory(signal) {
   }
 }
 
-const limitsState = { read: 0, at: 0, doc: null, open: new Set(), others: null, pending: null, can: new Set() };
+const limitsState = { read: 0, at: 0, doc: null, open: new Set(), others: null, pending: null, none: false, can: new Set(), failed: "" };
 
 const limitGapLabels = {
   no_fallback: "No fallbacks",
@@ -10581,6 +10589,8 @@ const limitGapLabels = {
   outside_hours: "Outside hours",
   pay_per_use_blocked: "Pay per use",
 };
+
+const limitCheckGaps = { never_checked: "not checked", check_failed: "failed its check", check_too_old: "checked too long ago" };
 
 const limitOutcomeLabels = { waits: "Waits", holds: "Holds for you", held: "On hold", stopped: "Stopped", unknown: "Unknown" };
 
@@ -10636,7 +10646,10 @@ function limitFirst(route) {
 function limitStatus(loop) {
   if (limitStillStates[loop.state]) return { kind: "still", label: limitStillStates[loop.state], cls: "" };
   if (loop.gaps.length) {
-    const { code, text } = loop.gaps[0];
+    const { code, text, step } = loop.gaps[0];
+    const next = loop.outcome === "next" && loop.steps.find((s) => s.next);
+    if (next && step > next.rank && limitCheckGaps[code]) return { kind: "ready", label: `Ready, step ${step} ${limitCheckGaps[code]}`, cls: "good" };
+    if (code === "no_fallback" && loop.skipped.length) return { kind: "gap", label: "None usable", cls: "attn" };
     const said = String(text || "").replace(/\.$/, "");
     return { kind: "gap", label: said && said.length <= 28 ? said : limitGapLabels[code] || "Needs a look", cls: "attn" };
   }
@@ -10661,8 +10674,9 @@ function limitSteps(loop) {
   else if (loop.state === "unknown") list.append(limitStepLine("Unknown.", "", "quiet"));
   else {
     const none = !loop.steps.length;
-    if (loop.state === "waiting") list.append(limitStepLine(none ? "Waiting for its limit to reset. No fallbacks." : "Waiting for its limit to reset.", "", "gap"));
-    else if (none) list.append(limitStepLine("Nothing set. It stops and waits.", "", "gap"));
+    const nothing = loop.skipped.length ? "None of its fallbacks can be used." : loop.state === "waiting" ? "No fallbacks." : "Nothing set. It stops and waits.";
+    if (loop.state === "waiting") list.append(limitStepLine(none ? `Waiting for its limit to reset. ${nothing}` : "Waiting for its limit to reset.", "", "gap"));
+    else if (none) list.append(limitStepLine(nothing, "", "gap"));
     list.append(...loop.steps.map((step) => limitStepLine(limitModel(step), limitProvider(step), "")));
   }
   return list;
@@ -10911,6 +10925,7 @@ async function loadLimitsPlan() {
     return;
   }
   if (answer.reason === "HTTP 404") {
+    limitsState.none = true;
     root.hidden = true;
     return;
   }
@@ -10927,11 +10942,13 @@ async function loadLimitsPlan() {
 }
 
 async function limitsPlanDoc() {
+  if (limitsState.none) return null;
   if (!limitsState.doc || Date.now() - limitsState.at > 60000) {
     limitsState.pending ||= readLimitsPlan().finally(() => {
       limitsState.pending = null;
     });
-    const { doc } = await limitsState.pending;
+    const { doc, reason } = await limitsState.pending;
+    limitsState.none = reason === "HTTP 404";
     limitsState.doc = doc || null;
     limitsState.at = Date.now();
   }
@@ -10954,6 +10971,8 @@ const coordinatorsCount = (n) => `${n} ${n === 1 ? "coordinator" : "coordinators
 
 const limitsLaneText = (step) => (step.lanes && typeof step.lanes.text === "string" ? step.lanes.text : "");
 const limitsLanesApart = (steps) => steps.some((s) => limitsLaneText(s) || (s.lanes && s.lanes.model));
+
+const limitsMayChange = () => document.body.dataset.mode !== "remote" && document.body.dataset.person !== "false" && (document.body.dataset.changes || "all") === "all";
 
 const limitsReview = { dialog: null, run: 0, busy: false, request: null, settled: false, onSaved: null, onClose: null };
 
@@ -10981,7 +11000,7 @@ const limitsNothing = (error, what) => (/\bnothing was /i.test(error) ? error : 
 function limitsAskedStep({ account, provider, model, effort, kind, permission, off, lanes }) {
   const step = { account, provider, model, effort, kind, permission, off };
   if (lanes && lanes.keep) step.lanes = { keep: true };
-  else if (lanes && lanes.model) step.lanes = { model: lanes.model, effort: lanes.effort, permission: lanes.permission };
+  else if (lanes && lanes.model) step.lanes = { model: lanes.model, effort: lanes.effort };
   return step;
 }
 
@@ -11018,19 +11037,25 @@ function limitsRows(rows, line) {
   return list;
 }
 
+const limitsHad = (row) => (!row.before || row.before === "No fallbacks" ? "Had no fallbacks." : `Had ${row.before}.`);
+
 function limitsRest(row) {
-  const had = !row.before || row.before === "No fallbacks" ? "Had no fallbacks." : `Had ${row.before}.`;
+  const had = limitsHad(row);
   const text = row.text || "";
   return text.startsWith(had) ? text.slice(had.length).trim() : text;
 }
 
+const limitsChanges = (row) => (row && Array.isArray(row.changes) ? row.changes : []);
+
 function limitsChangeLine(row, shared) {
   if (row.change === "refused") return el("span", "no", `Will not change. ${row.text || ""}`.trim());
   if (row.change === "same") return el("span", "", `No change. ${limitsRest(row)}`.trim());
-  if (shared) return el("span", "", row.text || "");
+  const changes = limitsChanges(row).join(" ");
+  if (changes && row.before === row.after) return el("span", "", `Same steps. ${changes} ${limitsRest(row)}`.trim());
+  if (shared) return el("span", "", `${row.text || ""} ${changes}`.trim());
   const wrap = el("span");
   wrap.append(el("span", "lp-was", `Before: ${row.before || "No fallbacks"}`), el("span", "", `After: ${row.after}`));
-  const rest = limitsRest(row);
+  const rest = `${limitsRest(row)} ${changes}`.trim();
   if (rest) wrap.append(el("span", "lp-was", rest));
   return wrap;
 }
@@ -11058,6 +11083,8 @@ function limitsReviewPreview(answer, note) {
     }
     parts.push(allow);
   }
+  const said = new Set(rows.flatMap(limitsChanges));
+  const apart = limitsChanges(preview.default).filter((text) => !said.has(text)).map((text) => ` ${text}`).join("");
   const changed = preview.loops.filter((row) => row.change === "changed").length;
   const can = Boolean(answer.confirmation);
   const save = limitsButton(!can ? "Nothing to save" : changed ? `Save for ${coordinatorsCount(changed)}` : "Save default list", "primary", () => limitsReviewSave(answer.confirmation));
@@ -11075,11 +11102,11 @@ function limitsReviewPreview(answer, note) {
       limitsReview.dialog.querySelector(".lp-new input")?.focus({ preventScroll: true });
     });
     const text = el("span", "", "Use this for new coordinators too");
-    text.append(el("small", "", standard.text));
+    text.append(el("small", "", `${standard.text}${request.default ? apart : ""}`));
     label.append(box, text);
     parts.push(label);
   } else if (standard && !request.loops.length && standard.change === "refused") parts.push(el("p", "lp-said no", `The default list stays as it is.${following.some((row) => row.change === "refused") ? "" : ` ${standard.text}`}`));
-  else if (standard && !request.loops.length) parts.push(el("p", "lp-said", standard.text));
+  else if (standard && !request.loops.length) parts.push(el("p", "lp-said", `${standard.text}${standard.before && !following.length ? ` ${limitsHad(standard)}` : ""}${apart}`));
   limitsReviewShow("Review", parts, [limitsButton("Back", "", limitsReviewClose), save]);
 }
 
@@ -11093,9 +11120,9 @@ function limitsReviewProblem(text, retry, title) {
 
 async function limitsReviewPrepare(note, quiet) {
   const run = ++limitsReview.run;
-  const { loops, steps, default: useDefault } = limitsReview.request;
+  const { loops, steps, change, default: useDefault } = limitsReview.request;
   if (!quiet) limitsReviewShow("Review", [el("p", "calm-line", "Preparing…")], [limitsButton("Back", "", limitsReviewClose)]);
-  const answer = await limitsPost("limits/prepare", { loops, steps, default: useDefault });
+  const answer = await limitsPost("limits/prepare", change ? { loops, change, default: useDefault || undefined } : { loops, steps, default: useDefault });
   if (run !== limitsReview.run || !limitsReview.dialog.open) return;
   if (answer.ok && answer.data.preview && Array.isArray(answer.data.preview.loops) && Array.isArray(answer.data.preview.allows)) limitsReviewPreview(answer.data, note);
   else limitsReviewProblem(limitsNothing(answer.error, "changed"), () => limitsReviewPrepare(""));
@@ -11138,19 +11165,28 @@ function limitsReviewResults(done) {
   const buttons = [limitsButton("Done", done.check ? "" : "primary", limitsReviewClose)];
   if (done.check) {
     parts.push(el("p", "", done.check.text));
-    buttons.push(limitsButton("Check now", "primary", () => limitsCheckNow(done.check.loops)));
+    buttons.push(limitsButton("Check now", "primary", () => limitsCheckNow(done.check.loops, null, done.check.requests)));
   }
   limitsReviewShow(!bad ? "Saved" : saved ? "Some were not saved" : "Not saved", parts, buttons);
 }
 
-async function limitsCheckNow(loops, prepared) {
+async function limitsCheckNow(loops, prepared, shown) {
   limitsReview.busy = true;
   limitsReviewShow("Checking…", [el("p", "calm-line", "This can take a minute.")], []);
   const ready = prepared || (await limitsPost("limits/check/prepare", { loops }));
+  if (ready.ok && !prepared && ready.data.requests !== shown) {
+    limitsReview.busy = false;
+    limitsReviewShow("Check now", [el("p", "lp-note", "What would be checked changed. Nothing was sent."), el("p", "", ready.data.text)], [limitsButton("Done", "", limitsReviewClose), limitsButton("Check now", "primary", () => limitsCheckNow(loops, ready))]);
+    return;
+  }
   const answer = ready.ok ? await limitsPost("limits/check/confirm", { confirmation: ready.data.confirmation }) : ready;
   limitsReview.busy = false;
   loadLimitsPlan();
   const close = [limitsButton("Done", "primary", limitsReviewClose)];
+  if (answer.status === 409 && answer.code === "changed") {
+    await limitsCheckNow(loops);
+    return;
+  }
   if (answer.ok && Array.isArray(answer.data.results)) {
     const failed = answer.data.results.some((r) => r.outcome !== "passed");
     limitsReviewShow(failed ? "Some steps are not ready" : "Ready", [limitsRows(answer.data.results, (row) => el("span", row.outcome === "passed" ? "" : "no", row.text))], close);
@@ -11175,9 +11211,9 @@ function limitsReviewDialog() {
 }
 
 function openLimitsReview(request) {
-  if (document.body.dataset.mode === "remote" || document.body.dataset.person === "false") return;
+  if (!limitsMayChange()) return;
   limitsReviewDialog();
-  limitsReview.request = { loops: request.loops, steps: request.steps.map(limitsAskedStep), default: Boolean(request.default) };
+  limitsReview.request = { loops: request.loops, steps: request.steps.map(limitsAskedStep), change: request.change, default: Boolean(request.default) };
   limitsReview.onSaved = request.onSaved || null;
   limitsReview.onClose = request.onClose || null;
   limitsReview.busy = limitsReview.settled = false;
@@ -11488,6 +11524,7 @@ function limitsPickList(pick, ticked, change) {
     });
     const text = el("span", "", p.title);
     if (p.text) text.append(el("small", "", p.text));
+    if (p.after) text.append(el("small", "", `Would have ${p.after}.`));
     label.append(box, text);
     li.append(label);
     list.append(li);
@@ -11675,16 +11712,21 @@ async function openLimitsEditor(key) {
 
 const readLimitsSetup = (handles) => readDoc(`limits/setup${handles ? "?identifiers=1" : ""}`, (doc) => Array.isArray(doc.loops) && Array.isArray(doc.accounts) && Boolean(doc.default) && Array.isArray(doc.default.steps));
 
+const askSetupOne = (setup) => Boolean(setup.op && setup.op !== "replace");
+
 function validAskSetup(setup) {
   const text = (value) => typeof value === "string" && Boolean(value);
   if (!setup || typeof setup !== "object" || setup.kind !== "fallbacks" || !Array.isArray(setup.pick) || !Array.isArray(setup.steps)) return false;
   if (!setup.pick.every((p) => p && text(p.key) && text(p.title))) return false;
   if (!setup.steps.every((s) => s && text(s.provider) && text(s.model))) return false;
+  const one = askSetupOne(setup);
+  if (one && !setup.question && !(text(setup.changeText) && setup.change && typeof setup.change === "object")) return false;
   if (setup.question) return text(setup.question.text) && Array.isArray(setup.question.choices) && setup.question.choices.every((c) => c && text(c.label) && text(c.say));
-  return (setup.pick.length > 0 || setup.default === true) && setup.steps.length > 0;
+  return (setup.pick.length > 0 || setup.default === true) && (one || setup.steps.length > 0);
 }
 
 function askSetupQuestion(node, state, question) {
+  if (typeof question.lead === "string" && question.lead) node.append(el("p", "said", question.lead));
   node.append(el("h3", "", question.text));
   const options = el("div", "lp-opts");
   for (const choice of question.choices) {
@@ -11717,13 +11759,15 @@ function askSetupNode(exID, setup) {
     askSetupQuestion(node, state, setup.question);
     return node;
   }
-  const allowed = document.body.dataset.mode !== "remote" && document.body.dataset.person !== "false";
+  const one = askSetupOne(setup);
+  const allowed = limitsMayChange();
   const done = el("p", "lp-done", state.done);
   done.setAttribute("role", "status");
   const review = limitsButton("Review", "primary", () => {
     openLimitsReview({
       loops: setup.pick.filter((p) => state.ticked.has(p.key)).map((p) => p.key),
       steps: setup.steps,
+      change: one ? setup.change : undefined,
       default: setup.default === true,
       onSaved: (text) => {
         state.done = text;
@@ -11735,7 +11779,7 @@ function askSetupNode(exID, setup) {
   review.disabled = !state.ticked.size && setup.default !== true;
   const group = el("fieldset", "lp-pickset");
   group.append(el("legend", "", "Which coordinators"));
-  const pick = setup.pick.map((p) => ({ ...p, apart: !p.ticked, fixed: !allowed || p.can === false }));
+  const pick = setup.pick.map((p) => ({ ...p, after: one ? p.after : "", apart: !p.ticked, fixed: !allowed || p.can === false }));
   const list = limitsPickList(pick, state.ticked, () => {
     review.disabled = !state.ticked.size && setup.default !== true;
   });
@@ -11750,7 +11794,8 @@ function askSetupNode(exID, setup) {
   }
   if (!setup.pick.length) group.hidden = true;
   const newOnly = setup.default === true && !setup.pick.some((p) => p.ticked);
-  node.append(group, el("h3", "", newOnly ? "When a limit hits, new coordinators go to" : own ? "When a limit hits, they go to" : "When a limit hits, they and their lanes go to"), steps);
+  if (one) node.append(group, el("h3", "", setup.changeText));
+  else node.append(group, el("h3", "", newOnly ? "When a limit hits, new coordinators go to" : own ? "When a limit hits, they go to" : "When a limit hits, they and their lanes go to"), steps);
   if (setup.note) node.append(el("p", "said", setup.note));
   const basis = el("p", "lp-basis");
   basis.hidden = true;

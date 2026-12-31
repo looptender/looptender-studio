@@ -180,6 +180,34 @@ test("one line under the list says the check at the limit decides, and an older 
   await expect(view).not.toContainText("undefined");
 });
 
+test("a coordinator on its only fallback is not said to have none", async ({ page, request }) => {
+  const view = await open(page, request, "last-step");
+  await expect(row(view, "k-billing").locator(".lp-steps")).toHaveText("None of its fallbacks can be used.");
+  await expect(row(view, "k-billing").locator(".chip")).toHaveText("None usable");
+  await expect(row(view, "k-billing")).not.toContainText(/Nothing set|No fallbacks/);
+});
+
+test("a later step without a check is named and does not count as needing a fix", async ({ page, request }) => {
+  const view = await open(page, request, "later-step");
+  await expect(row(view, "k-mobile").locator(".chip")).toHaveText("Ready, step 4 not checked");
+  await expect(view.locator(".lp-head p")).toHaveText("3 need a fix · 2 ready · 1 won't move");
+  await row(view, "k-mobile").locator(".lp-open").click();
+  await expect(row(view, "k-mobile").locator(".lp-more")).toContainText("Step 4 (Codex GPT-5.3-Codex high): it has never been checked");
+});
+
+test("with an older core Work asks for the plan once", async ({ page, request }) => {
+  let reads = 0;
+  page.on("request", (r) => {
+    if (r.url().includes("/limits/plan")) reads++;
+  });
+  await open(page, request, "older", "work?loop=k-api");
+  await expect.poll(() => reads).toBe(1);
+  await page.evaluate(async () => {
+    for (let i = 0; i < 4; i++) await limitSummarySync();
+  });
+  expect(reads).toBe(1);
+});
+
 test("a loop that only waits, with nothing to fix, is not counted as needing a fix", async ({ page, request }) => {
   await page.route("**/api/v2/limits/plan*", async (route) => {
     const answer = await route.fetch();
