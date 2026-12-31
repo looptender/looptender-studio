@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { useFont } from "./fonts.mjs";
 
 const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const conv = "0123456789abcdef";
@@ -598,6 +599,7 @@ test("the answer and the review fit every width @layout", async ({ page, request
   const wide = JSON.parse(JSON.stringify(setup));
   wide.steps[0].modelName = "";
   wide.steps[0].model = "example-organisation/example-model-with-a-long-name-1";
+  await useFont(page, "wide");
   await openAsk(page, request, testInfo, { answer: () => ({ text: "This is what I understood.", setup: wide }) });
   await card(page).getByRole("button", { name: "Review" }).evaluate((button) => button.click());
   await expect(dialog(page).getByRole("button", { name: /^Save for/ })).toBeVisible();
