@@ -200,8 +200,8 @@ test("a first step without a check is named when the core takes the next one", a
   await expect(row(view, "k-docs").locator(".chip")).toHaveText("Not checked");
   await row(view, "k-mobile").locator(".lp-open").click();
   await expect(row(view, "k-mobile").locator(".lp-more")).toContainText("Step 1 (Claude Code Sonnet 5.5 medium): it has never been checked");
-  await page.goto("/s/dev/studio/work?loop=k-mobile");
-  await expect(page.locator('[data-limit-summary="k-mobile"]')).toContainText("step 1 is skipped (never checked), and Sonnet 5.5 low takes over");
+  const plan = await (await request.get("/s/dev/api/v2/limits/plan")).json();
+  expect(plan.loops.find((l) => l.key === "k-mobile").summary).toContain("step 1 is skipped (never checked), and Sonnet 5.5 low takes over");
 });
 
 test("a loop has the same name as on Work, and the core's when Work has none", async ({ page, request }) => {
@@ -218,11 +218,23 @@ test("a loop has the same name as on Work, and the core's when Work has none", a
 
 test("links in an opened row stay whole on a narrow screen @layout", async ({ page, request }) => {
   await page.setViewportSize({ width: 320, height: 800 });
+  await page.route("**/limits/plan*", async (route) => {
+    const response = await route.fetch();
+    const plan = await response.json();
+    for (const loop of plan.loops) for (const step of loop.steps) step.lanes.ownModel = true;
+    await route.fulfill({ response, json: plan });
+  });
   const view = await open(page, request);
   for (const key of ["k-docs", "k-site"]) await row(view, key).locator(".lp-open").click();
-  for (const link of await view.locator(".lp-more .lp-link:visible").all()) {
-    expect(await link.evaluate((n) => n.getClientRects().length), await link.innerText()).toBe(1);
-  }
+  await expect(row(view, "k-docs").locator(".lp-more")).toContainText("Own list, lanes on their own models");
+  const lines = await view.locator(".lp-more .lp-link:visible").evaluateAll((links) =>
+    links.map((link) => {
+      const text = document.createRange();
+      text.selectNodeContents(link);
+      return `${link.textContent}: ${new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size}`;
+    }),
+  );
+  expect(lines.toSorted()).toEqual(["Copy: 1", "Edit: 1", "Edit: 1", "Open in Work: 1"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 

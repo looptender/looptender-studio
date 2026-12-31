@@ -185,9 +185,10 @@ test("the answer lists every coordinator the view behind it shows", async ({ pag
   await openAsk(page, request, testInfo);
   await expect(card(page)).toBeVisible();
   const shown = await page.locator("[data-limits] > .lp-box .lp-row h3").allTextContents();
-  const listed = setup.pick.map((p) => p.title);
   expect(shown.length).toBe(6);
-  expect([...listed].sort()).toEqual([...shown].sort());
+  expect(shown).toContain("Example docs");
+  const listed = card(page).locator(".lp-picks label > span > span");
+  await expect.poll(async () => (await listed.allTextContents()).sort()).toEqual([...shown].sort());
   for (const p of setup.pick) await expect(card(page).locator(".lp-picks li").filter({ hasText: p.title.replace(" · Coordinator", "") })).toContainText(p.text);
 });
 
