@@ -10618,7 +10618,11 @@ function limitFirst(route) {
 
 function limitStatus(loop) {
   if (limitStillStates[loop.state]) return { kind: "still", label: limitStillStates[loop.state], cls: "" };
-  if (loop.gaps.length) return { kind: "gap", label: limitGapLabels[loop.gaps[0].code] || "Needs a fix", cls: "attn" };
+  if (loop.gaps.length) {
+    const { code, text } = loop.gaps[0];
+    const said = String(text || "").replace(/\.$/, "");
+    return { kind: "gap", label: limitGapLabels[code] || (said && said.length <= 28 ? said : "Needs a look"), cls: "attn" };
+  }
   if (loop.outcome === "next") return { kind: "ready", label: "Ready", cls: "good" };
   return { kind: "gap", label: "Waits", cls: "attn" };
 }
@@ -10821,7 +10825,7 @@ function renderLimitsPlan(doc) {
 async function readLimitsPlan() {
   const info = await readSessionInfo();
   await identifiersReady;
-  const names = info && info.changes !== "remote" && (info.person === true || identifiersWanted());
+  const names = info && info.changes !== "remote" && identifiersWanted();
   return readDoc(`limits/plan${names ? "?identifiers=1" : ""}`, (doc) => Array.isArray(doc.loops) && Boolean(doc.default));
 }
 

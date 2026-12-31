@@ -117,6 +117,34 @@ test("the core's own example renders every state it can send", async ({ page, re
   await shoot(page, testInfo, "limits-core");
 });
 
+test("a reason this Studio has no label for is shown in the core's words", async ({ page, request }) => {
+  const view = await open(page, request);
+  let text = "Not checking since 12:10.";
+  await page.route(/\/limits\/plan/, async (route) => {
+    const response = await route.fetch();
+    const doc = await response.json();
+    doc.loops.find((loop) => loop.key === "k-api").gaps = [{ code: "not_checking", text, action: { code: "inspect", label: "Start its supervisor again." } }];
+    await route.fulfill({ response, json: doc });
+  });
+  await page.reload();
+  await expect(row(view, "k-api").locator(".chip")).toHaveText("Not checking since 12:10");
+  text = "The supervisor of this loop has not answered since 12:10, so nothing would move.";
+  await page.reload();
+  await expect(row(view, "k-api").locator(".chip")).toHaveText("Needs a look");
+  await row(view, "k-api").locator(".lp-open").click();
+  await expect(row(view, "k-api").locator(".lp-more")).toContainText(text);
+});
+
+test("private identifiers are asked for only when the person turned them on", async ({ page, request }) => {
+  const reads = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/limits/plan")) reads.push(new URL(r.url()).search);
+  });
+  const view = await open(page, request);
+  await expect(row(view, "k-api")).toBeVisible();
+  expect(reads).toEqual([""]);
+});
+
 test("other loops come after, and open when one of them needs something", async ({ page, request }) => {
   let view = await open(page, request);
   await expect(view.locator(".lp-others")).toHaveAttribute("open", "");
