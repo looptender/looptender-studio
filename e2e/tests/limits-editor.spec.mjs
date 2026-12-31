@@ -357,6 +357,26 @@ test("a change of account or permission is named in the review", async ({ page, 
   await expect(review(page).locator(".lp-each li").first()).toContainText("Same steps. Step 1 edits files only. Step 2 goes to its usual account. It was on claude-b.");
 });
 
+test("the choice of no permission says what a saved step and a new one get", async ({ page, request }) => {
+  const view = await open(page, request);
+  const none = editor(page).getByRole("combobox", { name: "Permission", exact: true }).locator("option").first();
+  await setUp(view, "Example billing").click();
+  await editor(page).getByRole("button", { name: "Edit: GPT-5.3-Codex high" }).click();
+  await expect(none).toHaveText("Same as now or lower");
+  await editor(page).getByRole("button", { name: "Cancel" }).click();
+  await row(view, "k-docs").locator(".lp-open").click();
+  await view.getByRole("button", { name: "Edit fallbacks of Example docs · Coordinator" }).click();
+  await editor(page).getByRole("button", { name: "Edit: GPT-5.3-Codex high" }).click();
+  await expect(none).toHaveText("Leave as it is");
+  await editor(page).getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "GPT-6.3-Astra" });
+  await expect(none).toHaveText("Same as now or lower");
+  await editor(page).getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "GPT-5.3-Codex" });
+  await expect(none).toHaveText("Leave as it is");
+  await editor(page).locator(".lp-who summary").click();
+  await editor(page).getByRole("checkbox", { name: /Example billing/ }).check();
+  await expect(none).toHaveText("Same as now or lower");
+});
+
 test("a new conversation on the same provider says that lanes keep their own model", async ({ page, request }) => {
   await rewrite(page, /\/limits\/setup\?identifiers=1$/, (doc) => {
     const own = doc.loops.find((l) => l.key === "k-docs");

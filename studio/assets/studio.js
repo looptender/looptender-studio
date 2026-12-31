@@ -11549,6 +11549,13 @@ function limitsStepName(step) {
   return limitModel({ ...step, modelName: (model && model.name) || step.modelName });
 }
 
+function limitsStepSaved(step) {
+  const { doc, target, ticked } = limitsEditor;
+  const lists = target === "default" ? [doc.default.steps] : doc.loops.filter((l) => ticked.has(l.key)).map((l) => l.steps);
+  const same = (s) => s.provider === step.provider && s.model === step.model && (!s.kind || !step.kind || s.kind === step.kind);
+  return lists.length > 0 && lists.every((steps) => steps.some(same));
+}
+
 function limitsAsksPermission(step) {
   const { target, ticked } = limitsEditor;
   if (step.permission || step.asks || limitsEditor.refused) return true;
@@ -11769,7 +11776,7 @@ function limitsStepForm(step, i) {
   if (limitsAsksPermission(step)) {
     const standard = limitsEditor.target === "default";
     const alone = standard && !limitsFollowers().length;
-    const none = alone ? [] : [["", "Leave as it is"]];
+    const none = alone ? [] : [["", limitsStepSaved(step) ? "Leave as it is" : "Same as now or lower"]];
     form.append(limitsSelect("Permission", `permission-${i}`, [...none, ...Object.entries(limitsPermissions)], step.permission || (alone ? "accept-edits" : ""), (value) => (step.permission = value || undefined)));
   }
   form.append(limitsEarlyField(step, i));
