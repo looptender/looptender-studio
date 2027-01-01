@@ -176,8 +176,35 @@ func checkC(src []byte, lineComments bool, add func(int, string)) {
 			}
 			add(line, string(src[i:i+end]))
 			i += end - 1
+		case lineComments && c == '/':
+			i = jsRegexEnd(src, i)
 		}
 	}
+}
+
+func jsRegexEnd(src []byte, start int) int {
+	before := bytes.TrimRight(src[:start], " \t\r\n")
+	if len(before) > 0 && !strings.ContainsRune("([{:;,=?&|^~%", rune(before[len(before)-1])) {
+		return start
+	}
+	inClass := false
+	for i := start + 1; i < len(src); i++ {
+		switch src[i] {
+		case '\r', '\n':
+			return start
+		case '\\':
+			i++
+		case '[':
+			inClass = true
+		case ']':
+			inClass = false
+		case '/':
+			if !inClass {
+				return i
+			}
+		}
+	}
+	return start
 }
 
 func checkHTML(src []byte, add func(int, string)) {

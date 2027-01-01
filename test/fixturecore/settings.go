@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender-studio/studio"
@@ -68,7 +69,7 @@ func fixtureHostForLevel(level string) studio.HostNotice {
 		memFree = 18
 		return studio.HostNotice{
 			Level:   "warning",
-			Message: "The computer running Looptender is busy: 7.2 load on 8 cores (18% memory free). Disk space is low (8.4 GB free of 500 GB).",
+			Message: "The computer running Looptender is busy: load 7.2 on 8 cores (0.9 per core), memory 18% free. Disk space is low (8.4 GB free of 500 GB).",
 			Session: "available",
 			Load: studio.HostLoad{
 				Level:             "high",
@@ -78,7 +79,7 @@ func fixtureHostForLevel(level string) studio.HostNotice {
 				MemoryFreePercent: &memFree,
 				DeferAt:           "high",
 				Deferred:          true,
-				Message:           "7.2 load on 8 cores (18% memory free)",
+				Message:           "load 7.2 on 8 cores (0.9 per core), memory 18% free",
 			},
 			Disk: studio.HostDisk{
 				Level:          "low",
@@ -88,7 +89,7 @@ func fixtureHostForLevel(level string) studio.HostNotice {
 				Message:        "8.4 GB free of 500 GB.",
 			},
 			Notices: []string{
-				"The computer running Looptender is busy: 7.2 load on 8 cores (18% memory free).",
+				"The computer running Looptender is busy: load 7.2 on 8 cores (0.9 per core), memory 18% free.",
 				"8.4 GB free of 500 GB.",
 			},
 		}
@@ -108,7 +109,7 @@ func fixtureHostForLevel(level string) studio.HostNotice {
 				MemoryFreePercent: &memFree,
 				DeferAt:           "high",
 				Deferred:          true,
-				Message:           "11.4 load on 8 cores (7% memory free)",
+				Message:           "load 11.4 on 8 cores (1.4 per core), memory 7% free",
 			},
 			Disk: studio.HostDisk{
 				Level:           "critical",
@@ -141,7 +142,7 @@ func fixtureHostForLevel(level string) studio.HostNotice {
 				MemoryFreePercent: &memFree,
 				DeferAt:           "high",
 				Deferred:          false,
-				Message:           "1.4 load on 8 cores (46% memory free)",
+				Message:           "load 1.4 on 8 cores (0.2 per core), memory 46% free",
 			},
 			Disk: studio.HostDisk{
 				Level:          "ok",
@@ -152,6 +153,32 @@ func fixtureHostForLevel(level string) studio.HostNotice {
 			Notices: []string{},
 		}
 	}
+}
+
+const fixtureTelegramUnreachable = "Telegram could not be reached or gave no usable answer since 2026-12-08 08:12 (last at 2026-12-08 08:58). The pairing and token were not refused; a notice from that time may not have arrived. Check the network connection of the computer running Looptender. The pairing needs no change."
+
+func (c *Core) SetTelegramUnreachable(unreachable bool) {
+	c.mu.Lock()
+	c.telegramProblem = ""
+	if unreachable {
+		c.telegramProblem = fixtureTelegramUnreachable
+	}
+	c.mu.Unlock()
+	c.broadcast()
+}
+
+func (c *Core) snapshotHostLocked() studio.HostNotice {
+	host := c.host
+	host.Notices = slices.Clone(c.host.Notices)
+	if c.telegramProblem == "" {
+		return host
+	}
+	host.Notices = append(host.Notices, c.telegramProblem)
+	host.Message = strings.Join(host.Notices, " ")
+	if host.Level != "critical" {
+		host.Level = "warning"
+	}
+	return host
 }
 
 func (c *Core) SetHostLevel(level string) {
@@ -244,6 +271,7 @@ func (c *Core) Settings(_ context.Context, identifiers bool) (json.RawMessage, e
 			Menu:     studio.NotificationMenuState{Notifying: !c.menuQuiet, LastRunningAt: at(now.Add(-30 * time.Second))},
 			Kinds:    kinds,
 			Channels: channels,
+			Problem:  c.telegramProblem,
 		},
 		Identifiers: ident,
 	}

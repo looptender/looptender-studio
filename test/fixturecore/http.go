@@ -624,6 +624,18 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
+		case "carry-on":
+			if !c.SetCarryOn(r.URL.Query().Get("value")) {
+				http.Error(w, "Unknown step.", http.StatusBadRequest)
+				return
+			}
+		case "telegram":
+			c.SetTelegramUnreachable(r.URL.Query().Get("value") == "unreachable")
+		case "lanes-unread":
+			if err := c.UnreadLanes(r.URL.Query().Get("key")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
 		case "parent-model":
 			if err := c.SetParentModel(r.URL.Query().Get("key"), r.URL.Query().Get("value")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)

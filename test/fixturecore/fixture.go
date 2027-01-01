@@ -103,6 +103,9 @@ type Core struct {
 	connectProviders         []string
 	nextAccountID            int
 	host                     studio.HostNotice
+	telegramProblem          string
+	carryOn                  string
+	carryOnResets            time.Time
 	schedules                []studio.ScheduleItem
 	scheduleForms            map[string]pendingSchedule
 	scheduleAdd              scheduleAddState
@@ -442,6 +445,8 @@ func (c *Core) seed() {
 	c.connectProviders = []string{"claude-code", "codex"}
 	c.nextAccountID = len(c.accounts)
 	c.host = fixtureHostForLevel("ok")
+	c.telegramProblem = ""
+	c.carryOn = ""
 	c.schedules = initialSchedules(now)
 	c.skillFiles = map[string]skillFile{}
 	c.skillForm = ""
@@ -471,8 +476,7 @@ func (c *Core) seed() {
 
 func (c *Core) snapshotLocked() studio.Snapshot {
 	c.attachLogins()
-	hostCopy := c.host
-	hostCopy.Notices = slices.Clone(c.host.Notices)
+	hostCopy := c.snapshotHostLocked()
 	needs := slices.Clone(c.needs)
 	needs = append(needs, c.approvalNeedsLocked()...)
 	s := studio.Snapshot{
@@ -491,7 +495,10 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		Notices:       c.noticesLocked(),
 	}
 	for i, l := range s.Loops {
-		s.Loops[i].AtLimit = c.atLimitLocked(l)
+		c.carryOnLocked(&s.Loops[i])
+		if s.Loops[i].CarryOn == nil {
+			s.Loops[i].AtLimit = c.atLimitLocked(l)
+		}
 		c.billLocked(&s.Loops[i])
 	}
 	s.ToReview = loopsToReview(s.Loops)
@@ -2142,6 +2149,17 @@ func (c *Core) SetPerson(person bool) {
 	c.mu.Lock()
 	c.person = person
 	c.mu.Unlock()
+}
+
+func (c *Core) UnreadLanes(key string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := c.loopIndex(key)
+	if i < 0 {
+		return errors.New("no such loop")
+	}
+	c.loops[i].Lanes = studio.LanesPart{Availability: "unavailable", Usage: "not_reported", Items: []studio.Lane{}}
+	return nil
 }
 
 func (c *Core) Touch(key string) error {

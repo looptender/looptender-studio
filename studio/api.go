@@ -222,6 +222,7 @@ type Loop struct {
 	RouteCan          []string         `json:"routeCan,omitempty"`
 	AtLimit           *AtLimit         `json:"atLimit,omitempty"`
 	UnknownError      *UnknownError    `json:"unknownError,omitempty"`
+	CarryOn           *CarryOn         `json:"carryOn,omitempty"`
 	MoveTo            []MoveTarget     `json:"moveTo,omitempty"`
 	MoveToProvider    bool             `json:"moveToProvider,omitempty"`
 	PersonMoves       *PersonMoves     `json:"personMoves,omitempty"`
@@ -291,6 +292,14 @@ type MeteredTurn struct {
 	EstimatedCostUSD  *float64  `json:"estimatedCostUsd,omitempty"`
 	PriceBasis        string    `json:"priceBasis,omitempty"`
 	CostCounted       string    `json:"costCounted,omitempty"`
+}
+
+type CarryOn struct {
+	State    string     `json:"state"`
+	Text     string     `json:"text"`
+	ResetsAt *time.Time `json:"resetsAt,omitempty"`
+	HasBrief bool       `json:"hasBrief,omitempty"`
+	Command  string     `json:"command,omitempty"`
 }
 
 type UnknownError struct {
@@ -1775,6 +1784,7 @@ type NotificationSummary struct {
 	Kinds    []NotificationKind    `json:"kinds"`
 	Channels []NotificationChannel `json:"channels"`
 	Omitted  int                   `json:"omitted,omitempty"`
+	Problem  string                `json:"problem,omitempty"`
 }
 
 type IdentifiersSettings struct {
