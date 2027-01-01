@@ -1775,6 +1775,7 @@ type NotificationSummary struct {
 	Kinds    []NotificationKind    `json:"kinds"`
 	Channels []NotificationChannel `json:"channels"`
 	Omitted  int                   `json:"omitted,omitempty"`
+	Problem  string                `json:"problem,omitempty"`
 }
 
 type IdentifiersSettings struct {

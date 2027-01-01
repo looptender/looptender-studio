@@ -624,6 +624,8 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
+		case "telegram":
+			c.SetTelegramUnreachable(r.URL.Query().Get("value") == "unreachable")
 		case "lanes-unread":
 			if err := c.UnreadLanes(r.URL.Query().Get("key")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)

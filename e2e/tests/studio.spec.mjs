@@ -3381,10 +3381,10 @@ test("settings renders host notice, notification toggles, outbound channels, and
   await expect(page).toHaveURL(/settings$/);
   await expect(page.locator("h1")).toHaveText("Settings");
   await expect(page.locator("[data-host-level]")).toHaveText("Warning");
-  await expect(page.locator("[data-host-facts]")).toContainText("7.2 load on 8 cores");
-  await expect(page.locator("[data-host-facts]")).toContainText("18%");
+  await expect(page.locator("[data-host-facts]")).toContainText("7.2 on 8 cores (0.9 per core)");
+  await expect(page.locator("[data-host-facts]").getByText(/18%/)).toHaveCount(1);
   await expect(page.locator("[data-host-facts]")).toContainText("8.4 GB free of 500 GB");
-  await expect(page.locator("[data-host-facts]")).not.toContainText("memory free");
+  await expect(page.locator("[data-host-facts]")).not.toContainText(/memory 18% free|pressure/);
 
   await expect(page.locator("[data-notify-channels]")).toContainText("Telegram");
   await expect(page.locator("[data-notify-channels]")).toContainText("Webhook");
@@ -3418,25 +3418,26 @@ test("settings renders host notice, notification toggles, outbound channels, and
   await expect(page.locator('.schedule-row[data-schedule-id="morning-digest"]')).toContainText("~/work/example-app");
 });
 
-test("settings always shows Touch ID / password availability, with the reason in a tooltip", async ({ page, request }) => {
+test("settings always shows Touch ID / password availability, with the reason in view", async ({ page, request }) => {
   await request.post("/fixture/reset");
   await page.goto(studio + "settings");
   const state = page.locator("[data-settings-presence] [data-presence-state]");
   await expect(state).toHaveText("Available");
   await expect(state).toHaveClass(/\bgood\b/);
-  await expect(state).not.toHaveAttribute("title", /./);
+  const reason = page.locator("[data-settings-presence] [data-presence-reason]");
+  await expect(reason).toBeHidden();
 
   await request.post("/fixture/presence?value=false");
   await page.reload();
-  await expect(state).toHaveText("Unavailable");
-  await expect(state).toHaveClass(/\bwarn\b/);
-  await expect(state).toHaveAttribute("title", /OS user-presence helper/);
-  await expect(page.locator("[data-settings-presence] [data-presence-reason]")).toHaveText(/OS user-presence helper/);
+  await expect(state).toHaveText("Not available");
+  await expect(state).toHaveClass(/\bmuted\b/);
+  await expect(reason).toBeVisible();
+  await expect(reason).toHaveText("OS user-presence helper is not installed or verified on this device. You can still reject approvals that need it, but not grant them.");
 
   await request.post("/fixture/changes?value=remote");
   await page.reload();
   await expect(state).toHaveText("Unknown");
-  await expect(state).toHaveAttribute("title", /local Studio session/);
+  await expect(reason).toContainText("local Studio session");
   await request.post("/fixture/changes?value=all");
 
   await page.route(/\/api\/v2\/approvals$/, (route) => route.fulfill({ status: 500, body: "" }));
@@ -3445,7 +3446,7 @@ test("settings always shows Touch ID / password availability, with the reason in
   await expect(page.locator("[data-settings-root] .error-line")).toContainText("HTTP 500");
   await expect(state).toHaveText("Unknown");
   await expect(state).toHaveClass(/\bmuted\b/);
-  await expect(state).toHaveAttribute("title", /could not be read/);
+  await expect(reason).toContainText("could not be read");
 
   await page.unroute(/\/api\/v2\/approvals$/);
   await page.route(/\/api\/v2\/approvals$/, (route) => route.abort());

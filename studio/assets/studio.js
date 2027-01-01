@@ -281,6 +281,24 @@ function setupNavMore() {
   });
 }
 
+function setupNavLabels() {
+  const nav = document.querySelector("nav.side");
+  if (!nav) return;
+  const place = (link) => {
+    const box = link.getBoundingClientRect();
+    link.style.setProperty("--nav-label-at", `${box.top + box.height / 2}px`);
+  };
+  const placeFor = (event) => {
+    const link = event.target.closest(".side-nav a");
+    if (link) place(link);
+  };
+  nav.addEventListener("pointerover", placeFor);
+  nav.addEventListener("focusin", placeFor);
+  const placeShown = () => nav.querySelectorAll(".side-nav a:hover, .side-nav a:focus-visible").forEach(place);
+  nav.addEventListener("scroll", placeShown, { passive: true });
+  window.addEventListener("resize", placeShown);
+}
+
 function syncScrollCue(box) {
   const room = box.scrollWidth - box.clientWidth;
   const scrollable = room > 1 && getComputedStyle(box).overflowX !== "visible";
@@ -3072,6 +3090,7 @@ document.addEventListener("DOMContentLoaded", () => {
     button.addEventListener("click", cycleTheme);
   }
   setupNavMore();
+  setupNavLabels();
   setupReadingSpace();
   window.addEventListener("pagehide", clearLoopDiagnostics);
   window.addEventListener("pagehide", clearDeviceActivity);
@@ -9754,10 +9773,9 @@ function renderSettings(doc) {
     rows.push(scheduleFact("Session", host.session || "unknown"));
     const memoryShown = load.memoryFreePercent !== undefined && load.memoryFreePercent !== null;
     let loadVal = load.message || load.level || "unknown";
-    if (load.message && memoryShown) {
-      loadVal = load.message.replace(/\s*\(\d+% memory free\)/, "") || loadVal;
-    } else if (!load.message && load.load1 !== undefined && load.cores) {
-      loadVal = `${load.load1} load on ${load.cores} cores`;
+    if (Number.isFinite(load.load1) && load.cores) {
+      loadVal = `${load.load1.toFixed(1)} on ${load.cores} cores`;
+      if (Number.isFinite(load.perCore)) loadVal += ` (${load.perCore.toFixed(1)} per core)`;
     }
     if (load.deferred) loadVal += " · deferring new work";
     rows.push(scheduleFact("Load", loadVal));
@@ -9793,6 +9811,12 @@ function renderSettings(doc) {
       modeNote.textContent = "Read-only";
       modeNote.title = "Notification changes need a local person session with changes on.";
     }
+  }
+
+  const notifyProblem = root.querySelector("[data-notify-problem]");
+  if (notifyProblem) {
+    notifyProblem.textContent = notify.problem || "";
+    notifyProblem.hidden = !notify.problem;
   }
 
   const controlsEl = root.querySelector("[data-notify-controls]");
@@ -10238,10 +10262,11 @@ function presenceStatus(doc, refusal) {
   if (doc.presenceAvailable) {
     return { label: "Available", cls: "good", reason: "" };
   }
+  const why = String(doc.presenceReason || "").trim().replace(/\.$/, "") || "Looptender gave no reason";
   return {
-    label: "Unavailable",
-    cls: "warn",
-    reason: String(doc.presenceReason || "").trim() || "Not available on this device.",
+    label: "Not available",
+    cls: "muted",
+    reason: `${why.charAt(0).toUpperCase()}${why.slice(1)}. You can still reject approvals that need it, but not grant them.`,
   };
 }
 
@@ -10252,13 +10277,9 @@ function renderPresenceStatus(doc, refusal) {
   const status = presenceStatus(doc, refusal);
   stateEl.className = `chip ${status.cls}`;
   stateEl.textContent = status.label;
-  if (status.reason) {
-    stateEl.title = status.reason;
-  } else {
-    stateEl.removeAttribute("title");
-  }
   if (reasonEl) {
     reasonEl.textContent = status.reason;
+    reasonEl.hidden = !status.reason;
   }
 }
 

@@ -103,6 +103,7 @@ type Core struct {
 	connectProviders         []string
 	nextAccountID            int
 	host                     studio.HostNotice
+	telegramProblem          string
 	schedules                []studio.ScheduleItem
 	scheduleForms            map[string]pendingSchedule
 	scheduleAdd              scheduleAddState
@@ -440,6 +441,7 @@ func (c *Core) seed() {
 	c.connectProviders = []string{"claude-code", "codex"}
 	c.nextAccountID = len(c.accounts)
 	c.host = fixtureHostForLevel("ok")
+	c.telegramProblem = ""
 	c.schedules = initialSchedules(now)
 	c.skillFiles = map[string]skillFile{}
 	c.skillForm = ""
@@ -469,8 +471,7 @@ func (c *Core) seed() {
 
 func (c *Core) snapshotLocked() studio.Snapshot {
 	c.attachLogins()
-	hostCopy := c.host
-	hostCopy.Notices = slices.Clone(c.host.Notices)
+	hostCopy := c.snapshotHostLocked()
 	needs := slices.Clone(c.needs)
 	needs = append(needs, c.approvalNeedsLocked()...)
 	s := studio.Snapshot{

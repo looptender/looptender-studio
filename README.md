@@ -41,7 +41,7 @@ Open one page, on your desk or on your phone, and know at a glance whether every
 - **Access.** When this session cannot manage everything, a label in the sidebar (in the header on a phone) says so: **Loop controls only**, **Read-only**, **Limited session** or **Access unknown**. Select it to see what is off and how to switch. Studio never switches by itself. A person's session with full management shows no label.
 - **Live.** The page updates as things change, without reloading. When it stops getting updates, it says so and what to do; otherwise it shows nothing.
 - **Browser notifications.** With a compatible core, turn on **Browser notifications** in Settings, then select **Allow in this browser…**. New notices of the kinds you enabled show while a Studio page stays open, and none while the macOS menu is notifying. They name a loop only when this tab shows identifiers. Settings also lists recent notices.
-- **Light and dark**, with a sidebar on a desktop (icons only on a narrow window) and tabs along the bottom on a phone, where **More** holds Skills, Schedules, Settings and Ask. A table wider than its window scrolls inside its own box and fades at the edge that has more.
+- **Light and dark**, with a sidebar on a desktop (icons only on a narrow window, and scrolling when the window is too short for it) and tabs along the bottom on a phone, where **More** holds Skills, Schedules, Settings and Ask. A table wider than its window scrolls inside its own box and fades at the edge that has more.
 
 ## Key details
 

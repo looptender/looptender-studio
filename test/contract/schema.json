@@ -7248,6 +7248,9 @@
         "omitted": {
           "type": "integer",
           "minimum": 0
+        },
+        "problem": {
+          "type": "string"
         }
       },
       "additionalProperties": false

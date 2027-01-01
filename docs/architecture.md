@@ -75,7 +75,7 @@ Overview, Accounts, Work, Routes and Schedules also leave out their "none" lines
 - **A lane's brief** that is `unreadable` is called too large when the record gives its size, and otherwise could not be read.
 - **A lane's transcript** that the record calls `unreadable` is not loaded: the Transcript tab says the event log could not be read, with **Try again**, and offers no reply, queue, interrupt or checkpoint. If the record is good but loading the events fails, the tab shows the core's own text, and a `503` also hides the message box and waiting requests until the events can be read. Any other failure leaves them in place.
 - **A lane's diff** with an error shows "Not available." for the files and the diff, and does not call the worktree clean.
-- **Settings** says "No active host notices." only when the host level is `ok`. An `unknown` level is a failed reading: the last known load and disk stay, marked as not current.
+- **Settings** says "No active host notices." only when the host level is `ok`. An `unknown` level is a failed reading: the last known load and disk stay, marked as not current. That card speaks only of load and disk; a fault of an outbound channel (`notifications.problem`) is shown under Notification choices. Load and free memory come from the numeric fields, so each is said once.
 - **The due badge** in the sidebar shows a muted "?" when due items cannot be read, never the attention colour, with the reason in its tooltip and for screen readers. It stays hidden when nothing is due, and when the core says there is no memory store.
 
 ## Changing: straight to the core

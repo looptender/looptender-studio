@@ -10,7 +10,7 @@
 <div id="settings-root" class="settings-root" data-settings-root>
 <section class="settings-section settings-presence" aria-labelledby="h-presence" data-settings-presence>
 <div class="section-head"><h2 id="h-presence">Touch ID / password</h2><span class="chip muted" data-presence-state>Checking</span></div>
-<span class="visually-hidden" data-presence-reason></span>
+<p class="settings-copy" data-presence-reason hidden></p>
 </section>
 
 <section class="settings-section" aria-labelledby="h-host" data-settings-host>
@@ -21,6 +21,7 @@
 
 <section class="settings-section" aria-labelledby="h-notifications" data-settings-notifications>
 <div class="section-head"><h2 id="h-notifications">Notification choices</h2><span class="chip muted" data-notify-mode-note>Loading…</span></div>
+<p class="settings-host-alert" data-notify-problem hidden></p>
 <div class="settings-controls" data-notify-controls></div>
 <div class="settings-browser" data-notify-browser hidden><p class="settings-copy" data-notify-browser-text role="status"></p><button type="button" class="btn small" data-notify-allow hidden>Allow in this browser…</button></div>
 <div data-notify-recent hidden>
