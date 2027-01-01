@@ -1048,6 +1048,9 @@ func buildAccount(a Account, now time.Time, notes *noteSet) AccountView {
 	v.CanPauseUpdates = a.ID != "" && a.Updates != nil && (a.Updates.State == "running" || a.Updates.State == "starting" || a.Updates.State == "retrying")
 	if a.ID != "" && a.Updates != nil {
 		if fix, ok := fixLabels[a.Updates.Action]; ok {
+			if a.Updates.Action == "use_current_program" && a.Provider == "codex" {
+				fix.label, fix.title = "Use current Codex…", "Use current Codex for"
+			}
 			v.FixAction, v.FixLabel, v.FixTitle = a.Updates.Action, fix.label, fix.title+" "+a.Label
 		}
 	}

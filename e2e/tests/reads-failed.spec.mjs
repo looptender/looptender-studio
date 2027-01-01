@@ -40,7 +40,8 @@ const lists = [
 
 for (const list of lists) {
   for (const { version, reads } of [{ version: 1, reads: true }, { version: 3, reads: false }]) {
-    test(`${list.path}: a refresh answered in schema version ${version} is ${reads ? "read" : "a failed read"}`, async ({ page }) => {
+    test(`${list.path}: a refresh answered in schema version ${version} is ${reads ? "read" : "a failed read"}`, async ({ page, request }) => {
+      await control(request, "limits-plan?value=older");
       await open(page, list.path);
       await expect(page.locator(list.action).first()).toBeVisible();
       await page.route(`**/api/v2/${list.path}*`, async (route) => {
@@ -170,7 +171,8 @@ test("schedules: a first read that fails claims nothing, and Refresh recovers", 
   await expect(page.locator("[data-read-failed]")).toHaveCount(0);
 });
 
-test("routes: the list the server drew stays when the browser's read fails, and Refresh recovers", async ({ page }) => {
+test("routes: the list the server drew stays when the browser's read fails, and Refresh recovers", async ({ page, request }) => {
+  await control(request, "limits-plan?value=older");
   await page.route(/\/api\/v2\/routes(\?.*)?$/, (route) => route.abort());
   await open(page, "routes");
   await expect(page.locator("[data-read-failed]")).toContainText("Can't read routes. Not current; last read");
@@ -184,6 +186,7 @@ test("routes: the list the server drew stays when the browser's read fails, and 
 });
 
 test("routes: a reload after a failure still keeps the list, and an unreadable answer is a failure", async ({ page, request }) => {
+  await control(request, "limits-plan?value=older");
   await open(page, "routes");
   await expect(page.locator(".routes-loop-row").first()).toBeVisible();
   await control(request, "read-failed?value=routes");

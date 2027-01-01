@@ -9274,3 +9274,999 @@ body:has(#skill-editor[open]) #review {
     min-height: 38px;
   }
 }
+
+.lp {
+  margin-bottom: 28px;
+}
+
+.lp-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 16px;
+  align-items: center;
+  margin: 0 0 12px;
+}
+
+.lp-head .btn {
+  grid-area: 1 / 2 / span 2;
+}
+
+.lp-head h2 {
+  margin: 0;
+  font: 600 17px/1.3 var(--sans);
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--fg);
+}
+
+.lp-head p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.lp-box {
+  container-type: inline-size;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+
+.lp-rows,
+.lp-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-row + .lp-row {
+  border-top: 1px solid var(--rule);
+}
+
+.lp-main {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  grid-template-areas: "open name" ". now" ". next" ". end";
+  gap: 0 8px;
+  padding: 14px 12px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.lp .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.lp-open {
+  grid-area: open;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: -4px 0 -4px -8px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.lp-open:hover {
+  color: var(--fg);
+}
+
+.lp-open:focus-visible,
+.lp-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.lp-open[aria-expanded="true"] .icon,
+.lp-others[open] > summary .icon,
+.lp-retired[open] > summary .icon {
+  transform: rotate(90deg);
+}
+
+.lp-name {
+  grid-area: name;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lp-name h3 {
+  margin: 0;
+  font: 600 14px/20px var(--sans);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--fg);
+}
+
+.lp-main small {
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.lp-name small,
+.lp-now small {
+  display: block;
+}
+
+.lp-now {
+  grid-area: now;
+  min-width: 0;
+  margin-top: 12px;
+  padding-left: 24px;
+  overflow-wrap: anywhere;
+}
+
+.lp-now b {
+  font-weight: 500;
+}
+
+.lp-next {
+  grid-area: next;
+  min-width: 0;
+  margin-top: 8px;
+}
+
+.lp-steps li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 5.25rem;
+  gap: 0 8px;
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.lp-steps li:not(:has(small)) {
+  grid-template-columns: 16px minmax(0, 1fr);
+}
+
+.lp-steps li + li {
+  margin-top: 4px;
+}
+
+.lp-steps .icon {
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+.lp-steps small {
+  line-height: 20px;
+}
+
+.lp-steps .quiet {
+  color: var(--muted);
+}
+
+.lp-steps .gap {
+  color: var(--attn);
+}
+
+.lp-end {
+  grid-area: end;
+  display: flex;
+  align-items: center;
+  height: 22px;
+  margin-top: 12px;
+  padding-left: 24px;
+}
+
+.lp-end .btn {
+  margin-left: auto;
+}
+
+.lp-end .chip {
+  height: 22px;
+  line-height: 20px;
+}
+
+.lp-more {
+  padding: 2px 12px 14px 40px;
+  font-size: 13.5px;
+  line-height: 20px;
+}
+
+.lp-more[hidden],
+.lp-summary[hidden],
+.at-limit[hidden] {
+  display: none;
+}
+
+.lp-more dl {
+  margin: 0;
+}
+
+.lp-more dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 12px;
+  align-items: center;
+  min-height: 36px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.lp-more dt {
+  align-self: start;
+  color: var(--muted);
+}
+
+.lp-more dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.lp-more .lp-linked {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lp-extra > summary {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 36px;
+  margin-left: -4px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--accent-ink);
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+}
+
+.lp-extra > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lp-extra > summary .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.lp-extra[open] > summary .icon {
+  transform: rotate(90deg);
+}
+
+.lp-extra dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.lp-extra .routes-inline-edit {
+  margin: 0;
+}
+
+.lp-what {
+  width: 100%;
+}
+
+.lp-what fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.lp-what legend {
+  padding: 0;
+  color: var(--muted);
+}
+
+.lp-result p,
+.lp-result ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+}
+
+.lp-result .said {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.lp-link {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: 500 13.5px/20px var(--sans);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lp-command {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 4px;
+}
+
+.lp-command code {
+  min-width: 0;
+  font: 400 12.5px/20px var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.lp-others,
+.lp-retired {
+  margin-top: 20px;
+}
+
+.lp-others > summary,
+.lp-retired > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 4px 0;
+  font: 600 14px/20px var(--sans);
+  list-style: none;
+  cursor: pointer;
+}
+
+.lp-others > summary::-webkit-details-marker,
+.lp-retired > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lp-basis,
+.lp-default {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.lp-gone {
+  padding: 12px 16px;
+}
+
+.lp-gone + .lp-gone {
+  border-top: 1px solid var(--rule);
+}
+
+.lp-gone-head {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.lp-gone small {
+  color: var(--muted);
+}
+
+.lp-gone .lp-more {
+  padding: 0;
+}
+
+.lp-gone h3:focus {
+  outline: none;
+}
+
+.lp-rows > [aria-current] {
+  background: var(--good-soft);
+}
+
+.lp-others > .lp-box,
+.lp-retired > .lp-box {
+  margin-top: 8px;
+}
+
+.lp-summary {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.lp-summary a {
+  color: var(--accent-ink);
+}
+
+@container (min-width: 480px) {
+  .lp-more dl > div {
+    grid-template-columns: 8.5rem minmax(0, 1fr);
+  }
+}
+
+@container (min-width: 640px) {
+  .lp-main {
+    grid-template-columns: 20px minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-areas: "open name end" ". now next";
+    gap: 12px 16px;
+    padding: 14px 16px;
+  }
+
+  .lp-open {
+    margin-right: -16px;
+  }
+
+  .lp-now,
+  .lp-next {
+    margin: 0;
+    padding: 0;
+  }
+
+  .lp-end {
+    height: 28px;
+    margin: -4px 0;
+    padding: 0;
+  }
+
+  .lp-more {
+    padding: 2px 16px 16px 52px;
+  }
+}
+
+@container (min-width: 960px) {
+  .lp-main {
+    grid-template-columns: 20px minmax(0, 11fr) minmax(0, 12fr) minmax(0, 17fr) 15.5rem;
+    grid-template-areas: "open name now next end";
+    padding: 16px;
+  }
+}
+
+.lp-dlg {
+  width: min(42rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.lp-dlg h2 {
+  margin: 0 0 4px;
+}
+
+.lp-dlg h2:focus {
+  outline: none;
+}
+
+.lp-dlg p {
+  margin: 0 0 16px;
+}
+
+.lp-dlg .lp-lead {
+  font: 600 19px/1.4 var(--sans);
+  letter-spacing: -0.01em;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.lp-lead small {
+  display: block;
+  margin-bottom: 2px;
+  font: 400 13px/20px var(--sans);
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.lp-each {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-each li {
+  display: grid;
+  grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
+  gap: 0 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line-soft);
+  overflow-wrap: anywhere;
+}
+
+.lp-guess {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--attn);
+}
+
+.lp-each .lp-others,
+.lp-picks .lp-others {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.lp-each b {
+  font-weight: 600;
+}
+
+.lp-each span {
+  color: var(--muted);
+}
+
+.lp-each .no {
+  color: var(--attn);
+}
+
+.lp-said.no,
+.lp-new small.no {
+  color: var(--attn);
+}
+
+.lp-each span > span {
+  display: block;
+  color: var(--fg);
+}
+
+.lp-each span > .lp-was {
+  color: var(--muted);
+}
+
+.lp-allow {
+  padding: 12px 14px;
+  border: 1px solid var(--attn-line);
+  border-radius: var(--radius-panel);
+  background: var(--attn-soft);
+}
+
+.lp-dlg .lp-allow p {
+  margin: 0;
+}
+
+.lp-dlg .lp-allow p + p {
+  margin-top: 6px;
+}
+
+.lp-dlg .lp-allow + p {
+  margin-top: 16px;
+}
+
+.lp-allow b {
+  font-weight: 600;
+}
+
+.lp-new {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 0 10px;
+  margin: 16px 0 0;
+  cursor: pointer;
+}
+
+.lp-new input,
+.lp-picks input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--accent-ink);
+}
+
+.lp-new small,
+.lp-picks small,
+.lp-opts small {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.lp-foot {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+.lp-foot .lp-why {
+  margin: 0 auto 0 0;
+  align-self: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.lp-which {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 8px 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.lp-which label,
+.lp-use {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.lp-which input,
+.lp-use input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent-ink);
+}
+
+.lp-who {
+  margin: 0 0 16px;
+}
+
+.lp-who > summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+  font-weight: 600;
+  list-style: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.lp-who > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lp-who > summary .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.lp-who[open] > summary .icon {
+  transform: rotate(90deg);
+}
+
+.lp-who .lp-picks {
+  padding-left: 24px;
+}
+
+.lp-dlg .lp-from {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.lp-noted > small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.lp-edit {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-edit .when {
+  padding: 0 0 2px 37px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.lp-step + .when {
+  padding-top: 8px;
+}
+
+.lp-step {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 0 8px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+}
+
+.lp-step > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lp-step b {
+  display: block;
+  font-weight: 600;
+}
+
+.lp-step small {
+  display: block;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.lp-step .gap {
+  color: var(--attn);
+}
+
+.lp-step.off b {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.lp-step.dragging {
+  opacity: 0.5;
+}
+
+.lp-step.before {
+  box-shadow: 0 -3px 0 var(--accent-line);
+}
+
+.lp-step.after {
+  box-shadow: 0 3px 0 var(--accent-line);
+}
+
+.lp-step .icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.lp-grip {
+  padding: 8px 2px;
+  color: var(--muted);
+  cursor: grab;
+}
+
+.lp-grip .icon {
+  stroke-width: 2.6;
+}
+
+.lp-act {
+  display: flex;
+  gap: 4px;
+}
+
+.lp-act > button:not(.btn) {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.lp-act > button:not(.btn):hover:enabled {
+  background: var(--bg-quiet);
+  color: var(--fg);
+}
+
+.lp-act > button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.lp-act .btn {
+  min-width: 4rem;
+}
+
+.lp-form {
+  grid-column: 2 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.lp-field {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+
+.lp-field > span {
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.lp-field select,
+.lp-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding-block: 7px;
+  padding-inline-start: 10px;
+  border: 1px solid var(--border-ui);
+  border-radius: var(--radius-control);
+  background-color: var(--bg);
+  color: var(--fg);
+  font: 400 14px/1.4 var(--sans);
+}
+
+.lp-early {
+  grid-column: 1 / -1;
+}
+
+.lp-early .lp-field {
+  max-width: 15rem;
+}
+
+.lp-field input[aria-invalid="true"] {
+  border-color: var(--attn);
+}
+
+.lp-form-end {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.lp-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.lp-dlg .lp-omitted {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.lp-ask {
+  margin: 16px 0 12px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.lp-ask h3,
+.lp-ask legend {
+  margin: 20px 0 8px;
+  padding: 0;
+  font: 600 14px/20px var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--fg);
+}
+
+.lp-ask h3:first-child,
+.lp-ask legend {
+  margin-top: 0;
+}
+
+.lp-ask .lp-steps small {
+  color: var(--muted);
+}
+
+.lp-steps .lp-lanes {
+  grid-column: 2 / -1;
+  font-size: 12.5px;
+  font-style: normal;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.lp-dlg .lp-lanes {
+  margin: -10px 0 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.lp-pickset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.lp-picks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-picks label {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 0 10px;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.lp-picks .apart {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.lp-ask .said,
+.lp-ask .lp-done {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.lp-ask .btn.primary {
+  margin-top: 20px;
+}
+
+.lp-opts {
+  display: grid;
+  gap: 8px;
+}
+
+.lp-opts button {
+  padding: 9px 12px;
+  border: 1px solid var(--border-ui);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--fg);
+  font: 500 14px/20px var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.lp-opts button[aria-pressed="true"] {
+  border-color: var(--accent-line);
+  background: var(--bg-quiet);
+}
+
+.lp-opts button:disabled {
+  cursor: default;
+}
+
+@media (max-width: 639px) {
+  .lp-dlg {
+    padding: 16px;
+  }
+
+  .lp-step {
+    grid-template-columns: 20px minmax(0, 1fr);
+  }
+
+  .lp-act {
+    grid-column: 2;
+    margin: 4px 0 0 -8px;
+  }
+
+  .lp-act .btn {
+    margin-left: 4px;
+  }
+
+  .lp-form {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lp-foot {
+    flex-wrap: wrap;
+  }
+
+  .lp-foot .lp-why {
+    flex-basis: 100%;
+  }
+
+  .lp-each li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -174,7 +174,11 @@ func TestValidateRejectsUnknownStringFormat(t *testing.T) {
 }
 
 func TestEveryKeywordInTheSchemaIsSupported(t *testing.T) {
-	s := mustLoad(t)
+	onlySupportedKeywords(t, mustLoad(t))
+}
+
+func onlySupportedKeywords(t *testing.T, s *Schema) {
+	t.Helper()
 	supported := map[string]bool{
 		"$ref": true, "type": true, "required": true, "properties": true,
 		"additionalProperties": true, "items": true, "enum": true, "const": true,

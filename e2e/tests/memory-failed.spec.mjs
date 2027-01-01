@@ -155,7 +155,8 @@ for (const [read, heading, action] of [
   });
 }
 
-test("routes: standard routes that cannot be read are not called unconfigured", async ({ page }) => {
+test("routes: standard routes that cannot be read are not called unconfigured", async ({ page, request }) => {
+  await request.post("/fixture/limits-plan?value=older");
   await page.route(/\/api\/v2\/routes(\?.*)?$/, async (route) => {
     const response = await route.fetch();
     const doc = await response.json();

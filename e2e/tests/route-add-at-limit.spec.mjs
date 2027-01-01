@@ -7,6 +7,7 @@ const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 async function openReview(page, request, { value = "", list = "standard" } = {}) {
   await request.post("/fixture/reset");
+  await request.post("/fixture/limits-plan?value=older");
   await request.post(`/fixture/route-add-at-limit?value=${value}`);
   await page.goto("/s/dev/studio/routes");
   await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");

@@ -164,6 +164,7 @@ function swapBoard(html, force = false) {
   if (view() === "overview") {
     loadApprovals();
   }
+  limitSummarySync();
   autosaveSync();
   syncDeviceName();
   if (focusKey) {
@@ -3302,15 +3303,9 @@ document.addEventListener("DOMContentLoaded", () => {
         openAccountReview(action, { account }, `Remove ${label} from catalog`);
         return;
       }
-      const fixTitles = {
-        use_current_program: "Use current Claude Code for",
-        keep_usage_updated: "Poll usage for",
-        check_sign_in: "Check sign-in for",
-      };
-      if (fixTitles[action]) {
+      if (["use_current_program", "keep_usage_updated", "check_sign_in"].includes(action)) {
         const account = accountButton.dataset.accountId;
-        const label = accountButton.dataset.accountLabel || account;
-        openAccountReview(action, { account }, `${fixTitles[action]} ${label}`);
+        openAccountReview(action, { account }, accountButton.getAttribute("aria-label"));
         return;
       }
     }
@@ -3539,6 +3534,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (
       event.key === "Escape" &&
       !review.dialog.open &&
+      !document.getElementById("lp-review")?.open &&
+      !document.getElementById("lp-edit")?.open &&
       !(workDialog && workDialog.open) &&
       !(coordDialog && coordDialog.open) &&
       !(schedDialog && schedDialog.open) &&
@@ -3577,7 +3574,7 @@ const askOutcomes = {
   stopped: "Stopped.",
   unavailable: "Ask could not use this route.",
 };
-const ask = { info: null, settings: null, settingsError: "", conv: "", source: null, pending: false, proposals: new Map(), confirmed: new Map() };
+const ask = { info: null, settings: null, settingsError: "", conv: "", source: null, pending: false, proposals: new Map(), confirmed: new Map(), setups: new Map() };
 const askPreparePathPattern = /^api\/v2\/(loops\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)\/prepare$/;
 const askConfirmPathPattern = /^api\/v2\/(loops\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)\/confirm$/;
 const askAllowedKinds = new Set(["loop", "account"]);
@@ -3960,6 +3957,9 @@ function askTurnNode(ex) {
   if (ex.outcome === "answered" && ex.answer && validAskProposal(ex.answer.prepare)) {
     item.append(askProposalCard(ex.id, ex.answer.prepare));
   }
+  if (ex.outcome === "answered" && ex.answer && validAskSetup(ex.answer.setup)) {
+    item.append(askSetupNode(ex.id, ex.answer.setup));
+  }
   if (ex.outcome === "answered" && ex.answer) {
     const sources = document.createElement("ul");
     sources.className = "ask-sources";
@@ -4022,13 +4022,21 @@ function askFinish() {
   askRefresh();
 }
 
+function askTicked() {
+  const last = [...document.querySelectorAll("[data-ask-setup]")].filter((card) => card.querySelector(".lp-picks")).at(-1);
+  const state = last && ask.setups.get(last.dataset.askSetup);
+  return state ? { ticked: [...state.ticked] } : {};
+}
+
 async function askSend(body) {
+  if (body.conversation) Object.assign(body, askTicked());
   ask.pending = true;
   askEnableInput(false);
   let reply = await askFetch("ask", body);
   if (reply.status === 404 && body.conversation) {
     askClearLog();
     delete body.conversation;
+    delete body.ticked;
     reply = await askFetch("ask", body);
   }
   if (!reply.ok) {
@@ -10328,6 +10336,7 @@ async function loadPresenceStatus() {
 }
 
 function schedulesAndSettingsInit() {
+  limitSummarySync();
   const v = view();
   if (v === "schedules") {
     loadSchedules();
@@ -10540,7 +10549,7 @@ function linkedRouteLoop() {
 }
 
 function revealLinkedRouteLoop() {
-  if (routesState.revealed) return;
+  if (routesState.revealed || !limitsState.old) return;
   routesState.revealed = true;
   if (location.hash || (document.activeElement && document.activeElement !== document.body)) return;
   const target = document.querySelector("[data-route-loop].selected, [data-no-such-loop]");
@@ -10562,6 +10571,1704 @@ async function loadLoopDirectory(signal) {
   } catch {
     return null;
   }
+}
+
+const limitsState = { read: 0, at: 0, doc: null, open: new Set(), others: null, pending: null, none: false, can: new Set(), failed: "", more: new Set(), used: new Map(), missing: false, old: false, keep: false, fixed: false, why: new Map(), edit: false, retired: false, revealed: false, titles: new Map(), titling: null };
+
+const limitGapLabels = {
+  no_fallback: "No fallbacks",
+  never_checked: "Not checked",
+  check_failed: "Check failed",
+  check_too_old: "Check too old",
+  same_limit: "Same limit",
+  cap_spent: "None left",
+  moving_off: "Moving is off",
+  more_lanes_than_can_move: "Too many lanes",
+  one_account: "One account",
+  limit_not_seen: "Limit not seen",
+  new_conversation_not_allowed: "Not allowed",
+  watched: "Can't move",
+  not_usable_here: "Can't use a step",
+  account_held: "Account on hold",
+  too_few_ready: "Too few ready",
+  conversation_unconfirmed: "Unconfirmed",
+  unreadable: "Can't read",
+  not_checking: "Not checking",
+  current_account_held: "Account on hold",
+  refusal_open: "Refused",
+  allowance_spent: "No wakes left",
+  person_in_session: "You're in it",
+  outside_hours: "Outside hours",
+  pay_per_use_blocked: "Pay per use",
+};
+
+const limitCheckGaps = { never_checked: "not checked", check_failed: "failed its check", check_too_old: "checked too long ago" };
+
+const limitOutcomeLabels = { waits: "Waits", holds: "Holds for you", held: "On hold", stopped: "Stopped", unknown: "Unknown" };
+
+const limitStillStates = { held: "On hold", paused: "Paused", stopped: "Stopped", off: "Off", completed: "Finished", watched: "Can't move" };
+
+const limitStateWords = { working: "Working", idle: "Idle", waiting: "Waiting for a limit", watched: "Open in another app", unknown: "Unknown" };
+
+const limitIcons = {
+  arrow: "M4 12h15M14 7l5 5-5 5",
+  open: "M10 7l5 5-5 5",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
+  grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
+};
+
+function limitIcon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("icon");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", limitIcons[name]);
+  svg.append(path);
+  return svg;
+}
+
+function limitClock(iso) {
+  const t = new Date(iso);
+  if (!iso || Number.isNaN(t.getTime())) return "";
+  const time = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return t.toDateString() === new Date().toDateString() ? time : `${t.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+}
+
+function limitModel(route) {
+  return [route.modelName || route.model || route.providerName || "Unknown model", route.effort].filter(Boolean).join(" ");
+}
+
+function limitProvider(route) {
+  return route.provider === "claude-code" ? "Claude" : route.providerName || route.provider || "";
+}
+
+function limitUse(limit) {
+  const used = Number.isFinite(limit.usedPercent) ? `${limit.usedPercent}% used` : limit.reached ? "reached" : "not read";
+  const resets = limitClock(limit.resetsAt);
+  return resets ? `${used} · resets ${resets}` : used;
+}
+
+function limitFirst(route) {
+  const limits = Array.isArray(route.limits) ? route.limits : [];
+  return limits.find((l) => l.next) || limits[0] || null;
+}
+
+const limitTitle = (loop) => limitsState.titles.get(loop.key) || loop.title;
+
+function readLimitTitles() {
+  limitsState.titling ||= loadLoopDirectory(AbortSignal.timeout(2000)).then((dir) => {
+    for (const choice of dir ? dir.loops : []) if (choice.key && choice.title) limitsState.titles.set(choice.key, choice.title);
+    limitsState.titling = null;
+  });
+  return limitsState.titling;
+}
+
+function limitNamed(tag, loop) {
+  const name = el(tag, "", limitTitle(loop));
+  if (loop.key && !limitsState.titles.has(loop.key)) readLimitTitles().then(() => name.replaceChildren(limitTitle(loop)));
+  return name;
+}
+
+function limitStatus(loop) {
+  if (limitStillStates[loop.state]) return { kind: "still", label: limitStillStates[loop.state], cls: "" };
+  if (loop.gaps.length) {
+    const { code, text, step } = loop.gaps[0];
+    const next = loop.outcome === "next" && loop.steps.find((s) => s.next);
+    if (next && step !== next.rank && limitCheckGaps[code]) return { kind: "ready", label: `Ready, step ${step} ${limitCheckGaps[code]}`, cls: "good" };
+    if (code === "no_fallback" && loop.skipped.length) return { kind: "gap", label: "None usable", cls: "attn" };
+    const said = String(text || "").replace(/\.$/, "");
+    return { kind: "gap", label: said && said.length <= 28 ? said : limitGapLabels[code] || "Needs a look", cls: "attn" };
+  }
+  if (loop.outcome === "next") return { kind: "ready", label: "Ready", cls: "good" };
+  if (loop.outcome === "waits") return { kind: "still", label: limitOutcomeLabels.waits, cls: "" };
+  return { kind: "gap", label: limitOutcomeLabels[loop.outcome] || "Needs a look", cls: "attn" };
+}
+
+function limitStepLine(text, provider, cls) {
+  const li = el("li");
+  li.append(limitIcon("arrow"), el("span", cls, text));
+  if (provider) li.append(el("small", "", provider));
+  return li;
+}
+
+function limitSteps(loop) {
+  const list = el("ol", "lp-steps lp-next");
+  list.setAttribute("aria-label", "When a limit hits");
+  if (loop.state === "watched") list.append(limitStepLine(loop.stateText, "", "quiet"));
+  else if (["held", "paused"].includes(loop.state)) list.append(limitStepLine("Won't move until you resume it.", "", "quiet"));
+  else if (limitStillStates[loop.state]) list.append(limitStepLine("Won't move.", "", "quiet"));
+  else if (loop.state === "unknown") list.append(limitStepLine("Unknown.", "", "quiet"));
+  else {
+    const none = !loop.steps.length;
+    const nothing = loop.skipped.length ? "None of its fallbacks can be used." : loop.state === "waiting" ? "No fallbacks." : "Nothing set. It stops and waits.";
+    if (loop.state === "waiting") list.append(limitStepLine(none ? `Waiting for its limit to reset. ${nothing}` : "Waiting for its limit to reset.", "", "gap"));
+    else if (none) list.append(limitStepLine(nothing, "", "gap"));
+    list.append(...loop.steps.map((step) => limitStepLine(limitModel(step), limitProvider(step), "")));
+  }
+  return list;
+}
+
+function limitCheckText(loop) {
+  const times = loop.steps.map((s) => s.check.at).filter(Boolean).sort();
+  const failed = loop.steps.some((s) => s.check.result === "failed");
+  const never = loop.steps.filter((s) => s.check.result === "never").length;
+  if (!times.length) return "Never checked";
+  if (failed) return `${limitClock(times[0])}, a step failed`;
+  return never ? `${limitClock(times[0])}, ${never} not checked` : `${limitClock(times[0])}, passed`;
+}
+
+function limitPermission(loop) {
+  const names = [...new Set(loop.steps.map((s) => s.permissionText || s.permission || "Unknown"))];
+  if (names.length === 1) return `${names[0][0].toUpperCase()}${names[0].slice(1)}${loop.steps.length > 1 ? " on every step" : ""}`;
+  return loop.steps.map((s) => `${limitModel(s)}: ${s.permissionText || s.permission || "unknown"}`).join(" · ");
+}
+
+function limitCopy(command) {
+  const wrap = el("span", "lp-command");
+  const copy = el("button", "lp-link", "Copy");
+  copy.type = "button";
+  copy.setAttribute("aria-label", "Copy command");
+  copy.addEventListener("click", async () => {
+    copy.textContent = (await copyText(command)) ? "Copied" : "Not copied";
+  });
+  wrap.append(el("code", "", command), copy);
+  return wrap;
+}
+
+function limitDetails(loop, id) {
+  const more = el("div", "lp-more");
+  more.id = id;
+  const facts = document.createElement("dl");
+  const fact = (label, value, link) => {
+    const row = el("div");
+    const dd = document.createElement("dd");
+    dd.append(...(Array.isArray(value) ? value : [value]));
+    if (link) {
+      dd.classList.add("lp-linked");
+      const said = el("span");
+      said.append(...dd.childNodes);
+      dd.replaceChildren(said, link);
+    }
+    row.append(el("dt", "", label), dd);
+    facts.append(row);
+  };
+  const here = limitsState.can.has(loop.key);
+  if (loop.state !== "watched") {
+    for (const gap of loop.gaps) {
+      if (gap.code === "held") continue;
+      const value = [el("span", "", gap.text === gap.action.label ? gap.text : `${gap.text} ${gap.action.label}`)];
+      if (gap.action.command && !(here && ["check_now", "add_step"].includes(gap.action.code))) value.push(limitCopy(gap.action.command));
+      const act = gap.code === "no_fallback" && !(limitRowAct(loop) && gap === loop.gaps[0]) ? limitAct(loop, gap) : null;
+      const link = act ? el("button", "lp-link", act.label) : null;
+      if (link) {
+        link.type = "button";
+        link.setAttribute("aria-label", `${act.label}: ${limitTitle(loop)}`);
+        link.addEventListener("click", act.run);
+      }
+      fact("To fix", value, link);
+    }
+  } else if (loop.gaps[0]) {
+    fact("To let it move", loop.gaps[0].action.label);
+  }
+  if (["held", "paused"].includes(loop.state)) {
+    const open = el("a", "lp-link", "Open in Work");
+    open.href = `work?loop=${encodeURIComponent(loop.key)}`;
+    open.setAttribute("aria-label", `Open in Work: ${limitTitle(loop)}`);
+    fact("To resume", "Resume it when it should carry on.", open);
+  }
+  if (loop.runsIn) fact("Runs in", loop.runsIn.text);
+  if (loop.steps.length) {
+    const own = loop.steps.some((s) => s.lanes.ownModel);
+    const list = { default: "Default list", own: "Own list", profile: loop.listName ? `List “${loop.listName}”` : "Named list" }[loop.list] || "Unknown list";
+    const edit = here || limitsState.old ? el(here ? "button" : "a", "lp-link", "Edit") : null;
+    if (here) {
+      edit.type = "button";
+      edit.addEventListener("click", () => openLimitsEditor(loop.key));
+    } else if (edit) {
+      edit.href = loop.list === "default" ? "#h-routes-standard" : `routes?loop=${encodeURIComponent(loop.key)}`;
+    }
+    if (edit) edit.setAttribute("aria-label", `Edit fallbacks of ${limitTitle(loop)}`);
+    fact("Fallbacks", own ? `${list}, lanes on their own models` : list, edit);
+    const onRow = limitActs[loop.gaps[0]?.code]?.label === "Check now" && limitStatus(loop).kind === "gap";
+    const check = here && !onRow ? el("button", "lp-link", "Check now") : null;
+    if (check) {
+      check.type = "button";
+      check.setAttribute("aria-label", `Check now: ${limitTitle(loop)}`);
+      check.addEventListener("click", () => openLimitsCheck(loop.key));
+    }
+    fact("Last check", limitCheckText(loop), check);
+  }
+  if (limitsState.why.has(loop.key) && loop.state !== "watched") {
+    const below = el("button", "lp-link", "Open below");
+    below.type = "button";
+    below.setAttribute("aria-label", `Open below: ${limitTitle(loop)}`);
+    below.addEventListener("click", () => {
+      const to = document.querySelector(`[data-route-loop="${CSS.escape(loop.key)}"]`) || document.getElementById("h-routes-loops");
+      to.scrollIntoView({ block: "center" });
+      const name = to.querySelector(".routes-loop-name") || to;
+      if (!name.hasAttribute("tabindex")) name.tabIndex = -1;
+      name.focus({ preventScroll: true });
+    });
+    fact("To edit", limitsState.why.get(loop.key), below);
+  }
+  if (loop.subscriptionSwitching) fact("Tried first", "Another Claude subscription with room");
+  for (const entry of loop.skipped) if (entry.code !== "in_use_now") fact("Not used", `${limitModel(entry)}: ${entry.text}`);
+  const first = loop.now && limitFirst(loop.now);
+  for (const limit of (loop.now && loop.now.limits) || []) if (limit !== first) fact(limit.label, limitUse(limit));
+  if (loop.caps) fact("New conversations", `${loop.caps.newConversations.used} of ${loop.caps.newConversations.max} used`);
+  if (loop.steps.some((s) => s.kind === "headless")) fact("On a move", "A fresh session starts with a brief");
+  if (loop.steps.length) fact("Permission", limitPermission(loop));
+  const last = loop.history.find((h) => h.kind === "move");
+  if (last) fact("Last move", `${limitClock(last.at)} · ${last.from} to ${last.to}`);
+  more.append(facts);
+  const extra = limitExtra(loop);
+  if (extra) more.append(extra);
+  return more;
+}
+
+function limitNames() {
+  const names = new Map();
+  for (const loop of limitsState.doc.loops) for (const route of [loop.now, ...loop.steps, ...loop.skipped]) if (route && route.model && route.modelName) names.set(route.model, route.modelName);
+  return names;
+}
+
+function limitExtra(loop) {
+  if (loop.state === "watched") return null;
+  const lp = routesState.doc && routesState.doc.loops.find((l) => l.key === loop.key);
+  const can = lp && routesState.canEdit && Array.isArray(lp.can) ? lp.can : [];
+  const extra = el("details", "lp-extra");
+  extra.open = limitsState.more.has(loop.key);
+  extra.addEventListener("toggle", () => {
+    if (extra.open) limitsState.more.add(loop.key);
+    else limitsState.more.delete(loop.key);
+  });
+  const summary = document.createElement("summary");
+  summary.append(limitIcon("open"), "More", el("span", "visually-hidden", ` about ${limitTitle(loop)}`));
+  const facts = document.createElement("dl");
+  const fact = (label, value, edit) => {
+    const row = el("div");
+    const dd = document.createElement("dd");
+    dd.append(value);
+    if (edit) dd.append(edit);
+    row.append(el("dt", "", label), dd);
+    facts.append(row);
+  };
+  if (loop.steps.length && loop.state !== "unknown" && !limitStillStates[loop.state]) fact("What if", limitWhatIf(loop));
+  if (lp) {
+    const wakes = lp.sendAllowance;
+    if (wakes) {
+      const text = wakes.unreadable ? "Can't be read" : wakes.configured ? `${wakes.used} of ${wakes.max} used` : `${wakes.used} used, no limit`;
+      fact("Wakes", el("span", "", text), can.includes("set_send_allowance") ? loopNumberEdit(lp, "allowance") : null);
+    }
+    if (lp.timing) fact("Kept for you", limitReserve(lp.timing), can.includes("set_timing_reserve") ? loopNumberEdit(lp, "reserve") : null);
+    fact("Moves at a limit", lp.handoff === "on" ? "On" : "Off");
+    if (lp.first && lp.first.switchAt) fact("Leaves early", `At ${formatRouteSwitchPct(lp.first.switchAt)} use of ${limitModel({ ...lp.first, modelName: limitNames().get(lp.first.model) })}`);
+  } else if (routesState.doc && routesState.doc.omitted > 0) {
+    fact("Wakes and timing", "Not read: this device has more loops than one read lists.");
+  }
+  if (!facts.children.length) return null;
+  extra.append(summary, facts);
+  return extra;
+}
+
+function limitReserve(timing) {
+  const share = timing.reserve && parseFloat(timing.reserve) > 0 ? `${timing.reserve} of usage` : "None";
+  const line = el("span", "", timing.active ? share : `${share}, timing is off`);
+  const text = "The timing reserve: the share of a usage window kept for your own use. Timing never plans to spend it. It moves up to a stronger model only while more than this would be left.";
+  line.append(" ", ...awayNote("What is kept for you", timing.active ? text : `${text} It does nothing while timing is off.`));
+  return line;
+}
+
+function limitFullName(route) {
+  return route.provider === "claude-code" ? limitModel(route) : `${limitProvider(route)} ${limitModel(route)}`.trim();
+}
+
+function limitWhy(step) {
+  return step.reason.code === "never_checked" ? `${limitFullName(step)} has never been checked.` : `${limitFullName(step)}: ${step.reason.text}`;
+}
+
+function limitAnswer(loop, used) {
+  const left = loop.steps.filter((step) => !used.has(step.rank));
+  const moves = loop.outcome === "next";
+  const winner = moves ? left.find((step) => step.ready) : null;
+  if (winner) {
+    const passed = left.slice(0, left.indexOf(winner));
+    return { said: `It moves to step ${winner.rank}, ${limitFullName(winner)}.`, why: passed.map((step) => `Not step ${step.rank}: ${limitWhy(step)}`) };
+  }
+  const resets = limitClock(loop.now && limitFirst(loop.now)?.resetsAt);
+  if (!left.length) return { said: `Nothing takes over.${resets ? ` The limit resets ${resets}.` : ""}`, why: [] };
+  const own = left.filter((step) => !["ready", "passed"].includes(step.reason.code));
+  if (own.length) return { said: `${moves ? "Nothing takes over" : "Nothing moves yet"}: ${limitWhy(own[0])}`, why: own.slice(1).map((step) => `Not step ${step.rank}: ${limitWhy(step)}`) };
+  return { said: `Nothing moves yet. ${loop.gaps[0]?.text || loop.summary}`, why: [] };
+}
+
+function limitWhatIf(loop) {
+  const form = el("div", "lp-what");
+  const set = el("fieldset");
+  set.append(el("legend", "", "If these are used up too"));
+  const result = el("div", "lp-result");
+  result.setAttribute("role", "status");
+  const used = limitsState.used.get(loop.key) || new Set();
+  const show = () => {
+    const { said, why } = limitAnswer(loop, used);
+    const list = el("ul");
+    list.append(...why.map((text) => el("li", "", text)));
+    result.replaceChildren(el("p", "said", said), ...(why.length ? [list] : []), el("p", "", "Only a preview. Nothing changes."));
+  };
+  for (const step of loop.steps) {
+    const label = el("label", "lp-use");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = String(step.rank);
+    box.checked = used.has(step.rank);
+    box.addEventListener("change", () => {
+      if (box.checked) used.add(step.rank);
+      else used.delete(step.rank);
+      limitsState.used.set(loop.key, used);
+      show();
+    });
+    label.append(box, `Step ${step.rank}: ${limitFullName(step)}`);
+    set.append(label);
+  }
+  form.append(set, result);
+  show();
+  return form;
+}
+
+const limitActs = {
+  no_fallback: { label: "Set up", edit: "Edit", run: (key) => openLimitsEditor(key) },
+  never_checked: { label: "Check now", run: (key) => openLimitsCheck(key) },
+  check_failed: { label: "Check now", run: (key) => openLimitsCheck(key) },
+  check_too_old: { label: "Check now", run: (key) => openLimitsCheck(key) },
+};
+
+function limitAct(loop, gap) {
+  const act = gap && limitsState.can.has(loop.key) ? limitActs[gap.code] : null;
+  return act && { label: (loop.skipped.length && act.edit) || act.label, run: () => act.run(loop.key) };
+}
+
+const limitRowAct = (loop) => (limitStatus(loop).kind === "gap" ? limitAct(loop, loop.gaps[0]) : null);
+
+function limitRow(loop, twins) {
+  const row = el("li", "lp-row");
+  row.dataset.limitLoop = loop.key;
+  const status = limitStatus(loop);
+  const id = `lp-more-${loop.key}`;
+  const main = el("div", "lp-main");
+  const toggle = el("button", "lp-open");
+  toggle.type = "button";
+  toggle.setAttribute("aria-label", `Details of ${limitTitle(loop)}`);
+  toggle.setAttribute("aria-controls", id);
+  toggle.append(limitIcon("open"));
+  const more = limitDetails(loop, id);
+  const setOpen = (on) => {
+    toggle.setAttribute("aria-expanded", String(on));
+    more.hidden = !on;
+    if (on) limitsState.open.add(loop.key);
+    else limitsState.open.delete(loop.key);
+  };
+  toggle.addEventListener("click", () => setOpen(more.hidden));
+  setOpen(limitsState.open.has(loop.key));
+  const name = el("div", "lp-name");
+  name.append(el("h3", "", limitTitle(loop)));
+  const since = limitClock(loop.stateSince);
+  let words = limitStateWords[loop.state] || limitStillStates[loop.state] || loop.stateText;
+  if (loop.state === "held" && since) words = `On hold since ${since}`;
+  if (twins && loop.runsIn) words = `${words} · ${loop.runsIn.text}`;
+  name.append(el("small", "", words));
+  const now = el("div", "lp-now");
+  if (loop.now) {
+    const first = limitFirst(loop.now);
+    now.append(el("span", "visually-hidden", "Runs now: "), el("b", "", limitModel(loop.now)));
+    now.append(el("small", "", first ? `${first.label} ${limitUse(first)}` : "Usage unknown"));
+  } else {
+    now.append(el("small", "", "Unknown"));
+  }
+  const end = el("div", "lp-end");
+  end.append(el("span", `chip ${status.cls}`.trim(), status.label));
+  const act = limitRowAct(loop);
+  if (act) {
+    const button = limitsButton(act.label, "small", act.run);
+    button.setAttribute("aria-label", `${act.label}: ${limitTitle(loop)}`);
+    end.append(button);
+  }
+  main.append(toggle, name, now, limitSteps(loop), end);
+  row.append(main, more);
+  return row;
+}
+
+function limitGone(doc) {
+  const shown = new Set(doc.loops.map((l) => l.key));
+  const words = { off: "Off", completed: "Finished", archived: "Archived" };
+  const routes = routesState.doc ? orderedLoops(routesState.doc.loops, routesState.dir) : [];
+  const gone = routes.filter((e) => e.retired && !shown.has(e.loop.key)).map((e) => ({ key: e.loop.key, title: e.title, text: e.reason || "Retired" }));
+  const known = new Set(gone.map((g) => g.key));
+  const hidden = doc.notShown && Array.isArray(doc.notShown.loops) ? doc.notShown.loops : [];
+  for (const l of hidden) if (!known.has(l.key) && !shown.has(l.key)) gone.push({ key: l.key, title: limitTitle(l), text: words[l.state] || l.state });
+  return gone;
+}
+
+function limitDefaultText() {
+  const list = routesState.doc && routesState.doc.standard;
+  if (!list) return "";
+  if (!["ok", "missing"].includes(list.state)) return "can't be read.";
+  const names = limitNames();
+  const steps = (list.routes || []).filter((r) => !r.disabled).map((r) => limitFullName({ ...r, modelName: names.get(r.model) }));
+  const shown = steps.filter((name, i) => steps.indexOf(name) === i);
+  return shown.length ? `${shown.join(", then ")}.` : "not set up.";
+}
+
+function limitRetired(gone) {
+  const more = el("details", "lp-retired");
+  more.dataset.limitsRetired = "";
+  more.open = limitsState.retired;
+  more.addEventListener("toggle", () => {
+    limitsState.retired = more.open;
+  });
+  const summary = document.createElement("summary");
+  summary.append(limitIcon("open"), `Retired (${gone.length})`);
+  const list = el("ul", "lp-rows");
+  for (const g of gone) {
+    const li = el("li", "lp-gone");
+    li.dataset.limitLoop = g.key;
+    const name = el("div", "lp-name");
+    const title = el("h3", "", g.title);
+    title.tabIndex = -1;
+    const why = g.text === "Archived" ? "" : limitsState.why.get(g.key);
+    name.append(title, el("small", "", why ? `${g.text}. ${why}` : g.text));
+    const head = el("div", "lp-gone-head");
+    head.append(name);
+    if (limitsState.can.has(g.key)) {
+      const edit = limitsButton("Edit", "small", () => openLimitsEditor(g.key));
+      edit.setAttribute("aria-label", `Edit fallbacks of ${g.title}`);
+      head.append(edit);
+    }
+    li.append(head);
+    const extra = limitExtra({ key: g.key, title: g.title, state: "off", steps: [] });
+    if (extra) {
+      const more = el("div", "lp-more");
+      more.append(extra);
+      li.append(more);
+    }
+    list.append(li);
+  }
+  const box = el("div", "lp-box");
+  box.append(list);
+  more.append(summary, box);
+  return more;
+}
+
+function limitLinked(root) {
+  const key = linkedRouteLoop();
+  if (!key || limitsState.old) return;
+  const row = root.querySelector(`[data-limit-loop="${CSS.escape(key)}"]`);
+  if (row) row.setAttribute("aria-current", "true");
+  else if (routesState.doc) {
+    const line = el("p", "calm-line", routesState.doc.omitted > 0 ? "That loop is not among those shown." : "No such loop. Showing all loops.");
+    line.dataset.noSuchLoop = "";
+    root.querySelector(".lp-head").after(line);
+  } else return;
+  if (limitsState.revealed) return;
+  limitsState.revealed = true;
+  if (location.hash || (document.activeElement && document.activeElement !== document.body)) return;
+  (row || root.querySelector("[data-no-such-loop]")).scrollIntoView({ block: "center", inline: "nearest" });
+  if (row) (row.querySelector(".lp-open") || row.querySelector("h3")).focus({ preventScroll: true });
+}
+
+function limitCounts(loops) {
+  const count = (kind) => loops.filter((l) => limitStatus(l).kind === kind).length;
+  const gaps = count("gap");
+  const ready = count("ready");
+  const still = count("still");
+  return [gaps ? `${gaps} ${gaps === 1 ? "needs" : "need"} a fix` : "", ready ? `${ready} ready` : "", still ? `${still} won't move` : ""].filter(Boolean).join(" · ");
+}
+
+function limitFocusAt(root, active) {
+  const row = active?.closest("[data-limit-loop]");
+  if (!row) return () => {};
+  const parts = (from) => [...from.querySelectorAll(".lp-extra :is(button, input, summary)")];
+  const at = parts(row).indexOf(active);
+  return () => {
+    const now = root.querySelector(`[data-limit-loop="${CSS.escape(row.dataset.limitLoop)}"]`);
+    if (!now) return;
+    const same = at < 0 ? null : parts(now)[at];
+    const to = same && same.tagName === active.tagName ? same : now.querySelector(".lp-open");
+    to?.focus({ preventScroll: true });
+  };
+}
+
+function renderLimitsPlan(doc) {
+  const root = document.querySelector("[data-limits]");
+  if (!root) return;
+  const order = { gap: 0, ready: 1, still: 2 };
+  const rank = (loop) => order[limitStatus(loop).kind] * 2 + (loop.state === "waiting" ? 0 : 1);
+  const sorted = doc.loops.toSorted((a, b) => rank(a) - rank(b));
+  const gone = limitGone(doc);
+  const linked = limitsState.revealed ? "" : linkedRouteLoop();
+  if (sorted.some((l) => l.key === linked)) limitsState.open.add(linked);
+  if (sorted.some((l) => l.key === linked && l.role === "other")) limitsState.others = true;
+  if (gone.some((g) => g.key === linked)) limitsState.retired = true;
+  const titles = new Map();
+  for (const loop of sorted) titles.set(limitTitle(loop), (titles.get(limitTitle(loop)) || 0) + 1);
+  const others = sorted.filter((l) => l.role === "other");
+  const coordinators = sorted.filter((l) => l.role !== "other");
+  const rows = (loops) => {
+    const box = el("div", "lp-box");
+    const list = el("ul", "lp-rows");
+    list.append(...loops.map((l) => limitRow(l, titles.get(limitTitle(l)) > 1)));
+    box.append(list);
+    return box;
+  };
+  const head = el("div", "lp-head");
+  const title = el("h2", "", "When a limit hits");
+  title.id = "h-limits";
+  head.append(title);
+  if (sorted.length) head.append(el("p", "", limitCounts(sorted)));
+  if (limitsState.edit) {
+    const edit = limitsButton("Edit fallbacks", "small", () => openLimitsEditor(""));
+    edit.dataset.limitsEdit = "";
+    head.append(edit);
+  }
+  const active = root.contains(document.activeElement) ? document.activeElement : null;
+  const focusBack = limitFocusAt(root, active);
+  const editFocused = active?.matches("[data-limits-edit]");
+  const parts = [head];
+  if (limitsState.failed) parts.push(readFailedLine("Can't read what can be changed here.", { reason: limitsState.failed, retry: loadLimitsPlan }));
+  if (!doc.complete) parts.push(el("p", "error-line", doc.problem || "Not every coordinator could be read."));
+  parts.push(coordinators.length ? rows(coordinators) : el("p", "calm-line", "No coordinators yet."));
+  if (others.length) {
+    const more = el("details", "lp-others");
+    more.open = others.some((l) => limitStatus(l).kind === "gap") || (limitsState.others ?? others.length <= 5);
+    more.addEventListener("toggle", () => {
+      limitsState.others = more.open;
+    });
+    const summary = document.createElement("summary");
+    summary.append(limitIcon("open"), `Other loops (${others.length})`);
+    more.append(summary, rows(others));
+    parts.push(more);
+  }
+  if (doc.basis && sorted.length) parts.push(el("p", "lp-basis", doc.basis));
+  const standard = limitsState.edit || limitsState.old ? "" : limitDefaultText();
+  if (standard) {
+    const line = el("p", "lp-default", `Default list: ${standard}`);
+    line.dataset.limitsDefault = "";
+    parts.push(line);
+  }
+  if (gone.length) parts.push(limitRetired(gone));
+  root.replaceChildren(...parts);
+  root.querySelector(".lp-end .btn")?.classList.add("primary");
+  root.hidden = false;
+  if (editFocused) root.querySelector("[data-limits-edit]")?.focus({ preventScroll: true });
+  focusBack();
+  limitLinked(root);
+}
+
+async function readLimitsPlan() {
+  const info = await readSessionInfo();
+  await identifiersReady;
+  const names = info && info.changes !== "remote" && identifiersWanted();
+  return readDoc(`limits/plan${names ? "?identifiers=1" : ""}`, (doc) => Array.isArray(doc.loops) && Boolean(doc.default));
+}
+
+async function readLimitsCan() {
+  const info = await readSessionInfo();
+  const none = { can: new Set(), why: new Map(), edit: false, fixed: false, missing: false, failed: "" };
+  if (!info || !info.person || !info.form || info.changes !== "all") return none;
+  const { doc, reason } = await readLimitsSetup(false);
+  if (reason === "HTTP 404") return { ...none, missing: true };
+  if (reason === "HTTP 403") return none;
+  if (!doc) return { can: limitsState.can, why: limitsState.why, edit: limitsState.edit, fixed: limitsState.fixed, missing: false, failed: reason };
+  const can = new Set(doc.loops.filter((l) => l.can).map((l) => l.key));
+  const why = new Map(doc.loops.filter((l) => !l.can && l.list !== "none").map((l) => [l.key, l.text || "It can't be changed here."]));
+  const fixed = doc.default.can === false;
+  return { can, why, edit: Boolean(can.size || !fixed), fixed, missing: false, failed: "" };
+}
+
+function limitsFixed(doc, why) {
+  const hidden = doc.notShown && Array.isArray(doc.notShown.loops) ? doc.notShown.loops : [];
+  return doc.loops.some((l) => l.state !== "watched" && why.has(l.key)) || hidden.some((l) => l.state !== "archived" && why.has(l.key));
+}
+
+async function loadLimitsPlan() {
+  const root = document.querySelector("[data-limits]");
+  if (!root) return;
+  const read = ++limitsState.read;
+  const reading = readLimitsCan();
+  const [answer] = await Promise.all([readLimitsPlan(), readLimitTitles()]);
+  const soon = await Promise.race([reading, new Promise((resolve) => setTimeout(resolve, 400))]);
+  if (read !== limitsState.read) return;
+  if (!soon && answer.doc) {
+    limitsState.doc = answer.doc;
+    renderLimitsPlan(answer.doc);
+    root.querySelector(".lp-head").after(el("p", "calm-line", "Reading what can be changed here…"));
+  }
+  const setup = soon || (await reading);
+  if (read !== limitsState.read) return;
+  if (answer.doc) {
+    limitsState.old = setup.missing;
+    limitsState.edit = setup.edit;
+    limitsState.keep = Boolean(answer.doc) && (setup.fixed || limitsFixed(answer.doc, setup.why));
+    limitsState.doc = answer.doc;
+    limitsState.at = Date.now();
+    limitsState.can = setup.can;
+    limitsState.failed = setup.failed;
+    limitsState.why = setup.why;
+    limitsState.fixed = setup.fixed;
+    limitsState.missing = false;
+    renderLimitsPlan(answer.doc);
+    for (const { key } of answer.doc.loops) document.querySelector(`[data-route-loop="${CSS.escape(key)}"] .routes-loop-edits`)?.remove();
+    showOldRoutes();
+    if (location.hash === "#h-routes-standard" && !limitsState.old && !limitsState.fixed) {
+      history.replaceState(null, "", "#when-a-limit-hits");
+      if (limitsState.edit) openLimitsEditor("");
+      else root.scrollIntoView();
+    }
+    return;
+  }
+  if (answer.reason === "HTTP 404") {
+    limitsState.none = true;
+    root.hidden = true;
+    limitsState.missing = limitsState.old = true;
+    showOldRoutes();
+    return;
+  }
+  if (!limitsState.doc) {
+    const title = el("h2", "", "When a limit hits");
+    title.id = "h-limits";
+    const head = el("div", "lp-head");
+    head.append(title);
+    root.replaceChildren(head);
+  }
+  root.querySelector(".error-line[data-read-failed]")?.remove();
+  root.querySelector(".lp-head").after(readFailedLine("Can't read this.", { reason: answer.reason, at: limitsState.at, retry: loadLimitsPlan }));
+  root.hidden = false;
+}
+
+async function limitsPlanDoc() {
+  if (limitsState.none) return null;
+  if (!limitsState.doc || Date.now() - limitsState.at > 60000) {
+    limitsState.pending ||= readLimitsPlan().finally(() => {
+      limitsState.pending = null;
+    });
+    const { doc, reason } = await limitsState.pending;
+    limitsState.none = reason === "HTTP 404";
+    limitsState.doc = doc || null;
+    limitsState.at = Date.now();
+  }
+  return limitsState.doc;
+}
+
+async function limitSummarySync() {
+  if (!document.querySelector("[data-limit-summary]")) return;
+  await limitsPlanDoc();
+  const line = document.querySelector("[data-limit-summary]");
+  const loop = line && limitsState.doc && limitsState.doc.loops.find((l) => l.key === line.dataset.limitSummary);
+  if (!loop) return;
+  const link = el("a", "", "When a limit hits");
+  link.href = "routes#when-a-limit-hits";
+  line.replaceChildren(loop.summary, " ", link);
+  line.hidden = false;
+}
+
+const coordinatorsCount = (n, others) => `${n} ${others ? "loop" : "coordinator"}${n === 1 ? "" : "s"}`;
+
+const limitsLaneText = (step) => (step.lanes && typeof step.lanes.text === "string" ? step.lanes.text : "");
+const limitsLanesApart = (steps) => steps.some((s) => limitsLaneText(s) || (s.lanes && s.lanes.model));
+
+const limitsMayChange = () => document.body.dataset.mode !== "remote" && document.body.dataset.person !== "false" && (document.body.dataset.changes || "all") === "all";
+
+const limitsReview = { dialog: null, run: 0, busy: false, request: null, settled: false, others: false, refused: false, onSaved: null, onClose: null };
+
+async function limitsPost(path, body) {
+  const info = await readSessionInfo();
+  if (!info || !info.form) return { ok: false, sent: false, error: "Looptender did not answer. Nothing was sent." };
+  try {
+    const response = await fetch(new URL(path, api), {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json", "X-Keepgoing-Form": info.form },
+      body: JSON.stringify(body),
+    });
+    const raw = (await response.text()).trim();
+    const data = parseReplyBody(raw);
+    const error = response.ok ? "" : (data && typeof data.error === "string" && data.error) || raw || `HTTP ${response.status}`;
+    return { ok: response.ok && Boolean(data), sent: true, answered: true, status: response.status, code: data && data.code, data, error };
+  } catch {
+    return { ok: false, sent: true, answered: false, error: "" };
+  }
+}
+
+const limitsNothing = (error, what) => (/\bnothing was /i.test(error) ? error : `${error || "Looptender did not answer."} Nothing was ${what}.`);
+
+function limitsAskedStep({ account, provider, model, effort, kind, permission, off, lanes, switchAt }) {
+  const step = { account, provider, model, effort, kind, permission, off, switchAt };
+  if (lanes && lanes.keep) step.lanes = { keep: true };
+  else if (lanes && lanes.model) step.lanes = { model: lanes.model, effort: lanes.effort };
+  return step;
+}
+
+function limitsReviewShow(title, parts, buttons) {
+  const { dialog } = limitsReview;
+  const heading = el("h2", "", title);
+  heading.id = "lp-review-title";
+  heading.tabIndex = -1;
+  const foot = el("div", "lp-foot");
+  foot.append(...buttons);
+  dialog.replaceChildren(heading, ...parts, foot);
+  dialog.scrollTop = 0;
+  heading.focus({ preventScroll: true });
+}
+
+function limitsButton(label, cls, act) {
+  const button = el("button", `btn${cls ? ` ${cls}` : ""}`, label);
+  button.type = "button";
+  button.addEventListener("click", act);
+  return button;
+}
+
+function limitsReviewClose() {
+  if (!limitsReview.busy) limitsReview.dialog.close();
+}
+
+const limitsOthersLast = (rows) => ({ first: rows.filter((r) => !r.other), others: rows.filter((r) => r.other) });
+
+const limitsApart = { new_conversation: "in a new conversation", headless: "in a session of its own" };
+
+function limitsRows(rows, line) {
+  const list = el("ul", "lp-each");
+  const { first, others } = limitsOthersLast(rows);
+  for (const row of [...first, ...others]) {
+    if (row === others[0]) list.append(el("li", "lp-others", "Other loops"));
+    const li = document.createElement("li");
+    li.append(limitNamed("b", row), line(row));
+    list.append(li);
+  }
+  return list;
+}
+
+const limitsHad = (row) => (!row.before || row.before === "No fallbacks" ? "Had no fallbacks." : `Had ${row.before}.`);
+
+function limitsRest(row) {
+  const had = limitsHad(row);
+  const text = row.text || "";
+  return text.startsWith(had) ? text.slice(had.length).trim() : text;
+}
+
+const limitsChanges = (row) => (row && Array.isArray(row.changes) ? row.changes : []);
+
+function limitsChangeLine(row, shared) {
+  if (row.change === "refused") return el("span", "no", `Will not change. ${row.text || ""}`.trim());
+  if (row.change === "same") return el("span", "", `No change. ${limitsRest(row)}`.trim());
+  const changes = limitsChanges(row).join(" ");
+  if (changes && row.before === row.after) return el("span", "", `Same steps. ${changes} ${limitsRest(row)}`.trim());
+  if (shared) return el("span", "", `${row.text || ""} ${changes}`.trim());
+  const wrap = el("span");
+  wrap.append(el("span", "lp-was", `Before: ${row.before || "No fallbacks"}`), el("span", "", `After: ${row.after}`));
+  const rest = `${limitsRest(row)} ${changes}`.trim();
+  if (rest) wrap.append(el("span", "lp-was", rest));
+  return wrap;
+}
+
+function limitsReviewPreview(answer, note) {
+  const { preview } = answer;
+  const { request } = limitsReview;
+  const parts = [];
+  if (note) parts.push(el("p", "lp-note", note));
+  limitsReview.others = preview.loops.some((row) => row.other && row.change === "changed");
+  if (preview.lead) {
+    const lead = el("p", "lp-lead");
+    lead.append(el("small", "", `When a limit hits, ${limitsReview.others ? "loops" : "coordinators"} go to`), preview.lead);
+    parts.push(lead);
+  }
+  if (Array.isArray(preview.notes)) parts.push(...preview.notes.map((text) => el("p", "lp-lanes", text)));
+  const following = request.default && preview.default && Array.isArray(preview.default.loops) ? preview.default.loops : [];
+  const rows = [...preview.loops, ...following.filter((f) => !preview.loops.some((row) => row.key === f.key))];
+  if (rows.length) parts.push(limitsRows(rows, (row) => limitsChangeLine(row, Boolean(preview.lead) && (!row.after || row.after === preview.lead))));
+  if (preview.allows.length) {
+    const allow = el("div", "lp-allow");
+    for (const item of preview.allows) {
+      const p = document.createElement("p");
+      p.append(el("b", "", item.title), ` ${item.text}`);
+      allow.append(p);
+    }
+    parts.push(allow);
+  }
+  const said = new Set(rows.flatMap(limitsChanges));
+  const apart = limitsChanges(preview.default).filter((text) => !said.has(text)).map((text) => ` ${text}`).join("");
+  const changed = preview.loops.filter((row) => row.change === "changed").length;
+  limitsReview.refused = [...rows, preview.default || {}].some((row) => row.change === "refused");
+  const can = Boolean(answer.confirmation);
+  const save = limitsButton(!can ? "Nothing to save" : changed ? `Save for ${coordinatorsCount(changed, limitsReview.others)}` : "Save default list", "primary", () => limitsReviewSave(answer.confirmation));
+  save.disabled = !can;
+  const standard = preview.default;
+  if (standard && request.loops.length && (request.default || standard.change === "changed")) {
+    const label = el("label", "lp-new");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = request.default;
+    box.addEventListener("change", async () => {
+      request.default = box.checked;
+      save.disabled = true;
+      await limitsReviewPrepare("", true);
+      limitsReview.dialog.querySelector(".lp-new input")?.focus({ preventScroll: true });
+    });
+    const text = el("span", "", "Use this for new coordinators too");
+    text.append(el("small", request.default && standard.change === "refused" ? "no" : "", `${standard.text}${request.default ? apart : ""}`));
+    label.append(box, text);
+    parts.push(label);
+  } else if (standard && !request.loops.length && standard.change === "refused") parts.push(el("p", "lp-said no", `The default list stays as it is.${following.some((row) => row.change === "refused") ? "" : ` ${standard.text}`}`));
+  else if (standard && !request.loops.length) parts.push(el("p", "lp-said", `${standard.text}${standard.before && !following.length ? ` ${limitsHad(standard)}` : ""}${apart}`));
+  const own = request.onOwn && !can && limitsReview.refused;
+  const instead = own && limitsButton("Edit as its own list", "", () => {
+    request.onOwn();
+    limitsReviewClose();
+  });
+  limitsReviewShow("Review", parts, [limitsButton("Back", "", limitsReviewClose), instead || save]);
+}
+
+function limitsReviewProblem(text, retry, title) {
+  const line = el("p", "error-line", text);
+  line.setAttribute("role", "alert");
+  const buttons = [limitsButton("Back", "", limitsReviewClose)];
+  if (retry) buttons.push(limitsButton("Try again", "primary", retry));
+  limitsReviewShow(title || "Review", [line], buttons);
+}
+
+async function limitsReviewPrepare(note, quiet) {
+  const run = ++limitsReview.run;
+  const { loops, steps, change, follow, default: standard } = limitsReview.request;
+  if (!quiet) limitsReviewShow("Review", [el("p", "calm-line", "Preparing…")], [limitsButton("Back", "", limitsReviewClose)]);
+  const answer = await limitsPost("limits/prepare", follow ? { loops, useDefault: true } : change ? { loops, change, default: standard || undefined } : { loops, steps, default: standard });
+  if (run !== limitsReview.run || !limitsReview.dialog.open) return;
+  if (answer.ok && answer.data.preview && Array.isArray(answer.data.preview.loops) && Array.isArray(answer.data.preview.allows)) limitsReviewPreview(answer.data, note);
+  else limitsReviewProblem(limitsNothing(answer.error, "changed"), () => limitsReviewPrepare(""));
+}
+
+async function limitsReviewSave(confirmation) {
+  limitsReview.busy = true;
+  for (const control of limitsReview.dialog.querySelectorAll("button, input")) control.disabled = true;
+  limitsReview.dialog.querySelector(".btn.primary").textContent = "Saving…";
+  const answer = await limitsPost("limits/confirm", { confirmation });
+  limitsReview.busy = false;
+  if (answer.status === 409 && ["changed", "expired"].includes(answer.code)) {
+    await limitsReviewPrepare(answer.code === "changed" ? "Something changed since you reviewed this. Nothing was saved; this is the new review." : "That review had expired. Nothing was saved; this is a new one.");
+    return;
+  }
+  limitsState.at = 0;
+  loadLimitsPlan();
+  limitSummarySync();
+  if (!answer.sent || (answer.answered && !answer.ok && answer.status < 500)) {
+    limitsReviewProblem(limitsNothing(answer.error, "changed"), answer.code === "busy" ? () => limitsReviewPrepare("") : null);
+    return;
+  }
+  limitsReview.settled = true;
+  if (!answer.ok || !Array.isArray(answer.data.results)) {
+    limitsReviewProblem("Looptender did not confirm this, so it is not known what was saved. Look at When a limit hits before trying again.", null);
+    return;
+  }
+  limitsReviewResults(answer.data);
+}
+
+function limitsReviewResults(done) {
+  const kept = done.results.filter((r) => r.outcome === "saved");
+  const saved = kept.length;
+  const loops = kept.filter((r) => r.key).length;
+  const bad = done.results.filter((r) => ["refused", "unknown"].includes(r.outcome)).length;
+  if (saved && limitsReview.onSaved) limitsReview.onSaved(loops ? `Saved for ${coordinatorsCount(loops, limitsReview.others)}.` : "Default list saved.");
+  const parts = [];
+  if (done.summary && !bad) parts.push(el("p", "lp-lead", done.summary));
+  parts.push(limitsRows(done.results, (row) => el("span", ["refused", "unknown"].includes(row.outcome) ? "no" : "", row.text)));
+  const buttons = [limitsButton("Done", done.check ? "" : "primary", limitsReviewClose)];
+  if (done.check) {
+    parts.push(el("p", "", done.check.text));
+    buttons.push(limitsButton("Check now", "primary", () => limitsCheckNow(done.check.loops, null, done.check.requests)));
+  }
+  limitsReviewShow(!bad ? "Saved" : saved ? "Some were not saved" : "Not saved", parts, buttons);
+}
+
+async function limitsCheckNow(loops, prepared, shown) {
+  limitsReview.busy = true;
+  limitsReviewShow("Checking…", [el("p", "calm-line", "This can take a minute.")], []);
+  const ready = prepared || (await limitsPost("limits/check/prepare", { loops }));
+  if (ready.ok && !prepared && ready.data.requests !== shown) {
+    limitsReview.busy = false;
+    limitsReviewShow("Check now", [el("p", "lp-note", "What would be checked changed. Nothing was sent."), el("p", "", ready.data.text)], [limitsButton("Done", "", limitsReviewClose), limitsButton("Check now", "primary", () => limitsCheckNow(loops, ready))]);
+    return;
+  }
+  const answer = ready.ok ? await limitsPost("limits/check/confirm", { confirmation: ready.data.confirmation }) : ready;
+  limitsReview.busy = false;
+  loadLimitsPlan();
+  const close = [limitsButton("Done", "primary", limitsReviewClose)];
+  if (answer.status === 409 && answer.code === "changed") {
+    await limitsCheckNow(loops);
+    return;
+  }
+  if (answer.ok && Array.isArray(answer.data.results)) {
+    const failed = answer.data.results.some((r) => r.outcome !== "passed");
+    limitsReviewShow(failed ? "Some steps are not ready" : "Ready", [limitsRows(answer.data.results, (row) => el("span", row.outcome === "passed" ? "" : "no", row.text))], close);
+    return;
+  }
+  const line = el("p", "error-line", ready.ok && !answer.answered ? "Looptender did not answer, so a check may have run. Look at the last check on Routes before trying again." : limitsNothing(answer.error, "checked"));
+  line.setAttribute("role", "alert");
+  limitsReviewShow("Not checked", [line], close);
+}
+
+function limitsReviewDialog() {
+  if (limitsReview.dialog) return;
+  limitsReview.dialog = document.getElementById("lp-review");
+  limitsReview.dialog.addEventListener("cancel", (event) => {
+    if (limitsReview.busy) event.preventDefault();
+  });
+  limitsReview.dialog.addEventListener("close", () => {
+    const { onClose, settled } = limitsReview;
+    limitsReview.onClose = null;
+    if (onClose) onClose(settled);
+  });
+}
+
+function openLimitsReview(request) {
+  if (!limitsMayChange()) return;
+  limitsReviewDialog();
+  limitsReview.request = { loops: request.loops, steps: request.steps.map(limitsAskedStep), change: request.change, default: Boolean(request.default), follow: Boolean(request.follow), onOwn: request.onOwn };
+  limitsReview.onSaved = request.onSaved || null;
+  limitsReview.onClose = request.onClose || null;
+  limitsReview.busy = limitsReview.settled = limitsReview.refused = false;
+  limitsReview.dialog.showModal();
+  limitsReviewPrepare("");
+}
+
+async function openLimitsCheck(key) {
+  limitsReviewDialog();
+  limitsEditor.back = key;
+  limitsReview.onClose = limitsFocusBack;
+  limitsReview.busy = false;
+  const run = ++limitsReview.run;
+  const cancel = () => limitsButton("Cancel", "", limitsReviewClose);
+  limitsReview.dialog.showModal();
+  limitsReviewShow("Check now", [el("p", "calm-line", "Preparing…")], [cancel()]);
+  const ready = await limitsPost("limits/check/prepare", { loops: [key] });
+  if (run !== limitsReview.run || !limitsReview.dialog.open) return;
+  if (!ready.ok) {
+    limitsReviewProblem(limitsNothing(ready.error, "sent"), null, "Check now");
+    return;
+  }
+  limitsReviewShow("Check now", [el("p", "", ready.data.text)], [cancel(), limitsButton("Check now", "primary", () => limitsCheckNow([key], ready))]);
+}
+
+const limitsEditor = { dialog: null, body: null, status: null, read: 0, doc: null, reviewing: false, back: "" };
+
+const limitsPermissions = { "accept-edits": "Edit files only", auto: "Auto", full: "Full: any file, any command" };
+const limitsMaxSteps = 16;
+
+const limitsNames = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+const limitsShort = (title) => title.replace(/ · Coordinator$/, "");
+const limitsAccountOf = (step) => limitsEditor.doc.accounts.find((a) => a.account && a.account === step.account);
+const limitsStepKey = (step) => [step.provider, step.model.toLowerCase(), step.account || "", step.kind || ""].join("\n");
+const limitsInBB = (loop) => Boolean(loop.runsIn && loop.runsIn.code === "bb_thread");
+const limitsFollowers = () => (limitsState.doc ? limitsState.doc.loops : []).filter((l) => l.list === "default" && l.state !== "watched");
+const limitsSameModel = (a, b) => limitsStepKey({ ...a, kind: "" }) === limitsStepKey({ ...b, kind: "" });
+const limitsSameKind = (a, b) => (a.kind || "") === (b.kind || "") || (limitsEditor.target === "default" && !(a.kind && b.kind));
+const limitsSameStep = (steps, i) => steps.findIndex((s, at) => at < i && s.model && limitsSameModel(s, steps[i]) && limitsSameKind(s, steps[i]));
+const limitsMoved = (loop) => Boolean(loop.now && loop.now.firstRoute === false);
+function limitsStepName(step) {
+  const model = limitsEditor.doc.accounts.flatMap((a) => (a.provider === step.provider ? a.models : [])).find((m) => m.id === step.model);
+  return limitModel({ ...step, modelName: (model && model.name) || step.modelName });
+}
+
+function limitsStepSaved(step) {
+  const { doc, target, ticked } = limitsEditor;
+  const lists = target === "default" ? [doc.default.steps] : doc.loops.filter((l) => ticked.has(l.key)).map((l) => l.steps);
+  const same = (s) => s.provider === step.provider && s.model === step.model && (!s.kind || !step.kind || s.kind === step.kind);
+  return lists.length > 0 && lists.every((steps) => steps.some(same));
+}
+
+function limitsAsksPermission(step) {
+  const { target, ticked } = limitsEditor;
+  if (step.permission || step.asks || limitsEditor.refused) return true;
+  const apart = Boolean(limitsApart[step.kind]);
+  if (target === "default") {
+    const followers = limitsFollowers();
+    if (followers.length) return followers.some((l) => limitsInBB(l) && (apart || !l.now || limitsMoved(l) || l.now.provider !== step.provider));
+    return (limitsState.doc ? limitsState.doc.loops : []).some(limitsInBB) && (apart || step.provider !== limitsEditor.steps[0].provider);
+  }
+  const loops = (limitsState.doc ? limitsState.doc.loops : []).filter((l) => ticked.has(l.key));
+  return loops.some((l) => apart || !l.now || limitsMoved(l) || l.now.provider !== step.provider || (l.runsIn && l.runsIn.code !== "bb_thread"));
+}
+
+function limitsLanesNote(step) {
+  if (step.lanes && step.lanes.keep) return "";
+  const { doc, target, ticked } = limitsEditor;
+  const shown = (l) => !limitsState.doc || limitsState.doc.loops.some((p) => p.key === l.key);
+  const chosen = doc.loops.filter((l) => shown(l) && (target === "default" ? l.list === "default" : ticked.has(l.key)));
+  const plan = new Map((limitsState.doc ? limitsState.doc.loops : []).map((l) => [l.key, l]));
+  const goes = (l) => {
+    const now = plan.get(l.key);
+    if (!now || !now.now) return "";
+    if (step.kind === "headless" || (now.runsIn && now.runsIn.code !== "bb_thread")) return "stay";
+    if (now.now.provider !== step.provider) return "";
+    return limitsMoved(now) || step.kind === "new_conversation" ? "move" : "stay";
+  };
+  const say = (what, text) => {
+    const those = chosen.filter((l) => goes(l) === what);
+    if (!those.length) return "";
+    return those.length === chosen.length ? `L${text}` : `${limitsNames(those.map((l) => limitsShort(limitTitle(l))))}: l${text}`;
+  };
+  return [say("stay", "anes stay on their own model at this step for now."), say("move", "anes are moved under the new conversation and keep their own model and permission.")].filter(Boolean).join(" ");
+}
+
+function limitsFromText() {
+  const { doc, target, ticked, from } = limitsEditor;
+  if (target === "default" || (!ticked.size && !(from && from.edited))) return "";
+  const replaces = ticked.size > 1 && doc.loops.some((l) => ticked.has(l.key) && l.steps.length);
+  const parts = [];
+  if (from && from.edited) parts.push("From the default list you were editing. Nothing is saved until you review it.");
+  if (from && from.suggested) parts.push("Suggested. Nothing is saved until you review it.");
+  if (replaces) parts.push(from && from.title ? `Starting from ${from.title}'s list. It replaces the list of each one ticked.` : "This replaces the list of each one ticked.");
+  return parts.join(" ");
+}
+
+function limitsStartSteps() {
+  const { doc, target, ticked } = limitsEditor;
+  const lists = doc.loops.filter((l) => ticked.has(l.key) && l.steps.length);
+  const first = lists.find((l) => l.key === limitsEditor.back) || lists[0];
+  const from = target === "default" || !first ? doc.default.steps : first.steps;
+  const suggested = target === "chosen" && !first;
+  limitsEditor.steps = suggested ? limitsSuggested(from) : from.map((s) => ({ ...s, lanes: s.lanes ? { ...s.lanes } : undefined, asks: Boolean(s.permission), early: s.switchAt > 0 }));
+  limitsEditor.editing = -1;
+  limitsEditor.from = target === "default" || !ticked.size ? null : first ? { title: limitsShort(limitTitle(first)) } : { suggested: true };
+}
+
+function limitsSuggested(steps) {
+  const plain = steps.map((s) => ({ ...s, lanes: s.lanes ? { ...s.lanes } : undefined, permission: undefined, asks: false, kind: undefined, switchAt: undefined, early: false, earlyText: undefined }));
+  return plain.filter((s, i) => !s.model || plain.findIndex((o) => limitsSameModel(o, s)) === i);
+}
+
+function limitsEditorTarget(value) {
+  const editor = limitsEditor;
+  editor.drafts[editor.target] = { steps: editor.steps, changed: editor.changed, from: editor.from };
+  const kept = editor.drafts[value];
+  const carried = value === "chosen" && editor.changed ? limitsSuggested(editor.steps) : null;
+  Object.assign(editor, { target: value, who: !editor.ticked.size, editing: -1, changed: false });
+  if (kept && kept.changed) Object.assign(editor, kept);
+  else if (carried) Object.assign(editor, { steps: carried, changed: true, from: { edited: true } });
+  else limitsStartSteps();
+}
+
+function limitsEditorSay(text) {
+  limitsEditor.status.textContent = text;
+}
+
+function limitsEditorMove(from, to, action) {
+  const { steps } = limitsEditor;
+  if (to < 0 || to >= steps.length || from === to) return;
+  const [step] = steps.splice(from, 1);
+  steps.splice(to, 0, step);
+  limitsEditor.changed = true;
+  limitsEditor.editing = -1;
+  limitsEditorRender(action && `${to === 0 ? "down" : to === steps.length - 1 ? "up" : action}-${to}`);
+  limitsEditorSay(`${limitsStepName(step)} is step ${to + 1} of ${steps.length}.`);
+}
+
+function limitsSelect(label, mark, options, value, change) {
+  const wrap = el("label", "lp-field");
+  const select = document.createElement("select");
+  select.dataset.at = mark;
+  for (const [id, text] of options) select.append(new Option(text, id));
+  if (value && !options.some(([id]) => id === value)) select.append(new Option(value, value));
+  select.value = value;
+  select.addEventListener("change", () => {
+    limitsEditor.changed = true;
+    change(select.value);
+    limitsEditorRender(mark);
+  });
+  wrap.append(el("span", "", label), select);
+  return wrap;
+}
+
+function limitsModelField(label, mark, models, value, change) {
+  if (models.length) return limitsSelect(label, mark, [...(value ? [] : [["", "Choose"]]), ...models.map((m) => [m.id, m.name || m.id])], value, change);
+  const wrap = el("label", "lp-field");
+  const input = document.createElement("input");
+  input.type = "text";
+  input.value = value;
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.dataset.at = mark;
+  input.addEventListener("input", () => {
+    limitsEditor.changed = true;
+    change(input.value.trim());
+    limitsStepSync(Number(mark.split("-").at(-1)));
+  });
+  wrap.append(el("span", "", label), input);
+  return wrap;
+}
+
+function limitsStepSync(i) {
+  const { body, steps } = limitsEditor;
+  body.querySelector(`[data-step="${i}"] > .lp-step-text`).replaceWith(limitsStepText(steps[i], i));
+  body.querySelector(".lp-foot").replaceWith(limitsEditorFoot());
+}
+
+function limitsEarlyKept(step) {
+  const { doc, target, ticked } = limitsEditor;
+  if (step.switchAt !== undefined || target === "default" || !step.model) return "";
+  const kept = doc.loops.flatMap((l) => {
+    const had = ticked.has(l.key) && l.steps.find((s) => limitsStepKey(s) === limitsStepKey(step) && s.switchAt > 0);
+    return had ? [`${limitsShort(limitTitle(l))} keeps ${formatRouteSwitchPct(had.switchAt)}.`] : [];
+  });
+  return kept.join(" ");
+}
+
+function limitsEarlyField(step, i) {
+  const alone = !limitsEditor.steps.some((s, at) => at !== i && !s.off);
+  if (alone && !step.early && !step.switchAt && step.earlyText === undefined) return "";
+  const wrap = el("label", "lp-field");
+  const input = document.createElement("input");
+  input.type = "text";
+  input.inputMode = "numeric";
+  input.maxLength = 4;
+  input.autocomplete = "off";
+  input.dataset.at = `early-${i}`;
+  input.value = step.earlyText ?? (step.switchAt > 0 ? String(Math.round(step.switchAt * 100)) : "");
+  const mark = () => input.setAttribute("aria-invalid", String(step.earlyText !== undefined));
+  mark();
+  const box = el("div", "lp-noted lp-early");
+  const small = el("small", "", [alone ? "Does nothing here: there is no other step to go to." : "Then the first other step that is ready takes over. Empty: no early leaving set here.", limitsEarlyKept(step)].filter(Boolean).join(" "));
+  small.id = `lp-early-note-${i}`;
+  input.setAttribute("aria-describedby", small.id);
+  input.addEventListener("input", () => {
+    const text = input.value.trim().replace(/\s*%$/, "");
+    const share = text === "" ? 0 : /^\d{1,3}$/.test(text) && Number(text) <= 100 ? Number(text) % 100 : NaN;
+    limitsEditor.changed = true;
+    step.earlyText = Number.isNaN(share) ? text : undefined;
+    if (!Number.isNaN(share)) step.switchAt = text || step.early ? share / 100 : undefined;
+    mark();
+    limitsStepSync(i);
+  });
+  wrap.append(el("span", "", "Leave this model early at, % used"), input);
+  box.append(wrap, small);
+  return box;
+}
+
+function limitsStepForm(step, i) {
+  const form = el("div", "lp-form");
+  const { accounts } = limitsEditor.doc;
+  const providers = new Map(accounts.map((a) => [a.provider, limitProvider(a)]));
+  if (!providers.has(step.provider)) providers.set(step.provider, limitProvider(step));
+  const places = accounts.filter((a) => a.account).map((a) => [`${a.provider}\n${a.account}`, `${limitProvider(a)} · ${a.label}`]);
+  for (const [provider, name] of providers) places.push([`${provider}\n`, `${name} · its usual account`]);
+  const account = limitsAccountOf(step);
+  const models = (account || accounts.find((a) => a.provider === step.provider) || { models: [] }).models;
+  const efforts = (id) => {
+    const known = models.find((m) => m.id === id);
+    return [["", "Default"], ...(known ? known.efforts : ["low", "medium", "high"]).map((e) => [e, e])];
+  };
+  const keep = (value, id) => (efforts(id).some(([e]) => e === value) ? value : "");
+  form.append(
+    limitsSelect("Account", `account-${i}`, places, `${step.provider}\n${step.account || ""}`, (value) => {
+      const [provider, id] = value.split("\n");
+      if (provider !== step.provider) Object.assign(step, { model: "", modelName: "", effort: "", kind: undefined, permission: undefined, asks: false, lanes: undefined, switchAt: undefined, early: false, earlyText: undefined });
+      const to = accounts.find((a) => a.provider === provider) || {};
+      Object.assign(step, { provider, account: id || undefined, usual: !id, providerName: to.providerName || step.providerName, accountLabel: undefined });
+    }),
+    limitsModelField("Model", `model-${i}`, models, step.model, (value) => {
+      step.model = value;
+      step.modelName = "";
+      step.effort = keep(step.effort, value);
+    }),
+    limitsSelect("Effort", `effort-${i}`, efforts(step.model), step.effort || "", (value) => (step.effort = value)),
+  );
+  const lanes = step.lanes || {};
+  const mode = lanes.keep ? "keep" : lanes.model ? "own" : "";
+  const lanesField = limitsSelect("Lanes", `lanes-${i}`, [["", "Same model"], ...(limitsEditor.target === "default" && mode !== "keep" ? [] : [["keep", "Keep their own"]]), ["own", "Another model"]], mode, (value) => {
+    step.lanes = value === "keep" ? { keep: true } : value === "own" ? { model: step.model, effort: step.effort } : undefined;
+  });
+  const lanesBox = el("div", "lp-noted");
+  lanesBox.append(lanesField);
+  const lanesNote = limitsLanesNote(step);
+  if (lanesNote) {
+    const small = el("small", "", lanesNote);
+    small.id = `lp-lanes-note-${i}`;
+    lanesBox.append(small);
+    lanesField.querySelector("select").setAttribute("aria-describedby", small.id);
+  }
+  form.append(lanesBox);
+  if (mode === "own") {
+    form.append(
+      limitsModelField("Lane model", `lane-model-${i}`, models, lanes.model, (value) => Object.assign(lanes, { model: value, effort: keep(lanes.effort, value) })),
+      limitsSelect("Lane effort", `lane-effort-${i}`, efforts(lanes.model), lanes.effort || "", (value) => (lanes.effort = value)),
+    );
+  }
+  if (limitsAsksPermission(step)) {
+    const standard = limitsEditor.target === "default";
+    const alone = standard && !limitsFollowers().length;
+    const none = alone ? [] : [["", limitsStepSaved(step) ? "Leave as it is" : "Same as now or lower"]];
+    form.append(limitsSelect("Permission", `permission-${i}`, [...none, ...Object.entries(limitsPermissions)], step.permission || (alone ? "accept-edits" : ""), (value) => (step.permission = value || undefined)));
+  }
+  form.append(limitsEarlyField(step, i));
+  const end = el("div", "lp-form-end");
+  const use = el("label", "lp-use");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.checked = !step.off;
+  box.dataset.at = `use-${i}`;
+  box.addEventListener("change", () => {
+    step.off = !box.checked || undefined;
+    limitsEditor.changed = true;
+    limitsEditorRender(`use-${i}`);
+  });
+  use.append(box, "Use this step");
+  const remove = limitsButton("Remove", "small", () => {
+    const [gone] = limitsEditor.steps.splice(i, 1);
+    limitsEditor.changed = true;
+    limitsEditor.editing = -1;
+    limitsEditorRender(limitsEditor.steps.length ? `edit-${Math.min(i, limitsEditor.steps.length - 1)}` : "add");
+    limitsEditorSay(`${limitsStepName(gone)} removed.`);
+  });
+  end.append(use, remove);
+  form.append(end);
+  return form;
+}
+
+function limitsStepText(step, i) {
+  const { steps } = limitsEditor;
+  const name = step.model ? limitsStepName(step) : "New step";
+  const text = el("div", "lp-step-text");
+  const title = el("b");
+  title.append(el("span", "visually-hidden", `Step ${i + 1}: `), name);
+  const account = limitsAccountOf(step);
+  const lanes = step.lanes || {};
+  const about = [limitProvider(step), account ? account.label : step.accountLabel, lanes.keep ? "lanes keep their own model" : lanes.model ? `lanes on ${limitsStepName({ ...lanes, provider: step.provider })}` : ""];
+  if (step.permission && limitsAsksPermission(step)) about.push({ full: "full permission", auto: "auto permission", "accept-edits": "edits files only" }[step.permission]);
+  if (limitsApart[step.kind]) about.push(limitsApart[step.kind]);
+  if (step.switchAt > 0) about.push(`leaves early at ${formatRouteSwitchPct(step.switchAt)}`);
+  if (step.off) about.push("off");
+  text.append(title, el("small", "", about.filter(Boolean).join(" · ")));
+  const twin = limitsSameStep(steps, i);
+  if (twin >= 0) text.append(el("small", "gap", `Same model as step ${twin + 1}, so it can't help.`));
+  return text;
+}
+
+function limitsStepItem(step, i) {
+  const { steps, editing } = limitsEditor;
+  const name = step.model ? limitsStepName(step) : "New step";
+  const li = el("li", `lp-step${step.off ? " off" : ""}`);
+  li.dataset.step = String(i);
+  const grip = el("span", "lp-grip");
+  grip.setAttribute("aria-hidden", "true");
+  grip.append(limitIcon("grip"));
+  grip.draggable = true;
+  const text = limitsStepText(step, i);
+  const act = el("div", "lp-act");
+  for (const [action, to, label] of [["up", i - 1, "Move up"], ["down", i + 1, "Move down"]]) {
+    const button = el("button");
+    button.type = "button";
+    button.dataset.at = `${action}-${i}`;
+    button.setAttribute("aria-label", `${label}: ${name}`);
+    button.disabled = to < 0 || to >= steps.length;
+    button.append(limitIcon(action));
+    button.addEventListener("click", () => limitsEditorMove(i, to, action));
+    act.append(button);
+  }
+  const open = editing === i;
+  const edit = limitsButton(open ? "Done" : "Edit", "small", () => {
+    limitsEditor.editing = open ? -1 : i;
+    limitsEditorRender(open ? `edit-${i}` : `account-${i}`);
+  });
+  edit.dataset.at = `edit-${i}`;
+  edit.setAttribute("aria-expanded", String(open));
+  edit.setAttribute("aria-label", `${open ? "Done" : "Edit"}: ${name}`);
+  act.append(edit);
+  li.append(grip, text, act);
+  if (open) li.append(limitsStepForm(step, i));
+  grip.addEventListener("dragstart", (event) => {
+    limitsEditor.drag = i;
+    li.classList.add("dragging");
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", "");
+    event.dataTransfer.setDragImage(li, 12, 20);
+  });
+  const clear = () => li.classList.remove("before", "after");
+  li.addEventListener("dragover", (event) => {
+    const from = limitsEditor.drag;
+    if (from < 0 || from === i) return;
+    event.preventDefault();
+    li.classList.add(from < i ? "after" : "before");
+  });
+  li.addEventListener("dragleave", (event) => {
+    if (!li.contains(event.relatedTarget)) clear();
+  });
+  li.addEventListener("drop", (event) => {
+    if (limitsEditor.drag < 0) return;
+    event.preventDefault();
+    limitsEditorMove(limitsEditor.drag, i);
+  });
+  grip.addEventListener("dragend", () => {
+    limitsEditor.drag = -1;
+    for (const item of limitsEditor.body.querySelectorAll(".lp-step")) item.classList.remove("dragging", "before", "after");
+  });
+  return li;
+}
+
+function limitsPickList(pick, ticked, change) {
+  const list = el("ul", "lp-picks");
+  const { first: main, others } = limitsOthersLast(pick);
+  const first = main.filter((p) => !p.apart);
+  const apart = main.filter((p) => p.apart);
+  for (const p of [...first, ...apart, ...others]) {
+    if (p === others[0]) list.append(el("li", "lp-others", "Other loops"));
+    const li = el("li", first.length && p === apart[0] ? "apart" : "");
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = ticked.has(p.key);
+    box.disabled = Boolean(p.fixed);
+    box.dataset.at = `pick-${p.key}`;
+    box.addEventListener("change", () => {
+      if (box.checked) ticked.add(p.key);
+      else ticked.delete(p.key);
+      change(`pick-${p.key}`);
+    });
+    const text = document.createElement("span");
+    text.append(limitNamed("span", p));
+    if (p.text) text.append(el("small", "", p.text));
+    if (p.after) text.append(el("small", "", `Would have ${p.after}.`));
+    label.append(box, text);
+    li.append(label);
+    list.append(li);
+  }
+  return list;
+}
+
+function limitsEditorWho() {
+  const { doc, ticked } = limitsEditor;
+  const plan = new Map((limitsState.doc ? limitsState.doc.loops : []).map((l) => [l.key, l]));
+  const pick = doc.loops
+    .filter((l) => ticked.has(l.key) || (plan.has(l.key) ? plan.get(l.key).role !== "other" : !plan.size))
+    .map((l) => {
+      const now = plan.get(l.key);
+      const state = now ? limitStateWords[now.state] || limitStillStates[now.state] || l.stateText : l.stateText;
+      const text = l.can === false ? l.text : [state, now && now.now ? limitModel(now.now) : "", { default: "default list", own: "own list", none: "no fallbacks" }[l.list]].filter(Boolean).join(" · ");
+      return { key: l.key, title: l.title, text, other: l.other, fixed: l.can === false, apart: l.can === false || Boolean(now && limitStillStates[now.state]) };
+    });
+  const who = el("details", "lp-who");
+  who.open = limitsEditor.who;
+  who.addEventListener("toggle", () => {
+    limitsEditor.who = who.open;
+  });
+  const names = doc.loops.filter((l) => ticked.has(l.key)).map((l) => limitsShort(limitTitle(l)));
+  const summary = document.createElement("summary");
+  summary.dataset.at = "who";
+  summary.append(limitIcon("open"), !names.length ? "Choose coordinators" : names.length < 4 ? names.join(", ") : coordinatorsCount(names.length));
+  const set = el("fieldset", "lp-pickset");
+  set.append(
+    el("legend", "visually-hidden", "Which coordinators"),
+    limitsPickList(pick, ticked, (mark) => {
+      if (!limitsEditor.changed) limitsStartSteps();
+      limitsEditorRender(mark);
+    }),
+  );
+  who.append(summary, set);
+  return who;
+}
+
+function limitsEditorRender(mark) {
+  const { body, dialog, doc, steps, target, ticked } = limitsEditor;
+  const top = dialog.scrollTop;
+  const title = el("h2", "", "Fallbacks");
+  title.id = "lp-edit-title";
+  title.tabIndex = -1;
+  const which = el("fieldset", "lp-which");
+  which.append(el("legend", "visually-hidden", "Which list"));
+  for (const [value, text] of [["default", "Default list"], ["chosen", "Chosen coordinators"]]) {
+    const label = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "lp-which";
+    radio.checked = target === value;
+    radio.dataset.at = `which-${value}`;
+    radio.addEventListener("change", () => {
+      limitsEditorTarget(value);
+      limitsEditorRender(`which-${value}`);
+    });
+    label.append(radio, text);
+    which.append(label);
+  }
+  const parts = [title, which];
+  if (target === "chosen") parts.push(limitsEditorWho());
+  else {
+    const standard = routesState.doc && routesState.doc.standard;
+    const about = [doc.default.state === "missing" ? "Not set up yet." : "", standard && standard.defaultRouteOrder ? "Linked to account order on Accounts." : ""].filter(Boolean).join(" ");
+    if (about) parts.push(el("p", "lp-from", about));
+  }
+  const from = limitsFromText();
+  if (from) parts.push(el("p", "lp-from", from));
+  const list = el("ol", "lp-edit");
+  let last = null;
+  steps.forEach((step, i) => {
+    const place = `${step.provider}\n${step.account || ""}`;
+    if (place !== last) {
+      const before = steps[i - 1];
+      const account = before && before.provider === step.provider && limitsAccountOf(before);
+      const used = !before ? "the model it runs on" : before.provider !== step.provider ? limitProvider(before) : account ? account.label : `the ${limitProvider(before)} account before`;
+      list.append(el("li", "when", `If ${used} is used up${before ? " too" : ""}`));
+    }
+    last = place;
+    list.append(limitsStepItem(step, i));
+  });
+  if (steps.length) parts.push(list);
+  else parts.push(el("p", "calm-line", "No steps yet. At a limit it stops and waits."));
+  const add = limitsButton("Add step", "small", () => {
+    const { accounts } = limitsEditor.doc;
+    const account = accounts.find((a) => !steps.some((s) => s.provider === a.provider)) || (steps.length && limitsAccountOf(steps.at(-1))) || accounts[0];
+    steps.push({ provider: account ? account.provider : "claude-code", providerName: account ? account.providerName : "Claude Code", account: account && account.account, usual: !(account && account.account), model: "", effort: "" });
+    limitsEditor.editing = steps.length - 1;
+    limitsEditor.changed = true;
+    limitsEditorRender(`model-${steps.length - 1}`);
+  });
+  add.classList.add("lp-add");
+  add.dataset.at = "add";
+  add.disabled = steps.length >= limitsMaxSteps;
+  const acts = el("div", "lp-acts");
+  acts.append(add);
+  if (target === "chosen" && doc.default.steps.length && doc.loops.some((l) => ticked.has(l.key) && l.list !== "default")) {
+    const follow = limitsButton("Use the default list…", "small", () => limitsEditorReview(true));
+    follow.dataset.at = "follow";
+    acts.append(follow);
+  }
+  parts.push(acts);
+  const omitted = Number(routesState.doc && routesState.doc.addAccountsOmitted) || 0;
+  if (omitted) {
+    const line = el("p", "lp-omitted", `${omitted} metered or local ${omitted === 1 ? "account is" : "accounts are"} not listed. Add ${omitted === 1 ? "it" : "them"} with `);
+    line.append(el("code", "", "looptender routes add --billing"), ".");
+    parts.push(line);
+  }
+  parts.push(limitsEditorFoot());
+  body.replaceChildren(...parts);
+  dialog.scrollTop = top;
+  if (mark) (body.querySelector(`[data-at="${CSS.escape(mark)}"]`) || title).focus({ preventScroll: mark === "title" });
+}
+
+function limitsEditorFoot() {
+  const { dialog, doc, steps, target, ticked } = limitsEditor;
+  const bad = steps.findIndex((s) => s.earlyText !== undefined);
+  const twin = steps.findIndex((s, i) => s.model && limitsSameStep(steps, i) >= 0);
+  const why =
+    target === "default" && doc.default.can === false
+      ? doc.default.text || "The default list can't be changed here."
+      : target === "default" && doc.default.steps.some((s) => !s.kind)
+      ? "This Looptender does not say how each step starts, so the default list can't be changed here. Update it first."
+      : target === "chosen" && !ticked.size
+      ? "Choose at least one coordinator."
+      : !steps.length
+        ? "Add at least one step."
+        : steps.some((s) => !s.model || (s.lanes && !s.lanes.keep && !s.lanes.model))
+          ? "Choose a model for each step."
+          : twin >= 0
+            ? `Step ${twin + 1} repeats an earlier model. Change or remove it.`
+            : bad >= 0
+              ? `Step ${bad + 1}: leaving early takes a whole number from 1 to 99, or nothing.`
+              : "";
+  const foot = el("div", "lp-foot");
+  const review = limitsButton("Review", "primary", () => limitsEditorReview(false));
+  review.dataset.at = "review";
+  review.disabled = Boolean(why);
+  if (why) {
+    const line = el("p", "lp-why", why);
+    line.id = "lp-why";
+    review.setAttribute("aria-describedby", line.id);
+    foot.append(line);
+  }
+  foot.append(limitsButton("Cancel", "", () => dialog.close()), review);
+  return foot;
+}
+
+function limitsEditorReview(follow) {
+  const { target, ticked, steps, doc, dialog } = limitsEditor;
+  limitsEditor.reviewing = true;
+  dialog.close();
+  openLimitsReview({
+    loops: target === "default" ? [] : doc.loops.filter((l) => ticked.has(l.key)).map((l) => l.key),
+    default: target === "default",
+    follow,
+    onOwn: follow
+      ? () => {
+          Object.assign(limitsEditor, { steps: limitsSuggested(doc.default.steps), changed: true, from: { suggested: true }, editing: -1 });
+          follow = false;
+        }
+      : null,
+    steps: follow ? [] : steps.map((s) => ({ ...s, account: s.account || (s.usual ? "usual" : undefined) })),
+    onClose: (settled) => {
+      limitsEditor.reviewing = false;
+      if (settled) {
+        limitsFocusBack();
+        return;
+      }
+      limitsEditor.refused = limitsEditor.refused || limitsReview.refused;
+      dialog.showModal();
+      limitsEditorRender(follow ? "follow" : "review");
+    },
+  });
+}
+
+function limitsFocusBack() {
+  const root = document.querySelector("[data-limits]");
+  const row = limitsEditor.back && root && root.querySelector(`[data-limit-loop="${CSS.escape(limitsEditor.back)}"]`);
+  const to = row ? row.querySelector(".lp-end .btn") || row.querySelector(".lp-open") : root && root.querySelector("[data-limits-edit]");
+  if (to) to.focus();
+}
+
+async function openLimitsEditor(key) {
+  const editor = limitsEditor;
+  if (!editor.dialog) {
+    editor.dialog = document.getElementById("lp-edit");
+    editor.body = el("div");
+    editor.status = el("p", "visually-hidden");
+    editor.status.setAttribute("role", "status");
+    editor.dialog.append(editor.body, editor.status);
+    editor.dialog.addEventListener("close", () => {
+      if (!editor.reviewing) limitsFocusBack();
+    });
+  }
+  const read = ++editor.read;
+  Object.assign(editor, { back: key || "", target: key ? "chosen" : "default", ticked: new Set(key ? [key] : []), who: false, steps: [], editing: -1, changed: false, drafts: {}, drag: -1, reviewing: false, refused: false });
+  const title = el("h2", "", "Fallbacks");
+  title.id = "lp-edit-title";
+  title.tabIndex = -1;
+  const foot = el("div", "lp-foot");
+  foot.append(limitsButton("Cancel", "", () => editor.dialog.close()));
+  editor.body.replaceChildren(title, el("p", "calm-line", "Reading…"), foot);
+  limitsEditorSay("");
+  if (!editor.dialog.open) editor.dialog.showModal();
+  title.focus({ preventScroll: true });
+  const { doc, reason } = await readLimitsSetup(true);
+  if (read !== editor.read || !editor.dialog.open) return;
+  if (!doc) {
+    editor.body.querySelector(".calm-line").replaceWith(readFailedLine("Can't read the fallbacks.", { reason, retry: () => openLimitsEditor(key) }));
+    return;
+  }
+  editor.doc = doc;
+  limitsStartSteps();
+  limitsEditorRender("title");
+}
+
+const readLimitsSetup = (handles) => readDoc(`limits/setup${handles ? "?identifiers=1" : ""}`, (doc) => Array.isArray(doc.loops) && Array.isArray(doc.accounts) && Boolean(doc.default) && Array.isArray(doc.default.steps));
+
+const askSetupOne = (setup) => Boolean(setup.op && setup.op !== "replace");
+
+function validAskSetup(setup) {
+  const text = (value) => typeof value === "string" && Boolean(value);
+  if (!setup || typeof setup !== "object" || setup.kind !== "fallbacks" || !Array.isArray(setup.pick) || !Array.isArray(setup.steps)) return false;
+  if (!setup.pick.every((p) => p && text(p.key) && text(p.title))) return false;
+  if (!setup.steps.every((s) => s && text(s.provider) && text(s.model))) return false;
+  const one = askSetupOne(setup);
+  if (one && !setup.question && !(text(setup.changeText) && setup.change && typeof setup.change === "object")) return false;
+  if (setup.question) return text(setup.question.text) && Array.isArray(setup.question.choices) && setup.question.choices.every((c) => c && text(c.label) && text(c.say));
+  return (setup.pick.length > 0 || setup.default === true) && (one || setup.steps.length > 0);
+}
+
+function askSetupQuestion(node, state, question) {
+  if (typeof question.lead === "string" && question.lead) node.append(el("p", "said", question.lead));
+  node.append(el("h3", "", question.text));
+  const options = el("div", "lp-opts");
+  for (const choice of question.choices) {
+    const button = el("button", "", choice.label);
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(state.said === choice.say));
+    button.disabled = Boolean(state.said);
+    if (choice.note) button.append(el("small", "", choice.note));
+    button.addEventListener("click", async () => {
+      if (ask.pending || state.said) return;
+      state.said = choice.say;
+      for (const other of options.children) other.disabled = true;
+      button.setAttribute("aria-pressed", "true");
+      if (await askSend({ question: choice.say, ...(ask.conv ? { conversation: ask.conv } : {}) })) return;
+      state.said = "";
+      for (const other of options.children) other.disabled = false;
+      button.setAttribute("aria-pressed", "false");
+    });
+    options.append(button);
+  }
+  node.append(options);
+}
+
+const askGuesses = { coordinator: "who is meant", op: "what to change", effort: "the effort", lanes: "the lanes" };
+
+function askGuessed(node, setup, parts) {
+  const words = parts.filter((p) => Array.isArray(setup.guessed) && setup.guessed.includes(p)).map((p) => askGuesses[p]);
+  if (words.length) node.append(el("p", "lp-guess", `A guess: ${words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0]}.`));
+}
+
+function askSetupFixed() {
+  const { mode, person, changes } = document.body.dataset;
+  if (mode !== "remote" && person !== "false" && changes === "controls") return "This session only allows loop controls: pause, stop and resume. Fallbacks cannot be changed here.";
+  return "To change this, open Studio yourself on the device it runs on.";
+}
+
+function askSetupNode(exID, setup) {
+  const node = el("div", "lp-ask");
+  node.dataset.askSetup = exID;
+  if (!ask.setups.has(exID)) ask.setups.set(exID, { ticked: new Set(setup.pick.filter((p) => p.ticked && p.can !== false).map((p) => p.key)), said: "", done: "" });
+  const state = ask.setups.get(exID);
+  if (setup.question) {
+    askSetupQuestion(node, state, setup.question);
+    return node;
+  }
+  const one = askSetupOne(setup);
+  const allowed = limitsMayChange();
+  const done = el("p", "lp-done", state.done);
+  done.setAttribute("role", "status");
+  const review = limitsButton("Review", "primary", () => {
+    openLimitsReview({
+      loops: setup.pick.filter((p) => state.ticked.has(p.key)).map((p) => p.key),
+      steps: setup.steps,
+      change: one ? setup.change : undefined,
+      default: setup.default === true,
+      onSaved: (text) => {
+        state.done = text;
+        const now = document.querySelector(`[data-ask-setup="${CSS.escape(exID)}"] .lp-done`);
+        if (now) now.textContent = text;
+      },
+    });
+  });
+  review.disabled = !state.ticked.size && setup.default !== true;
+  const group = el("fieldset", "lp-pickset");
+  group.append(el("legend", "", "Which coordinators"));
+  askGuessed(group, setup, ["coordinator"]);
+  const pick = setup.pick.map((p) => ({ ...p, after: one && p.can !== false ? p.after : "", apart: !p.ticked, fixed: !allowed || p.can === false }));
+  const list = limitsPickList(pick, state.ticked, () => {
+    review.disabled = !state.ticked.size && setup.default !== true;
+  });
+  group.append(list);
+  const own = limitsLanesApart(setup.steps);
+  const steps = el("ol", "lp-steps");
+  for (const step of setup.steps) {
+    const lanes = limitsLaneText(step) || (step.lanes && step.lanes.model ? `Lanes on ${limitModel(step.lanes)}` : "");
+    const twice = setup.steps.some((s) => s !== step && s.provider === step.provider && s.model === step.model);
+    const line = limitStepLine(limitModel(step), limitProvider(step), "");
+    if (twice && limitsApart[step.kind]) line.append(el("em", "lp-lanes", `Works ${limitsApart[step.kind]}`));
+    if (lanes) line.append(el("em", "lp-lanes", lanes));
+    steps.append(line);
+  }
+  if (!setup.pick.length) group.hidden = true;
+  const newOnly = setup.default === true && !setup.pick.some((p) => p.ticked);
+  node.append(group, el("h3", "", one ? setup.changeText : newOnly ? "When a limit hits, new coordinators go to" : own ? "When a limit hits, they go to" : "When a limit hits, they and their lanes go to"));
+  askGuessed(node, setup, ["op", "effort", "lanes"]);
+  if (!one) node.append(steps);
+  if (setup.note) node.append(el("p", "said", setup.note));
+  const basis = el("p", "lp-basis");
+  basis.hidden = true;
+  node.append(basis);
+  limitsPlanDoc().then((doc) => {
+    if (!doc || !doc.basis) return;
+    basis.textContent = doc.basis;
+    basis.hidden = false;
+  });
+  if (allowed) node.append(review, done);
+  else node.append(el("p", "said", askSetupFixed()));
+  return node;
 }
 
 const atLimitClasses = { next: "good", waits: "limit", holds: "attn", held: "attn", stopped: "muted" };
@@ -11398,6 +13105,72 @@ function buildRouteAddForm(accounts, opts) {
   return { toggle, form, usable: usable.length > 0 };
 }
 
+const loopTyped = new Map();
+
+const loopNumbers = {
+  allowance: {
+    action: "set_send_allowance",
+    min: 1,
+    max: "",
+    now: (lp) => (lp.sendAllowance && lp.sendAllowance.max ? lp.sendAllowance.max : 200),
+    label: (lp) => `Max sends for ${lp.name}`,
+    title: (lp) => `Set send allowance for ${lp.name}`,
+  },
+  reserve: {
+    action: "set_timing_reserve",
+    min: 0,
+    max: 99,
+    now: (lp) => (lp.timing ? Math.round(Number(lp.timing.reservePercent || 0)) : 0),
+    label: (lp) => `Percent kept for you in ${lp.name}`,
+    title: (lp) => `Set what is kept for you in ${lp.name}`,
+  },
+};
+
+function loopNumberEdit(lp, kind, label) {
+  const set = loopNumbers[kind];
+  const group = el("div", "routes-inline-edit");
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = String(set.min);
+  input.max = String(set.max);
+  input.step = "1";
+  input.className = "routes-num-input";
+  input.id = `${kind}-${lp.key}`;
+  input.value = loopTyped.get(input.id) ?? String(set.now(lp));
+  input.addEventListener("input", () => loopTyped.set(input.id, input.value));
+  input.setAttribute("aria-label", set.label(lp));
+  input.dataset[kind === "allowance" ? "loopAllowanceInput" : "loopReserveInput"] = lp.key;
+  const save = el("button", "btn quiet small", label ? `Set ${kind}…` : "Set…");
+  save.type = "button";
+  save.dataset[kind === "allowance" ? "loopAllowanceSave" : "loopReserveSave"] = lp.key;
+  if (!label) save.setAttribute("aria-label", `Set… ${set.label(lp)}`);
+  save.addEventListener("click", () => {
+    const n = parseInt(input.value, 10);
+    if (!Number.isFinite(n) || !input.reportValidity()) return;
+    openStudioActionReview({
+      key: lp.key,
+      action: set.action,
+      title: set.title(lp),
+      preparePath: "routes/prepare",
+      confirmPath: "routes/confirm",
+      prepareBody: { action: set.action, loop: lp.key, [kind]: n },
+      confirmBody: { action: set.action, loop: lp.key },
+      onConfirmed: () => {
+        loopTyped.delete(input.id);
+        loadRoutes();
+        loadLimitsPlan();
+      },
+    });
+  });
+  if (label) {
+    const text = el("label", "routes-edit-label", label);
+    text.htmlFor = input.id;
+    group.append(text);
+  }
+  group.append(input, save);
+  return group;
+}
+
 function renderRoutes(doc, canEdit, isRemote) {
   routesState.doc = doc;
   routesState.canEdit = canEdit;
@@ -11745,75 +13518,11 @@ function renderRoutes(doc, canEdit, isRemote) {
         const atLimit = atLimitLine(entry.atLimit, `route-at-limit-${lp.key}`);
         if (atLimit) li.append(atLimit);
 
-        if (canEdit && (can.includes("set_send_allowance") || can.includes("set_timing_reserve"))) {
+        const moved = (limitsState.doc ? limitsState.doc.loops : []).some((l) => l.key === lp.key);
+        if (canEdit && !moved && (can.includes("set_send_allowance") || can.includes("set_timing_reserve"))) {
           const edits = el("div", "routes-loop-edits");
-          if (can.includes("set_send_allowance")) {
-            const group = el("div", "routes-inline-edit");
-            const inp = document.createElement("input");
-            inp.type = "number";
-            inp.min = "1";
-            inp.step = "1";
-            inp.className = "routes-num-input";
-            inp.value = sa && sa.max ? String(sa.max) : "200";
-            inp.setAttribute("aria-label", `Max sends for ${lp.name}`);
-            inp.dataset.loopAllowanceInput = lp.key;
-            const btn = el("button", "btn quiet small", "Set allowance…");
-            btn.type = "button";
-            btn.dataset.loopAllowanceSave = lp.key;
-            btn.addEventListener("click", () => {
-              const n = parseInt(inp.value, 10);
-              if (!Number.isFinite(n) || n <= 0) return;
-              openStudioActionReview({
-                key: lp.key,
-                action: "set_send_allowance",
-                title: `Set send allowance for ${lp.name}`,
-                preparePath: "routes/prepare",
-                confirmPath: "routes/confirm",
-                prepareBody: { action: "set_send_allowance", loop: lp.key, allowance: n },
-                confirmBody: { action: "set_send_allowance", loop: lp.key },
-                onConfirmed: () => loadRoutes(),
-              });
-            });
-            inp.id = `allowance-${lp.key}`;
-            const lab = el("label", "routes-edit-label", "Allowance");
-            lab.htmlFor = inp.id;
-            group.append(lab, inp, btn);
-            edits.append(group);
-          }
-          if (can.includes("set_timing_reserve")) {
-            const group = el("div", "routes-inline-edit");
-            const inp = document.createElement("input");
-            inp.type = "number";
-            inp.min = "0";
-            inp.max = "99";
-            inp.step = "1";
-            inp.className = "routes-num-input";
-            inp.value = tm ? String(Math.round(Number(tm.reservePercent || 0))) : "0";
-            inp.setAttribute("aria-label", `Timing reserve percent for ${lp.name}`);
-            inp.dataset.loopReserveInput = lp.key;
-            const btn = el("button", "btn quiet small", "Set reserve…");
-            btn.type = "button";
-            btn.dataset.loopReserveSave = lp.key;
-            btn.addEventListener("click", () => {
-              const n = parseInt(inp.value, 10);
-              if (!Number.isFinite(n) || n < 0 || n > 99) return;
-              openStudioActionReview({
-                key: lp.key,
-                action: "set_timing_reserve",
-                title: `Set timing reserve for ${lp.name}`,
-                preparePath: "routes/prepare",
-                confirmPath: "routes/confirm",
-                prepareBody: { action: "set_timing_reserve", loop: lp.key, reserve: n },
-                confirmBody: { action: "set_timing_reserve", loop: lp.key },
-                onConfirmed: () => loadRoutes(),
-              });
-            });
-            inp.id = `reserve-${lp.key}`;
-            const lab = el("label", "routes-edit-label", "Reserve %");
-            lab.htmlFor = inp.id;
-            group.append(lab, inp, btn);
-            edits.append(group);
-          }
+          if (can.includes("set_send_allowance")) edits.append(loopNumberEdit(lp, "allowance", "Allowance"));
+          if (can.includes("set_timing_reserve")) edits.append(loopNumberEdit(lp, "reserve", "Reserve %"));
           li.append(edits);
         }
 
@@ -11876,6 +13585,7 @@ function renderRoutes(doc, canEdit, isRemote) {
     }
     revealLinkedRouteLoop();
   }
+  if (limitsState.doc) renderLimitsPlan(limitsState.doc);
 }
 
 async function loadRoutes() {
@@ -11906,9 +13616,21 @@ async function loadRoutes() {
 }
 
 function showRoutesSections(jumps, preview) {
-  document.querySelector("[data-routes-jumps]").hidden = !jumps;
-  document.querySelector("[data-routes-preview-jump]").hidden = !preview;
-  document.querySelector("[data-routes-preview-section]").hidden = !preview;
+  routesState.canJump = jumps;
+  routesState.canPreview = preview;
+  showOldRoutes();
+}
+
+function showOldRoutes() {
+  const old = limitsState.old || limitsState.keep;
+  const first = old && document.querySelector("[data-routes-old]").hidden;
+  for (const part of document.querySelectorAll("[data-routes-old]")) part.hidden = !old;
+  document.querySelector("[data-routes-jumps]").hidden = !old || !routesState.canJump;
+  const on = Boolean(routesState.canPreview && limitsState.missing);
+  document.querySelector("[data-routes-preview-jump]").hidden = !on;
+  document.querySelector("[data-routes-preview-section]").hidden = !on;
+  if (first && location.hash.startsWith("#h-routes-")) document.querySelector(location.hash)?.scrollIntoView();
+  if (first && routesState.doc) revealLinkedRouteLoop();
 }
 
 function routesFailed(root, reason) {
@@ -11933,9 +13655,13 @@ function routesFailed(root, reason) {
 
 function routesInit() {
   loadRoutes();
+  loadLimitsPlan();
   const refreshBtn = document.querySelector("[data-routes-refresh]");
   if (refreshBtn) {
-    refreshBtn.addEventListener("click", () => loadRoutes());
+    refreshBtn.addEventListener("click", () => {
+      loadRoutes();
+      loadLimitsPlan();
+    });
   }
   const previewForm = document.querySelector("[data-routes-preview-form]");
   if (previewForm) {

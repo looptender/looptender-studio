@@ -217,6 +217,7 @@
 </dl>
 <h3>Route</h3>
 <p class="ld-route">{{template "parts" .Route}}</p>
+<p class="lp-summary" data-limit-summary="{{.Key}}" hidden></p>
 {{with .Session}}{{template "loop-session" .}}{{end}}
 {{template "loop-actions" .}}
 {{template "loop-diagnostics" .}}
