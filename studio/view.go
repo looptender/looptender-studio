@@ -185,6 +185,7 @@ type LoopView struct {
 	Reason         string
 	NoteAge        string
 	HoldNote       *HoldNote
+	UnknownError   *UnknownErrorView
 	Route          []string
 	RouteMode      string
 	RouteModeLabel string
@@ -1275,14 +1276,15 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 		RouteMode:      l.RouteMode,
 		RouteModeLabel: routeModeLabels[l.RouteMode],
 		RouteActions:   loopRouteActions(l),
-		AtLimit:        buildAtLimit(l.AtLimit, notes),
+		AtLimit:        atLimitBesideTheQuestion(l, notes),
+		UnknownError:   buildUnknownError(l),
 		State:          Cell{Value: phrase, Class: class, Note: notes.note(l.Reason)},
 		Cadence:        cadence(class, l.Inactive || l.Archived),
 		Account:        muted,
 		Burn:           muted,
 		Checked:        muted,
 		Omitted:        l.Lanes.Omitted,
-		Actions:        loopActions(l),
+		Actions:        actionsBesideTheQuestion(l),
 		Limits:         buildLoopLimits(l.Limits),
 		BuildFreshness: buildLoopFreshness(l.BuildFreshness, now),
 		Assignments:    buildLoopAssignments(l.Assignments, now),

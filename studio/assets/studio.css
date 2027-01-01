@@ -1777,6 +1777,47 @@ td.limit,
   background: var(--bg-quiet);
 }
 
+.ld-error {
+  margin: 16px 0 0;
+}
+
+.ld-error h3 {
+  margin: 0;
+}
+
+.ld-error-facts {
+  margin: 8px 0 0;
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.ld-error-facts > div {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.ld-error-facts dt {
+  color: var(--muted);
+}
+
+.ld-error-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ld-error-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+body:not([data-answers]) [data-as-limit] {
+  display: none;
+}
+
 .hold-note-head {
   display: flex;
   align-items: baseline;
