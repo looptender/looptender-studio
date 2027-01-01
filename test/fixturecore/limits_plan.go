@@ -17,7 +17,7 @@ var limitsPlanExampleJSON []byte
 type fields = map[string]any
 
 func (c *Core) SetLimitsPlan(value string) bool {
-	if !slices.Contains([]string{"", "ready", "long", "many", "older", "failed", "partial", "empty", "headless", "watched", "core", "last-step", "later-step"}, value) {
+	if !slices.Contains([]string{"", "ready", "long", "many", "older", "failed", "partial", "empty", "headless", "watched", "core", "fable", "last-step", "later-step", "earlier-step"}, value) {
 		return false
 	}
 	c.mu.Lock()
@@ -101,7 +101,12 @@ func (c *Core) planRunsIn(loop fields) {
 	}
 	delete(loop, "caps")
 	if loop["outcome"] == "next" {
-		loop["summary"] = "At a Claude limit: " + planWords(loop["steps"].([]any)[0].(fields)) + " takes over in a session of its own, starting from a brief. Ready; checked 20m ago."
+		steps, skipped := loop["steps"].([]any), ""
+		at := slices.IndexFunc(steps, func(s any) bool { return s.(fields)["next"] == true })
+		if at > 0 {
+			skipped = "step 1 is skipped (never checked), and "
+		}
+		loop["summary"] = "At a Claude limit: " + skipped + planWords(steps[max(at, 0)].(fields)) + " takes over in a session of its own, starting from a brief. Ready; checked 20m ago."
 	}
 }
 
@@ -137,6 +142,13 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 		r["limits"] = []any{planLimit("model", "Opus weekly", 96, resets, true), planLimit("account", "Claude weekly", 76, weekly, false)}
 		return r
 	}
+	if c.limitsPlan == "fable" {
+		opus = func() fields {
+			r := planRoute("claude-code", "Claude Code", "claude-fable-5-2", "Fable 5.2", "medium", "claude-a")
+			r["limits"] = []any{planLimit("model", "Fable weekly", 96, resets, true), planLimit("account", "Claude weekly", 76, weekly, false)}
+			return r
+		}
+	}
 	claude := func(rank int, model, name, effort string) fields {
 		return planStep(now, rank, planRoute("claude-code", "Claude Code", model, name, effort, "claude-b"), "same_conversation", "model", true)
 	}
@@ -158,11 +170,20 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 	mobile["now"], mobile["caps"] = planRoute("claude-code", "Claude Code", "claude-opus-5-5", "Opus 5.5", "medium", "claude-a"), caps
 	mobile["steps"] = []any{claude(1, "claude-sonnet-5-5", "Sonnet 5.5", "medium"), claude(2, "claude-sonnet-5-5", "Sonnet 5.5", "low"), claude(3, "claude-haiku-5-5", "Haiku 5.5", ""), codex(4, true)}
 
-	if c.limitsPlan == "later-step" {
-		last := mobile["steps"].([]any)[3].(fields)
-		last["ready"], last["check"], last["reason"] = false, fields{"result": "never", "text": "Never checked."}, fields{"code": "never_checked", "text": "It has never been checked, and only a step that passed a check is used."}
-		gap := planGap("never_checked", "Step 4 (Codex GPT-5.3-Codex high): it has never been checked, and only a step that passed a check is used.", "check_now", "Check it now. A check is one small real request.", "looptender fallbacks check --loop example-mobile")
-		gap["step"] = 4
+	if c.limitsPlan == "fable" {
+		mobile["now"] = planRoute("claude-code", "Claude Code", "claude-opus-5-6", "Opus 5.6", "medium", "claude-a")
+		api["history"] = []any{}
+	}
+	if at := map[string]int{"later-step": 4, "earlier-step": 1}[c.limitsPlan]; at > 0 {
+		steps := mobile["steps"].([]any)
+		step, words := steps[at-1].(fields), "Codex GPT-5.3-Codex high"
+		if at == 1 {
+			words = "Claude Code Sonnet 5.5 medium"
+			step["next"], steps[1].(fields)["next"] = false, true
+		}
+		step["ready"], step["check"], step["reason"] = false, fields{"result": "never", "text": "Never checked."}, fields{"code": "never_checked", "text": "It has never been checked, and only a step that passed a check is used."}
+		gap := planGap("never_checked", fmt.Sprintf("Step %d (%s): it has never been checked, and only a step that passed a check is used.", at, words), "check_now", "Check it now. A check is one small real request.", "looptender fallbacks check --loop example-mobile")
+		gap["step"] = at
 		mobile["gaps"] = []any{gap}
 	}
 
@@ -172,6 +193,10 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 			"At a Claude limit: it waits for the reset, because none of its fallbacks can take over now.")
 		docs["now"], docs["steps"], docs["caps"] = planRoute("claude-code", "Claude Code", "claude-sonnet-5-5", "Sonnet 5.5", "medium", "claude-a"), []any{codex(1, false)}, caps
 		docs["now"].(fields)["limits"] = []any{planLimit("account", "Claude weekly", 76, weekly, true)}
+		if c.limitsPlan == "fable" {
+			docs["now"] = opus()
+		}
+		docs["now"].(fields)["permission"], docs["now"].(fields)["permissionText"] = "accept-edits", "accept-edits"
 		docs["gaps"] = []any{planGap("never_checked", "Step 1 (Codex GPT-5.3-Codex high): it has never been checked, and only a step that passed a check is used.", "check_now", "Check it now. A check is one small real request.", "looptender fallbacks check --loop example-docs")}
 
 		billing := planLoop("k-billing", "example-billing", "Example billing · Coordinator", "coordinator", "working", "Working.", "none", "waits",
@@ -232,10 +257,11 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 		job["gaps"] = []any{planGap("no_fallback", "No fallbacks are set up, so at a limit it waits for the reset.", "add_step", "Add a step that draws on another limit.", "looptender fallbacks add --loop "+name)}
 		loops = append(loops, job)
 	}
+	c.applySavedLimits(now, loops)
 	for _, entry := range loops {
 		c.planRunsIn(entry.(fields))
 	}
-	if c.limitsPlan == "watched" {
+	if c.limitsPlan == "watched" || c.limitsPlan == "fable" {
 		seen := planLoop("k-watched", "example-editor", "Example editor · Coordinator", "coordinator", "watched", "Looptender can see this session but cannot move it.", "not_possible", "waits", "At a Claude limit: nothing moves. Looptender can see this session but cannot move it.")
 		seen["now"] = opus()
 		seen["runsIn"] = fields{"code": "watched", "text": "Another app, watched through sessionpipe"}
@@ -246,7 +272,7 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 	doc := fields{
 		"schemaVersion": 1, "readAt": now, "identifiers": identifiers && c.changes != "remote", "complete": true,
 		"default": fields{"state": "ok", "followers": 3}, "notShown": fields{"archived": 1, "off": 1, "completed": 0, "loops": []any{
-			fields{"key": "k-old", "name": "example-old", "title": "Example old · Coordinator", "state": "off"},
+			fields{"key": "k-old", "name": "example-old", "title": "example-old", "state": "off"},
 			fields{"key": "k-past", "name": "example-past", "title": "Example past · Coordinator", "state": "archived"},
 		}},
 		"summary": fmt.Sprintf("%d loops.", len(loops)), "loops": loops,

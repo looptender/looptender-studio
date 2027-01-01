@@ -15,7 +15,7 @@ func TestLimitsPlanMatchesTheContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for value, want := range map[string]int{"": 6, "ready": 2, "long": 7, "many": 11, "partial": 6, "empty": 0, "headless": 6, "watched": 7, "core": 9} {
+	for value, want := range map[string]int{"": 6, "ready": 2, "long": 7, "many": 11, "partial": 6, "empty": 0, "headless": 6, "watched": 7, "core": 9, "fable": 7} {
 		if !c.SetLimitsPlan(value) {
 			t.Fatalf("%q refused", value)
 		}
