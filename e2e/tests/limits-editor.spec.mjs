@@ -368,7 +368,7 @@ test("the choice of no permission says what a saved step and a new one get", asy
   await expect(none).toHaveText("Same as now or lower");
   await editor(page).getByRole("button", { name: "Cancel" }).click();
   await row(view, "k-docs").locator(".lp-open").click();
-  await view.getByRole("button", { name: "Edit fallbacks of Example docs · Coordinator" }).click();
+  await view.getByRole("button", { name: "Edit fallbacks of Example docs" }).click();
   await editor(page).getByRole("button", { name: "Edit: GPT-5.3-Codex high" }).click();
   await expect(none).toHaveText("Leave as it is");
   await editor(page).getByRole("combobox", { name: "Model", exact: true }).selectOption({ label: "GPT-6.3-Astra" });
@@ -387,7 +387,7 @@ test("a new conversation on the same provider says that lanes keep their own mod
   });
   const view = await open(page, request);
   await row(view, "k-docs").locator(".lp-open").click();
-  await view.getByRole("button", { name: "Edit fallbacks of Example docs · Coordinator" }).click();
+  await view.getByRole("button", { name: "Edit fallbacks of Example docs" }).click();
   await editor(page).getByRole("button", { name: "Edit: Haiku 5.5" }).click();
   const lanes = editor(page).getByRole("combobox", { name: "Lanes", exact: true });
   await expect(lanes).toHaveAccessibleDescription("Lanes are moved under the new conversation and keep their own model and permission.");
@@ -406,7 +406,7 @@ test("a coordinator that has moved off its first model is asked for the permissi
   });
   const view = await open(page, request);
   await row(view, "k-docs").locator(".lp-open").click();
-  await view.getByRole("button", { name: "Edit fallbacks of Example docs · Coordinator" }).click();
+  await view.getByRole("button", { name: "Edit fallbacks of Example docs" }).click();
   await editor(page).getByRole("button", { name: "Edit: GPT-5.3-Codex high" }).click();
   const permission = editor(page).getByRole("combobox", { name: "Permission", exact: true });
   await expect(permission).toHaveValue("accept-edits");
@@ -496,7 +496,7 @@ test("Check now on a row says how many requests it sends before it sends them", 
   page.on("request", (r) => {
     if (r.method() === "POST" && r.url().includes("/limits/")) posts.push(r.url().split("/limits/")[1]);
   });
-  const check = row(view, "k-docs").locator(".lp-end").getByRole("button", { name: "Check now: Example docs · Coordinator" });
+  const check = row(view, "k-docs").locator(".lp-end").getByRole("button", { name: "Check now: Example docs" });
   await check.click();
   await expect(review(page)).toContainText("Sends 1 small real request to Codex. It uses a little of that account's usage.");
   await noViolations(page, "#lp-review");

@@ -3285,15 +3285,9 @@ document.addEventListener("DOMContentLoaded", () => {
         openAccountReview(action, { account }, `Remove ${label} from catalog`);
         return;
       }
-      const fixTitles = {
-        use_current_program: "Use current Claude Code for",
-        keep_usage_updated: "Poll usage for",
-        check_sign_in: "Check sign-in for",
-      };
-      if (fixTitles[action]) {
+      if (["use_current_program", "keep_usage_updated", "check_sign_in"].includes(action)) {
         const account = accountButton.dataset.accountId;
-        const label = accountButton.dataset.accountLabel || account;
-        openAccountReview(action, { account }, `${fixTitles[action]} ${label}`);
+        openAccountReview(action, { account }, accountButton.getAttribute("aria-label"));
         return;
       }
     }
@@ -10561,7 +10555,7 @@ async function loadLoopDirectory(signal) {
   }
 }
 
-const limitsState = { read: 0, at: 0, doc: null, open: new Set(), others: null, pending: null, none: false, can: new Set(), failed: "", more: new Set(), used: new Map(), missing: false };
+const limitsState = { read: 0, at: 0, doc: null, open: new Set(), others: null, pending: null, none: false, can: new Set(), failed: "", more: new Set(), used: new Map(), missing: false, titles: new Map(), titling: null };
 
 const limitGapLabels = {
   no_fallback: "No fallbacks",
@@ -10643,12 +10637,28 @@ function limitFirst(route) {
   return limits.find((l) => l.next) || limits[0] || null;
 }
 
+const limitTitle = (loop) => limitsState.titles.get(loop.key) || loop.title;
+
+function readLimitTitles() {
+  limitsState.titling ||= loadLoopDirectory(AbortSignal.timeout(2000)).then((dir) => {
+    for (const choice of dir ? dir.loops : []) if (choice.key && choice.title) limitsState.titles.set(choice.key, choice.title);
+    limitsState.titling = null;
+  });
+  return limitsState.titling;
+}
+
+function limitNamed(tag, loop) {
+  const name = el(tag, "", limitTitle(loop));
+  if (loop.key && !limitsState.titles.has(loop.key)) readLimitTitles().then(() => name.replaceChildren(limitTitle(loop)));
+  return name;
+}
+
 function limitStatus(loop) {
   if (limitStillStates[loop.state]) return { kind: "still", label: limitStillStates[loop.state], cls: "" };
   if (loop.gaps.length) {
     const { code, text, step } = loop.gaps[0];
     const next = loop.outcome === "next" && loop.steps.find((s) => s.next);
-    if (next && step > next.rank && limitCheckGaps[code]) return { kind: "ready", label: `Ready, step ${step} ${limitCheckGaps[code]}`, cls: "good" };
+    if (next && step !== next.rank && limitCheckGaps[code]) return { kind: "ready", label: `Ready, step ${step} ${limitCheckGaps[code]}`, cls: "good" };
     if (code === "no_fallback" && loop.skipped.length) return { kind: "gap", label: "None usable", cls: "attn" };
     const said = String(text || "").replace(/\.$/, "");
     return { kind: "gap", label: said && said.length <= 28 ? said : limitGapLabels[code] || "Needs a look", cls: "attn" };
@@ -10736,7 +10746,7 @@ function limitDetails(loop, id) {
       const link = act ? el("button", "lp-link", act.label) : null;
       if (link) {
         link.type = "button";
-        link.setAttribute("aria-label", `${act.label}: ${loop.title}`);
+        link.setAttribute("aria-label", `${act.label}: ${limitTitle(loop)}`);
         link.addEventListener("click", act.run);
       }
       fact("To fix", value, link);
@@ -10747,7 +10757,7 @@ function limitDetails(loop, id) {
   if (["held", "paused"].includes(loop.state)) {
     const open = el("a", "lp-link", "Open in Work");
     open.href = `work?loop=${encodeURIComponent(loop.key)}`;
-    open.setAttribute("aria-label", `Open in Work: ${loop.title}`);
+    open.setAttribute("aria-label", `Open in Work: ${limitTitle(loop)}`);
     fact("To resume", "Resume it when it should carry on.", open);
   }
   if (loop.runsIn) fact("Runs in", loop.runsIn.text);
@@ -10761,13 +10771,13 @@ function limitDetails(loop, id) {
     } else {
       edit.href = loop.list === "default" ? "#h-routes-standard" : `routes?loop=${encodeURIComponent(loop.key)}`;
     }
-    edit.setAttribute("aria-label", `Edit fallbacks of ${loop.title}`);
+    edit.setAttribute("aria-label", `Edit fallbacks of ${limitTitle(loop)}`);
     fact("Fallbacks", own ? `${list}, lanes on their own models` : list, edit);
     const onRow = limitActs[loop.gaps[0]?.code]?.label === "Check now" && limitStatus(loop).kind === "gap";
     const check = here && !onRow ? el("button", "lp-link", "Check now") : null;
     if (check) {
       check.type = "button";
-      check.setAttribute("aria-label", `Check now: ${loop.title}`);
+      check.setAttribute("aria-label", `Check now: ${limitTitle(loop)}`);
       check.addEventListener("click", () => openLimitsCheck(loop.key));
     }
     fact("Last check", limitCheckText(loop), check);
@@ -10804,7 +10814,7 @@ function limitExtra(loop) {
     else limitsState.more.delete(loop.key);
   });
   const summary = document.createElement("summary");
-  summary.append(limitIcon("open"), "More", el("span", "visually-hidden", ` about ${loop.title}`));
+  summary.append(limitIcon("open"), "More", el("span", "visually-hidden", ` about ${limitTitle(loop)}`));
   const facts = document.createElement("dl");
   const fact = (label, value, edit) => {
     const row = el("div");
@@ -10916,7 +10926,7 @@ function limitRow(loop, twins) {
   const main = el("div", "lp-main");
   const toggle = el("button", "lp-open");
   toggle.type = "button";
-  toggle.setAttribute("aria-label", `Details of ${loop.title}`);
+  toggle.setAttribute("aria-label", `Details of ${limitTitle(loop)}`);
   toggle.setAttribute("aria-controls", id);
   toggle.append(limitIcon("open"));
   const more = limitDetails(loop, id);
@@ -10929,7 +10939,7 @@ function limitRow(loop, twins) {
   toggle.addEventListener("click", () => setOpen(more.hidden));
   setOpen(limitsState.open.has(loop.key));
   const name = el("div", "lp-name");
-  name.append(el("h3", "", loop.title));
+  name.append(el("h3", "", limitTitle(loop)));
   const since = limitClock(loop.stateSince);
   let words = limitStateWords[loop.state] || limitStillStates[loop.state] || loop.stateText;
   if (loop.state === "held" && since) words = `On hold since ${since}`;
@@ -10948,7 +10958,7 @@ function limitRow(loop, twins) {
   const act = limitRowAct(loop);
   if (act) {
     const button = limitsButton(act.label, "small", act.run);
-    button.setAttribute("aria-label", `${act.label}: ${loop.title}`);
+    button.setAttribute("aria-label", `${act.label}: ${limitTitle(loop)}`);
     end.append(button);
   }
   main.append(toggle, name, now, limitSteps(loop), end);
@@ -10985,13 +10995,13 @@ function renderLimitsPlan(doc) {
   const rank = (loop) => order[limitStatus(loop).kind] * 2 + (loop.state === "waiting" ? 0 : 1);
   const sorted = doc.loops.toSorted((a, b) => rank(a) - rank(b));
   const titles = new Map();
-  for (const loop of sorted) titles.set(loop.title, (titles.get(loop.title) || 0) + 1);
+  for (const loop of sorted) titles.set(limitTitle(loop), (titles.get(limitTitle(loop)) || 0) + 1);
   const others = sorted.filter((l) => l.role === "other");
   const coordinators = sorted.filter((l) => l.role !== "other");
   const rows = (loops) => {
     const box = el("div", "lp-box");
     const list = el("ul", "lp-rows");
-    list.append(...loops.map((l) => limitRow(l, titles.get(l.title) > 1)));
+    list.append(...loops.map((l) => limitRow(l, titles.get(limitTitle(l)) > 1)));
     box.append(list);
     return box;
   };
@@ -11027,7 +11037,7 @@ function renderLimitsPlan(doc) {
   const hidden = doc.notShown && Array.isArray(doc.notShown.loops) ? doc.notShown.loops : [];
   if (hidden.length) {
     const words = { off: "off", completed: "finished", archived: "archived" };
-    const named = hidden.slice(0, 3).map((l) => `${l.title} (${words[l.state] || l.state})`);
+    const named = hidden.slice(0, 3).map((l) => `${limitTitle(l)} (${words[l.state] || l.state})`);
     parts.push(el("p", "lp-hidden", `Not shown: ${named.join(", ")}${hidden.length > 3 ? ` and ${hidden.length - 3} more` : ""}.`));
   }
   root.replaceChildren(...parts);
@@ -11057,7 +11067,7 @@ async function loadLimitsPlan() {
   if (!root) return;
   const read = ++limitsState.read;
   const reading = readLimitsCan();
-  const answer = await readLimitsPlan();
+  const [answer] = await Promise.all([readLimitsPlan(), readLimitTitles()]);
   const soon = await Promise.race([reading, new Promise((resolve) => setTimeout(resolve, 400))]);
   if (read !== limitsState.read) return;
   if (!soon && answer.doc) {
@@ -11192,7 +11202,7 @@ function limitsRows(rows, line) {
   for (const row of [...first, ...others]) {
     if (row === others[0]) list.append(el("li", "lp-others", "Other loops"));
     const li = document.createElement("li");
-    li.append(el("b", "", row.title), line(row));
+    li.append(limitNamed("b", row), line(row));
     list.append(li);
   }
   return list;
@@ -11458,7 +11468,7 @@ function limitsLanesNote(step) {
   const say = (what, text) => {
     const those = chosen.filter((l) => goes(l) === what);
     if (!those.length) return "";
-    return those.length === chosen.length ? `L${text}` : `${limitsNames(those.map((l) => limitsShort(l.title)))}: l${text}`;
+    return those.length === chosen.length ? `L${text}` : `${limitsNames(those.map((l) => limitsShort(limitTitle(l))))}: l${text}`;
   };
   return [say("stay", "anes stay on their own model at this step for now."), say("move", "anes are moved under the new conversation and keep their own model and permission.")].filter(Boolean).join(" ");
 }
@@ -11482,7 +11492,7 @@ function limitsStartSteps() {
   const suggested = target === "chosen" && !first;
   limitsEditor.steps = suggested ? limitsSuggested(from) : from.map((s) => ({ ...s, lanes: s.lanes ? { ...s.lanes } : undefined, asks: Boolean(s.permission) }));
   limitsEditor.editing = -1;
-  limitsEditor.from = target === "default" || !ticked.size ? null : first ? { title: limitsShort(first.title) } : { suggested: true };
+  limitsEditor.from = target === "default" || !ticked.size ? null : first ? { title: limitsShort(limitTitle(first)) } : { suggested: true };
 }
 
 function limitsSuggested(steps) {
@@ -11720,7 +11730,8 @@ function limitsPickList(pick, ticked, change) {
       else ticked.delete(p.key);
       change(`pick-${p.key}`);
     });
-    const text = el("span", "", p.title);
+    const text = document.createElement("span");
+    text.append(limitNamed("span", p));
     if (p.text) text.append(el("small", "", p.text));
     if (p.after) text.append(el("small", "", `Would have ${p.after}.`));
     label.append(box, text);
@@ -11746,7 +11757,7 @@ function limitsEditorWho() {
   who.addEventListener("toggle", () => {
     limitsEditor.who = who.open;
   });
-  const names = doc.loops.filter((l) => ticked.has(l.key)).map((l) => limitsShort(l.title));
+  const names = doc.loops.filter((l) => ticked.has(l.key)).map((l) => limitsShort(limitTitle(l)));
   const summary = document.createElement("summary");
   summary.dataset.at = "who";
   summary.append(limitIcon("open"), !names.length ? "Choose coordinators" : names.length < 4 ? names.join(", ") : coordinatorsCount(names.length));
