@@ -30,7 +30,7 @@ test("each coordinator shows what it runs, its steps in order and the one fix, g
   await expect(view.locator(".lp-head p")).toHaveText("3 need a fix · 2 ready · 1 won't move");
   const rows = view.locator(":scope > .lp-box .lp-row");
   const steps = (key) => row(view, key).locator(".lp-steps li > span");
-  await expect(rows.locator("h3")).toHaveText(["Example docs · Coordinator", "Example billing · Coordinator", "Example API · Coordinator", "Example mobile · Coordinator", "Example-site · Coordinator"]);
+  await expect(rows.locator("h3")).toHaveText(["Example docs", "Example billing · Coordinator", "Example API · Coordinator", "Example mobile · Coordinator", "Example-site · Coordinator"]);
   await expect(rows.locator(".chip")).toHaveText(["Not checked", "No fallbacks", "Ready", "Ready", "On hold"]);
   await expect(steps("k-api")).toHaveText(["GPT-5.3-Codex high", "Sonnet 5.5 medium"]);
   await expect(steps("k-mobile")).toHaveText(["Sonnet 5.5 medium", "Sonnet 5.5 low", "Haiku 5.5", "GPT-5.3-Codex high"]);
@@ -195,6 +195,51 @@ test("a later step without a check is named and does not count as needing a fix"
   await expect(row(view, "k-mobile").locator(".lp-more")).toContainText("Step 4 (Codex GPT-5.3-Codex high): it has never been checked");
 });
 
+test("a first step without a check is named when the core takes the next one", async ({ page, request }) => {
+  const view = await open(page, request, "earlier-step");
+  await expect(row(view, "k-mobile").locator(".chip")).toHaveText("Ready, step 1 not checked");
+  await expect(view.locator(".lp-head p")).toHaveText("3 need a fix · 2 ready · 1 won't move");
+  await expect(row(view, "k-docs").locator(".chip")).toHaveText("Not checked");
+  await row(view, "k-mobile").locator(".lp-open").click();
+  await expect(row(view, "k-mobile").locator(".lp-more")).toContainText("Step 1 (Claude Code Sonnet 5.5 medium): it has never been checked");
+  const plan = await (await request.get("/s/dev/api/v2/limits/plan")).json();
+  expect(plan.loops.find((l) => l.key === "k-mobile").summary).toContain("step 1 is skipped (never checked), and Sonnet 5.5 low takes over");
+});
+
+test("a loop has the same name as on Work, and the core's when Work has none", async ({ page, request }) => {
+  let view = await open(page, request);
+  await expect(row(view, "k-docs").locator("h3")).toHaveText("Example docs");
+  await expect(row(view, "k-docs").getByRole("button", { name: "Details of Example docs", exact: true })).toBeVisible();
+  await expect(row(view, "k-docs").locator("code")).toHaveText("looptender fallbacks check --loop example-docs");
+  await page.goto("/s/dev/studio/work?loop=k-docs");
+  await expect(page.locator("#loop-title")).toHaveText("Example docs");
+  await page.route("**/studio/loops", (route) => route.fulfill({ status: 500, body: "" }));
+  view = await open(page, request);
+  await expect(row(view, "k-docs").locator("h3")).toHaveText("Example docs · Coordinator");
+});
+
+test("links in an opened row stay whole on a narrow screen @layout", async ({ page, request }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.route("**/limits/plan*", async (route) => {
+    const response = await route.fetch();
+    const plan = await response.json();
+    for (const loop of plan.loops) for (const step of loop.steps) step.lanes.ownModel = true;
+    await route.fulfill({ response, json: plan });
+  });
+  const view = await open(page, request);
+  for (const key of ["k-docs", "k-site"]) await row(view, key).locator(".lp-open").click();
+  await expect(row(view, "k-docs").locator(".lp-more")).toContainText("Own list, lanes on their own models");
+  const lines = await view.locator(".lp-more .lp-link:visible").evaluateAll((links) =>
+    links.map((link) => {
+      const text = document.createRange();
+      text.selectNodeContents(link);
+      return `${link.textContent}: ${new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size}`;
+    }),
+  );
+  expect(lines.toSorted()).toEqual(["Copy: 1", "Edit: 1", "Edit: 1", "Open in Work: 1"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
 test("with an older core Work asks for the plan once", async ({ page, request }) => {
   let reads = 0;
   page.on("request", (r) => {
@@ -225,7 +270,7 @@ test("a loop that only waits, with nothing to fix, is not counted as needing a f
 
 test("loops that are off or archived are named, so they are not taken for missing", async ({ page, request }) => {
   const view = await open(page, request);
-  await expect(view.locator(".lp-hidden")).toHaveText("Not shown: Example old · Coordinator (off), Example past · Coordinator (archived).");
+  await expect(view.locator(".lp-hidden")).toHaveText("Not shown: Example old (off), Example past · Coordinator (archived).");
 });
 
 test("private identifiers are asked for only when the person turned them on", async ({ page, request }) => {
