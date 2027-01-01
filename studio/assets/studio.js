@@ -3285,15 +3285,9 @@ document.addEventListener("DOMContentLoaded", () => {
         openAccountReview(action, { account }, `Remove ${label} from catalog`);
         return;
       }
-      const fixTitles = {
-        use_current_program: "Use current Claude Code for",
-        keep_usage_updated: "Poll usage for",
-        check_sign_in: "Check sign-in for",
-      };
-      if (fixTitles[action]) {
+      if (["use_current_program", "keep_usage_updated", "check_sign_in"].includes(action)) {
         const account = accountButton.dataset.accountId;
-        const label = accountButton.dataset.accountLabel || account;
-        openAccountReview(action, { account }, `${fixTitles[action]} ${label}`);
+        openAccountReview(action, { account }, accountButton.getAttribute("aria-label"));
         return;
       }
     }
