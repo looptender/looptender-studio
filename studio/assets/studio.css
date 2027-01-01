@@ -1780,6 +1780,51 @@ td.limit,
   margin: 12px 0 0;
 }
 
+.ld-carry-text {
+  margin: 8px 0 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.ld-carry [data-carry-command],
+.ld-carry [data-carry-withheld] {
+  margin: 12px 0 0;
+}
+
+.ld-carry-command {
+  display: block;
+  max-height: 12em;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  overflow-y: auto;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-panel);
+  background: var(--bg-quiet);
+  font: 400 12px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.ld-carry-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+body[data-mode="remote"] .ld-carry-local,
+body:not([data-mode="remote"]) .ld-carry-remote {
+  display: none;
+}
+
+.state-sub {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+}
+
 body:not([data-answers]) [data-as-limit] {
   display: none;
 }

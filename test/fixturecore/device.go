@@ -45,6 +45,9 @@ func withoutIdentifiers(raw json.RawMessage) (json.RawMessage, error) {
 	withoutNoticeNames(snap.Notices)
 	for i := range snap.Loops {
 		withoutRouteIDs(&snap.Loops[i])
+		if snap.Loops[i].CarryOn != nil {
+			snap.Loops[i].CarryOn.Command = ""
+		}
 	}
 	return json.Marshal(snap)
 }

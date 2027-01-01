@@ -126,6 +126,7 @@ type WorkCoordinatorDetail struct {
 	NoteAge      string
 	HoldNote     *HoldNote
 	UnknownError *UnknownErrorView
+	CarryOn      *CarryOnView
 	Reviews      int
 	Route        []string
 	Facts        []Cell
@@ -651,6 +652,7 @@ func coordinatorDetail(l Loop, noteAge string, q workQuery, now time.Time) *Work
 		Reason:       l.Reason,
 		NoteAge:      noteAge,
 		UnknownError: buildUnknownError(l),
+		CarryOn:      buildCarryOn(l),
 		Route:        coordinatorRoute(l),
 		Close:        workHref(q.filter, "", "", false),
 		Actions:      actionsBesideTheQuestion(l),

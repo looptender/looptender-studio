@@ -146,6 +146,7 @@ function swapBoard(html, force = false) {
   board.innerHTML = html;
   syncDeviceActivity();
   syncLoopDiagnostics(previous);
+  syncCarryOn();
   if (previous?.isConnected) previous.closest(".loop-detail").scrollTop = scrollTop;
   mountWorkTable();
   if (view() === "skills") mountSkills();
@@ -1937,6 +1938,7 @@ async function detectMode() {
     syncLoopDiagnostics();
     deviceName.local = Boolean(info.changes) && info.changes !== "remote";
     syncDeviceName();
+    syncCarryOn();
     syncDeviceActivity();
     if (info.changes === "remote") {
       document.body.dataset.mode = "remote";
@@ -8001,6 +8003,7 @@ function syncIdentifierPreference() {
   if (toggle) showIdentifierChoice(toggle, choice);
   syncLoopDiagnostics();
   syncDeviceName();
+  syncCarryOn();
   clearRecentNotices();
   loadRecentNotices();
   return choice;
@@ -8039,6 +8042,76 @@ async function syncDeviceName() {
   deviceName.state = doc ? "read" : "";
   deviceName.name = typeof doc?.device === "string" ? doc.device.trim() : "";
   showDeviceName();
+}
+
+const carryOn = { id: "", command: "", failed: "", reading: false, read: 0 };
+
+function clearCarryOn() {
+  carryOn.read++;
+  Object.assign(carryOn, { id: "", command: "", failed: "", reading: false });
+}
+
+function showCarryOn(root) {
+  const box = root.querySelector("[data-carry-command]");
+  const shown = deviceName.local && identifiersWanted();
+  box.hidden = !shown;
+  root.querySelector("[data-carry-withheld]").hidden = shown;
+  if (!shown) {
+    box.replaceChildren();
+    return;
+  }
+  const foot = el("p", "ld-carry-foot");
+  if (carryOn.command) {
+    const copy = el("button", "btn small");
+    copy.type = "button";
+    copy.id = "carry-on-copy";
+    copy.dataset.copyCommand = carryOn.command;
+    copy.append("Copy", el("span", "visually-hidden", " command"));
+    foot.append(copy, "Run it yourself in a terminal. Studio never does.");
+    box.replaceChildren(el("code", "ld-carry-command", carryOn.command), foot);
+    return;
+  }
+  if (carryOn.failed) {
+    const again = el("button", "btn small", "Try again");
+    again.type = "button";
+    again.id = "carry-on-again";
+    again.addEventListener("click", async () => {
+      clearCarryOn();
+      await syncCarryOn();
+      document.querySelector("#carry-on-copy, #carry-on-again")?.focus();
+    });
+    foot.append("Can't read the command. " + carryOn.failed, again);
+  } else {
+    foot.append("Reading the command…");
+  }
+  box.replaceChildren(foot);
+}
+
+async function syncCarryOn() {
+  const root = document.querySelector('[data-carry-on="ready"]');
+  if (!root || !deviceName.local || !identifiersWanted()) {
+    clearCarryOn();
+    if (root) showCarryOn(root);
+    return;
+  }
+  const key = root.dataset.carryKey;
+  const id = `${key} ${root.dataset.carryCommandId}`;
+  if (carryOn.id !== id) {
+    clearCarryOn();
+    carryOn.id = id;
+  }
+  showCarryOn(root);
+  if (carryOn.command || carryOn.failed || carryOn.reading) return;
+  carryOn.reading = true;
+  const read = ++carryOn.read;
+  const { doc, reason } = await readDoc("snapshot?identifiers=1", (d) => Array.isArray(d.loops));
+  if (read !== carryOn.read) return;
+  carryOn.reading = false;
+  const step = doc?.loops.find((l) => l.key === key)?.carryOn;
+  carryOn.command = step?.state === "ready" && typeof step.command === "string" ? step.command : "";
+  carryOn.failed = carryOn.command ? "" : reason || "Looptender sent none.";
+  const now = document.querySelector('[data-carry-on="ready"]');
+  if (now) showCarryOn(now);
 }
 
 function identifierWarning(toggle, message) {

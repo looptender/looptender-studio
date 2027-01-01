@@ -186,6 +186,7 @@ type LoopView struct {
 	NoteAge        string
 	HoldNote       *HoldNote
 	UnknownError   *UnknownErrorView
+	CarryOn        *CarryOnView
 	Route          []string
 	RouteMode      string
 	RouteModeLabel string
@@ -1278,6 +1279,7 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 		RouteActions:   loopRouteActions(l),
 		AtLimit:        atLimitBesideTheQuestion(l, notes),
 		UnknownError:   buildUnknownError(l),
+		CarryOn:        buildCarryOn(l),
 		State:          Cell{Value: phrase, Class: class, Note: notes.note(l.Reason)},
 		Cadence:        cadence(class, l.Inactive || l.Archived),
 		Account:        muted,

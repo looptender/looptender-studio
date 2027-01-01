@@ -211,6 +211,7 @@
 {{if .Reason}}<p class="ld-reason">{{.Reason}}{{if not .HoldNote}}{{with .NoteAge}} <span class="age">since {{.}} ago</span>{{end}}{{end}}</p>{{end}}
 {{template "hold-note" .}}
 {{template "unknown-error" .UnknownError}}
+{{template "carry-on" .CarryOn}}
 {{with .Reviews}}<p class="ld-review"><a class="needs-link" href="./#h-review">To review <b>{{.}}</b><span aria-hidden="true"> →</span></a></p>{{end}}
 <dl class="ld-facts">
 {{range .Facts}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}

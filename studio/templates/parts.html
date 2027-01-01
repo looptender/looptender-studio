@@ -32,7 +32,7 @@
 {{range .Loops}}
 <tr class="loop{{if .Selected}} selected{{end}}" data-key="{{.Key}}">
 <th scope="row" class="name"><a class="loop-link" href="?loop={{.Key}}" data-nav{{if .Selected}} aria-current="true"{{end}}{{with .Tip}} title="{{.}}"{{end}}>{{template "name-parts" (dotparts .Name)}}</a>{{with .Distinct}}<span class="sub name-sub">{{.}}</span>{{end}}</th>
-<td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span>{{template "cadence" .Cadence}}</span></td>
+<td class="state {{.State.Class}}" data-label="State"><span class="state-line">{{template "state-icon" .State.Class}}<span>{{.State.Value}}</span>{{template "cadence" .Cadence}}</span>{{with .CarryOn}}{{with .Short}}<span class="sub state-sub" data-carry-on-line>{{.}}</span>{{end}}{{end}}</td>
 <td class="route" data-label="Route">{{template "stacked-parts" .Route}}</td>
 {{template "cell" (dict "C" .Lanes "L" "Lanes" "R" .Name)}}
 {{template "cell" (dict "C" .Burn "L" "Burn" "R" .Name)}}
@@ -69,6 +69,7 @@
 {{if .Reason}}<p class="ld-reason">{{.Reason}}{{if not .HoldNote}}{{with .NoteAge}} <span class="age">since {{.}} ago</span>{{end}}{{end}}</p>{{end}}
 {{template "hold-note" .}}
 {{template "unknown-error" .UnknownError}}
+{{template "carry-on" .CarryOn}}
 <dl class="ld-facts">
 <div><dt>Checked</dt><dd>{{if eq .Checked.Value "—"}}—{{else}}{{.Checked.Value}} ago{{end}}</dd></div>
 <div><dt>Burn</dt><dd>{{.Burn.Value}}</dd></div>
@@ -208,6 +209,17 @@
 <div><dt>Usage</dt><dd>{{.Usage}}{{if .UsageAt}}<time datetime="{{.UsageAt}}" data-local-time>{{.UsageAtText}}</time>{{end}}{{.UsageAfter}}</dd></div>
 </dl>
 {{if or .Offer .TryAgain}}<div class="ld-error-answers" role="group" aria-labelledby="unknown-error-title">{{if .Offer}}<button type="button" class="btn{{if .LikelyLimit}} primary{{end}}" title="For this error only, once." data-action="resume" data-as-limit="{{.Question}}" data-key="{{.Key}}" data-loop="{{.Loop}}"{{with .InternalName}} data-internal-name="{{.}}"{{end}}>Treat it as a limit…</button>{{end}}{{if .TryAgain}}<button type="button" class="btn{{if not (and .Offer .LikelyLimit)}} primary{{end}}" data-action="resume" data-key="{{.Key}}" data-loop="{{.Loop}}"{{with .InternalName}} data-internal-name="{{.}}"{{end}}>Try again…</button>{{end}}</div>{{end}}
+</section>{{end}}{{end}}
+
+{{define "carry-on"}}{{with .}}<section class="ld-error ld-carry" data-carry-on="{{.State}}" data-carry-key="{{.Key}}" data-carry-command-id="{{.CommandID}}" aria-labelledby="carry-on-title">
+<h3 id="carry-on-title">Carry on meanwhile</h3>
+<p class="ld-carry-text">{{.Before}}{{if and .At (not .ResetRow)}}<time datetime="{{.At}}" data-local-time>{{.AtText}}</time>{{end}}{{.After}}</p>
+{{if or .Ready .ResetRow}}<dl class="ld-error-facts">
+{{if .ResetRow}}<div><dt>Resets</dt><dd><time datetime="{{.At}}" data-local-time>{{.AtText}}</time></dd></div>{{end}}
+{{if .Ready}}<div><dt>Brief</dt><dd>{{if .HasBrief}}Written{{else}}Not written yet{{end}}</dd></div>{{end}}
+</dl>{{end}}
+{{if .Ready}}<div data-carry-command hidden></div>
+<p class="ld-meta-detail" data-carry-withheld><span class="ld-carry-local"><a class="open-link" href="settings#h-identifiers">Show identifiers in Settings</a> to see the command.</span><span class="ld-carry-remote">To see the command, open Studio on the computer running Looptender and show identifiers in Settings.</span></p>{{end}}
 </section>{{end}}{{end}}
 
 {{define "loop-actions"}}{{if or .Actions .IgnoreAction (and .Session .Session.Ways) (and .Session .Session.OfferHandBack)}}

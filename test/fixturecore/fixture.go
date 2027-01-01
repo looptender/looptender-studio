@@ -104,6 +104,8 @@ type Core struct {
 	nextAccountID            int
 	host                     studio.HostNotice
 	telegramProblem          string
+	carryOn                  string
+	carryOnResets            time.Time
 	schedules                []studio.ScheduleItem
 	scheduleForms            map[string]pendingSchedule
 	scheduleAdd              scheduleAddState
@@ -444,6 +446,7 @@ func (c *Core) seed() {
 	c.nextAccountID = len(c.accounts)
 	c.host = fixtureHostForLevel("ok")
 	c.telegramProblem = ""
+	c.carryOn = ""
 	c.schedules = initialSchedules(now)
 	c.skillFiles = map[string]skillFile{}
 	c.skillForm = ""
@@ -492,7 +495,10 @@ func (c *Core) snapshotLocked() studio.Snapshot {
 		Notices:       c.noticesLocked(),
 	}
 	for i, l := range s.Loops {
-		s.Loops[i].AtLimit = c.atLimitLocked(l)
+		c.carryOnLocked(&s.Loops[i])
+		if s.Loops[i].CarryOn == nil {
+			s.Loops[i].AtLimit = c.atLimitLocked(l)
+		}
 		c.billLocked(&s.Loops[i])
 	}
 	s.ToReview = loopsToReview(s.Loops)
