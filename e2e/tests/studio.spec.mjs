@@ -6288,10 +6288,9 @@ test("device activity fits the available width with large partial counts @layout
     json: { schemaVersion: 2, from: "2026-12-28T00:00:00Z", readAt: "2027-01-03T10:05:00Z", registered: 128, counted: 100, counts },
   }));
   await open(page, request);
-  await page.locator("#device-activity-read").click();
   const panel = page.locator("[data-device-activity]");
-  await expect(panel.locator("dd").first()).toHaveText("At least 9,007,199,254,740,991");
-  await expect(panel).toContainText(/28 Dec 2026.*3 Jan 2027.*10:05 UTC/);
+  await expect(panel.locator("li").nth(2)).toHaveText("9,007,199,254,740,991+ quiet checks");
+  await expect(panel.locator("button.note")).toHaveAttribute("title", /28 Dec 2026.*3 Jan 2027.*10:05 UTC/);
   await page.evaluate(() => document.fonts.ready);
   expect(await panel.evaluate((box) => box.scrollWidth <= box.clientWidth + 1)).toBe(true);
   await noViolations(page);

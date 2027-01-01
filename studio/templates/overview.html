@@ -32,18 +32,6 @@
 </section>
 {{end}}
 
-<section class="device-activity" data-device-activity aria-labelledby="h-device-activity" hidden>
-<div class="activity-head">
-<div><h2 id="h-device-activity">Device activity</h2><span>Last 7 days</span></div>
-<div>
-<button type="button" class="btn quiet" id="device-activity-read" aria-controls="activity-result" aria-expanded="false">Read activity</button>
-<button type="button" class="btn quiet ghost" id="device-activity-hide" hidden>Hide</button>
-</div>
-</div>
-<p role="status"></p>
-<div id="activity-result" data-activity-result></div>
-</section>
-
 <section aria-labelledby="h-usage">
 <div class="section-head"><h2 id="h-usage">Account usage</h2><a class="more" href="accounts">Accounts →</a></div>
 {{if .Board.Usage}}
@@ -75,6 +63,8 @@
 </details>
 {{end}}
 </section>
+
+<section class="device-activity" data-device-activity aria-label="Last 7 days" hidden></section>
 </div>
 {{with .Board.Selected}}{{template "loop-detail" .}}{{end}}
 {{end}}
