@@ -170,7 +170,8 @@ test("schedules: a first read that fails claims nothing, and Refresh recovers", 
   await expect(page.locator("[data-read-failed]")).toHaveCount(0);
 });
 
-test("routes: the list the server drew stays when the browser's read fails, and Refresh recovers", async ({ page }) => {
+test("routes: the list the server drew stays when the browser's read fails, and Refresh recovers", async ({ page, request }) => {
+  await control(request, "limits-plan?value=older");
   await page.route(/\/api\/v2\/routes(\?.*)?$/, (route) => route.abort());
   await open(page, "routes");
   await expect(page.locator("[data-read-failed]")).toContainText("Can't read routes. Not current; last read");

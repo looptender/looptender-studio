@@ -10555,7 +10555,7 @@ async function loadLoopDirectory(signal) {
   }
 }
 
-const limitsState = { read: 0, at: 0, doc: null, open: new Set(), others: null, pending: null, none: false, can: new Set(), failed: "", titles: new Map(), titling: null };
+const limitsState = { read: 0, at: 0, doc: null, open: new Set(), others: null, pending: null, none: false, can: new Set(), failed: "", more: new Set(), used: new Map(), missing: false, titles: new Map(), titling: null };
 
 const limitGapLabels = {
   no_fallback: "No fallbacks",
@@ -10792,7 +10792,116 @@ function limitDetails(loop, id) {
   const last = loop.history.find((h) => h.kind === "move");
   if (last) fact("Last move", `${limitClock(last.at)} · ${last.from} to ${last.to}`);
   more.append(facts);
+  const extra = limitExtra(loop);
+  if (extra) more.append(extra);
   return more;
+}
+
+function limitNames() {
+  const names = new Map();
+  for (const loop of limitsState.doc.loops) for (const route of [loop.now, ...loop.steps, ...loop.skipped]) if (route && route.model && route.modelName) names.set(route.model, route.modelName);
+  return names;
+}
+
+function limitExtra(loop) {
+  if (loop.state === "watched") return null;
+  const lp = routesState.doc && routesState.doc.loops.find((l) => l.key === loop.key);
+  const can = lp && routesState.canEdit && Array.isArray(lp.can) ? lp.can : [];
+  const extra = el("details", "lp-extra");
+  extra.open = limitsState.more.has(loop.key);
+  extra.addEventListener("toggle", () => {
+    if (extra.open) limitsState.more.add(loop.key);
+    else limitsState.more.delete(loop.key);
+  });
+  const summary = document.createElement("summary");
+  summary.append(limitIcon("open"), "More", el("span", "visually-hidden", ` about ${limitTitle(loop)}`));
+  const facts = document.createElement("dl");
+  const fact = (label, value, edit) => {
+    const row = el("div");
+    const dd = document.createElement("dd");
+    dd.append(value);
+    if (edit) dd.append(edit);
+    row.append(el("dt", "", label), dd);
+    facts.append(row);
+  };
+  if (loop.steps.length && loop.state !== "unknown" && !limitStillStates[loop.state]) fact("What if", limitWhatIf(loop));
+  if (lp) {
+    const wakes = lp.sendAllowance;
+    if (wakes) {
+      const text = wakes.unreadable ? "Can't be read" : wakes.configured ? `${wakes.used} of ${wakes.max} used` : `${wakes.used} used, no limit`;
+      fact("Wakes", el("span", "", text), can.includes("set_send_allowance") ? loopNumberEdit(lp, "allowance") : null);
+    }
+    if (lp.timing) fact("Kept for you", limitReserve(lp.timing), can.includes("set_timing_reserve") ? loopNumberEdit(lp, "reserve") : null);
+    fact("Moves at a limit", lp.handoff === "on" ? "On" : "Off");
+    if (lp.first && lp.first.switchAt) fact("Moves early", `At ${formatRouteSwitchPct(lp.first.switchAt)} use of ${limitModel({ ...lp.first, modelName: limitNames().get(lp.first.model) })}`);
+  }
+  if (!facts.children.length) return null;
+  extra.append(summary, facts);
+  return extra;
+}
+
+function limitReserve(timing) {
+  const share = timing.reserve && parseFloat(timing.reserve) > 0 ? `${timing.reserve} of usage` : "None";
+  const line = el("span", "", timing.active ? share : `${share}, timing is off`);
+  const text = "The timing reserve: the share of a usage window kept for your own use. Timing never plans to spend it. It moves up to a stronger model only while more than this would be left.";
+  line.append(" ", ...awayNote("What is kept for you", timing.active ? text : `${text} It does nothing while timing is off.`));
+  return line;
+}
+
+function limitFullName(route) {
+  return route.provider === "claude-code" ? limitModel(route) : `${limitProvider(route)} ${limitModel(route)}`.trim();
+}
+
+function limitWhy(step) {
+  return step.reason.code === "never_checked" ? `${limitFullName(step)} has never been checked.` : `${limitFullName(step)}: ${step.reason.text}`;
+}
+
+function limitAnswer(loop, used) {
+  const left = loop.steps.filter((step) => !used.has(step.rank));
+  const moves = loop.outcome === "next";
+  const winner = moves ? left.find((step) => step.ready) : null;
+  if (winner) {
+    const passed = left.slice(0, left.indexOf(winner));
+    return { said: `It moves to step ${winner.rank}, ${limitFullName(winner)}.`, why: passed.map((step) => `Not step ${step.rank}: ${limitWhy(step)}`) };
+  }
+  const resets = limitClock(loop.now && limitFirst(loop.now)?.resetsAt);
+  if (!left.length) return { said: `Nothing takes over.${resets ? ` The limit resets ${resets}.` : ""}`, why: [] };
+  const own = left.filter((step) => !["ready", "passed"].includes(step.reason.code));
+  if (own.length) return { said: `${moves ? "Nothing takes over" : "Nothing moves yet"}: ${limitWhy(own[0])}`, why: own.slice(1).map((step) => `Not step ${step.rank}: ${limitWhy(step)}`) };
+  return { said: `Nothing moves yet. ${loop.gaps[0]?.text || loop.summary}`, why: [] };
+}
+
+function limitWhatIf(loop) {
+  const form = el("div", "lp-what");
+  const set = el("fieldset");
+  set.append(el("legend", "", "If these are used up too"));
+  const result = el("div", "lp-result");
+  result.setAttribute("role", "status");
+  const used = limitsState.used.get(loop.key) || new Set();
+  const show = () => {
+    const { said, why } = limitAnswer(loop, used);
+    const list = el("ul");
+    list.append(...why.map((text) => el("li", "", text)));
+    result.replaceChildren(el("p", "said", said), ...(why.length ? [list] : []), el("p", "", "Only a preview. Nothing changes."));
+  };
+  for (const step of loop.steps) {
+    const label = el("label", "lp-use");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = String(step.rank);
+    box.checked = used.has(step.rank);
+    box.addEventListener("change", () => {
+      if (box.checked) used.add(step.rank);
+      else used.delete(step.rank);
+      limitsState.used.set(loop.key, used);
+      show();
+    });
+    label.append(box, `Step ${step.rank}: ${limitFullName(step)}`);
+    set.append(label);
+  }
+  form.append(set, result);
+  show();
+  return form;
 }
 
 const limitActs = {
@@ -10865,6 +10974,20 @@ function limitCounts(loops) {
   return [gaps ? `${gaps} ${gaps === 1 ? "needs" : "need"} a fix` : "", ready ? `${ready} ready` : "", still ? `${still} won't move` : ""].filter(Boolean).join(" · ");
 }
 
+function limitFocusAt(root, active) {
+  const row = active?.closest("[data-limit-loop]");
+  if (!row) return () => {};
+  const parts = (from) => [...from.querySelectorAll(".lp-extra :is(button, input, summary)")];
+  const at = parts(row).indexOf(active);
+  return () => {
+    const now = root.querySelector(`[data-limit-loop="${CSS.escape(row.dataset.limitLoop)}"]`);
+    if (!now) return;
+    const same = at < 0 ? null : parts(now)[at];
+    const to = same && same.tagName === active.tagName ? same : now.querySelector(".lp-open");
+    to?.focus({ preventScroll: true });
+  };
+}
+
 function renderLimitsPlan(doc) {
   const root = document.querySelector("[data-limits]");
   if (!root) return;
@@ -10893,7 +11016,7 @@ function renderLimitsPlan(doc) {
     head.append(edit);
   }
   const active = root.contains(document.activeElement) ? document.activeElement : null;
-  const focused = active?.closest("[data-limit-loop]")?.dataset.limitLoop;
+  const focusBack = limitFocusAt(root, active);
   const editFocused = active?.matches("[data-limits-edit]");
   const parts = [head];
   if (limitsState.failed) parts.push(readFailedLine("Can't read what can be changed here.", { reason: limitsState.failed, retry: loadLimitsPlan }));
@@ -10921,7 +11044,7 @@ function renderLimitsPlan(doc) {
   root.querySelector(".lp-end .btn")?.classList.add("primary");
   root.hidden = false;
   if (editFocused) root.querySelector("[data-limits-edit]")?.focus({ preventScroll: true });
-  if (focused) root.querySelector(`[data-limit-loop="${CSS.escape(focused)}"] .lp-open`)?.focus({ preventScroll: true });
+  focusBack();
 }
 
 async function readLimitsPlan() {
@@ -10959,12 +11082,16 @@ async function loadLimitsPlan() {
     limitsState.at = Date.now();
     limitsState.can = setup.can;
     limitsState.failed = setup.failed;
+    limitsState.missing = false;
     renderLimitsPlan(answer.doc);
+    for (const { key } of answer.doc.loops) document.querySelector(`[data-route-loop="${CSS.escape(key)}"] .routes-loop-edits`)?.remove();
     return;
   }
   if (answer.reason === "HTTP 404") {
     limitsState.none = true;
     root.hidden = true;
+    limitsState.missing = true;
+    showOldPreview();
     return;
   }
   if (!limitsState.doc) {
@@ -12744,6 +12871,72 @@ function buildRouteAddForm(accounts, opts) {
   return { toggle, form, usable: usable.length > 0 };
 }
 
+const loopTyped = new Map();
+
+const loopNumbers = {
+  allowance: {
+    action: "set_send_allowance",
+    min: 1,
+    max: "",
+    now: (lp) => (lp.sendAllowance && lp.sendAllowance.max ? lp.sendAllowance.max : 200),
+    label: (lp) => `Max sends for ${lp.name}`,
+    title: (lp) => `Set send allowance for ${lp.name}`,
+  },
+  reserve: {
+    action: "set_timing_reserve",
+    min: 0,
+    max: 99,
+    now: (lp) => (lp.timing ? Math.round(Number(lp.timing.reservePercent || 0)) : 0),
+    label: (lp) => `Percent kept for you in ${lp.name}`,
+    title: (lp) => `Set what is kept for you in ${lp.name}`,
+  },
+};
+
+function loopNumberEdit(lp, kind, label) {
+  const set = loopNumbers[kind];
+  const group = el("div", "routes-inline-edit");
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = String(set.min);
+  input.max = String(set.max);
+  input.step = "1";
+  input.className = "routes-num-input";
+  input.id = `${kind}-${lp.key}`;
+  input.value = loopTyped.get(input.id) ?? String(set.now(lp));
+  input.addEventListener("input", () => loopTyped.set(input.id, input.value));
+  input.setAttribute("aria-label", set.label(lp));
+  input.dataset[kind === "allowance" ? "loopAllowanceInput" : "loopReserveInput"] = lp.key;
+  const save = el("button", "btn quiet small", label ? `Set ${kind}…` : "Set…");
+  save.type = "button";
+  save.dataset[kind === "allowance" ? "loopAllowanceSave" : "loopReserveSave"] = lp.key;
+  if (!label) save.setAttribute("aria-label", `Set… ${set.label(lp)}`);
+  save.addEventListener("click", () => {
+    const n = parseInt(input.value, 10);
+    if (!Number.isFinite(n) || !input.reportValidity()) return;
+    openStudioActionReview({
+      key: lp.key,
+      action: set.action,
+      title: set.title(lp),
+      preparePath: "routes/prepare",
+      confirmPath: "routes/confirm",
+      prepareBody: { action: set.action, loop: lp.key, [kind]: n },
+      confirmBody: { action: set.action, loop: lp.key },
+      onConfirmed: () => {
+        loopTyped.delete(input.id);
+        loadRoutes();
+        loadLimitsPlan();
+      },
+    });
+  });
+  if (label) {
+    const text = el("label", "routes-edit-label", label);
+    text.htmlFor = input.id;
+    group.append(text);
+  }
+  group.append(input, save);
+  return group;
+}
+
 function renderRoutes(doc, canEdit, isRemote) {
   routesState.doc = doc;
   routesState.canEdit = canEdit;
@@ -13091,75 +13284,11 @@ function renderRoutes(doc, canEdit, isRemote) {
         const atLimit = atLimitLine(entry.atLimit, `route-at-limit-${lp.key}`);
         if (atLimit) li.append(atLimit);
 
-        if (canEdit && (can.includes("set_send_allowance") || can.includes("set_timing_reserve"))) {
+        const moved = (limitsState.doc ? limitsState.doc.loops : []).some((l) => l.key === lp.key);
+        if (canEdit && !moved && (can.includes("set_send_allowance") || can.includes("set_timing_reserve"))) {
           const edits = el("div", "routes-loop-edits");
-          if (can.includes("set_send_allowance")) {
-            const group = el("div", "routes-inline-edit");
-            const inp = document.createElement("input");
-            inp.type = "number";
-            inp.min = "1";
-            inp.step = "1";
-            inp.className = "routes-num-input";
-            inp.value = sa && sa.max ? String(sa.max) : "200";
-            inp.setAttribute("aria-label", `Max sends for ${lp.name}`);
-            inp.dataset.loopAllowanceInput = lp.key;
-            const btn = el("button", "btn quiet small", "Set allowance…");
-            btn.type = "button";
-            btn.dataset.loopAllowanceSave = lp.key;
-            btn.addEventListener("click", () => {
-              const n = parseInt(inp.value, 10);
-              if (!Number.isFinite(n) || n <= 0) return;
-              openStudioActionReview({
-                key: lp.key,
-                action: "set_send_allowance",
-                title: `Set send allowance for ${lp.name}`,
-                preparePath: "routes/prepare",
-                confirmPath: "routes/confirm",
-                prepareBody: { action: "set_send_allowance", loop: lp.key, allowance: n },
-                confirmBody: { action: "set_send_allowance", loop: lp.key },
-                onConfirmed: () => loadRoutes(),
-              });
-            });
-            inp.id = `allowance-${lp.key}`;
-            const lab = el("label", "routes-edit-label", "Allowance");
-            lab.htmlFor = inp.id;
-            group.append(lab, inp, btn);
-            edits.append(group);
-          }
-          if (can.includes("set_timing_reserve")) {
-            const group = el("div", "routes-inline-edit");
-            const inp = document.createElement("input");
-            inp.type = "number";
-            inp.min = "0";
-            inp.max = "99";
-            inp.step = "1";
-            inp.className = "routes-num-input";
-            inp.value = tm ? String(Math.round(Number(tm.reservePercent || 0))) : "0";
-            inp.setAttribute("aria-label", `Timing reserve percent for ${lp.name}`);
-            inp.dataset.loopReserveInput = lp.key;
-            const btn = el("button", "btn quiet small", "Set reserve…");
-            btn.type = "button";
-            btn.dataset.loopReserveSave = lp.key;
-            btn.addEventListener("click", () => {
-              const n = parseInt(inp.value, 10);
-              if (!Number.isFinite(n) || n < 0 || n > 99) return;
-              openStudioActionReview({
-                key: lp.key,
-                action: "set_timing_reserve",
-                title: `Set timing reserve for ${lp.name}`,
-                preparePath: "routes/prepare",
-                confirmPath: "routes/confirm",
-                prepareBody: { action: "set_timing_reserve", loop: lp.key, reserve: n },
-                confirmBody: { action: "set_timing_reserve", loop: lp.key },
-                onConfirmed: () => loadRoutes(),
-              });
-            });
-            inp.id = `reserve-${lp.key}`;
-            const lab = el("label", "routes-edit-label", "Reserve %");
-            lab.htmlFor = inp.id;
-            group.append(lab, inp, btn);
-            edits.append(group);
-          }
+          if (can.includes("set_send_allowance")) edits.append(loopNumberEdit(lp, "allowance", "Allowance"));
+          if (can.includes("set_timing_reserve")) edits.append(loopNumberEdit(lp, "reserve", "Reserve %"));
           li.append(edits);
         }
 
@@ -13222,6 +13351,7 @@ function renderRoutes(doc, canEdit, isRemote) {
     }
     revealLinkedRouteLoop();
   }
+  if (limitsState.doc) renderLimitsPlan(limitsState.doc);
 }
 
 async function loadRoutes() {
@@ -13253,8 +13383,14 @@ async function loadRoutes() {
 
 function showRoutesSections(jumps, preview) {
   document.querySelector("[data-routes-jumps]").hidden = !jumps;
-  document.querySelector("[data-routes-preview-jump]").hidden = !preview;
-  document.querySelector("[data-routes-preview-section]").hidden = !preview;
+  routesState.canPreview = preview;
+  showOldPreview();
+}
+
+function showOldPreview() {
+  const on = Boolean(routesState.canPreview && limitsState.missing);
+  document.querySelector("[data-routes-preview-jump]").hidden = !on;
+  document.querySelector("[data-routes-preview-section]").hidden = !on;
 }
 
 function routesFailed(root, reason) {

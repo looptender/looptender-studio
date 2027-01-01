@@ -52,7 +52,7 @@ func planRoute(provider, providerName, model, modelName, effort, account string)
 func planStep(now time.Time, rank int, route fields, kind, after string, ready bool) fields {
 	delete(route, "firstRoute")
 	delete(route, "can")
-	route["rank"], route["kind"], route["after"], route["ready"], route["next"] = rank, kind, after, ready, rank == 1
+	route["rank"], route["kind"], route["after"], route["ready"], route["next"] = rank, kind, after, ready, ready && rank == 1
 	route["lanes"] = fields{"what": "follow", "follow": true, "ownModel": false, "text": "Lanes follow."}
 	route["check"] = fields{"result": "passed", "at": now.Add(-20 * time.Minute), "nextAt": now.Add(12 * time.Hour), "text": "Passed 20m ago."}
 	route["reason"] = fields{"code": "ready", "text": "Ready; checked 20m ago."}
@@ -207,6 +207,11 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 		site := planLoop("k-site", "example-site-coordinator-2", "Example-site · Coordinator", "coordinator", "held", "Held for a person, so nothing moves until someone resumes it.", "default", "held",
 			"At a Claude limit: nothing moves. Held for a person, so nothing moves until someone resumes it.")
 		site["now"], site["stateSince"], site["steps"] = opus(), now.Add(-41*time.Hour), standard()
+		for _, entry := range site["steps"].([]any) {
+			step := entry.(fields)
+			step["ready"], step["next"] = false, false
+			step["reason"] = fields{"code": "passed", "text": "Its last check passed 20m ago, but nothing moves to it now."}
+		}
 		site["gaps"] = []any{planGap("held", "Held for a person, so nothing moves until someone resumes it.", "resume", "Resume it in Studio when it should carry on.", "")}
 
 		if c.limitsPlan == "last-step" {

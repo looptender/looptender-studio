@@ -58,6 +58,7 @@ test("collapse and resize Ask and keep the width while opening work", async ({ p
 
 test("section shortcuts point to existing headings on long pages", async ({ page, request }) => {
   await request.post("/fixture/reset");
+  await request.post("/fixture/limits-plan?value=older");
   for (const view of ["memory", "settings", "routes"]) {
     await page.goto(root + view);
     const links = page.locator(".section-jumps a");

@@ -7,6 +7,13 @@ import { useFont } from "./fonts.mjs";
 const studio = "/s/dev/studio/";
 const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
+async function openOlderRoutes(page, request) {
+  await open(page, request, "work");
+  await request.post("/fixture/limits-plan?value=older");
+  await page.goto(studio + "routes");
+  await expect(page.locator("[data-routes-preview-section]")).toBeVisible();
+}
+
 async function open(page, request, path = "") {
   await request.post("/fixture/reset");
   await page.goto(studio + path);
@@ -3714,7 +3721,7 @@ for (const scheme of ["light", "dark"]) {
 }
 
 test("S3 routes screen renders standard routes, what-if preview with zero side effects, and local person edits", async ({ page, request }) => {
-  await open(page, request, "routes");
+  await openOlderRoutes(page, request);
   await expect(page.locator("h1")).toHaveText("Routes");
   await expect(page.locator('.side-nav a[href="routes"]')).toHaveAttribute("aria-current", "page");
   await expect(page.locator("[data-routes-timing-chip]")).toHaveText("Timing switch on");
@@ -3772,7 +3779,7 @@ test("S3 routes screen renders standard routes, what-if preview with zero side e
 for (const scheme of ["light", "dark"]) {
   test(`routes loop picker groups by project and hides retired loops in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await open(page, request, "routes");
+    await openOlderRoutes(page, request);
     const scope = page.locator("[data-rp-scope]");
     await expect(scope.locator('optgroup[label="Example API"] option[value="loop:k-api"]')).toHaveText("Coordinator");
     await expect(scope.locator('option[value="loop:k-api"]')).toHaveAttribute("title", "Loop name: example-api");
@@ -3808,6 +3815,7 @@ test("S3 routes hides write actions in remote, controls-only, and non-person ses
   ]) {
     await request.post("/fixture/reset");
     await request.post(setup);
+    await request.post("/fixture/limits-plan?value=older");
     await page.goto(studio + "routes");
     await expect(page.locator('[data-standard-rank="1"]')).toBeVisible();
     await expect(page.locator("[data-routes-timing-action]")).toHaveCount(0);
@@ -3901,7 +3909,7 @@ for (const scheme of ["light", "dark"]) {
         ];
     for (const size of sizes) {
       await page.setViewportSize(size);
-      await open(page, request, "routes");
+      await openOlderRoutes(page, request);
       await expect(page.locator('[data-standard-rank="1"]')).toBeVisible();
       await page.locator('[data-rp-limited] input[value="1"]').check();
       await page.locator("[data-rp-run]").click();
@@ -4419,7 +4427,7 @@ test("a first run says how to start a loop", async ({ page, request }, testInfo)
 for (const scheme of ["light", "dark"]) {
   test(`selects keep room for the arrow and stay inside their field with long option text in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await open(page, request, "routes");
+    await openOlderRoutes(page, request);
     await page.locator("#rp-host").evaluate((select) => {
       const option = document.createElement("option");
       option.textContent = "Headless on a fictional host with a very long name at example.com that keeps going";
