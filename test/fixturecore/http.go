@@ -624,6 +624,11 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
+		case "carry-on":
+			if !c.SetCarryOn(r.URL.Query().Get("value")) {
+				http.Error(w, "Unknown step.", http.StatusBadRequest)
+				return
+			}
 		case "telegram":
 			c.SetTelegramUnreachable(r.URL.Query().Get("value") == "unreachable")
 		case "lanes-unread":
