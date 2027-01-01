@@ -9,6 +9,7 @@ const second = "Claude Code · claude-sonnet-5-5 (medium)";
 
 async function open(page, request, { fixture = [], edit } = {}) {
   await request.post("/fixture/reset");
+  await request.post("/fixture/limits-plan?value=older");
   for (const path of fixture) await request.post(`/fixture/${path}`);
   if (edit) {
     await page.route(routesRead, async (route) => {

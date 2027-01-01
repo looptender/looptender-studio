@@ -268,11 +268,6 @@ test("a loop that only waits, with nothing to fix, is not counted as needing a f
   await expect(view.locator(".lp-head p")).toHaveText("3 need a fix · 1 ready · 2 won't move");
 });
 
-test("loops that are off or archived are named, so they are not taken for missing", async ({ page, request }) => {
-  const view = await open(page, request);
-  await expect(view.locator(".lp-hidden")).toHaveText("Not shown: Example old (off), Example past · Coordinator (archived).");
-});
-
 test("private identifiers are asked for only when the person turned them on", async ({ page, request }) => {
   const reads = [];
   page.on("request", (r) => {
