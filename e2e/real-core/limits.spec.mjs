@@ -184,3 +184,22 @@ test("a coordinator with its own list goes back to the default list", async ({ p
   await review(page).getByRole("button", { name: "Done" }).click();
   await expect(row(page, "example-own").locator(".lp-more")).toContainText("Default list");
 });
+
+test("after the reset can change without copying the default list", async ({ page, request }) => {
+  await open(page, request);
+  await edit(page, "example-api");
+  const group = editor(page).getByRole("group", { name: "After the reset" });
+  test.skip(!(await group.count()), "this core has no choice after the reset");
+  const automatic = group.getByRole("radio", { name: /first pick/ });
+  await automatic.check();
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  expect((await sent).postDataJSON()).toEqual({ loops: [expect.any(String)], goBack: "automatic" });
+  await expect(review(page)).toContainText(/Goes back to .+ by itself once its limit has reset\./);
+  await review(page).getByRole("button", { name: /^Save for/ }).click();
+  await review(page).getByRole("button", { name: "Done" }).click();
+  await page.reload();
+  await edit(page, "example-api");
+  await expect(automatic).toBeChecked();
+  await expect(editor(page).getByText("Use the default list…")).toHaveCount(0);
+});

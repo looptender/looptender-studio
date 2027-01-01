@@ -31,6 +31,7 @@ type limitsLanes struct {
 }
 
 type limitsPending struct {
+	back    map[string]string
 	loops   []string
 	changes map[string]string
 	titles  map[string]string
@@ -129,7 +130,7 @@ func (s limitsStep) said() string {
 }
 
 func (c *Core) SetLimitsSetup(value string) bool {
-	if !slices.Contains([]string{"", "refused", "unknown", "changed", "check-failed", "older", "busy", "default-refused", "usual", "default-fixed", "early", "default-missing", "own-fixed"}, value) {
+	if !slices.Contains([]string{"", "refused", "unknown", "changed", "check-failed", "older", "busy", "default-refused", "usual", "default-fixed", "early", "default-missing", "own-fixed", "back", "before-back"}, value) {
 		return false
 	}
 	c.mu.Lock()
@@ -266,6 +267,58 @@ func limitsStepChanges(had, steps []limitsStep) []string {
 	return out
 }
 
+const backWhy = "It cannot go back by itself, because which provider it starts on is not recorded, so that model cannot be checked."
+const backFix = "Add loop.provider to its configuration."
+
+func (c *Core) backChoice(l limitsSeen) (string, bool, bool) {
+	blocked := c.limitsSetup == "back" && l.Key == "k-mobile"
+	if by := c.limitsBack[l.Key]; by != "" {
+		return by, true, !blocked
+	}
+	if l.List == "none" || blocked || c.limitsSetup == "back" && l.Key == "k-api" {
+		return "person", false, !blocked
+	}
+	return "automatic", true, true
+}
+
+func (c *Core) previewBack(row fields, l limitsSeen, asked string, pending *limitsPending) {
+	if c.limitsSetup == "before-back" || row["change"] == "refused" {
+		return
+	}
+	by, chosen, can := c.backChoice(l)
+	if !can && asked == "automatic" {
+		row["change"], row["text"] = "refused", backWhy+" "+backFix
+		return
+	}
+	next := by
+	if asked != "" {
+		next = asked
+	} else if !chosen && can && l.List == "none" {
+		next = "automatic"
+	}
+	text := "Stays where it moved until a person moves it back."
+	if next == "automatic" {
+		text = "Goes back to " + l.Now.words() + " by itself once its limit has reset."
+	} else if !can {
+		text += " " + backWhy + " " + backFix
+	} else if !chosen && asked == "" {
+		text += " Nobody has chosen that yet."
+	}
+	back := fields{"after": next, "text": text}
+	if len(l.Steps) > 0 {
+		back["before"] = by
+	}
+	row["goBack"] = back
+	if next != by || asked != "" && !chosen {
+		row["change"] = "changed"
+		row["changes"] = append(row["changes"].([]string), text)
+		if pending.back == nil {
+			pending.back = map[string]string{}
+		}
+		pending.back[l.Key] = next
+	}
+}
+
 func (c *Core) limitsSetupDoc(identifiers bool) (json.RawMessage, error) {
 	seen, err := c.seenLoops()
 	if err != nil {
@@ -308,6 +361,14 @@ func (c *Core) limitsSetupDoc(identifiers bool) (json.RawMessage, error) {
 		}
 		if l.State == "watched" {
 			loop["text"] = "Looptender can see this session but cannot move it."
+		}
+		if loop["can"] == true && c.limitsSetup != "before-back" {
+			by, chosen, can := c.backChoice(l)
+			back := fields{"by": by, "chosen": chosen, "can": can}
+			if !can {
+				back["text"] = backWhy + " " + backFix
+			}
+			loop["goBack"] = back
 		}
 		loops = append(loops, loop)
 	}
@@ -367,7 +428,7 @@ func (c *Core) limitsDefaultSteps() []limitsStep {
 	return steps
 }
 
-func (c *Core) prepareLimitsDefault(loops []string, seen map[string]limitsSeen) (json.RawMessage, error) {
+func (c *Core) prepareLimitsDefault(loops []string, seen map[string]limitsSeen, back string) (json.RawMessage, error) {
 	steps := c.limitsDefaultSteps()
 	if len(steps) == 0 {
 		return nil, limitsRefusal(http.StatusUnprocessableEntity, "refused", "There is no default list yet. Nothing was changed.")
@@ -391,9 +452,12 @@ func (c *Core) prepareLimitsDefault(loops []string, seen map[string]limitsSeen) 
 		if had == "default" {
 			change, text = "same", "Had "+before+"."
 		}
+		row := fields{"key": key, "title": l.Title, "change": change, "before": before, "after": joinSteps(steps), "text": text, "changes": []string{}}
+		c.previewBack(row, l, back, &pending)
+		change = row["change"].(string)
 		can = can || change == "changed"
 		pending.changes[key], pending.titles[key], pending.checks[key] = change, l.Title, len(usedSteps(l.Now, steps))
-		rows = append(rows, fields{"key": key, "title": l.Title, "change": change, "before": before, "after": joinSteps(steps), "text": text, "changes": []string{}})
+		rows = append(rows, row)
 	}
 	reply := fields{"schemaVersion": 1, "preview": fields{
 		"lead": joinSteps(steps), "notes": []string{}, "loops": rows, "can": can,
@@ -414,12 +478,17 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 		Steps   []limitsStep `json:"steps"`
 		Default bool         `json:"default"`
 		Follow  bool         `json:"useDefault"`
+		GoBack  string       `json:"goBack"`
 	}
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.DisallowUnknownFields()
 	if d.Decode(&req) != nil {
 		return nil, limitsRefusal(http.StatusBadRequest, "not_understood", "This list could not be read. Nothing was changed.")
 	}
+	if req.GoBack != "" && (len(req.Loops) == 0 || req.GoBack != "automatic" && req.GoBack != "person") {
+		return nil, limitsRefusal(http.StatusUnprocessableEntity, "refused", "Choose who takes a coordinator back.")
+	}
+	onlyBack := req.GoBack != "" && !req.Follow && len(req.Steps) == 0 && !req.Default
 	if req.Follow && (req.Default || len(req.Steps) > 0) {
 		return nil, limitsRefusal(http.StatusUnprocessableEntity, "refused", "Using the default list takes no steps. Nothing was changed.")
 	}
@@ -438,7 +507,7 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 			req.Steps[i].Account = ""
 		}
 	}
-	if len(req.Loops) == 0 && !req.Default || len(req.Steps) == 0 && !req.Follow {
+	if len(req.Loops) == 0 && !req.Default || len(req.Steps) == 0 && !req.Follow && !onlyBack {
 		return nil, limitsRefusal(http.StatusUnprocessableEntity, "refused", "Choose at least one coordinator and one step. Nothing was changed.")
 	}
 	seen, err := c.seenLoops()
@@ -451,7 +520,7 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 		return nil, limitsRefusal(http.StatusForbidden, "session", "This page is out of date. Reload it.")
 	}
 	if req.Follow {
-		return c.prepareLimitsDefault(req.Loops, seen)
+		return c.prepareLimitsDefault(req.Loops, seen, req.GoBack)
 	}
 	pending := limitsPending{loops: req.Loops, changes: map[string]string{}, titles: map[string]string{}, checks: map[string]int{}, steps: req.Steps, expires: c.now().Add(10 * time.Minute), usesAll: req.Default}
 	rows, stays, more, can := []any{}, []string{}, []string{}, false
@@ -481,6 +550,10 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 			change, text = "refused", "Looptender can see this session but cannot move it."
 		case c.limitsSetup == "refused" && i == 0:
 			change, text = "refused", "It is archived, or another coordinator carries on its work."
+		case onlyBack && len(l.Steps) == 0:
+			change, text = "refused", "Set its steps first."
+		case onlyBack:
+			after, change = before, "same"
 		case before == after && l.List == "default":
 			text = had + " It gets a list of its own and no longer follows the default list."
 		case before == after && len(changes) == 0:
@@ -488,9 +561,12 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 		case slices.ContainsFunc(req.Steps, func(s limitsStep) bool { return s.words() == l.Now.words() }):
 			text = had + " " + alreadyOn(l.Now, req.Steps)
 		}
+		row := fields{"key": key, "title": l.Title, "change": change, "before": before, "after": after, "text": text, "changes": changes}
+		c.previewBack(row, l, req.GoBack, &pending)
+		change = row["change"].(string)
 		pending.changes[key], pending.titles[key], pending.checks[key] = change, l.Title, len(usedSteps(l.Now, req.Steps))
-		if change == "changed" {
-			can = true
+		can = can || change == "changed"
+		if change == "changed" && !onlyBack {
 			switch name := strings.TrimSuffix(l.Title, " · Coordinator"); {
 			case l.Now.Permission == "full":
 				stays = append(stays, name)
@@ -498,7 +574,7 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 				more = append(more, name)
 			}
 		}
-		rows = append(rows, fields{"key": key, "title": l.Title, "change": change, "before": before, "after": after, "text": text, "changes": changes})
+		rows = append(rows, row)
 	}
 	allows := []any{}
 	if slices.ContainsFunc(req.Steps, func(s limitsStep) bool { return s.Provider == "codex" }) {
@@ -532,7 +608,9 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 	for _, title := range slices.Sorted(slices.Values(followers)) {
 		for _, l := range seen {
 			if l.Title == title && l.List == "default" {
-				following = append(following, fields{"key": l.Key, "title": title, "change": "changed", "before": joinSteps(l.list()), "after": joinSteps(req.Steps), "text": "Had " + joinSteps(l.list()) + ".", "changes": limitsStepChanges(c.limitsDefaultSteps(), req.Steps)})
+				follower := fields{"key": l.Key, "title": title, "change": "changed", "before": joinSteps(l.list()), "after": joinSteps(req.Steps), "text": "Had " + joinSteps(l.list()) + ".", "changes": limitsStepChanges(c.limitsDefaultSteps(), req.Steps)}
+				c.previewBack(follower, l, "", &pending)
+				following = append(following, follower)
 			}
 		}
 	}
@@ -566,6 +644,9 @@ func (c *Core) prepareLimits(body json.RawMessage, form string) (json.RawMessage
 		"lead": joinSteps(req.Steps), "notes": notes, "loops": rows, "allows": allows, "can": can || pending.usesAll,
 		"default": fields{"change": change, "text": text, "followers": followers, "loops": following, "before": joinSteps(c.limitsDefaultSteps()), "after": joinSteps(req.Steps), "changes": limitsStepChanges(c.limitsDefaultSteps(), req.Steps)},
 	}}
+	if onlyBack {
+		delete(reply["preview"].(fields), "default")
+	}
 	if !can && !pending.usesAll {
 		return json.Marshal(reply)
 	}
@@ -660,6 +741,13 @@ func (c *Core) confirmLimits(body json.RawMessage, form string) (json.RawMessage
 		case c.limitsSetup == "unknown" && i == 0:
 			outcome, text = "unknown", "Looptender cannot tell whether this was saved. Look at the list before trying again."
 		default:
+			if by := p.back[key]; by != "" {
+				c.limitsBack[key] = by
+			}
+			if len(p.steps) == 0 {
+				text = "Saved."
+				break
+			}
 			saved = append(saved, key)
 			requests += p.checks[key]
 			c.limitsSaved[key] = &limitsSavedList{steps: p.steps, list: map[bool]string{true: "default", false: "own"}[p.follow]}

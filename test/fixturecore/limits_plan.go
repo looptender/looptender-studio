@@ -264,6 +264,21 @@ func (c *Core) limitsPlanDoc(identifiers bool) (json.RawMessage, error) {
 	}
 	c.applySavedLimits(now, loops)
 	for _, entry := range loops {
+		loop := entry.(fields)
+		key := loop["key"].(string)
+		if c.limitsBack[key] == "person" || c.limitsSetup == "back" && c.limitsBack[key] == "" && (key == "k-api" || key == "k-mobile") {
+			loop["return"] = fields{"by": "person", "text": "It stays where it moved until a person moves it back."}
+			if c.limitsBack[key] == "" {
+				text := "It moves at a limit but does not come back: it stays where it moved until a person moves it back, and nobody has chosen that."
+				gap := planGap("does_not_come_back", text, "set_going_back", "Let it go back by itself after the reset, or choose that it stays.", "looptender limits set --loop example-api --go-back automatic")
+				if key == "k-mobile" {
+					gap = planGap("does_not_come_back", text+" "+backWhy, "edit_config", backFix, "")
+				}
+				loop["gaps"] = append(loop["gaps"].([]any), gap)
+			}
+		}
+	}
+	for _, entry := range loops {
 		c.planRunsIn(entry.(fields))
 	}
 	if c.limitsPlan == "watched" || c.limitsPlan == "fable" {
