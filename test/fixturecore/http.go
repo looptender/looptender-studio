@@ -624,6 +624,11 @@ func (c *Core) Controls() http.Handler {
 				http.Error(w, err.Error(), http.StatusNotFound)
 				return
 			}
+		case "lanes-unread":
+			if err := c.UnreadLanes(r.URL.Query().Get("key")); err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
 		case "parent-model":
 			if err := c.SetParentModel(r.URL.Query().Get("key"), r.URL.Query().Get("value")); err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)

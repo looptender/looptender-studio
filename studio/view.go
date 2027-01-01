@@ -1318,9 +1318,17 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 	case "none", "":
 		v.Lanes = Cell{Value: dash, Class: "muted"}
 	case "stale":
+		if count == 0 {
+			v.Lanes = unknownLanes("No current lane list.", notes)
+			break
+		}
 		v.Lanes.Class = "muted"
 		v.Lanes.Note = notes.note("Recorded at the last check before this loop was held.")
 	default:
+		if count == 0 {
+			v.Lanes = unknownLanes("No lane list from the last check.", notes)
+			break
+		}
 		v.Lanes.Class = "muted"
 		v.Lanes.Note = notes.note("Lane list is " + words(l.Lanes.Availability) + ".")
 	}
@@ -1366,6 +1374,10 @@ func buildLoop(l Loop, accounts map[string]Account, workLanes []WorkLane, now ti
 		v.Items = append(v.Items, lv)
 	}
 	return v
+}
+
+func unknownLanes(why string, notes *noteSet) Cell {
+	return Cell{Value: dash, Class: "muted", Note: notes.note(why, "Looptender's own lanes are on Work.")}
 }
 
 func matchOverviewWorkLane(lane Lane, workLanes []WorkLane) (WorkLane, bool) {

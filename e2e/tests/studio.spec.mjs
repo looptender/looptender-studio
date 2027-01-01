@@ -94,7 +94,7 @@ test("overview shows needs, a usage strip for every account and the loops table"
   await expect(claudeA.first().locator(".uw-value")).toHaveText("64%");
   await expect(claudeA.first().locator(".uw-label button")).toHaveAttribute("title", "5-hour window");
   await expect(page.locator("table.loops").first().locator("thead th")).toHaveText([
-    "Loop", "State", "Route", "Lanes", "Burn", "Checked",
+    "Loop", "State", "Route", /^Lanes\s*i?\s*BB lanes working, waiting or failed/, "Burn", "Checked",
   ]);
   await expect(page.locator('tr.loop[data-key="k-docs"] td.route .part')).toHaveText([
     "claude-a", "claude-sonnet-5-5",
@@ -1195,6 +1195,24 @@ test(`lanes show their titles and fold finished or failed ones behind a count in
   await shoot(page, testInfo, `${scheme}-lanes-detail`);
 });
 }
+
+test("a lane list that was not read is a dash, and the column says what it counts @layout", async ({ page, request }, testInfo) => {
+  for (const scheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, request);
+    const cell = page.locator('tr.loop[data-key="k-api"] td[data-label="Lanes"]');
+    await expect(cell).toHaveText("3");
+    await request.post("/fixture/lanes-unread?key=k-api");
+    await page.evaluate(() => refreshBoard());
+    await expect(cell).toContainText("—");
+    await expect(cell.locator(".note")).toHaveAttribute("title", "No lane list from the last check. Looptender's own lanes are on Work.");
+    await expect(page.locator("#note-col-lanes-active")).toContainText("Looptender's own lanes are on Work.");
+    await cell.locator(".note").click();
+    await expect(cell.locator(".note-pop")).toBeVisible();
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-lanes-unread`);
+  }
+});
 
 test("accounts name every provider, with no reading where there is none", async ({ page, request }, testInfo) => {
   await open(page, request, "accounts");

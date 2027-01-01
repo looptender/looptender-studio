@@ -2142,6 +2142,17 @@ func (c *Core) SetPerson(person bool) {
 	c.mu.Unlock()
 }
 
+func (c *Core) UnreadLanes(key string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := c.loopIndex(key)
+	if i < 0 {
+		return errors.New("no such loop")
+	}
+	c.loops[i].Lanes = studio.LanesPart{Availability: "unavailable", Usage: "not_reported", Items: []studio.Lane{}}
+	return nil
+}
+
 func (c *Core) Touch(key string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

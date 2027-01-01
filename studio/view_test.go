@@ -448,6 +448,36 @@ func TestBoardNamesProvidersAndFoldsFinishedLanes(t *testing.T) {
 	}
 }
 
+func TestALaneListThatWasNotReadIsADashAndNeverZero(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	lane := []Lane{{Number: 1, State: "working", Phrase: "Working"}}
+	for _, tc := range []struct {
+		availability string
+		items        []Lane
+		omitted      int
+		want, note   string
+	}{
+		{"unavailable", nil, 0, dash, "No lane list from the last check. Looptender's own lanes are on Work."},
+		{"partial", nil, 0, dash, "No lane list from the last check. Looptender's own lanes are on Work."},
+		{"a newer word", nil, 0, dash, "No lane list from the last check. Looptender's own lanes are on Work."},
+		{"stale", nil, 0, dash, "No current lane list. Looptender's own lanes are on Work."},
+		{"none", nil, 0, dash, ""},
+		{"available", nil, 0, "0", ""},
+		{"available", lane, 0, "1", ""},
+		{"partial", lane, 2, "3", "Lane list is partial."},
+		{"stale", lane, 0, "1", "Recorded at the last check before this loop was held."},
+	} {
+		got := buildLoop(Loop{Key: "k", Lanes: LanesPart{Availability: tc.availability, Items: tc.items, Omitted: tc.omitted}}, nil, nil, now, &noteSet{}).Lanes
+		note := ""
+		if got.Note != nil {
+			note = got.Note.Text
+		}
+		if got.Value != tc.want || note != tc.note {
+			t.Errorf("%s with %d lanes = %q, %q; want %q, %q", tc.availability, len(tc.items), got.Value, note, tc.want, tc.note)
+		}
+	}
+}
+
 func TestOverviewLanesShowTitleContextAndClickThrough(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 	snap := Snapshot{SchemaVersion: 2, ReadAt: now, Complete: true,
