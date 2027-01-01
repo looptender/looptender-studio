@@ -210,7 +210,7 @@ test("a loop has the same name as on Work, and the core's when Work has none", a
   let view = await open(page, request);
   await expect(row(view, "k-docs").locator("h3")).toHaveText("Example docs");
   await expect(row(view, "k-docs").getByRole("button", { name: "Details of Example docs", exact: true })).toBeVisible();
-  await expect(row(view, "k-docs").locator("code")).toHaveText("looptender fallbacks check --loop example-docs");
+  await expect(row(view, "k-docs").getByRole("button", { name: "Check now: Example docs", exact: true })).toBeVisible();
   await page.goto("/s/dev/studio/work?loop=k-docs");
   await expect(page.locator("#loop-title")).toHaveText("Example docs");
   await page.route("**/studio/loops", (route) => route.fulfill({ status: 500, body: "" }));
@@ -236,7 +236,7 @@ test("links in an opened row stay whole on a narrow screen @layout", async ({ pa
       return `${link.textContent}: ${new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size}`;
     }),
   );
-  expect(lines.toSorted()).toEqual(["Copy: 1", "Edit: 1", "Edit: 1", "Open in Work: 1"]);
+  expect(lines.toSorted()).toEqual(["Check now: 1", "Edit: 1", "Edit: 1", "Open in Work: 1"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
