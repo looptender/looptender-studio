@@ -39,7 +39,7 @@ test("each coordinator shows what it runs, its steps in order and the one fix, g
   await expect(row(view, "k-site").locator(".lp-steps")).toHaveText("Won't move until you resume it.");
   await expect(row(view, "k-batch").locator(".lp-steps")).toHaveText("Waiting for its limit to reset. No fallbacks.");
   await expect(row(view, "k-batch").locator(".lp-now small")).toContainText("Codex weekly reached · resets");
-  await expect(view.locator(".btn")).toHaveCount(0);
+  await expect(view.locator(".btn")).toHaveText(["Edit fallbacks", "Check now", "Set up", "Set up"]);
   await noViolations(page);
   await shoot(page, testInfo, "limits-gaps");
 });
@@ -67,6 +67,8 @@ test("a row opens by keyboard, stays open after Refresh and shows the rest", asy
 
 test("an opened row says what is missing, and a held one links to Work", async ({ page, request }) => {
   const view = await open(page, request);
+  await request.post("/fixture/limits-setup?value=older");
+  await page.reload();
   const docs = row(view, "k-docs");
   await docs.locator(".lp-open").click();
   await expect(docs.locator(".lp-more")).toContainText("A check is one small real request.");
@@ -79,7 +81,7 @@ test("an opened row says what is missing, and a held one links to Work", async (
 test("with no gaps the count says only ready", async ({ page, request }, testInfo) => {
   const view = await open(page, request, "ready");
   await expect(view.locator(".lp-head p")).toHaveText("2 ready");
-  await expect(view.locator(".btn")).toHaveCount(0);
+  await expect(view.locator(".btn")).toHaveText(["Edit fallbacks"]);
   await shoot(page, testInfo, "limits-ready");
 });
 
@@ -208,7 +210,7 @@ test("a loop has the same name as on Work, and the core's when Work has none", a
   let view = await open(page, request);
   await expect(row(view, "k-docs").locator("h3")).toHaveText("Example docs");
   await expect(row(view, "k-docs").getByRole("button", { name: "Details of Example docs", exact: true })).toBeVisible();
-  await expect(row(view, "k-docs").locator("code")).toHaveText("looptender fallbacks check --loop example-docs");
+  await expect(row(view, "k-docs").getByRole("button", { name: "Check now: Example docs", exact: true })).toBeVisible();
   await page.goto("/s/dev/studio/work?loop=k-docs");
   await expect(page.locator("#loop-title")).toHaveText("Example docs");
   await page.route("**/studio/loops", (route) => route.fulfill({ status: 500, body: "" }));
@@ -234,7 +236,7 @@ test("links in an opened row stay whole on a narrow screen @layout", async ({ pa
       return `${link.textContent}: ${new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size}`;
     }),
   );
-  expect(lines.toSorted()).toEqual(["Copy: 1", "Edit: 1", "Edit: 1", "Open in Work: 1"]);
+  expect(lines.toSorted()).toEqual(["Check now: 1", "Edit: 1", "Edit: 1", "Open in Work: 1"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
