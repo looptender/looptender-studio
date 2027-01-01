@@ -450,14 +450,14 @@ test("the core's sentence for each change is shown once, also for the same steps
   });
   await card(page).getByRole("button", { name: "Review" }).click();
   const rows = dialog(page).locator(".lp-each li > span");
-  await expect(rows.nth(0)).toHaveText("Same steps. Step 1 goes to claude-b. It was on claude-a. Step 2 edits files only. It had full permission.");
+  await expect(rows.nth(0)).toHaveText("Same steps. Step 1 goes to claude-b. It was on claude-a. Step 2 edits files only. It had full permission. Goes back to Fable 5.2 medium by itself once its limit has reset.");
   await expect(rows.nth(1)).toContainText("Step 1 moves on early, at 70% used.");
 });
 
 test("a change of one step is said in words and sent as Ask gave it, and a follow-up keeps the ticks", async ({ page, request }, testInfo) => {
   const change = { op: "add_last", steps: [{ provider: "claude-code", model: "claude-haiku-5-5", effort: "low" }] };
   const pick = setup.pick.map((p) => ({ ...p, after: "Codex GPT-5.3-Codex high, then Haiku 5.5 low" }));
-  await openAsk(page, request, testInfo, { answer: () => ({ text: "This is what I understood.", setup: { kind: "fallbacks", op: "add_last", pick, steps: [], change, changeText: "Adds Haiku 5.5 low as the last step." } }) });
+  await openAsk(page, request, testInfo, { answer: () => ({ text: "This is what I understood.", setup: { kind: "fallbacks", op: "add_last", pick, steps: [], change, goBack: "automatic", changeText: "Adds Haiku 5.5 low as the last step." } }) });
   await expect(card(page)).toContainText("Adds Haiku 5.5 low as the last step.");
   await expect(card(page)).toContainText("Would have Codex GPT-5.3-Codex high, then Haiku 5.5 low.");
   await noViolations(page, "#ask");
@@ -468,7 +468,7 @@ test("a change of one step is said in words and sent as Ask gave it, and a follo
   );
   const sent = page.waitForRequest(/\/limits\/prepare$/);
   await card(page).getByRole("button", { name: "Review" }).click();
-  expect((await sent).postDataJSON()).toEqual({ loops: ["k-docs"], change });
+  expect((await sent).postDataJSON()).toEqual({ loops: ["k-docs"], change, goBack: "automatic" });
   await expect(dialog(page)).toContainText("After: Codex GPT-5.3-Codex high, then Haiku 5.5 low");
   await dialog(page).getByRole("button", { name: "Back" }).click();
   const next = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/v2/ask"));
@@ -613,4 +613,15 @@ test("the answer and the review fit every width @layout", async ({ page, request
     });
     await expect.poll(out, { message: String(width) }).toBe(0);
   }
+});
+
+test("Ask sends just the choice after the reset to review", async ({ page, request }, testInfo) => {
+  const changeText = "After the reset, each one stays where it moved until a person moves it back.";
+  const asked = { kind: "fallbacks", pick: [setup.pick[0]], steps: [], goBack: "person", changeText };
+  await openAsk(page, request, testInfo, { sentence: "Have Example API stay there", answer: () => ({ text: "Review this.", setup: asked }) });
+  await expect(card(page).getByRole("heading")).toHaveText(changeText);
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await card(page).getByRole("button", { name: "Review" }).click();
+  expect((await sent).postDataJSON()).toEqual({ loops: ["k-api"], goBack: "person" });
+  await expect(dialog(page)).toContainText("Stays where it moved until a person moves it back.");
 });
