@@ -5880,6 +5880,10 @@ test("the overview loops table fits beside the side panel and never breaks a loo
     const report = await page.evaluate(loopNameReport, false);
     expect(report.broken, `words broken at ${width}px`).toEqual([]);
     expect(report.room, `loops table at ${width}px`).toBeLessThanOrEqual(0);
+    await request.post("/fixture/carry-on?value=needs-setup");
+    await expect(page.locator("[data-carry-on-line]")).toBeVisible();
+    const waiting = await page.evaluate(loopNameReport, false);
+    expect(waiting.room, `loops table with a carry-on line at ${width}px`).toBeLessThanOrEqual(0);
   }
   const squeezed = await page.evaluate(loopNameReport, true);
   expect(squeezed.wrap).toBe("break-word");

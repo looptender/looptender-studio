@@ -1401,6 +1401,7 @@ td.route .part ~ .part {
 }
 
 @media (min-width: 1180px) and (max-width: 1279px) {
+  body[data-view="overview"] .loops thead th,
   body[data-view="overview"] .loops tbody th,
   body[data-view="overview"] .loops tbody td {
     padding-inline: 8px;
@@ -1819,10 +1820,15 @@ body:not([data-mode="remote"]) .ld-carry-remote {
   display: none;
 }
 
-.state-sub {
+.grid .state-sub {
   display: block;
   margin-top: 2px;
   font-weight: 400;
+  white-space: normal;
+}
+
+.loops thead th {
+  white-space: normal;
 }
 
 body:not([data-answers]) [data-as-limit] {
