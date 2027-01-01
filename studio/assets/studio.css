@@ -9838,7 +9838,8 @@ body:has(#skill-editor[open]) #review {
   color: var(--muted);
 }
 
-.lp-which {
+.lp-which,
+.lp-back {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 20px;
@@ -9847,7 +9848,22 @@ body:has(#skill-editor[open]) #review {
   border: 0;
 }
 
+.lp-back {
+  min-width: 0;
+  margin-top: 16px;
+}
+
+.lp-back legend {
+  padding: 0 0 4px;
+  font-weight: 600;
+}
+
+.lp-back input {
+  flex: none;
+}
+
 .lp-which label,
+.lp-back label,
 .lp-use {
   display: inline-flex;
   gap: 8px;
@@ -9857,6 +9873,7 @@ body:has(#skill-editor[open]) #review {
 }
 
 .lp-which input,
+.lp-back input,
 .lp-use input {
   width: 16px;
   height: 16px;
@@ -9898,6 +9915,7 @@ body:has(#skill-editor[open]) #review {
   padding-left: 24px;
 }
 
+.lp-dlg .lp-back-note,
 .lp-dlg .lp-from {
   margin: 0 0 12px;
   font-size: 13px;

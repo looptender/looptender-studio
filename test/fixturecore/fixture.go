@@ -118,6 +118,7 @@ type Core struct {
 	readFailed               string
 	limitsPlan               string
 	limitsSetup              string
+	limitsBack               map[string]string
 	limitsSeq                int
 	limitsPendings           map[string]limitsPending
 	limitsSaved              map[string]*limitsSavedList
@@ -230,6 +231,7 @@ func (c *Core) seed() {
 	c.memoryMissing = ""
 	c.readFailed = ""
 	c.limitsPlan, c.limitsSetup, c.limitsDefault = "", "", nil
+	c.limitsBack = map[string]string{}
 	c.limitsPendings, c.limitsSaved = map[string]limitsPending{}, map[string]*limitsSavedList{}
 	c.device = ""
 	c.routeBilling = ""

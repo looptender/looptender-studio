@@ -10561,6 +10561,7 @@ const limitGapLabels = {
   same_limit: "Same limit",
   cap_spent: "None left",
   moving_off: "Moving is off",
+  does_not_come_back: "Won't return",
   more_lanes_than_can_move: "Too many lanes",
   one_account: "One account",
   limit_not_seen: "Limit not seen",
@@ -10737,12 +10738,12 @@ function limitDetails(loop, id) {
     for (const gap of loop.gaps) {
       if (gap.code === "held") continue;
       const value = [el("span", "", gap.text === gap.action.label ? gap.text : `${gap.text} ${gap.action.label}`)];
-      if (gap.action.command && !(here && ["check_now", "add_step"].includes(gap.action.code))) value.push(limitCopy(gap.action.command));
-      const act = gap.code === "no_fallback" && !(limitRowAct(loop) && gap === loop.gaps[0]) ? limitAct(loop, gap) : null;
+      if (gap.action.command && !(here && ["check_now", "add_step", "set_going_back"].includes(gap.action.code))) value.push(limitCopy(gap.action.command));
+      const act = ["no_fallback", "does_not_come_back"].includes(gap.code) && !(limitRowAct(loop) && gap === loop.gaps[0]) ? limitAct(loop, gap) : null;
       const link = act ? el("button", "lp-link", act.label) : null;
       if (link) {
         link.type = "button";
-        link.setAttribute("aria-label", `${act.label}: ${limitTitle(loop)}`);
+        link.setAttribute("aria-label", `${act.name || act.label}: ${limitTitle(loop)}`);
         link.addEventListener("click", act.run);
       }
       fact("To fix", value, link);
@@ -10916,6 +10917,7 @@ function limitWhatIf(loop) {
 }
 
 const limitActs = {
+  does_not_come_back: { label: "Choose", name: "Choose after reset", run: (key) => openLimitsEditor(key, true) },
   no_fallback: { label: "Set up", edit: "Edit", run: (key) => openLimitsEditor(key) },
   never_checked: { label: "Check now", run: (key) => openLimitsCheck(key) },
   check_failed: { label: "Check now", run: (key) => openLimitsCheck(key) },
@@ -10923,8 +10925,9 @@ const limitActs = {
 };
 
 function limitAct(loop, gap) {
+  if (gap?.code === "does_not_come_back" && gap.action.code !== "set_going_back") return null;
   const act = gap && limitsState.can.has(loop.key) ? limitActs[gap.code] : null;
-  return act && { label: (loop.skipped.length && act.edit) || act.label, run: () => act.run(loop.key) };
+  return act && { name: act.name, label: (loop.skipped.length && act.edit) || act.label, run: () => act.run(loop.key) };
 }
 
 const limitRowAct = (loop) => (limitStatus(loop).kind === "gap" ? limitAct(loop, loop.gaps[0]) : null);
@@ -10969,7 +10972,7 @@ function limitRow(loop, twins) {
   const act = limitRowAct(loop);
   if (act) {
     const button = limitsButton(act.label, "small", act.run);
-    button.setAttribute("aria-label", `${act.label}: ${limitTitle(loop)}`);
+    button.setAttribute("aria-label", `${act.name || act.label}: ${limitTitle(loop)}`);
     end.append(button);
   }
   main.append(toggle, name, now, limitSteps(loop), end);
@@ -11338,8 +11341,10 @@ const limitsChanges = (row) => (row && Array.isArray(row.changes) ? row.changes 
 
 function limitsChangeLine(row, shared) {
   if (row.change === "refused") return el("span", "no", `Will not change. ${row.text || ""}`.trim());
-  if (row.change === "same") return el("span", "", `No change. ${limitsRest(row)}`.trim());
-  const changes = limitsChanges(row).join(" ");
+  const back = row.goBack?.text;
+  const lines = limitsChanges(row);
+  const changes = back && !lines.includes(back) ? [...lines, back].join(" ") : lines.join(" ");
+  if (row.change === "same") return el("span", "", ["No change.", limitsRest(row), back].filter(Boolean).join(" "));
   if (changes && row.before === row.after) return el("span", "", `Same steps. ${changes} ${limitsRest(row)}`.trim());
   if (shared) return el("span", "", `${row.text || ""} ${changes}`.trim());
   const wrap = el("span");
@@ -11416,9 +11421,13 @@ function limitsReviewProblem(text, retry, title) {
 
 async function limitsReviewPrepare(note, quiet) {
   const run = ++limitsReview.run;
-  const { loops, steps, change, follow, default: standard } = limitsReview.request;
+  const { loops, steps, change, follow, goBack, default: standard } = limitsReview.request;
   if (!quiet) limitsReviewShow("Review", [el("p", "calm-line", "Preparing…")], [limitsButton("Back", "", limitsReviewClose)]);
-  const answer = await limitsPost("limits/prepare", follow ? { loops, useDefault: true } : change ? { loops, change, default: standard || undefined } : { loops, steps, default: standard });
+  const body = { loops, goBack };
+  if (follow) body.useDefault = true;
+  else if (change) Object.assign(body, { change, default: standard || undefined });
+  else if (steps.length) Object.assign(body, { steps, default: standard });
+  const answer = await limitsPost("limits/prepare", body);
   if (run !== limitsReview.run || !limitsReview.dialog.open) return;
   if (answer.ok && answer.data.preview && Array.isArray(answer.data.preview.loops) && Array.isArray(answer.data.preview.allows)) limitsReviewPreview(answer.data, note);
   else limitsReviewProblem(limitsNothing(answer.error, "changed"), () => limitsReviewPrepare(""));
@@ -11509,7 +11518,7 @@ function limitsReviewDialog() {
 function openLimitsReview(request) {
   if (!limitsMayChange()) return;
   limitsReviewDialog();
-  limitsReview.request = { loops: request.loops, steps: request.steps.map(limitsAskedStep), change: request.change, default: Boolean(request.default), follow: Boolean(request.follow), onOwn: request.onOwn };
+  limitsReview.request = { loops: request.loops, steps: request.steps.map(limitsAskedStep), goBack: request.goBack, change: request.change, default: Boolean(request.default), follow: Boolean(request.follow), onOwn: request.onOwn };
   limitsReview.onSaved = request.onSaved || null;
   limitsReview.onClose = request.onClose || null;
   limitsReview.busy = limitsReview.settled = limitsReview.refused = false;
@@ -11952,6 +11961,43 @@ function limitsEditorWho() {
   return who;
 }
 
+function limitsSingleLoop() {
+  const { target, ticked, doc } = limitsEditor;
+  return target === "chosen" && ticked.size === 1 ? doc.loops.find((l) => ticked.has(l.key)) : null;
+}
+
+function limitsAfterReset(parts) {
+  const { doc, ticked, choices } = limitsEditor;
+  const loop = limitsSingleLoop();
+  if (!loop?.goBack) {
+    if (ticked.size > 1 && doc.loops.some((l) => ticked.has(l.key) && l.goBack)) {
+      parts.push(el("p", "lp-back-note", "Choose one coordinator at a time to change what happens after the reset."));
+    }
+    return;
+  }
+  const { can, chosen, by, text } = loop.goBack;
+  if (!can) {
+    parts.push(el("p", "lp-back-note", text));
+    return;
+  }
+  const group = el("fieldset", "lp-back");
+  group.append(el("legend", "", "After the reset"));
+  const selected = choices.get(loop.key) || (chosen ? by : loop.list === "none" ? "automatic" : "");
+  for (const [value, label] of [["automatic", "Go back to the first pick by itself"], ["person", "Stay until I move it"]]) {
+    const option = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "lp-back";
+    radio.value = value;
+    radio.checked = value === selected;
+    if (radio.checked || (!selected && value === "automatic")) radio.dataset.at = "back";
+    radio.addEventListener("change", () => choices.set(loop.key, value));
+    option.append(radio, label);
+    group.append(option);
+  }
+  parts.push(group);
+}
+
 function limitsEditorRender(mark) {
   const { body, dialog, doc, steps, target, ticked } = limitsEditor;
   const top = dialog.scrollTop;
@@ -12023,6 +12069,7 @@ function limitsEditorRender(mark) {
     line.append(el("code", "", "looptender routes add --billing"), ".");
     parts.push(line);
   }
+  if (target === "chosen") limitsAfterReset(parts);
   parts.push(limitsEditorFoot());
   body.replaceChildren(...parts);
   dialog.scrollTop = top;
@@ -12065,6 +12112,9 @@ function limitsEditorFoot() {
 
 function limitsEditorReview(follow) {
   const { target, ticked, steps, doc, dialog } = limitsEditor;
+  const loop = limitsSingleLoop();
+  const goBack = loop ? limitsEditor.choices.get(loop.key) : undefined;
+  const onlyBack = goBack && !limitsEditor.changed && loop.steps.length > 0;
   limitsEditor.reviewing = true;
   dialog.close();
   openLimitsReview({
@@ -12077,7 +12127,8 @@ function limitsEditorReview(follow) {
           follow = false;
         }
       : null,
-    steps: follow ? [] : steps.map((s) => ({ ...s, account: s.account || (s.usual ? "usual" : undefined) })),
+    goBack,
+    steps: follow || onlyBack ? [] : steps.map((s) => ({ ...s, account: s.account || (s.usual ? "usual" : undefined) })),
     onClose: (settled) => {
       limitsEditor.reviewing = false;
       if (settled) {
@@ -12098,7 +12149,7 @@ function limitsFocusBack() {
   if (to) to.focus();
 }
 
-async function openLimitsEditor(key) {
+async function openLimitsEditor(key, focusBack = false) {
   const editor = limitsEditor;
   if (!editor.dialog) {
     editor.dialog = document.getElementById("lp-edit");
@@ -12111,7 +12162,7 @@ async function openLimitsEditor(key) {
     });
   }
   const read = ++editor.read;
-  Object.assign(editor, { back: key || "", target: key ? "chosen" : "default", ticked: new Set(key ? [key] : []), who: false, steps: [], editing: -1, changed: false, drafts: {}, drag: -1, reviewing: false, refused: false });
+  Object.assign(editor, { choices: new Map(), back: key || "", target: key ? "chosen" : "default", ticked: new Set(key ? [key] : []), who: false, steps: [], editing: -1, changed: false, drafts: {}, drag: -1, reviewing: false, refused: false });
   const title = el("h2", "", "Fallbacks");
   title.id = "lp-edit-title";
   title.tabIndex = -1;
@@ -12124,25 +12175,27 @@ async function openLimitsEditor(key) {
   const { doc, reason } = await readLimitsSetup(true);
   if (read !== editor.read || !editor.dialog.open) return;
   if (!doc) {
-    editor.body.querySelector(".calm-line").replaceWith(readFailedLine("Can't read the fallbacks.", { reason, retry: () => openLimitsEditor(key) }));
+    editor.body.querySelector(".calm-line").replaceWith(readFailedLine("Can't read the fallbacks.", { reason, retry: () => openLimitsEditor(key, focusBack) }));
     return;
   }
   editor.doc = doc;
   limitsStartSteps();
-  limitsEditorRender("title");
+  limitsEditorRender(focusBack ? "back" : "title");
 }
 
 const readLimitsSetup = (handles) => readDoc(`limits/setup${handles ? "?identifiers=1" : ""}`, (doc) => Array.isArray(doc.loops) && Array.isArray(doc.accounts) && Boolean(doc.default) && Array.isArray(doc.default.steps));
 
-const askSetupOne = (setup) => Boolean(setup.op && setup.op !== "replace");
+const askBackOnly = (setup) => Boolean(setup.goBack && !setup.steps.length && !setup.change);
+const askSetupOne = (setup) => askBackOnly(setup) || Boolean(setup.op && setup.op !== "replace");
 
 function validAskSetup(setup) {
   const text = (value) => typeof value === "string" && Boolean(value);
   if (!setup || typeof setup !== "object" || setup.kind !== "fallbacks" || !Array.isArray(setup.pick) || !Array.isArray(setup.steps)) return false;
   if (!setup.pick.every((p) => p && text(p.key) && text(p.title))) return false;
   if (!setup.steps.every((s) => s && text(s.provider) && text(s.model))) return false;
+  if (setup.goBack !== undefined && (!["automatic", "person"].includes(setup.goBack) || setup.default)) return false;
   const one = askSetupOne(setup);
-  if (one && !setup.question && !(text(setup.changeText) && setup.change && typeof setup.change === "object")) return false;
+  if (one && !setup.question && !(text(setup.changeText) && (askBackOnly(setup) || (setup.change && typeof setup.change === "object")))) return false;
   if (setup.question) return text(setup.question.text) && Array.isArray(setup.question.choices) && setup.question.choices.every((c) => c && text(c.label) && text(c.say));
   return (setup.pick.length > 0 || setup.default === true) && (one || setup.steps.length > 0);
 }
@@ -12202,6 +12255,7 @@ function askSetupNode(exID, setup) {
     openLimitsReview({
       loops: setup.pick.filter((p) => state.ticked.has(p.key)).map((p) => p.key),
       steps: setup.steps,
+      goBack: setup.goBack,
       change: one ? setup.change : undefined,
       default: setup.default === true,
       onSaved: (text) => {
@@ -12215,7 +12269,7 @@ function askSetupNode(exID, setup) {
   const group = el("fieldset", "lp-pickset");
   group.append(el("legend", "", "Which coordinators"));
   askGuessed(group, setup, ["coordinator"]);
-  const pick = setup.pick.map((p) => ({ ...p, after: one && p.can !== false ? p.after : "", apart: !p.ticked, fixed: !allowed || p.can === false }));
+  const pick = setup.pick.map((p) => ({ ...p, after: one && !askBackOnly(setup) && p.can !== false ? p.after : "", apart: !p.ticked, fixed: !allowed || p.can === false }));
   const list = limitsPickList(pick, state.ticked, () => {
     review.disabled = !state.ticked.size && setup.default !== true;
   });

@@ -207,7 +207,7 @@ test("the default list is saved by itself and says who follows it", async ({ pag
   await editor(page).getByRole("button", { name: "Review" }).click();
   await expect(review(page)).toContainText("Example API and Example-site follow this list.");
   await expect(review(page)).not.toContainText("also");
-  await expect(review(page).locator(".lp-each li")).toHaveText(["Example API · CoordinatorHad Codex GPT-5.3-Codex high, then Sonnet 5.5 medium.", "Example-site · CoordinatorHad Codex GPT-5.3-Codex high, then Sonnet 5.5 medium."]);
+  await expect(review(page).locator(".lp-each li")).toHaveText(["Example API · CoordinatorHad Codex GPT-5.3-Codex high, then Sonnet 5.5 medium. Goes back to Opus 5.5 high by itself once its limit has reset.", "Example-site · CoordinatorHad Codex GPT-5.3-Codex high, then Sonnet 5.5 medium. Goes back to Opus 5.5 high by itself once its limit has reset."]);
   await expect(review(page).getByRole("checkbox")).toHaveCount(0);
   await noViolations(page, "#lp-review");
   await shoot(page, testInfo, "edit-default-review");
@@ -573,4 +573,82 @@ test("the editor fits every width with long names and an open step @layout", asy
     expect(found, String(width)).toEqual({ wide: 0, off: false, columns: [1, 1, 1] });
     await shoot(page, testInfo, `edit-long-${width}`);
   }
+});
+
+const automatic = (page) => editor(page).getByRole("radio", { name: "Go back to the first pick by itself" });
+const stay = (page) => editor(page).getByRole("radio", { name: "Stay until I move it" });
+const stays = "Stays where it moved until a person moves it back.";
+
+for (const scheme of ["light", "dark"]) {
+  test(`after the reset, a gap opens a keyboard choice without replacing the default list in ${scheme} @layout`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const view = await open(page, request, "", "back");
+    const api = row(view, "k-api");
+    const choose = api.getByRole("button", { name: /^Choose after reset/ });
+    await expect(choose).toBeVisible();
+    expect(await api.locator(".lp-end").evaluate((end) => end.scrollWidth <= end.clientWidth)).toBe(true);
+    await choose.click();
+    await expect(editor(page).getByRole("group", { name: "After the reset" })).toBeVisible();
+    await expect(automatic(page)).toBeFocused();
+    await expect(automatic(page)).not.toBeChecked();
+    await page.keyboard.press("ArrowDown");
+    await expect(stay(page)).toBeChecked();
+    await noViolations(page, "#lp-edit");
+    await shoot(page, testInfo, `back-editor-${scheme}`);
+    const sent = page.waitForRequest(/\/limits\/prepare$/);
+    await editor(page).getByRole("button", { name: "Review" }).click();
+    expect((await sent).postDataJSON()).toEqual({ loops: ["k-api"], goBack: "person" });
+    await expect(review(page)).toContainText(stays);
+    expect((await review(page).innerText()).split(stays)).toHaveLength(2);
+    await noViolations(page, "#lp-review");
+    await shoot(page, testInfo, `back-review-${scheme}`);
+    await review(page).getByRole("button", { name: /^Save for/ }).click();
+    await review(page).getByRole("button", { name: "Done" }).click();
+    await expect(api.getByRole("button", { name: /^Choose after reset/ })).toHaveCount(0);
+    await api.locator(".lp-open").click();
+    await api.getByRole("button", { name: /^Edit fallbacks/ }).click();
+    await expect(stay(page)).toBeChecked();
+    await expect(editor(page).getByText("Use the default list…")).toHaveCount(0);
+    await automatic(page).check();
+    await editor(page).getByRole("button", { name: "Review" }).click();
+    await expect(review(page)).toContainText(/Goes back to .+ by itself once its limit has reset\./);
+  });
+}
+
+test("after the reset offers automatic with first steps and carries a choice to the default list review", async ({ page, request }) => {
+  const view = await open(page, request, "", "back");
+  await setUp(view, "Example billing").click();
+  await expect(automatic(page)).toBeChecked();
+  await stay(page).check();
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  expect((await sent).postDataJSON()).toMatchObject({ loops: ["k-billing"], steps: expect.any(Array), goBack: "person" });
+  await review(page).getByRole("button", { name: "Back" }).click();
+  await expect(stay(page)).toBeChecked();
+  const follow = page.waitForRequest(/\/limits\/prepare$/);
+  await editor(page).getByText("Use the default list…").click();
+  expect((await follow).postDataJSON()).toEqual({ loops: ["k-billing"], useDefault: true, goBack: "person" });
+  await expect(review(page)).toContainText(stays);
+});
+
+test("after the reset shows the reason and fix for edit_config without a choice", async ({ page, request }) => {
+  const view = await open(page, request, "", "back");
+  const mobile = row(view, "k-mobile");
+  await mobile.locator(".lp-open").click();
+  await expect(mobile).toContainText("Add loop.provider to its configuration.");
+  await expect(mobile.getByRole("button", { name: /^Choose after reset/ })).toHaveCount(0);
+  await mobile.getByRole("button", { name: /^Edit fallbacks/ }).click();
+  await expect(editor(page)).toContainText(/It cannot go back by itself.*Add loop.provider to its configuration\./);
+  await expect(automatic(page)).toHaveCount(0);
+});
+
+test("after the reset stays hidden with an older setup response", async ({ page, request }) => {
+  const view = await open(page, request, "", "before-back");
+  await setUp(view, "Example billing").click();
+  await expect(editor(page).locator(".lp-step")).toHaveCount(2);
+  await expect(editor(page)).not.toContainText("After the reset");
+  const sent = page.waitForRequest(/\/limits\/prepare$/);
+  await editor(page).getByRole("button", { name: "Review" }).click();
+  expect((await sent).postDataJSON()).not.toHaveProperty("goBack");
+  await expect(review(page).getByRole("button", { name: /^Save for/ })).toBeEnabled();
 });
