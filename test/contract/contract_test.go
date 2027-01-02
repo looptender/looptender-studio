@@ -23,6 +23,14 @@ func TestValidateAcceptsTheContractExample(t *testing.T) {
 	if err := s.Validate("askProposal", []byte(acctProposal)); err != nil {
 		t.Fatalf("valid account askProposal refused: %v", err)
 	}
+	for def, doc := range map[string]string{
+		"askPointer":         `{"page":"routes","section":"fallbacks","loop":"k-api","target":"example-api","title":"Open Routes · Fallbacks · example-api"}`,
+		"askPreparedOutcome": `{"outcome":"confirmed","at":"2026-12-08T09:00:00Z"}`,
+	} {
+		if err := s.Validate(def, []byte(doc)); err != nil {
+			t.Fatalf("valid %s refused: %v", def, err)
+		}
+	}
 	laneEvents := `{"schemaVersion":2,"readAt":"2026-12-08T09:00:00Z","loop":"k-api","lane":"docs-page","eventsVersion":1,"events":[{"version":1,"seq":1,"at":"2026-12-08T09:00:00Z","provider":"acp","kind":"message.assistant","text":"Ready."}],"lastSeq":1,"hasMore":false,"pending":[]}`
 	if err := s.Validate("laneEventsDoc", []byte(laneEvents)); err != nil {
 		t.Fatalf("valid laneEventsDoc refused: %v", err)
@@ -147,6 +155,10 @@ func TestValidateReportsEachKindOfMistake(t *testing.T) {
 		{"pattern", "memoryRef", `{"id":"../secret","title":"t"}`, "does not match"},
 		{"null for optional field", "loop", `{"key":"k","name":"n","state":"off","phrase":"Off","reason":"","needsYou":false,"supervisor":"none_recorded","can":[],"lanes":{"availability":"none","items":[],"omitted":0,"usage":"not_reported"},"inactive":false,"archived":false,"checkedAt":null}`, "loop.checkedAt: want string"},
 		{"bad ask proposal path", "askProposal", `{"kind":"loop","action":"pause","target":"example-api","title":"Pause","summary":"Review","preparePath":"../evil/prepare","confirmPath":"api/v2/loops/k1/confirm","prepareBody":{"action":"pause"},"confirmBody":{"action":"pause"}}`, "does not match"},
+		{"ask pointer to an unknown page", "askPointer", `{"page":"ask","title":"Open Ask"}`, "is not one of"},
+		{"ask pointer with an address", "askPointer", `{"page":"routes","title":"Open Routes","href":"https://example.com/"}`, "href"},
+		{"ask pointer with a path as the loop", "askPointer", `{"page":"work","title":"Open Work","loop":"../accounts"}`, "does not match"},
+		{"ask outcome that is a sentence", "askPreparedOutcome", `{"outcome":"Paused by a person","at":"2026-12-08T09:00:00Z"}`, "is not one of"},
 		{"bad work new action", "workNewConfirmRequest", `{"action":"delete_lane"}`, "want launch_lane"},
 		{"bad work action", "workActionPrepareRequest", `{"action":"approve_all"}`, "is not one of"},
 		{"bad work event kind", "workEvent", `{"version":1,"seq":1,"at":"2026-12-08T09:00:00Z","provider":"acp","kind":"unknown.kind"}`, "is not one of"},

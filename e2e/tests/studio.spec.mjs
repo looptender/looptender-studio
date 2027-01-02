@@ -1848,12 +1848,34 @@ for (const scheme of ["light", "dark"]) {
         },
       }),
     );
+    const answers = [
+      { text: "This pauses example-api.", prepare: loopProposal },
+      { text: "This sets the reserve of claude-a to 30%.", prepare: accountProposal },
+      {
+        text: "This sets the reserve of claude-a to 35%.",
+        prepare: {
+          ...accountProposal,
+          reservePercent: 35,
+          title: "Set personal reserve on claude-a to 35%",
+          prepareBody: { action: "set_account_reserve", account: "acct-1", reservePercent: 35 },
+        },
+      },
+      {
+        text: "A step's permission is chosen in the fallbacks editor.",
+        open: { page: "routes", section: "fallbacks", loop: "k-api", target: "example-api", title: "Open Routes · Fallbacks · example-api" },
+      },
+      { text: "That is not a page.", open: { page: "https://example.com/", title: "Open example" } },
+    ];
+    const outcomes = [];
+    const prepares = [];
+    page.on("request", (req) => {
+      if (req.method() === "POST" && /\/(loops\/[^/]+|accounts)\/prepare$/.test(new URL(req.url()).pathname)) prepares.push(req.url());
+    });
     await page.route(/\/api\/v2\/ask$/, (route) => {
       if (route.request().method() === "POST") {
+        const answer = answers[calls];
         calls += 1;
         const id = `ex-${calls}`;
-        const proposal = calls === 1 ? loopProposal : accountProposal;
-        const text = calls === 1 ? "I prepared a pause review for example-api." : "I prepared a personal reserve review for claude-a.";
         exchanges.push({
           id,
           question: route.request().postDataJSON().question,
@@ -1861,9 +1883,10 @@ for (const scheme of ["light", "dark"]) {
           routeIndex: 0,
           route: { account: "acct-b", label: "Example B", provider: "claude-code", model: "claude-haiku-5-5", effort: "low" },
           answer: {
-            parts: [{ t: text }],
+            parts: [{ t: answer.text }],
             sources: [{ call: "call_1", label: "snapshot", readAt: "2026-12-07T09:00:00Z" }],
-            prepare: proposal,
+            ...(answer.prepare ? { prepare: answer.prepare } : {}),
+            ...(answer.open ? { open: answer.open } : {}),
           },
         });
         return route.fulfill({ status: 202, json: { conversation: conv, exchange: id } });
@@ -1876,47 +1899,395 @@ for (const scheme of ["light", "dark"]) {
         body: `event: conversation\ndata: ${JSON.stringify({ id: conv, exchanges })}\n\n`,
       }),
     );
+    await page.route(new RegExp(`/api/v2/ask/${conv}/outcome$`), (route) => {
+      const body = route.request().postDataJSON();
+      outcomes.push(body);
+      const ex = exchanges.find((e) => e.id === body.exchange);
+      ex.prepared = { outcome: body.outcome, at: "2026-12-07T09:01:00Z" };
+      return route.fulfill({ json: { exchange: ex.id, prepared: ex.prepared } });
+    });
+    await page.route(new RegExp(`/api/v2/ask/${conv}$`), (route) => route.fulfill({ json: { id: conv, exchanges } }));
 
     await open(page, request);
-    if (isPhone(testInfo)) {
-      await page.locator(".nav-more").click();
-      await page.locator(".side-nav a.nav-ask").click();
-    }
-    await expect(page.locator("#ask-input")).toBeEnabled();
+    const openAsk = async () => {
+      if (isPhone(testInfo) && !page.url().endsWith("#ask")) {
+        await page.locator(".nav-more").click();
+        await page.locator(".side-nav a.nav-ask").click();
+      }
+      await expect(page.locator("#ask-input")).toBeEnabled();
+    };
+    await openAsk();
     await page.locator("#ask-input").fill("Pause example-api");
     await page.locator("#ask-send").click();
 
     const loopCard = page.locator('[data-ask-proposal="ex-1"]');
-    await expect(loopCard).toBeVisible();
-    await expect(loopCard.locator(".ask-prepare-title")).toHaveText("Pause example-api");
-    await expect(page.locator('tr.loop[data-key="k-api"] td.state')).toContainText("Supervising");
-    await noViolations(page);
-
-    await loopCard.locator("[data-ask-review]").click();
-    await expect(page.locator("#review")).toBeVisible();
-    await expect(page.locator("#review-title")).toHaveText("Pause example-api");
-    await page.locator("#review-confirm").click();
+    await expect(loopCard).toHaveAttribute("data-phase", "review");
+    await expect(loopCard.locator(".ask-prepare-title")).toContainText("Pause");
+    await expect(loopCard.locator(".ask-prepare-chip")).toHaveText("Not changed yet");
+    await expect(loopCard.locator('[data-ask-card="confirm"]')).toBeVisible();
+    await expect(loopCard.locator('[data-ask-card="cancel"]')).toHaveText("Cancel");
     await expect(page.locator("#review")).toBeHidden();
-    await expect(page.locator("#toast")).toHaveText("Paused example-api.");
+    await expect(loopCard.locator('[data-ask-card="confirm"]')).not.toBeFocused();
+    await expect(page.locator('tr.loop[data-key="k-api"] td.state')).toContainText("Supervising");
+    expect(outcomes).toEqual([]);
+    await noViolations(page);
+    await shoot(page, testInfo, `${scheme}-ask-card-review`);
+
+    await loopCard.locator('[data-ask-card="confirm"]').click();
     await expect(loopCard).toHaveAttribute("data-confirmed", "true");
-    await expect(loopCard.locator("[data-ask-review]")).toBeDisabled();
+    await expect(loopCard.locator(".ask-prepare-chip")).toHaveText("Confirmed");
+    await expect(loopCard.locator(".ask-prepare-summary")).toHaveText("Paused example-api.");
+    await expect(loopCard.locator("[data-ask-card]")).toHaveCount(0);
+    await expect(page.locator("#review")).toBeHidden();
     await expect(page.locator('tr.loop[data-key="k-api"] td.state')).toContainText("Paused");
+    await expect.poll(() => outcomes).toEqual([{ exchange: "ex-1", outcome: "confirmed" }]);
 
     await page.locator("#ask-input").fill("Set claude-a reserve to 30%");
     await page.locator("#ask-send").click();
     const acctCard = page.locator('[data-ask-proposal="ex-2"]');
-    await expect(acctCard).toBeVisible();
-    await acctCard.locator("[data-ask-review]").click();
-    await expect(page.locator("#review")).toBeVisible();
-    await expect(page.locator("#review-title")).toContainText("Change personal usage reserve for claude-a");
-    await page.locator("#review-confirm").click();
-    await expect(page.locator("#review")).toBeHidden();
-    await expect(page.locator("#toast")).toHaveText("Personal reserve for claude-a set to 30%.");
+    await expect(acctCard).toHaveAttribute("data-phase", "review");
+    await expect(acctCard.locator(".ask-prepare-title")).toContainText("Change personal usage reserve for claude-a");
+    await expect(loopCard).toHaveAttribute("data-confirmed", "true");
+    await acctCard.locator('[data-ask-card="confirm"]').click();
     await expect(acctCard).toHaveAttribute("data-confirmed", "true");
+    await expect(acctCard.locator(".ask-prepare-summary")).toHaveText("Personal reserve for claude-a set to 30%.");
     await noViolations(page);
     await shoot(page, testInfo, `${scheme}-ask-confirm-card`);
+
+    await page.locator("#ask-input").fill("Set claude-a reserve to 35%");
+    await page.locator("#ask-send").click();
+    const cancelCard = page.locator('[data-ask-proposal="ex-3"]');
+    await expect(cancelCard).toHaveAttribute("data-phase", "review");
+    await cancelCard.locator('[data-ask-card="cancel"]').click();
+    await expect(cancelCard).toHaveAttribute("data-phase", "ended");
+    await expect(cancelCard.locator(".ask-prepare-chip")).toHaveText("Not changed");
+    await expect(cancelCard.locator(".ask-prepare-summary")).toHaveText("Cancelled. Nothing changed.");
+    await expect(cancelCard.locator('[data-ask-card="review"]')).toBeFocused();
+    await expect.poll(() => outcomes.at(-1)).toEqual({ exchange: "ex-3", outcome: "cancelled" });
+    await cancelCard.locator('[data-ask-card="review"]').click();
+    await expect(cancelCard).toHaveAttribute("data-phase", "review");
+    await expect(cancelCard.locator('[data-ask-card="confirm"]')).toBeFocused();
+    await cancelCard.locator('[data-ask-card="cancel"]').click();
+    await expect(cancelCard).toHaveAttribute("data-phase", "ended");
+
+    await page.locator("#ask-input").fill("Where do I set a step's permission?");
+    await page.locator("#ask-send").click();
+    const link = page.locator('[data-exchange="ex-4"] .ask-open a');
+    await expect(link).toHaveText("Open Routes · Fallbacks · example-api");
+    await expect(link).toHaveAttribute("href", /\/routes\?loop=k-api#h-routes-standard$/);
+    await page.locator("#ask-input").fill("Open example");
+    await page.locator("#ask-send").click();
+    await expect(page.locator('[data-exchange="ex-5"] .ask-a')).toHaveText("That is not a page.");
+    await expect(page.locator('[data-exchange="ex-5"] .ask-open')).toHaveCount(0);
+    await noViolations(page);
+
+    const before = prepares.length;
+    await page.reload();
+    await openAsk();
+    await expect(page.locator('[data-ask-proposal="ex-1"]')).toHaveAttribute("data-confirmed", "true");
+    await expect(page.locator('[data-ask-proposal="ex-1"] .ask-prepare-chip')).toHaveText("Confirmed");
+    await expect(page.locator('[data-ask-proposal="ex-1"] [data-ask-card]')).toHaveCount(0);
+    await expect(page.locator('[data-ask-proposal="ex-3"] .ask-prepare-chip')).toHaveText("Not changed");
+    await expect(page.locator('[data-ask-proposal="ex-3"] [data-ask-card="review"]')).toHaveText("Show again");
+    expect(prepares.length).toBe(before);
   });
 }
+
+for (const scheme of ["light"]) {
+  test(`an Ask card for a resume waits for Review and one from an earlier visit is not reviewed by itself in ${scheme}`, async ({ page, request }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const conv = "fedcba9876543210";
+    const exchanges = [];
+    const proposal = (action, key, target) => ({
+      kind: "loop",
+      action,
+      key,
+      target,
+      title: `${action === "resume" ? "Resume" : "Pause"} ${target}`,
+      summary: "Not changed yet · review and confirm on this device.",
+      preparePath: `api/v2/loops/${key}/prepare`,
+      confirmPath: `api/v2/loops/${key}/confirm`,
+      prepareBody: { action },
+      confirmBody: { action },
+    });
+    const prepares = [];
+    page.on("request", (req) => {
+      if (req.method() === "POST" && /\/loops\/[^/]+\/prepare$/.test(new URL(req.url()).pathname)) prepares.push(req.url());
+    });
+    await page.route(/\/api\/v2\/$/, (route) =>
+      route.fulfill({ json: { schemaVersion: 2, changes: "all", person: true, presence: false, form: "form-session-1", ask: { state: "ready", route: "Haiku 5.5 · Example B" } } }),
+    );
+    await page.route(/\/api\/v2\/ask\/settings$/, (route) =>
+      route.fulfill({
+        json: {
+          config: { version: 1, routes: [{ account: "acct-b", model: "claude-haiku-5-5", effort: "low" }], caps: { toolCalls: 8, seconds: 120, perDay: 60 }, retention: { days: 30, conversations: 500, dontKeep: false } },
+          choices: [{ account: "acct-b", label: "Example B", provider: "claude-code", supported: true, models: ["claude-haiku-5-5"] }],
+          status: {},
+        },
+      }),
+    );
+    await page.route(/\/api\/v2\/ask$/, (route) => {
+      if (route.request().method() !== "POST") return route.fulfill({ json: { state: "ready", byAccount: [], today: exchanges.length, perDay: 60 } });
+      const id = `ex-${exchanges.length + 1}`;
+      exchanges.push({
+        id,
+        question: route.request().postDataJSON().question,
+        outcome: "answered",
+        routeIndex: 0,
+        route: { account: "acct-b", label: "Example B", provider: "claude-code", model: "claude-haiku-5-5", effort: "low" },
+        answer: { parts: [{ t: "This resumes example-site." }], sources: [], prepare: proposal("resume", "k-site", "example-site") },
+      });
+      return route.fulfill({ status: 202, json: { conversation: conv, exchange: id } });
+    });
+    await page.route(new RegExp(`/api/v2/ask/${conv}/events$`), (route) =>
+      route.fulfill({ headers: { "Content-Type": "text/event-stream" }, body: `event: conversation\ndata: ${JSON.stringify({ id: conv, exchanges })}\n\n` }),
+    );
+    await page.route(new RegExp(`/api/v2/ask/${conv}/outcome$`), (route) => route.fulfill({ status: 404, json: { error: "no such answer" } }));
+    await page.route(new RegExp(`/api/v2/ask/${conv}$`), (route) =>
+      route.fulfill({
+        json: {
+          id: conv,
+          exchanges: [
+            ...exchanges,
+            {
+              id: "ex-old",
+              question: "Pause example-api",
+              outcome: "answered",
+              routeIndex: 0,
+              route: { account: "acct-b", label: "Example B", provider: "claude-code", model: "claude-haiku-5-5", effort: "low" },
+              answer: { parts: [{ t: "This pauses example-api." }], sources: [], prepare: proposal("pause", "k-api", "example-api") },
+            },
+          ],
+        },
+      }),
+    );
+
+    await open(page, request);
+    const openAsk = async () => {
+      if (isPhone(testInfo) && !page.url().endsWith("#ask")) {
+        await page.locator(".nav-more").click();
+        await page.locator(".side-nav a.nav-ask").click();
+      }
+      await expect(page.locator("#ask-input")).toBeEnabled();
+    };
+    await openAsk();
+    await page.locator("#ask-input").fill("Resume example-site");
+    await page.locator("#ask-send").click();
+    const card = page.locator('[data-ask-proposal="ex-1"]');
+    await expect(card).toHaveAttribute("data-phase", "idle");
+    await expect(card.locator('[data-ask-card="review"]')).toHaveText("Review");
+    expect(prepares).toEqual([]);
+    await card.locator('[data-ask-card="review"]').click();
+    await expect(card).toHaveAttribute("data-phase", "review");
+    await expect(card.locator('[data-ask-card="confirm"]')).toBeFocused();
+    expect(prepares.length).toBe(1);
+    await noViolations(page);
+
+    await page.reload();
+    await openAsk();
+    const old = page.locator('[data-ask-proposal="ex-old"]');
+    await expect(old).toHaveAttribute("data-phase", "idle");
+    await expect(old.locator('[data-ask-card="review"]')).toHaveText("Review");
+    await expect(page.locator('tr.loop[data-key="k-api"] td.state')).toContainText("Supervising");
+    expect(prepares.length).toBe(1);
+  });
+}
+
+async function askCardPage(page, request, testInfo, opts = {}) {
+  const conv = opts.conv;
+  const exchanges = [];
+  const posts = [];
+  const outcomes = [];
+  const proposal = {
+    kind: "loop",
+    action: "pause",
+    key: "k-api",
+    target: "example-api",
+    title: "Pause example-api",
+    summary: "Not paused yet · review and confirm on this device.",
+    preparePath: "api/v2/loops/k-api/prepare",
+    confirmPath: "api/v2/loops/k-api/confirm",
+    prepareBody: { action: "pause" },
+    confirmBody: { action: "pause" },
+    ...(opts.proposal || {}),
+  };
+  const info = { schemaVersion: 2, changes: "all", person: true, presence: false, form: "form-session-1", ask: { state: "ready", route: "Haiku 5.5 · Example B" }, ...(opts.info || {}) };
+  await page.route(/\/api\/v2\/$/, (route) => route.fulfill({ json: info }));
+  await page.route(/\/api\/v2\/ask\/settings$/, (route) =>
+    route.fulfill({
+      json: {
+        config: { version: 1, routes: [{ account: "acct-b", model: "claude-haiku-5-5", effort: "low" }], caps: { toolCalls: 8, seconds: 120, perDay: 60 }, retention: { days: 30, conversations: 500, dontKeep: false } },
+        choices: [{ account: "acct-b", label: "Example B", provider: "claude-code", supported: true, models: ["claude-haiku-5-5"] }],
+        status: {},
+      },
+    }),
+  );
+  await page.route(/\/api\/v2\/(loops\/k-api|schedules|away|settings|routes)\/(prepare|confirm)$/, (route) => {
+    const step = new URL(route.request().url()).pathname.split("/").pop();
+    posts.push({ step, body: route.request().postDataJSON(), form: route.request().headers()["x-keepgoing-form"] });
+    const n = posts.filter((p) => p.step === step).length;
+    if (step === "prepare") {
+      const own = opts.prepare ? opts.prepare(n) : null;
+      return route.fulfill({
+        json: own || {
+          schemaVersion: 2,
+          preview: { action: "pause", key: "k-api", title: "Pause example-api?", lines: [[{ t: "example-api will be paused." }]], confirm: "Pause", form: `form-review-${n}`, expiresAt: new Date(Date.now() + (opts.expiresIn || 120000)).toISOString() },
+        },
+      });
+    }
+    const own = opts.confirm ? opts.confirm(n) : null;
+    return route.fulfill({ json: own || { schemaVersion: 2, result: { outcome: "done", text: "Paused example-api." } } });
+  });
+  await page.route(/\/api\/v2\/ask$/, (route) => {
+    if (route.request().method() !== "POST") return route.fulfill({ json: { state: "ready", byAccount: [], today: exchanges.length, perDay: 60 } });
+    const id = `ex-${exchanges.length + 1}`;
+    exchanges.push({
+      id,
+      question: route.request().postDataJSON().question,
+      outcome: "answered",
+      routeIndex: 0,
+      route: { account: "acct-b", label: "Example B", provider: "claude-code", model: "claude-haiku-5-5", effort: "low" },
+      answer: { parts: [{ t: `Answer ${exchanges.length + 1}.` }], sources: [], prepare: proposal },
+    });
+    return route.fulfill({ status: 202, json: { conversation: conv, exchange: id } });
+  });
+  await page.route(new RegExp(`/api/v2/ask/${conv}/events$`), (route) =>
+    route.fulfill({ headers: { "Content-Type": "text/event-stream" }, body: `event: conversation\ndata: ${JSON.stringify({ id: conv, exchanges })}\n\n` }),
+  );
+  await page.route(new RegExp(`/api/v2/ask/${conv}/outcome$`), (route) => {
+    const body = route.request().postDataJSON();
+    outcomes.push(body.outcome);
+    if (opts.outcomeFails && outcomes.length <= opts.outcomeFails) return route.abort();
+    const prepared = { outcome: body.outcome, at: "2026-12-07T09:01:00Z" };
+    exchanges.find((ex) => ex.id === body.exchange).prepared = prepared;
+    return route.fulfill({ json: { exchange: body.exchange, prepared } });
+  });
+  await page.route(new RegExp(`/api/v2/ask/${conv}$`), (route) => route.fulfill({ json: { id: conv, exchanges } }));
+  const openAsk = async () => {
+    if (isPhone(testInfo) && !page.url().endsWith("#ask")) {
+      await page.locator(".nav-more").click();
+      await page.locator(".side-nav a.nav-ask").click();
+    }
+    await expect(page.locator("#ask-input")).toBeEnabled();
+  };
+  await open(page, request);
+  await openAsk();
+  const send = async () => {
+    const n = exchanges.length + 1;
+    await page.locator("#ask-input").fill(`Pause example-api, question ${n}`);
+    await page.locator("#ask-send").click();
+    await expect(page.locator(`[data-exchange="ex-${n}"] .ask-a`)).toContainText(`Answer ${n}.`);
+    return page.locator(`[data-ask-proposal="ex-${n}"]`);
+  };
+  return { posts, outcomes, send, openAsk };
+}
+
+test("an Ask card sends one confirm for a double click and shows the core's own words for a result", async ({ page, request }, testInfo) => {
+  const results = [
+    { schemaVersion: 2, result: { outcome: "failed", text: "The pause could not be saved." } },
+    { schemaVersion: 2, result: { outcome: "review_again", text: "The loop changed since this review. Nothing was changed; review again.", retry: true } },
+  ];
+  const ask = await askCardPage(page, request, testInfo, {
+    conv: "00112233445566aa",
+    confirm: (n) => results[n - 1],
+    prepare: (n) => (n === 3 ? { schemaVersion: 2, result: { outcome: "unchanged", text: "example-api is already paused. Nothing was changed." } } : null),
+  });
+
+  const first = await ask.send();
+  await expect(first).toHaveAttribute("data-phase", "review");
+  await expect(page.locator("#ask-card-live")).toHaveText("Review ready: Pause example-api. Nothing changes until you confirm.");
+  await expect(first.getByRole("button", { name: "Pause: Pause example-api" })).toBeVisible();
+  await expect(first.getByRole("button", { name: "Cancel: Pause example-api" })).toBeVisible();
+  await noViolations(page);
+  await first.locator('[data-ask-card="confirm"]').evaluate((button) => {
+    button.click();
+    button.click();
+  });
+  await expect(first).toHaveAttribute("data-phase", "ended");
+  await expect(first.locator(".ask-prepare-summary")).toHaveText("The pause could not be saved.");
+  await expect(first.locator(".ask-prepare-chip")).toHaveText("Not known");
+  await expect(page.locator("#ask-card-live")).toHaveText("Pause example-api: The pause could not be saved.");
+  expect(ask.posts.filter((p) => p.step === "confirm").length).toBe(1);
+  await expect.poll(() => ask.outcomes).toEqual(["uncertain"]);
+
+  const second = await ask.send();
+  await expect(second).toHaveAttribute("data-phase", "review");
+  await second.locator('[data-ask-card="confirm"]').click();
+  await expect(second.locator(".ask-prepare-summary")).toHaveText("The loop changed since this review. Nothing was changed; review again.");
+  await expect(second.locator(".ask-prepare-chip")).toHaveText("Not changed");
+  await expect(second.locator('[data-ask-card="review"]')).toHaveText("Show again");
+  await expect.poll(() => ask.outcomes).toEqual(["uncertain", "changed"]);
+
+  const third = await ask.send();
+  await expect(third).toHaveAttribute("data-phase", "ended");
+  await expect(third.locator(".ask-prepare-summary")).toHaveText("example-api is already paused. Nothing was changed.");
+  await expect(third.locator(".ask-prepare-chip")).toHaveText("Not changed");
+  expect(ask.posts.filter((p) => p.step === "confirm").length).toBe(2);
+});
+
+test("an Ask card's review expires by itself and nothing is confirmed", async ({ page, request }, testInfo) => {
+  const ask = await askCardPage(page, request, testInfo, { conv: "00112233445566bb", expiresIn: 1500 });
+  const card = await ask.send();
+  await expect(card).toHaveAttribute("data-phase", "review");
+  await expect(card).toHaveAttribute("data-phase", "ended");
+  await expect(card.locator(".ask-prepare-summary")).toHaveText("This review expired. Nothing changed.");
+  await expect(card.locator('[data-ask-card="confirm"]')).toHaveCount(0);
+  await expect(card.locator('[data-ask-card="review"]')).toHaveText("Show again");
+  expect(ask.posts.filter((p) => p.step === "confirm").length).toBe(0);
+  expect(ask.outcomes).toEqual([]);
+});
+
+test("an Ask card in a read-only session reads no review and opens the Read-only help", async ({ page, request }, testInfo) => {
+  const ask = await askCardPage(page, request, testInfo, { conv: "00112233445566cc", info: { changes: "off", form: "" } });
+  const card = await ask.send();
+  await expect(card).toHaveAttribute("data-phase", "ended");
+  await expect(card.locator(".ask-prepare-summary")).toHaveText("Changes are off, so nothing can be changed here. Choose Read-only to see how to turn them on.");
+  await expect(card.locator('[data-ask-card="review"]')).toHaveCount(0);
+  await card.locator('[data-ask-card="access"]').click();
+  await expect(page.locator("#access-about")).toBeVisible();
+  expect(ask.posts.length).toBe(0);
+  expect(ask.outcomes).toEqual([]);
+});
+
+test("an Ask card for a change beyond loop controls reads no review in a controls-only session", async ({ page, request }, testInfo) => {
+  const ask = await askCardPage(page, request, testInfo, {
+    conv: "00112233445566dd",
+    info: { changes: "controls" },
+    proposal: { action: "own", title: "Pin example-api to its own routes", prepareBody: { action: "own" }, confirmBody: { action: "own" }, requiresAllowChanges: true },
+  });
+  const card = await ask.send();
+  await expect(card).toHaveAttribute("data-phase", "ended");
+  await expect(card.locator(".ask-prepare-summary")).toHaveText("This session only allows loop controls: pause, stop and resume. This cannot be changed here.");
+  await expect(card.locator("[data-ask-card]")).toHaveCount(0);
+  expect(ask.posts.length).toBe(0);
+});
+
+test("an Ask card whose result could not be recorded says its state is not known after a reload", async ({ page, request }, testInfo) => {
+  const ask = await askCardPage(page, request, testInfo, { conv: "00112233445566ee", outcomeFails: 99 });
+  const card = await ask.send();
+  await expect(card).toHaveAttribute("data-phase", "review");
+  await card.locator('[data-ask-card="confirm"]').click();
+  await expect(card).toHaveAttribute("data-confirmed", "true");
+  await expect.poll(() => ask.outcomes.length).toBeGreaterThan(0);
+  await page.reload();
+  await ask.openAsk();
+  const again = page.locator('[data-ask-proposal="ex-1"]');
+  await expect(again.locator(".ask-prepare-chip")).toHaveText("Not known");
+  await expect(again.locator(".ask-prepare-summary")).toHaveText("The last result of this card could not be recorded, so its state is not known. Check before trying again.");
+  await expect(again).not.toHaveAttribute("data-confirmed", "true");
+});
+
+test("an Ask card records its result again after a failed try", async ({ page, request }, testInfo) => {
+  const ask = await askCardPage(page, request, testInfo, { conv: "00112233445566ff", outcomeFails: 1 });
+  const card = await ask.send();
+  await expect(card).toHaveAttribute("data-phase", "review");
+  await card.locator('[data-ask-card="confirm"]').click();
+  await expect(card).toHaveAttribute("data-confirmed", "true");
+  await expect.poll(() => ask.outcomes, { timeout: 8000 }).toEqual(["confirmed", "confirmed"]);
+  await page.reload();
+  await ask.openAsk();
+  await expect(page.locator('[data-ask-proposal="ex-1"]')).toHaveAttribute("data-confirmed", "true");
+});
 
 for (const scheme of ["light", "dark"]) {
   test(`work new lane form prepares, surfaces stronger-route warning, and confirms in ${scheme}`, async ({ page, request }, testInfo) => {

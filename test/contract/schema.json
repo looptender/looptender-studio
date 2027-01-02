@@ -4162,6 +4162,79 @@
       },
       "additionalProperties": false
     },
+    "askPointer": {
+      "type": "object",
+      "description": "Core-validated pointer to a Studio page, attached to an Ask answer that prepared nothing. It changes nothing; Studio builds the link from these names.",
+      "required": [
+        "page",
+        "title"
+      ],
+      "properties": {
+        "page": {
+          "enum": [
+            "overview",
+            "work",
+            "accounts",
+            "routes",
+            "memory",
+            "skills",
+            "schedules",
+            "settings"
+          ]
+        },
+        "section": {
+          "enum": [
+            "needs_you",
+            "loops",
+            "usage",
+            "order",
+            "holds",
+            "fallbacks",
+            "timing",
+            "due",
+            "decisions",
+            "shared_rules",
+            "notices",
+            "identifiers",
+            "start_at_login"
+          ]
+        },
+        "loop": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "target": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "askPreparedOutcome": {
+      "type": "object",
+      "description": "What the person's Studio page reported about the review an Ask answer prepared. Kept with the exchange so the card says it after a reload; it is not the record of the change.",
+      "required": [
+        "outcome",
+        "at"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "confirmed",
+            "cancelled",
+            "refused",
+            "changed",
+            "uncertain"
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "additionalProperties": false
+    },
     "workCaps": {
       "type": "object",
       "required": [
