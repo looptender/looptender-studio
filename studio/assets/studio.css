@@ -259,7 +259,7 @@ body {
     padding: 0;
   }
 
-  .side-foot {
+  .side .side-foot {
     align-items: center;
     padding-inline: 0;
   }
@@ -417,19 +417,18 @@ body {
 
 @media (min-width: 761px) and (max-width: 960px) {
   .chip.access-open {
-    width: 48px;
-    margin-inline: -8px;
+    width: 100%;
     padding-inline: 1px;
     font-size: 10.5px;
   }
 }
 
 @media (max-width: 480px) {
-  .phone-tools:has(.access-open:not([hidden])) {
+  .phone-tools:has(.access-open:not([hidden]), .away-last) {
     gap: var(--space-1);
   }
 
-  .phone-top:has(.access-open:not([hidden])) .brand > span {
+  .phone-top:has(.access-open:not([hidden])):not(:has(.away-last)) .brand > span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -8953,7 +8952,12 @@ body[data-mode="remote"] #away-start {
   }
 
   .side-foot .away-last {
-    display: none;
+    width: 100%;
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: 2px;
+    white-space: normal;
+    line-height: 1.2;
   }
 
   .side-foot .away-open > span,
@@ -8968,8 +8972,19 @@ body[data-mode="remote"] #away-start {
 }
 
 @media (max-width: 760px) {
+  .phone-top:has(.away-last) .brand {
+    container-type: inline-size;
+    flex: 1;
+    min-width: 38px;
+    max-width: 9em;
+  }
+
   .phone-tools .away-last {
-    display: none;
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: 6px;
+    white-space: normal;
+    line-height: 1.2;
   }
 
   .phone-tools .away-open > span,
@@ -9013,6 +9028,17 @@ body[data-mode="remote"] #away-start {
   .away-row-item {
     flex-direction: column;
     align-items: flex-start;
+  }
+}
+
+@container (width < 7em) {
+  .phone-top .brand > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
