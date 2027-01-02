@@ -1892,7 +1892,7 @@ function accessLimit(info) {
     };
   }
   if (controls) {
-    return { label: "Loop controls only", what: `You can pause, stop and resume loops. ${controlsOnly}` };
+    return { label: "Loop controls", what: "You can pause, stop and resume loops. You can start coordinators and lanes after review. To archive or move loops, go away or change accounts, routes, schedules or general settings, switch to full access." };
   }
   return null;
 }
@@ -12451,7 +12451,7 @@ function askGuessed(node, setup, parts) {
 
 function askSetupFixed() {
   const { mode, person, changes } = document.body.dataset;
-  if (mode !== "remote" && person !== "false" && changes === "controls") return "This session only allows loop controls: pause, stop and resume. Fallbacks cannot be changed here.";
+  if (mode !== "remote" && person !== "false" && changes === "controls") return "To change fallbacks, open Loop controls and follow the steps for full access.";
   return "To change this, open Studio yourself on the device it runs on.";
 }
 

@@ -11,8 +11,8 @@ const limited = [
   {
     name: "controls",
     setup: ["changes?value=controls"],
-    label: "Loop controls only",
-    says: ["You can pause, stop and resume loops.", "Account and route management is off."],
+    label: "Loop controls",
+    says: ["You can start coordinators and lanes after review.", "You can pause, stop and resume loops.", "archive or move loops, go away", "accounts, routes, schedules or general settings"],
     omits: ["BB thread", "looptender studio stop"],
   },
   {
@@ -34,7 +34,7 @@ const limited = [
     setup: ["person?value=false", "changes?value=controls"],
     label: "Limited session",
     says: ["Account and route management is off.", threadReason],
-    omits: ["You can pause, stop and resume loops."],
+    omits: ["You can start coordinators and lanes", "You can pause, stop and resume loops."],
   },
   {
     name: "unknown",
@@ -140,7 +140,7 @@ for (const font of ["default", "wide"]) {
         await visit(page, request, ["changes?value=controls", `away?state=${away}`]);
         const open = page.locator("[data-access-open]:visible");
         await expect(open).toBeInViewport({ ratio: 1 });
-        await expect(open).toHaveAccessibleName("Loop controls only: what this session can do and how to switch");
+        await expect(open).toHaveAccessibleName("Loop controls: what this session can do and how to switch");
         await page.evaluate(() => document.fonts.ready);
         expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px, ${away}`).toBeLessThanOrEqual(width);
         await open.click();
