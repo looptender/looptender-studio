@@ -2230,32 +2230,6 @@ function apiRelPath(path) {
   return value.startsWith("api/v2/") ? value.slice(7) : value;
 }
 
-function openProposalReview(exID, proposal, card) {
-  if (document.body.dataset.mode === "remote") return;
-  if (!validAskProposal(proposal)) return;
-  review.scope = "proposal";
-  review.key = proposal.key || "";
-  review.action = proposal.action;
-  review.loop = proposal.target || "";
-  review.title = proposal.title;
-  review.payload = null;
-  review.preparePath = apiRelPath(proposal.preparePath);
-  review.confirmPath = apiRelPath(proposal.confirmPath);
-  review.prepareBody = proposal.prepareBody;
-  review.confirmBody = proposal.confirmBody;
-  review.titlePrefix = "";
-  review.presenceNote = "";
-  review.onConfirmed = (result) => {
-    const note = (result && result.text) || "Confirmed on this device.";
-    if (exID) ask.confirmed.set(exID, note);
-    const liveCard = (exID && document.querySelector(`[data-ask-proposal="${CSS.escape(exID)}"]`)) || card;
-    if (!liveCard) return;
-    markAskProposalConfirmed(liveCard, note);
-  };
-  review.dialog.showModal();
-  prepare();
-}
-
 function accountRowIDs() {
   const strip = document.querySelector("#board [data-account-order]");
   return strip ? strip.dataset.accountOrder.split(",").filter(Boolean) : [];
@@ -3590,7 +3564,7 @@ const askOutcomes = {
   stopped: "Stopped.",
   unavailable: "Ask could not use this route.",
 };
-const ask = { info: null, settings: null, settingsError: "", conv: "", source: null, pending: false, proposals: new Map(), confirmed: new Map(), setups: new Map() };
+const ask = { info: null, settings: null, settingsError: "", conv: "", source: null, pending: false, proposals: new Map(), cards: new Map(), fresh: new Set(), setups: new Map() };
 const askPreparePathPattern = /^api\/v2\/(loops\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)\/prepare$/;
 const askConfirmPathPattern = /^api\/v2\/(loops\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)\/confirm$/;
 const askAllowedKinds = new Set(["loop", "account"]);
@@ -3607,54 +3581,233 @@ function validAskProposal(p) {
   return true;
 }
 
-function markAskProposalConfirmed(card, note) {
-  card.dataset.confirmed = "true";
-  const chip = card.querySelector(".ask-prepare-chip");
-  if (chip) {
-    chip.textContent = "Confirmed";
-    chip.className = "chip good ask-prepare-chip";
+const askOpenPages = { overview: "./", work: "work", accounts: "accounts", routes: "routes", memory: "memory", skills: "skills", schedules: "schedules", settings: "settings" };
+const askOpenSections = {
+  overview: { needs_you: "h-review", loops: "h-loops", usage: "h-usage" },
+  accounts: { order: "h-route-order", holds: "h-account-holds" },
+  routes: { fallbacks: "h-routes-standard", loops: "h-routes-loops", timing: "h-routes-timing" },
+  memory: { due: "h-due", decisions: "h-decisions", shared_rules: "h-shared" },
+  settings: { notices: "h-notifications", identifiers: "h-identifiers", start_at_login: "h-menu" },
+};
+const askOpenLoopPages = new Set(["work", "routes"]);
+const askLoopKeyPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+function askOpenAddress(o) {
+  if (!o || typeof o !== "object" || Array.isArray(o)) return "";
+  if (typeof o.page !== "string" || !Object.hasOwn(askOpenPages, o.page)) return "";
+  if (typeof o.title !== "string" || !o.title) return "";
+  const url = new URL(askOpenPages[o.page], document.baseURI);
+  if (o.loop !== undefined) {
+    if (typeof o.loop !== "string" || !askLoopKeyPattern.test(o.loop) || !askOpenLoopPages.has(o.page)) return "";
+    url.searchParams.set("loop", o.loop);
   }
-  const summary = card.querySelector(".ask-prepare-summary");
-  if (summary && note) {
-    summary.textContent = note;
+  if (o.section !== undefined) {
+    const sections = askOpenSections[o.page] || {};
+    if (typeof o.section !== "string" || !Object.hasOwn(sections, o.section)) return "";
+    url.hash = sections[o.section];
   }
-  const button = card.querySelector("[data-ask-review]");
-  if (button) {
-    button.textContent = "Confirmed";
-    button.disabled = true;
+  return url.href;
+}
+
+function askOpenNode(o) {
+  const line = el("p", "ask-open");
+  const link = el("a", "btn small", o.title);
+  link.href = askOpenAddress(o);
+  line.append(link);
+  return line;
+}
+
+const askEnded = {
+  confirmed: { chip: "Confirmed", tone: "good", text: "Confirmed on this device." },
+  cancelled: { chip: "Not changed", tone: "muted", text: "Cancelled. Nothing changed." },
+  refused: { chip: "Not changed", tone: "muted", text: "Refused. Nothing changed." },
+  changed: { chip: "Not changed", tone: "attn", text: "This changed since it was shown. Nothing changed." },
+  uncertain: { chip: "Not known", tone: "attn", text: "Looptender did not answer. Check before trying again." },
+  expired: { chip: "Not changed", tone: "muted", text: "This review expired. Nothing changed." },
+  fixed: { chip: "Not changed", tone: "muted", text: "" },
+};
+
+function askCardState(exID, prepared) {
+  if (!ask.cards.has(exID)) {
+    const state = { phase: "idle", outcome: "", note: "", at: "", preview: null, attempt: 0, timer: 0 };
+    if (prepared && typeof prepared === "object" && Object.hasOwn(askEnded, prepared.outcome) && prepared.outcome !== "expired" && prepared.outcome !== "fixed") {
+      state.phase = "ended";
+      state.outcome = prepared.outcome;
+      state.at = typeof prepared.at === "string" ? prepared.at : "";
+    }
+    ask.cards.set(exID, state);
+  }
+  return ask.cards.get(exID);
+}
+
+function askCardButton(text, className, role, exID) {
+  const button = el("button", className, text);
+  button.type = "button";
+  button.dataset.askCard = role;
+  button.dataset.askExchange = exID;
+  return button;
+}
+
+function askProposalCard(exID, proposal, prepared) {
+  ask.proposals.set(exID, proposal);
+  const state = askCardState(exID, prepared);
+  const card = el("div", "ask-prepare-card");
+  card.dataset.askProposal = exID;
+  card.dataset.phase = state.phase;
+  const ended = state.phase === "ended" ? askEnded[state.outcome] : null;
+  if (ended && state.outcome === "confirmed") card.dataset.confirmed = "true";
+  const preview = state.phase === "review" || state.phase === "saving" ? state.preview : null;
+  const head = el("div", "ask-prepare-head");
+  head.append(
+    el("p", "ask-prepare-title", (preview && preview.title) || proposal.title),
+    el("span", `chip ${ended ? ended.tone : "attn"} ask-prepare-chip`, ended ? ended.chip : "Not changed yet"),
+  );
+  card.append(head);
+  const status = el("p", "ask-prepare-summary");
+  status.setAttribute("role", "status");
+  const actions = el("div", "ask-prepare-actions");
+  if (preview) {
+    status.textContent = state.phase === "saving" ? "Saving…" : String(preview.summary || "").trim() || "Nothing changes until you confirm.";
+    const lines = el("ul", "review-lines ask-prepare-lines");
+    renderLinesInto(lines, preview.lines || []);
+    for (const at of Array.isArray(preview.caveats) ? preview.caveats : []) {
+      if (lines.children[at]) lines.children[at].dataset.caveat = "true";
+    }
+    card.append(status, lines);
+    if (Array.isArray(preview.details) && preview.details.length) {
+      const more = el("details", "ask-prepare-details");
+      const list = el("ul", "review-lines");
+      renderLinesInto(list, preview.details);
+      more.append(el("summary", "", "Details"), list);
+      card.append(more);
+    }
+    const confirm = askCardButton(preview.confirm || "Confirm", "btn primary small", "confirm", exID);
+    const cancel = askCardButton("Cancel", "btn small", "cancel", exID);
+    confirm.disabled = cancel.disabled = state.phase === "saving";
+    actions.append(confirm, cancel);
+  } else if (state.phase === "loading") {
+    status.textContent = "Reading the review…";
+    card.append(status);
+  } else if (ended) {
+    status.textContent = state.note || (state.at ? `${ended.text} Recorded at ${clockText(state.at)}.` : ended.text);
+    card.append(status);
+    if (state.outcome !== "confirmed" && state.outcome !== "fixed") actions.append(askCardButton("Show again", "btn small", "review", exID));
+  } else {
+    status.textContent = proposal.summary || "Not changed yet · review and confirm on this device.";
+    card.append(status);
+    actions.append(askCardButton("Review", "btn primary small", "review", exID));
+  }
+  if (actions.children.length) card.append(actions);
+  return card;
+}
+
+function askCardRender(exID, focus) {
+  const proposal = ask.proposals.get(exID);
+  const old = document.querySelector(`[data-ask-proposal="${CSS.escape(exID)}"]`);
+  if (!proposal || !old) return;
+  const inside = old.contains(document.activeElement);
+  const card = askProposalCard(exID, proposal);
+  old.replaceWith(card);
+  const target = focus || inside ? card.querySelector(`[data-ask-card="${focus || "confirm"}"]`) || card.querySelector("[data-ask-card]") : null;
+  if (target && !target.disabled) target.focus();
+  else if (inside) {
+    const status = card.querySelector(".ask-prepare-summary");
+    status.tabIndex = -1;
+    status.focus();
   }
 }
 
-function askProposalCard(exID, proposal) {
-  const card = document.createElement("div");
-  card.className = "ask-prepare-card";
-  card.dataset.askProposal = exID;
-  const head = document.createElement("div");
-  head.className = "ask-prepare-head";
-  const title = document.createElement("p");
-  title.className = "ask-prepare-title";
-  title.textContent = proposal.title;
-  const chip = document.createElement("span");
-  chip.className = "chip attn ask-prepare-chip";
-  chip.textContent = "Review required";
-  head.append(title, chip);
-  const summary = document.createElement("p");
-  summary.className = "ask-prepare-summary";
-  summary.textContent = proposal.summary || "Not changed yet · review and confirm on this device.";
-  const actions = document.createElement("div");
-  actions.className = "ask-prepare-actions";
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "btn primary small";
-  button.dataset.askReview = exID;
-  button.textContent = "Review & confirm";
-  actions.append(button);
-  card.append(head, summary, actions);
-  ask.proposals.set(exID, proposal);
-  if (ask.confirmed.has(exID)) {
-    markAskProposalConfirmed(card, ask.confirmed.get(exID));
+function askCardEnd(exID, outcome, note, focus) {
+  const state = askCardState(exID);
+  clearTimeout(state.timer);
+  state.attempt += 1;
+  state.phase = "ended";
+  state.outcome = outcome;
+  state.note = String(note || "").trim();
+  state.at = "";
+  state.preview = null;
+  askCardRender(exID, focus);
+  if (outcome !== "expired" && outcome !== "fixed" && ask.conv) {
+    askFetch(`ask/${encodeURIComponent(ask.conv)}/outcome`, { exchange: exID, outcome }).catch(() => {});
   }
-  return card;
+}
+
+function askCardResult(exID, result, focus) {
+  const outcome = result && (result.outcome === "review_again" || result.retry) ? "changed" : result && result.outcome === "uncertain" ? "uncertain" : "refused";
+  askCardEnd(exID, outcome, `${formatResultText(result)} Nothing changed.`.replace(/\n/g, " "), focus);
+}
+
+async function askCardPrepare(exID, focus) {
+  const proposal = ask.proposals.get(exID);
+  if (!proposal || document.body.dataset.mode === "remote") return;
+  const state = askCardState(exID);
+  if (state.phase === "loading" || state.phase === "saving" || (state.phase === "ended" && state.outcome === "confirmed")) return;
+  clearTimeout(state.timer);
+  state.attempt += 1;
+  const { attempt } = state;
+  const current = () => state.attempt === attempt;
+  state.phase = "loading";
+  state.preview = null;
+  askCardRender(exID, focus);
+  try {
+    const response = await fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (!current()) return;
+    if (!response.ok) {
+      askCardResult(exID, (await readReply(response)).result, focus);
+      return;
+    }
+    const info = await response.json();
+    if (!current()) return;
+    if (info.changes === "off" || !info.form) {
+      askCardEnd(exID, "fixed", "This Studio is read-only, so nothing can be changed here.", focus);
+      return;
+    }
+    if (proposal.requiresAllowChanges && info.changes !== "all") {
+      askCardEnd(exID, "fixed", "This session only allows loop controls: pause, stop and resume. This cannot be changed here.", focus);
+      return;
+    }
+    const reply = await post(apiRelPath(proposal.preparePath), proposal.prepareBody, info.form);
+    if (!current()) return;
+    if (!reply.preview || typeof reply.preview.form !== "string" || !reply.preview.form) {
+      askCardResult(exID, reply.result || reply, focus);
+      return;
+    }
+    state.phase = "review";
+    state.preview = reply.preview;
+    const left = new Date(reply.preview.expiresAt).getTime() - Date.now();
+    if (Number.isFinite(left)) state.timer = setTimeout(() => current() && state.phase === "review" && askCardEnd(exID, "expired", ""), Math.max(left, 0));
+    askCardRender(exID, focus ? "confirm" : "");
+  } catch {
+    if (current()) askCardEnd(exID, "uncertain", "Looptender did not answer, so there is no review. Nothing changed.", focus);
+  }
+}
+
+async function askCardConfirm(exID) {
+  const proposal = ask.proposals.get(exID);
+  const state = askCardState(exID);
+  if (!proposal || state.phase !== "review" || !state.preview) return;
+  clearTimeout(state.timer);
+  state.attempt += 1;
+  const { form } = state.preview;
+  state.phase = "saving";
+  askCardRender(exID);
+  try {
+    const reply = await post(apiRelPath(proposal.confirmPath), proposal.confirmBody, form);
+    const result = reply.result || (reply.outcome ? reply : { outcome: "error", text: "Looptender gave no result." });
+    if (finished.has(result.outcome)) {
+      askCardEnd(exID, "confirmed", result.text || "Confirmed on this device.");
+      refreshBoard().catch(() => {});
+      return;
+    }
+    askCardResult(exID, result);
+  } catch {
+    askCardEnd(exID, "uncertain", "Looptender did not answer. Check before trying again.");
+  }
+}
+
+function askCardCancel(exID) {
+  const state = askCardState(exID);
+  if (state.phase === "review") askCardEnd(exID, "cancelled", "", "review");
 }
 
 function askEl(id) {
@@ -3970,8 +4123,10 @@ function askTurnNode(ex) {
     }
   }
   item.append(a);
-  if (ex.outcome === "answered" && ex.answer && validAskProposal(ex.answer.prepare)) {
-    item.append(askProposalCard(ex.id, ex.answer.prepare));
+  const prepares = ex.outcome === "answered" && ex.answer && validAskProposal(ex.answer.prepare);
+  if (prepares) item.append(askProposalCard(ex.id, ex.answer.prepare, ex.prepared));
+  if (ex.outcome === "answered" && ex.answer && !prepares && !ex.answer.setup && askOpenAddress(ex.answer.open)) {
+    item.append(askOpenNode(ex.answer.open));
   }
   if (ex.outcome === "answered" && ex.answer && validAskSetup(ex.answer.setup)) {
     item.append(askSetupNode(ex.id, ex.answer.setup));
@@ -4007,6 +4162,9 @@ function askTurnNode(ex) {
     item.append(meta);
   }
   item.scrollIntoView({ block: "nearest" });
+  if (ex.outcome !== "answering" && ask.fresh.delete(ex.id) && prepares && ex.answer.prepare.action !== "resume" && askCardState(ex.id).phase === "idle") {
+    askCardPrepare(ex.id, "");
+  }
 }
 
 function askWatch(conv) {
@@ -4062,6 +4220,7 @@ async function askSend(body) {
     return false;
   }
   askRemember(reply.data.conversation);
+  if (reply.data.exchange) ask.fresh.add(reply.data.exchange);
   askSetState("Answering…", "answering");
   askEl("ask-stop").hidden = false;
   askWatch(reply.data.conversation);
@@ -4100,13 +4259,12 @@ function askInit() {
     if (ask.conv) askFetch(`ask/${encodeURIComponent(ask.conv)}/stop`, {});
   });
   askEl("ask-log").addEventListener("click", (event) => {
-    const reviewButton = event.target.closest("button[data-ask-review]");
-    if (reviewButton && !reviewButton.disabled) {
-      const exID = reviewButton.dataset.askReview;
-      const proposal = ask.proposals.get(exID);
-      if (proposal) {
-        openProposalReview(exID, proposal, reviewButton.closest("[data-ask-proposal]"));
-      }
+    const cardButton = event.target.closest("button[data-ask-card]");
+    if (cardButton && !cardButton.disabled) {
+      const exID = cardButton.dataset.askExchange;
+      if (cardButton.dataset.askCard === "confirm") askCardConfirm(exID);
+      else if (cardButton.dataset.askCard === "cancel") askCardCancel(exID);
+      else askCardPrepare(exID, "confirm");
       return;
     }
     const button = event.target.closest("button[data-larger]");

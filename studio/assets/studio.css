@@ -3871,6 +3871,30 @@ body[data-changes="off"] [data-loop-routes-edit] {
   margin-top: 2px;
 }
 
+.ask-prepare-lines {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.ask-prepare-details {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.ask-prepare-details > summary {
+  cursor: pointer;
+}
+
+.ask-prepare-summary:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+
+.ask-open {
+  margin: 10px 0 0;
+}
+
 .work-new-dialog {
   width: min(38rem, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem);
