@@ -33,14 +33,18 @@ test("Settings has no Menu section when the core does not offer start at login",
   await visit(page, request, "settings");
   await expect(page.locator("[data-notify-mode-note]")).toHaveText("Review on this device");
   await expect(page.locator("[data-settings-menu]")).toBeHidden();
-  await expect(page.locator("[data-menu-jump]")).toBeHidden();
+  await expect(page.locator("[data-menu-jump]")).toHaveCount(0);
 });
 
 test("the Start at login switch is off, turns on through a review and turns off again", async ({ page, request }) => {
   await visit(page, request, "settings", "menu-login?value=off");
   const toggle = page.locator("[data-menu-login-switch]");
   await expect(page.locator("[data-settings-menu]")).toBeVisible();
-  await expect(page.locator("[data-menu-jump]")).toBeVisible();
+  await page.locator("[data-menu-jump]").click();
+  await expect(page.locator("h2#h-menu:target")).toBeInViewport();
+  await expect(page.locator(".section-jumps a").nth(1)).toHaveText("Notifications");
+  await expect(page.locator(".section-jumps a").nth(2)).toHaveText("Menu");
+  await expect(page.locator(".section-jumps a").nth(3)).toHaveText("Identifiers");
   await expect(toggle).toHaveRole("switch");
   await expect(toggle).toHaveAccessibleName("Start at login");
   await expect(toggle).toHaveAttribute("aria-checked", "false");

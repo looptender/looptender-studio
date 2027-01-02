@@ -10083,9 +10083,18 @@ function renderMenuLoginSetting(root, login, canEdit) {
   if (!section) return;
   const offered = Boolean(login && login.offered);
   section.hidden = !offered;
-  const jump = document.querySelector("[data-menu-jump]");
-  if (jump) jump.hidden = !offered;
-  if (!offered) return;
+  let jump = document.querySelector("[data-menu-jump]");
+  if (!offered) {
+    jump?.remove();
+    return;
+  }
+  const before = document.querySelector('.section-jumps a[href="#h-identifiers"]');
+  if (!jump && before) {
+    jump = el("a", "btn small quiet", "Menu");
+    jump.href = "#h-menu";
+    jump.dataset.menuJump = "";
+    before.before(jump);
+  }
   const problem = section.querySelector("[data-menu-login-problem]");
   problem.textContent = login.problem || "";
   problem.hidden = !login.problem;
