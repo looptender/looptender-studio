@@ -2328,7 +2328,7 @@ for (const [i, kind] of askNewKinds.entries()) {
   });
 }
 
-test("Ask cards for a schedule, away mode, Start at login and a send allowance use their own reviews, and anything else shows no card", async ({ page, request }, testInfo) => {
+test("Ask cards for a schedule, away mode, Start at login, a send allowance and a fallback step use their own reviews, and anything else shows no card", async ({ page, request }, testInfo) => {
   const conv = "fedcba9876543210";
   const exchanges = [];
   const card = (kind, action, family, title, prepareBody, confirmBody, extra = {}) => ({
@@ -2349,7 +2349,11 @@ test("Ask cards for a schedule, away mode, Start at login and a send allowance u
     card("away", "end", "away", "End away mode", { action: "end" }, { action: "end" }),
     card("settings", "set_menu_start_at_login", "settings", "Stop starting the menu at login", { action: "set_menu_start_at_login", enabled: false }, { action: "set_menu_start_at_login" }, { enabled: false }),
     card("loop", "set_send_allowance", "routes", "Lower the send allowance for example-api to 40", { action: "set_send_allowance", loop: "k-api", allowance: 40, lowerOnly: true }, { action: "set_send_allowance", loop: "k-api" }, { key: "k-api", allowance: 40, requiresAllowChanges: true }),
+    card("loop", "step_off", "routes", "Turn off the step Codex gpt-5-codex for example-api", { action: "off", loop: "k-api", rank: 2, model: "gpt-5-codex" }, { action: "off", loop: "k-api" }, { key: "k-api", requiresAllowChanges: true }),
+    card("loop", "step_on", "routes", "Turn on the step Codex gpt-5-codex for example-api", { action: "on", loop: "k-api", rank: 2, model: "gpt-5-codex" }, { action: "on", loop: "k-api" }, { key: "k-api", requiresAllowChanges: true }),
     card("settings", "set_menu_start_at_login", "settings", "Start the menu at login", { action: "set_menu_start_at_login", enabled: true }, { action: "set_menu_start_at_login" }, { enabled: true }),
+    card("loop", "step_off", "loops/k-api", "Turn off the step Codex gpt-5-codex for example-api", { action: "off", loop: "k-api", rank: 2, model: "gpt-5-codex" }, { action: "off", loop: "k-api" }, { key: "k-api" }),
+    card("loop", "step_remove", "routes", "Remove the step Codex gpt-5-codex for example-api", { action: "remove", loop: "k-api", rank: 2, model: "gpt-5-codex" }, { action: "remove", loop: "k-api" }, { key: "k-api" }),
     card("schedule", "enable", "schedules", "Enable the schedule Nightly triage", { action: "enable", id: "sch-nightly" }, { action: "enable", id: "sch-nightly" }),
     card("away", "start", "away", "Go away", { action: "start" }, { action: "start" }),
     card("schedule", "disable", "loops/k-api", "Disable the schedule Nightly triage", { action: "pause" }, { action: "pause" }),
@@ -2411,7 +2415,7 @@ test("Ask cards for a schedule, away mode, Start at login and a send allowance u
     await page.locator("#ask-send").click();
     await expect(page.locator(`[data-exchange="ex-${n}"] .ask-a`)).toContainText(`Answer ${n}.`);
   };
-  const families = ["schedules", "away", "settings", "routes"];
+  const families = ["schedules", "away", "settings", "routes", "routes", "routes"];
   for (const [i, family] of families.entries()) {
     const n = i + 1;
     await send(n);

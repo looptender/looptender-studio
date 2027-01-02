@@ -4142,6 +4142,8 @@
             "set_default_route_order",
             "set_subscription_switching",
             "set_send_allowance",
+            "step_off",
+            "step_on",
             "end",
             "disable",
             "set_menu_start_at_login"
