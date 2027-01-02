@@ -4524,6 +4524,32 @@ test("every page is reachable from the phone tab bar by touch and by keyboard", 
   await shootPart(page.locator("nav.side"), testInfo, "tab-bar-more");
 });
 
+test("the account stays visible while scrolling to Reserve and tabbing back", async ({ page, request }, testInfo) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await open(page, request, "accounts");
+  const row = page.locator('tr[data-account="claude-a"]');
+  const name = row.getByRole("rowheader");
+  const box = page.locator(".scroll").filter({ has: row });
+  const left = await name.evaluate((el) => el.getBoundingClientRect().left);
+  await box.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+  await expect(box).toHaveAttribute("data-cue-start", "");
+  await expect(box).toHaveCSS("mask-image", "none");
+  await expect(name).toBeInViewport({ ratio: 1 });
+  expect(await name.evaluate((el) => el.getBoundingClientRect().left)).toBeCloseTo(left);
+  await shootView(page, testInfo, "accounts-scrolled");
+  const slider = row.locator("[data-reserve-slider]");
+  await slider.focus();
+  await expect(slider).toBeInViewport({ ratio: 1 });
+  const burn = row.getByRole("button", { name: "About burn for claude-a" });
+  for (let i = 0; i < 8 && !(await burn.evaluate((el) => el === document.activeElement)); i++) {
+    await page.keyboard.press("Shift+Tab");
+  }
+  await expect(burn).toBeFocused();
+  expect(await burn.evaluate((el) => el.getBoundingClientRect().left)).toBeGreaterThan(
+    await name.evaluate((el) => el.getBoundingClientRect().right),
+  );
+});
+
 test("no page scrolls sideways from 360 px up, and wide tables scroll in their own box with a cue", async ({ page, request }, testInfo) => {
   test.skip(isPhone(testInfo), "widths are set here");
   for (const width of [360, 768, 1024, 1440]) {

@@ -316,7 +316,18 @@ function syncScrollCues() {
   for (const box of document.querySelectorAll(".scroll")) syncScrollCue(box);
 }
 
+function revealAccountControl(event) {
+  const target = event.target;
+  const cell = target.closest("table.accounts tr > :not(:first-child)");
+  const box = cell?.closest(".scroll");
+  if (!box?.scrollLeft || !target.matches(":focus-visible")) return;
+  const edge = cell.parentElement.cells[0].getBoundingClientRect().right;
+  const left = target.getBoundingClientRect().left;
+  if (left < edge + 6) box.scrollLeft -= edge + 6 - left;
+}
+
 function setupScrollCues() {
+  document.addEventListener("focusin", revealAccountControl);
   let queued = false;
   const queue = () => {
     if (queued) return;
