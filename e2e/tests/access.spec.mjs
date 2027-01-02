@@ -152,6 +152,39 @@ test("read-only loop and account actions open access help without a review", asy
   expect(posts).toEqual([]);
 });
 
+test("a saved read-only label does not override a fresh reply or hide a refusal", async ({ page, request }) => {
+  await visit(page, request, ["changes?value=off"]);
+  await expect(page.locator("body")).toHaveAttribute("data-changes", "off");
+  const action = page.locator('[data-action="pause"][data-key="all"]');
+  const reason = "The example session has expired.";
+  await page.route("**/s/dev/api/v2/", (route) => route.fulfill({
+    status: 403, json: { result: { outcome: "refused", reason } },
+  }), { times: 1 });
+  await action.click();
+  await expect(page.locator("#review-result")).toContainText(reason);
+  await expect(page.locator("#review-confirm")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await request.post("/fixture/changes?value=all");
+  await action.click();
+  await expect(page.locator("#review-confirm")).toBeEnabled();
+  await page.keyboard.press("Escape");
+});
+
+test("read-only help explains the reason and returns focus to Pause all in the away summary", async ({ page, request }, testInfo) => {
+  await visit(page, request, ["changes?value=off", "away?state=away"]);
+  await expect(page.locator("body")).toHaveAttribute("data-changes", "off");
+  await page.locator(".away-indicator:visible").click();
+  const pause = page.locator("[data-away-pause-all]");
+  const reason = "Only the person who opened this session can make changes.";
+  await page.route("**/s/dev/api/v2/", (route) => route.fulfill({ json: { changes: "off", reason } }), { times: 1 });
+  await pause.click();
+  await expect(page.locator("#access-about")).toContainText(reason);
+  await save(page, testInfo, "away-pause");
+  await page.keyboard.press("Escape");
+  await expect(pause).toBeFocused();
+  await expect(page.locator("#away-summary")).toBeVisible();
+});
+
 test("full management in a person's session shows no access label", async ({ page, request }) => {
   await visit(page, request, []);
   await expect(page.locator('body[data-changes="all"]')).toHaveCount(1);

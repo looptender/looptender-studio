@@ -1151,7 +1151,11 @@ function reloadAfterConflict(result) {
   review.onConflict();
 }
 
-async function prepare() {
+function reviewInfo() {
+  return fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } });
+}
+
+async function prepare(infoRequest) {
   if (review.scope === "work_action") {
     await workActionPrepare();
     return;
@@ -1180,10 +1184,7 @@ async function prepare() {
   parts.confirm.disabled = true;
   parts.confirm.textContent = "Confirm";
   try {
-    const infoResponse = await fetch(api, {
-      credentials: "same-origin",
-      headers: { Accept: "application/json" },
-    });
+    const infoResponse = await (infoRequest || reviewInfo());
     if (!current()) return;
     if (!infoResponse.ok) {
       showPreviewDetails("", [], []);
@@ -1842,7 +1843,6 @@ function openReview(button) {
     location.assign(new URL(target, document.baseURI));
     return;
   }
-  if (showReadOnlyAccess()) return;
   review.scope = "loop";
   review.key = button.dataset.key;
   review.action = button.dataset.action;
@@ -1866,16 +1866,28 @@ function openReview(button) {
   review.confirmBody = null;
   review.presenceNote = "";
   review.onConfirmed = null;
-  review.dialog.showModal();
-  prepare();
+  openChangeReview();
 }
 
-function showReadOnlyAccess() {
-  if (document.body.dataset.changes !== "off") return false;
-  const about = document.getElementById("access-about");
-  if (about.matches(":popover-open")) about.hidePopover();
-  about.showModal();
-  return true;
+async function openChangeReview() {
+  let infoRequest;
+  if (document.body.dataset.changes === "off") {
+    const opener = document.activeElement;
+    const attempt = {};
+    review.attempt = attempt;
+    infoRequest = reviewInfo();
+    const info = await infoRequest.then((response) => response.ok ? response.clone().json() : null).catch(() => null);
+    if (review.attempt !== attempt || document.activeElement !== opener) return;
+    if (info?.changes === "off") {
+      const about = document.getElementById("access-about");
+      if (about.matches(":popover-open")) about.hidePopover();
+      showAccess(info);
+      about.showModal();
+      return;
+    }
+  }
+  review.dialog.showModal();
+  prepare(infoRequest);
 }
 
 function changeUnavailableMessage(info) {
@@ -1892,7 +1904,7 @@ function changeUnavailableMessage(info) {
 function accessLimit(info) {
   if (info.changes === "remote") return null;
   if (info.changes === "off") {
-    return { label: "Read-only", what: "This session shows everything and changes nothing." };
+    return { label: "Read-only", what: "This session shows everything and changes nothing.", reason: info.reason };
   }
   const controls = info.changes === "controls";
   if (!controls && info.changes !== "all") {
@@ -2223,7 +2235,6 @@ function openAccountReview(action, payload, title) {
   ) {
     return;
   }
-  if (showReadOnlyAccess()) return;
   review.scope = "accounts";
   review.key = "";
   review.action = action;
@@ -2242,8 +2253,7 @@ function openAccountReview(action, payload, title) {
     const name = document.getElementById("review-remedy-name");
     if (name && !review.dialog.open) name.value = "";
   }
-  review.dialog.showModal();
-  prepare();
+  openChangeReview();
 }
 
 function apiRelPath(path) {
@@ -15016,14 +15026,6 @@ async function awayBack(button) {
   }
 }
 
-function awayPauseAll() {
-  const button = el("button");
-  button.dataset.action = "pause";
-  button.dataset.key = "all";
-  button.dataset.loop = "all loops";
-  openReview(button);
-}
-
 async function awayCopy(button) {
   if (!awayUI.text) return;
   try {
@@ -15091,8 +15093,10 @@ function awayInit() {
       awayBack(back);
       return;
     }
-    if (event.target.closest("[data-away-pause-all]")) {
-      awayPauseAll();
+    const pause = event.target.closest("[data-away-pause-all]");
+    if (pause) {
+      pause.focus();
+      openReview({ dataset: { action: "pause", key: "all", loop: "all loops" } });
       return;
     }
     const close = event.target.closest("[data-away-close]");
