@@ -564,12 +564,12 @@ test("a default list nobody follows says what it had", async ({ page, request },
   await expect(dialog(page)).toContainText("Changes the default list. Had Opus 5.5 high, then Haiku 5.5.");
 });
 
-test("a session with loop controls only can read the answer but gets no Review", async ({ page, request }, testInfo) => {
+test("a session with loop controls can read the answer but gets no Review", async ({ page, request }, testInfo) => {
   await openAsk(page, request, testInfo, { changes: "controls" });
   await expect(card(page).locator(".lp-steps li")).toHaveCount(2);
   await expect(card(page).getByRole("button", { name: "Review" })).toHaveCount(0);
   await expect(card(page).locator(".lp-picks input:enabled")).toHaveCount(0);
-  await expect(card(page)).toContainText("This session only allows loop controls: pause, stop and resume. Fallbacks cannot be changed here.");
+  await expect(card(page)).toContainText("To change fallbacks, open Loop controls and follow the steps for full access.");
   await expect(card(page)).not.toContainText("open Studio yourself");
 });
 

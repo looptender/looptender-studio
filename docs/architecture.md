@@ -102,7 +102,7 @@ A labelled sidebar holds Overview, Accounts, Memory, Skills and Ask, with counts
   | `off` | Read-only |
   | any `changes` value Studio does not know, or none | Access unknown |
   | `all` or `controls`, `person` not true | Limited session, with the core's `nonPersonReason` |
-  | `controls`, a person's session | Loop controls only |
+  | `controls`, a person's session | Loop controls |
 
   Except for Remote, the label is a button. It opens what is off and how to switch: **Open Studio** in the macOS menu, or `looptender studio --allow-changes` in the person's own terminal. The core stops a weaker panel itself and starts the stronger one, so open pages disconnect and no separate stop is needed. The exception is a limited session on a panel that already allows changes, such as one serving files from a directory: the core reuses that panel, so the text adds `looptender studio stop`. Studio never switches and has no control that does; Copy only copies the command. If the session read fails, no label is shown.
 
