@@ -3611,18 +3611,18 @@ function validAskLoops(p) {
   return Array.isArray(only) && only.length === keys.length && only.every((key, i) => key === keys[i]);
 }
 
-function askTicked(proposal, state) {
+function askLoopsTicked(proposal, state) {
   if (!Array.isArray(proposal.loops)) return [];
   if (!state.ticked) state.ticked = new Set(proposal.loops.map((loop) => loop.key));
   return proposal.loops.filter((loop) => state.ticked.has(loop.key)).map((loop) => loop.key);
 }
 
 function askPrepareBody(proposal, state) {
-  return proposal.kind === "loops" ? { ...proposal.prepareBody, only: askTicked(proposal, state) } : proposal.prepareBody;
+  return proposal.kind === "loops" ? { ...proposal.prepareBody, only: askLoopsTicked(proposal, state) } : proposal.prepareBody;
 }
 
 function askLoopTicks(exID, proposal, state) {
-  const ticked = askTicked(proposal, state);
+  const ticked = askLoopsTicked(proposal, state);
   const set = el("fieldset", "ask-prepare-loops");
   set.append(el("legend", "", "Loops to pause"));
   for (const loop of proposal.loops) {
@@ -3645,7 +3645,7 @@ function askCardTick(box) {
   if (!proposal || proposal.kind !== "loops") return;
   const state = askCardState(exID);
   if (state.phase === "saving" || (state.phase === "ended" && state.outcome === "confirmed")) return;
-  askTicked(proposal, state);
+  askLoopsTicked(proposal, state);
   if (box.checked) state.ticked.add(box.dataset.askTick);
   else state.ticked.delete(box.dataset.askTick);
   const reviewing = state.phase === "review" || state.phase === "loading";
@@ -3737,7 +3737,7 @@ function askProposalCard(exID, proposal, prepared) {
   const preview = state.phase === "review" || state.phase === "saving" ? state.preview : null;
   const head = el("div", "ask-prepare-head");
   const several = proposal.kind === "loops";
-  const ticked = several ? askTicked(proposal, state) : [];
+  const ticked = several ? askLoopsTicked(proposal, state) : [];
   const partTitle = several && !ended && ticked.length < proposal.loops.length ? `Pause ${ticked.length} of ${proposal.loops.length} loops` : proposal.title;
   head.append(
     el("p", "ask-prepare-title", (preview && preview.title) || partTitle),
