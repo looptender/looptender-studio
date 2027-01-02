@@ -6,7 +6,7 @@
 </div>
 {{template "ask-button"}}
 </header>
-<nav class="section-jumps" aria-label="Jump to settings section"><a class="btn small quiet" href="#h-host">Device</a><a class="btn small quiet" href="#h-notifications">Notifications</a><a class="btn small quiet" href="#h-identifiers">Identifiers</a>{{if .Board.Build}}<a class="btn small quiet" href="#h-about">About</a>{{end}}</nav>
+<nav class="section-jumps" aria-label="Jump to settings section"><a class="btn small quiet" href="#h-host">Device</a><a class="btn small quiet" href="#h-notifications">Notifications</a><a class="btn small quiet" href="#h-menu" data-menu-jump hidden>Menu</a><a class="btn small quiet" href="#h-identifiers">Identifiers</a>{{if .Board.Build}}<a class="btn small quiet" href="#h-about">About</a>{{end}}</nav>
 <div id="settings-root" class="settings-root" data-settings-root>
 <section class="settings-section settings-presence" aria-labelledby="h-presence" data-settings-presence>
 <div class="section-head"><h2 id="h-presence">Touch ID / password</h2><span class="chip muted" data-presence-state>Checking</span></div>
@@ -30,6 +30,15 @@
 </div>
 <h3 class="settings-subhead" id="h-channels">Outbound channels</h3>
 <div data-notify-channels></div>
+</section>
+
+<section class="settings-section" aria-labelledby="h-menu" data-settings-menu hidden>
+<div class="section-head"><h2 id="h-menu" tabindex="-1">Menu</h2><span class="chip muted" data-menu-login-note hidden>Read-only</span></div>
+<p class="settings-host-alert" data-menu-login-problem role="status" hidden></p>
+<div class="settings-menu-login" data-menu-login hidden>
+<div class="settings-toggle-info"><span class="settings-toggle-label" id="menu-login-label">Start at login</span><span class="settings-toggle-desc" id="menu-login-desc">Puts the Looptender menu in the menu bar when you log in to this Mac. Your loops keep running either way.</span></div>
+<button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="menu-login-label" aria-describedby="menu-login-desc" data-menu-login-switch><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span><span class="switch-state" data-menu-login-state>Off</span></button>
+</div>
 </section>
 
 <section class="settings-section" aria-labelledby="h-identifiers" data-settings-identifiers>

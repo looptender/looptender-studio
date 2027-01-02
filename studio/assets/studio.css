@@ -7058,6 +7058,69 @@ table.accounts tbody tr:hover .ghost-refresh,
   flex: none;
 }
 
+.settings-menu-login {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.settings-menu-login .switch {
+  min-height: 44px;
+}
+
+.settings-menu-login .switch:disabled {
+  cursor: default;
+  color: var(--muted);
+}
+
+.settings-menu-login .switch:disabled:hover {
+  border-color: var(--border-ui);
+}
+
+.setup-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+
+.setup-ask-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.setup-ask h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: normal;
+  color: var(--fg);
+}
+
+.setup-ask p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.setup-ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+}
+
 .settings-browser {
   display: flex;
   flex-wrap: wrap;

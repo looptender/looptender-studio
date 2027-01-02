@@ -708,6 +708,11 @@ func (c *Core) Controls() http.Handler {
 			}
 		case "menu":
 			c.SetMenuNotifying(r.URL.Query().Get("notifying") != "false")
+		case "menu-login":
+			if !c.SetMenuLogin(r.URL.Query().Get("value")) {
+				http.Error(w, "Unknown Start at login state.", http.StatusBadRequest)
+				return
+			}
 		case "approvals":
 			c.SetApprovalsState(r.URL.Query().Get("state"))
 		case "unknown-error":

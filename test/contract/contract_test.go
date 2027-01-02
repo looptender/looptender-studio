@@ -93,6 +93,15 @@ func TestValidateAcceptsTheContractExample(t *testing.T) {
 	if err := s.Validate("settingsDoc", []byte(settings)); err != nil {
 		t.Fatalf("valid settingsDoc refused: %v", err)
 	}
+	settingsWithMenuLogin := strings.Replace(settings, `"identifiers":{`, `"menuLogin":{"offered":true,"startAtLogin":false,"asked":false,"problem":"The Start at login setting cannot be read."},"identifiers":{`, 1)
+	if err := s.Validate("settingsDoc", []byte(settingsWithMenuLogin)); err != nil || settingsWithMenuLogin == settings {
+		t.Fatalf("valid settingsDoc with menuLogin refused: %v", err)
+	}
+	for _, menuLoginReq := range []string{`{"action":"set_menu_start_at_login","enabled":true}`, `{"action":"answer_menu_start_at_login_not_now"}`} {
+		if err := s.Validate("settingsActionRequest", []byte(menuLoginReq)); err != nil {
+			t.Fatalf("valid settingsActionRequest %s refused: %v", menuLoginReq, err)
+		}
+	}
 	settingsReq := `{"action":"set_notification_kind","kind":"needs_you","enabled":true}`
 	if err := s.Validate("settingsActionRequest", []byte(settingsReq)); err != nil {
 		t.Fatalf("valid settingsActionRequest refused: %v", err)
@@ -148,6 +157,8 @@ func TestValidateReportsEachKindOfMistake(t *testing.T) {
 		{"bad schedule action", "scheduleActionRequest", `{"action":"run_now","id":"morning-digest"}`, "is not one of"},
 		{"bad schedule revision", "scheduleActionRequest", `{"action":"enable","id":"morning-digest","revision":"bad"}`, "does not match"},
 		{"bad settings action", "settingsActionRequest", `{"action":"reset_all"}`, "is not one of"},
+		{"menu login without asked", "menuLoginSettings", `{"offered":true,"startAtLogin":false}`, "asked"},
+		{"menu login with an unknown field", "menuLoginSettings", `{"offered":true,"startAtLogin":false,"asked":true,"registered":true}`, "registered"},
 		{"bad host level", "hostNotice", `{"level":"panic","session":"available","load":{"level":"ok"},"disk":{"level":"ok"},"notices":[]}`, "is not one of"},
 		{"bad route timing state", "routeTimingSwitch", `{"state":"broken","off":false,"can":[],"history":[]}`, "is not one of"},
 		{"bad approval kind", "approvalRequest", `{"kind":"sudo","action":"approve"}`, "is not one of"},

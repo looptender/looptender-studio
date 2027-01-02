@@ -7325,6 +7325,29 @@
       },
       "additionalProperties": false
     },
+    "menuLoginSettings": {
+      "type": "object",
+      "required": [
+        "offered",
+        "startAtLogin",
+        "asked"
+      ],
+      "properties": {
+        "offered": {
+          "type": "boolean"
+        },
+        "startAtLogin": {
+          "type": "boolean"
+        },
+        "asked": {
+          "type": "boolean"
+        },
+        "problem": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
     "settingsDoc": {
       "type": "object",
       "required": [
@@ -7356,6 +7379,9 @@
         },
         "identifiers": {
           "$ref": "#/$defs/identifiersSettings"
+        },
+        "menuLogin": {
+          "$ref": "#/$defs/menuLoginSettings"
         }
       },
       "additionalProperties": false
@@ -7370,7 +7396,9 @@
           "enum": [
             "set_notification_kind",
             "set_browser_notifications",
-            "set_quiet_notifications"
+            "set_quiet_notifications",
+            "set_menu_start_at_login",
+            "answer_menu_start_at_login_not_now"
           ]
         },
         "kind": {

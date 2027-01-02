@@ -1804,6 +1804,14 @@ type SettingsDoc struct {
 	Host          HostNotice          `json:"host"`
 	Notifications NotificationSummary `json:"notifications"`
 	Identifiers   IdentifiersSettings `json:"identifiers"`
+	MenuLogin     *MenuLoginSettings  `json:"menuLogin,omitempty"`
+}
+
+type MenuLoginSettings struct {
+	Offered      bool   `json:"offered"`
+	StartAtLogin bool   `json:"startAtLogin"`
+	Asked        bool   `json:"asked"`
+	Problem      string `json:"problem,omitempty"`
 }
 
 type SettingsActionRequest struct {
