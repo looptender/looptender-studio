@@ -166,6 +166,25 @@ test("ask is docked on the wide overview and opens elsewhere, unavailable withou
   await expect(ask).toBeVisible({ visible: !isPhone(testInfo) });
 });
 
+test("Ask shows the session reason when the core supplies one", async ({ page, request }, testInfo) => {
+  const reason = "Ask is unavailable in this read-only session. Open Studio from the menu.";
+  let explanation = "";
+  await page.route("**/api/v2/", (route) => route.fulfill({
+    json: { schemaVersion: 2, changes: "off", person: true, askUnavailableReason: explanation },
+  }));
+  await open(page, request, "#ask");
+  const status = page.locator("#ask-state-text");
+  await expect(status).toHaveText("Ask is not available in this session");
+  await shootView(page, testInfo, "ask-no-reason");
+  explanation = reason;
+  await page.reload();
+  await expect(status).toHaveText(reason);
+  await expect(page.locator("#ask-send")).toBeDisabled();
+  await expect(page.locator("#ask-input")).toBeDisabled();
+  await expect(page.locator("#ask-settings-open")).toBeHidden();
+  await shootView(page, testInfo, "ask-reason");
+});
+
 test("work lists coordinators with their lanes and opens a lane read-only", async ({ page, request }, testInfo) => {
   await open(page, request, "work");
   await expect(page.locator("h1")).toHaveText("Work");
