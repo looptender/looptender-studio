@@ -3685,19 +3685,78 @@ const askEnded = {
 
 function askCardState(exID, prepared) {
   if (!ask.cards.has(exID)) {
-    const state = { phase: "idle", outcome: "", note: "", at: "", preview: null, attempt: 0, timer: 0 };
+    const state = { phase: "idle", outcome: "", note: "", at: "", preview: null, attempt: 0, timer: 0, access: null, unrecorded: false };
     if (prepared && typeof prepared === "object" && Object.hasOwn(askEnded, prepared.outcome) && prepared.outcome !== "expired" && prepared.outcome !== "fixed") {
       state.phase = "ended";
       state.outcome = prepared.outcome;
       state.at = typeof prepared.at === "string" ? prepared.at : "";
+      askOutcomeKept(exID, null);
+    } else if (askOutcomeKept(exID)) {
+      state.phase = "ended";
+      state.outcome = "uncertain";
+      state.note = askUnrecorded;
     }
     ask.cards.set(exID, state);
   }
   return ask.cards.get(exID);
 }
 
+const askUnrecorded = "The last result of this card could not be recorded, so its state is not known. Check before trying again.";
+const askOutcomeWaits = [1000, 4000, 15000];
+
+function askOutcomeKept(exID, value) {
+  const key = `looptender.ask.outcome.${ask.conv}.${exID}`;
+  try {
+    if (value === undefined) return ask.conv ? sessionStorage.getItem(key) || "" : "";
+    if (value === null) sessionStorage.removeItem(key);
+    else if (ask.conv) sessionStorage.setItem(key, value);
+  } catch {}
+  return "";
+}
+
+async function askRecordOutcome(conv, exID, outcome, attempt) {
+  const state = askCardState(exID);
+  if (conv !== ask.conv || state.phase !== "ended" || state.outcome !== outcome) return;
+  askOutcomeKept(exID, outcome);
+  let recorded = false;
+  try {
+    recorded = (await askFetch(`ask/${encodeURIComponent(conv)}/outcome`, { exchange: exID, outcome })).ok;
+  } catch {}
+  if (conv !== ask.conv || state.phase !== "ended" || state.outcome !== outcome) return;
+  if (recorded) {
+    askOutcomeKept(exID, null);
+    return;
+  }
+  if (attempt < askOutcomeWaits.length) {
+    setTimeout(() => askRecordOutcome(conv, exID, outcome, attempt + 1), askOutcomeWaits[attempt]);
+    return;
+  }
+  state.unrecorded = true;
+  askCardRender(exID);
+}
+
+function askAnnounce(text) {
+  const live = askEl("ask-card-live");
+  if (!live) return;
+  live.textContent = "";
+  requestAnimationFrame(() => {
+    live.textContent = text;
+  });
+}
+
+function askCardAccess(exID) {
+  const state = askCardState(exID);
+  const about = document.getElementById("access-about");
+  if (!state.access || !about) return;
+  if (about.matches(":popover-open")) about.hidePopover();
+  showAccess(state.access);
+  about.showModal();
+}
+
 function askCardButton(text, className, role, exID) {
   const button = el("button", className, text);
+  const proposal = ask.proposals.get(exID);
+  if (proposal && proposal.title) button.setAttribute("aria-label", `${text}: ${proposal.title}`);
   button.type = "button";
   button.dataset.askCard = role;
   button.dataset.askExchange = exID;
@@ -3720,8 +3779,8 @@ function askProposalCard(exID, proposal, prepared) {
   );
   card.append(head);
   const status = el("p", "ask-prepare-summary");
-  status.setAttribute("role", "status");
   const actions = el("div", "ask-prepare-actions");
+  const remote = document.body.dataset.mode === "remote";
   if (preview) {
     status.textContent = state.phase === "saving" ? "Saving…" : String(preview.summary || "").trim() || "Nothing changes until you confirm.";
     const lines = el("ul", "review-lines ask-prepare-lines");
@@ -3746,8 +3805,13 @@ function askProposalCard(exID, proposal, prepared) {
     card.append(status);
   } else if (ended) {
     status.textContent = state.note || (state.at ? `${ended.text} Recorded at ${clockText(state.at)}.` : ended.text);
+    if (state.unrecorded) status.textContent += " This result could not be recorded, so this card will not show it after a reload.";
     card.append(status);
-    if (state.outcome !== "confirmed" && state.outcome !== "fixed") actions.append(askCardButton("Show again", "btn small", "review", exID));
+    if (state.outcome !== "confirmed" && state.outcome !== "fixed" && !remote) actions.append(askCardButton("Show again", "btn small", "review", exID));
+    if (state.outcome === "fixed" && state.access) actions.append(askCardButton("Read-only", "btn small", "access", exID));
+  } else if (remote) {
+    status.textContent = "Not changed. A change is confirmed in Studio on the device Looptender runs on, in your own session there, not from a remote session.";
+    card.append(status);
   } else {
     status.textContent = proposal.summary || "Not changed yet · review and confirm on this device.";
     card.append(status);
@@ -3782,15 +3846,21 @@ function askCardEnd(exID, outcome, note, focus) {
   state.note = String(note || "").trim();
   state.at = "";
   state.preview = null;
+  state.unrecorded = false;
+  if (outcome !== "fixed") state.access = null;
   askCardRender(exID, focus);
-  if (outcome !== "expired" && outcome !== "fixed" && ask.conv) {
-    askFetch(`ask/${encodeURIComponent(ask.conv)}/outcome`, { exchange: exID, outcome }).catch(() => {});
-  }
+  const proposal = ask.proposals.get(exID);
+  askAnnounce(`${proposal ? proposal.title : "Change"}: ${state.note || askEnded[outcome].text}`);
+  if (outcome !== "expired" && outcome !== "fixed" && ask.conv) askRecordOutcome(ask.conv, exID, outcome, 0);
 }
 
-function askCardResult(exID, result, focus) {
-  const outcome = result && (result.outcome === "review_again" || result.retry) ? "changed" : result && result.outcome === "uncertain" ? "uncertain" : "refused";
-  askCardEnd(exID, outcome, `${formatResultText(result)} Nothing changed.`.replace(/\n/g, " "), focus);
+function askCardResult(exID, result, focus, confirming) {
+  const word = result && typeof result.outcome === "string" ? result.outcome : "";
+  let outcome = confirming ? "uncertain" : "refused";
+  if (word === "review_again" || (result && result.retry)) outcome = "changed";
+  else if (word === "refused" || word === "unchanged") outcome = "refused";
+  else if (word === "uncertain") outcome = "uncertain";
+  askCardEnd(exID, outcome, formatResultText(result).replace(/\n/g, " ").trim(), focus);
 }
 
 async function askCardPrepare(exID, focus) {
@@ -3815,7 +3885,8 @@ async function askCardPrepare(exID, focus) {
     const info = await response.json();
     if (!current()) return;
     if (info.changes === "off" || !info.form) {
-      askCardEnd(exID, "fixed", "This Studio is read-only, so nothing can be changed here.", focus);
+      state.access = info.changes === "off" ? info : null;
+      askCardEnd(exID, "fixed", state.access ? "Changes are off, so nothing can be changed here. Choose Read-only to see how to turn them on." : "This session cannot change anything, so nothing can be changed here.", focus ? "access" : "");
       return;
     }
     if (proposal.requiresAllowChanges && info.changes !== "all") {
@@ -3833,6 +3904,7 @@ async function askCardPrepare(exID, focus) {
     const left = new Date(reply.preview.expiresAt).getTime() - Date.now();
     if (Number.isFinite(left)) state.timer = setTimeout(() => current() && state.phase === "review" && askCardEnd(exID, "expired", ""), Math.max(left, 0));
     askCardRender(exID, focus ? "confirm" : "");
+    askAnnounce(`Review ready: ${String(reply.preview.title || proposal.title).replace(/[?.!]+$/, "")}. Nothing changes until you confirm.`);
   } catch {
     if (current()) askCardEnd(exID, "uncertain", "Looptender did not answer, so there is no review. Nothing changed.", focus);
   }
@@ -3855,7 +3927,7 @@ async function askCardConfirm(exID) {
       refreshBoard().catch(() => {});
       return;
     }
-    askCardResult(exID, result);
+    askCardResult(exID, result, "", true);
   } catch {
     askCardEnd(exID, "uncertain", "Looptender did not answer. Check before trying again.");
   }
@@ -4321,6 +4393,7 @@ function askInit() {
       const exID = cardButton.dataset.askExchange;
       if (cardButton.dataset.askCard === "confirm") askCardConfirm(exID);
       else if (cardButton.dataset.askCard === "cancel") askCardCancel(exID);
+      else if (cardButton.dataset.askCard === "access") askCardAccess(exID);
       else askCardPrepare(exID, "confirm");
       return;
     }
