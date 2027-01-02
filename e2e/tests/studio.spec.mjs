@@ -1278,7 +1278,7 @@ for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, request, "skills");
     await expect(page.locator("h1")).toHaveText("Skills");
-    await expect(page.locator(".page-sub")).toHaveText("6 skills · 3 in several folders · 1 differ · 1 broken link · 8 of 10 folders found");
+    await expect(page.locator(".page-sub")).toHaveText("6 skills · 3 in several folders · 1 differs · 1 broken link · 8 of 10 folders found");
     await expect(page.locator(".skill .skill-name")).toHaveText(["changelog-entry", "deploy", "old-release", "pdf", "release-notes", "review"]);
     const harnesses = page.locator(".skill-harnesses .chip");
     await expect(harnesses).toHaveText(["Claude Code 5", "Codex 1", "Gemini missing", "Antigravity 1", "Agents 1", "Grok Build missing", "Copilot 0"]);
