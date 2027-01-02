@@ -10140,11 +10140,11 @@ function renderMenuLoginAsk() {
   }
   if (!root.hidden && root.childElementCount) return;
   const body = el("div", "setup-ask-body");
-  const heading = el("h2", "", "Start the Looptender menu when you log in to this Mac?");
+  const heading = el("h2", "", "Start the Looptender menu when you log in?");
   heading.id = "h-menu-login-ask";
-  body.append(heading, el("p", "", "Your loops keep running either way; this only puts the menu in the menu bar for you. You can change it later in Settings or in the menu."));
+  body.append(heading, el("p", "", "Adds a menu bar icon. Loops run either way. You can change this in Settings."));
   const actions = el("div", "setup-ask-actions");
-  const yes = el("button", "btn small primary", "Yes, start at login…");
+  const yes = el("button", "btn small primary", "Start at login…");
   yes.type = "button";
   yes.id = "menu-login-yes";
   yes.dataset.menuLoginAnswer = "yes";

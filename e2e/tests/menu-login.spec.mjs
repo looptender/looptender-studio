@@ -1,9 +1,10 @@
+import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 const studio = "/s/dev/studio/";
 const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
-const question = "Start the Looptender menu when you log in to this Mac?";
+const question = "Start the Looptender menu when you log in?";
 
 async function visit(page, request, path, ...steps) {
   for (const step of ["reset", ...steps]) {
@@ -120,14 +121,21 @@ test("a setting that cannot be read is said and offers no switch", async ({ page
   await expect(page.locator("[data-menu-login-ask]")).toBeHidden();
 });
 
-test("Overview asks the setup question once and Yes turns start at login on", async ({ page, request }) => {
+test("Overview asks once and Start at login opens a review", async ({ page, request }, testInfo) => {
   await visit(page, request, "", "menu-login?value=unasked");
   const card = page.locator("[data-menu-login-ask]");
   await expect(card).toBeVisible();
-  await expect(card.getByRole("heading", { name: question })).toBeVisible();
+  await expect(card.locator("p")).toContainText("You can change this in Settings.");
+  if (process.env.SCREENSHOT_DIR) {
+    await card.screenshot({ path: join(process.env.SCREENSHOT_DIR, `${testInfo.project.name}-login-question.png`) });
+  }
+  const heading = card.getByRole("heading", { name: question });
+  await expect(heading).toBeVisible();
+  await expect(heading).toHaveCSS("text-transform", "none");
+  await expect(heading).toHaveCSS("font-family", await card.locator("p").evaluate((p) => getComputedStyle(p).fontFamily));
   await expect(card).toHaveAttribute("data-state", "asking");
-  await expect(card.getByRole("button")).toHaveText(["Yes, start at login…", "Not now…"]);
-  await expect(card.getByRole("button", { name: "Yes, start at login…", exact: true })).toBeVisible();
+  await expect(card.getByRole("button")).toHaveText(["Start at login…", "Not now…"]);
+  await expect(card.getByRole("button", { name: "Start at login…", exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: "Not now…", exact: true })).toBeVisible();
   const results = await new AxeBuilder({ page }).withTags(wcag).include("[data-menu-login-ask]").analyze();
   expect(results.violations).toEqual([]);
@@ -135,7 +143,7 @@ test("Overview asks the setup question once and Yes turns start at login on", as
   expect((await request.post("/fixture/advance")).ok()).toBe(true);
   await expect(card).toBeVisible();
 
-  await card.getByRole("button", { name: "Yes, start at login…", exact: true }).click();
+  await card.getByRole("button", { name: "Start at login…", exact: true }).click();
   await confirmReview(page, "Start the menu at login");
   await expect(card).toHaveAttribute("data-state", "read");
   await expect(card).toBeHidden();
