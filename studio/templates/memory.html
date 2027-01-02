@@ -142,7 +142,7 @@
 </div>
 {{end}}
 
-{{define "read-failed"}}{{if .LastRead}} Not current; last read {{.LastRead}} ago.{{end}}{{with .Waits}} {{.}}{{end}} <a class="open-link" href="">Try again</a>{{with .Reason}} <span class="sub">{{.}}</span>{{end}}{{end}}
+{{define "read-failed"}}{{if .LastRead}} Not current. Last read {{.LastRead}} ago.{{end}}{{with .Waits}} {{.}}{{end}} <a class="open-link" href="">Try again</a>{{with .Reason}} <span class="sub">{{.}}</span>{{end}}{{end}}
 
 {{define "memory-unread"}}
 <div class="partial-banner" data-memory-unread>
