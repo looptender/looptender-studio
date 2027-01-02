@@ -1946,6 +1946,8 @@ async function detectMode() {
       for (const chip of document.querySelectorAll("[data-mode-chip]")) {
         chip.hidden = false;
       }
+      Object.assign(menuLoginAsk, { person: false, known: true });
+      syncMenuLoginAsk();
       return;
     }
     if (!info.person || info.changes === "off") {
@@ -1954,6 +1956,7 @@ async function detectMode() {
       delete document.body.dataset.person;
     }
     canMove = info.person === true && info.changes === "all";
+    Object.assign(menuLoginAsk, { person: canMove, known: true });
     syncMenuLoginAsk();
     if (info.person === true && info.changes !== "off") document.body.dataset.answers = "true";
     else delete document.body.dataset.answers;
@@ -10100,24 +10103,28 @@ function renderMenuLoginSetting(root, login, canEdit) {
   problem.hidden = !login.problem;
   const row = section.querySelector("[data-menu-login]");
   row.hidden = Boolean(login.problem);
+  const on = Boolean(login.startAtLogin);
+  const offOnly = !canEdit && login.canTurnOff === true && document.body.dataset.mode !== "remote";
+  const usable = canEdit || (on && offOnly);
   const note = section.querySelector("[data-menu-login-note]");
   note.hidden = canEdit || Boolean(login.problem);
-  note.title = "Start at login changes need a local person session with changes on.";
-  const on = Boolean(login.startAtLogin);
+  note.textContent = offOnly ? "Off only" : "Read-only";
+  note.title = offOnly
+    ? "This session can turn Start at login off. Turning it on needs a person's own local session with changes on."
+    : "Start at login cannot be changed from this session.";
   const toggle = section.querySelector("[data-menu-login-switch]");
   toggle.setAttribute("aria-checked", String(on));
-  toggle.disabled = !canEdit;
+  toggle.disabled = !usable;
   section.querySelector("[data-menu-login-state]").textContent = on ? "On" : "Off";
-  toggle.onclick = canEdit
+  toggle.onclick = usable
     ? () => menuLoginReview("set_menu_start_at_login", !on, () => loadSettings())
     : null;
 }
 
-const menuLoginAsk = { login: null, next: 0, read: null };
+const menuLoginAsk = { login: null, next: 0, read: null, person: false, known: false, state: "session" };
 
 function menuLoginAskHere() {
-  return view() === "overview" && document.body.dataset.mode !== "remote"
-    && document.body.dataset.changes === "all" && document.body.dataset.person !== "false";
+  return view() === "overview" && document.body.dataset.mode !== "remote" && menuLoginAsk.person;
 }
 
 function renderMenuLoginAsk() {
@@ -10125,6 +10132,7 @@ function renderMenuLoginAsk() {
   if (!root) return;
   const { login } = menuLoginAsk;
   const ask = Boolean(login && login.offered && !login.asked && !login.problem);
+  root.dataset.state = ask ? "asking" : menuLoginAsk.state;
   if (!ask) {
     root.hidden = true;
     root.replaceChildren();
@@ -10136,17 +10144,15 @@ function renderMenuLoginAsk() {
   heading.id = "h-menu-login-ask";
   body.append(heading, el("p", "", "Your loops keep running either way; this only puts the menu in the menu bar for you. You can change it later in Settings or in the menu."));
   const actions = el("div", "setup-ask-actions");
-  const yes = el("button", "btn small primary", "Yes…");
+  const yes = el("button", "btn small primary", "Yes, start at login…");
   yes.type = "button";
   yes.id = "menu-login-yes";
   yes.dataset.menuLoginAnswer = "yes";
-  yes.setAttribute("aria-label", "Yes, start the menu at login");
   yes.addEventListener("click", () => menuLoginReview("set_menu_start_at_login", true, readMenuLoginAsk));
   const later = el("button", "btn small", "Not now…");
   later.type = "button";
   later.id = "menu-login-not-now";
   later.dataset.menuLoginAnswer = "not-now";
-  later.setAttribute("aria-label", "Not now, do not start the menu at login");
   later.addEventListener("click", () => menuLoginReview("answer_menu_start_at_login_not_now", false, readMenuLoginAsk));
   actions.append(yes, later);
   root.replaceChildren(body, actions);
@@ -10155,7 +10161,7 @@ function renderMenuLoginAsk() {
 
 function clearMenuLoginAsk() {
   menuLoginAsk.read?.abort();
-  Object.assign(menuLoginAsk, { login: null, next: 0, read: null });
+  Object.assign(menuLoginAsk, { login: null, next: 0, read: null, state: menuLoginAsk.known ? "none" : "session" });
   renderMenuLoginAsk();
 }
 
@@ -10172,6 +10178,8 @@ async function readMenuLoginAsk() {
   menuLoginAsk.read?.abort();
   const controller = new AbortController();
   menuLoginAsk.read = controller;
+  if (menuLoginAsk.state === "session" || menuLoginAsk.state === "none") menuLoginAsk.state = "reading";
+  renderMenuLoginAsk();
   const timer = setTimeout(() => controller.abort(), 25000);
   let login = null;
   let answered = false;
@@ -10189,7 +10197,7 @@ async function readMenuLoginAsk() {
     clearTimeout(timer);
   }
   if (menuLoginAsk.read !== controller) return;
-  Object.assign(menuLoginAsk, { login, next: Date.now() + (answered ? 600000 : 60000), read: null });
+  Object.assign(menuLoginAsk, { login, next: Date.now() + (answered ? 600000 : 60000), read: null, state: answered ? "read" : "unread" });
   renderMenuLoginAsk();
 }
 

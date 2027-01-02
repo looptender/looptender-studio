@@ -7344,6 +7344,9 @@
         },
         "problem": {
           "type": "string"
+        },
+        "canTurnOff": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false

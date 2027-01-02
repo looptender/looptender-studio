@@ -78,20 +78,45 @@ test("closing the review leaves the switch as it was", async ({ page, request })
   expect(await menuLogin(request)).toMatchObject({ startAtLogin: true });
 });
 
-test("a session that cannot change settings sees the switch and cannot use it", async ({ page, request }) => {
-  await visit(page, request, "settings", "menu-login?value=on", "changes?value=controls");
+test("a read-only session sees the switch and cannot use it", async ({ page, request }) => {
+  await visit(page, request, "settings", "menu-login?value=on", "changes?value=off", "person?value=false");
   const toggle = page.locator("[data-menu-login-switch]");
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await expect(toggle).toBeDisabled();
   await expect(page.locator("[data-menu-login-note]")).toHaveText("Read-only");
 });
 
+for (const [name, steps] of [
+  ["an agent's session", ["person?value=false"]],
+  ["a session that only allows loop controls", ["changes?value=controls"]],
+  ["an agent's session that only allows loop controls", ["changes?value=controls", "person?value=false"]],
+]) {
+  test(`${name} can turn Start at login off and cannot turn it on`, async ({ page, request }) => {
+    await visit(page, request, "settings", "menu-login?value=on", ...steps);
+    const toggle = page.getByRole("switch", { name: "Start at login" });
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(toggle).toBeEnabled();
+    await expect(page.locator("[data-menu-login-note]")).toHaveText("Off only");
+    await toggle.click();
+    await confirmReview(page, "Stop starting the menu at login");
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(toggle).toBeDisabled();
+    expect(await menuLogin(request)).toMatchObject({ startAtLogin: false });
+    const refused = await request.post("/s/dev/api/v2/settings/prepare", {
+      headers: { "X-Keepgoing-Form": (await (await request.get("/s/dev/api/v2/")).json()).form },
+      data: { action: "set_menu_start_at_login", enabled: true },
+    });
+    expect(refused.status()).toBe(403);
+    expect(await menuLogin(request)).toMatchObject({ startAtLogin: false });
+  });
+}
+
 test("a setting that cannot be read is said and offers no switch", async ({ page, request }) => {
   await visit(page, request, "settings", "menu-login?value=unreadable");
   await expect(page.locator("[data-menu-login-problem]")).toHaveText("The Start at login setting cannot be read.");
   await expect(page.locator("[data-menu-login-switch]")).toBeHidden();
   await page.goto(studio);
-  await expect(page.locator("[data-live-state]").first()).toHaveAttribute("data-state", "live");
+  await expect(page.locator("[data-menu-login-ask]")).toHaveAttribute("data-state", "read");
   await expect(page.locator("[data-menu-login-ask]")).toBeHidden();
 });
 
@@ -100,14 +125,19 @@ test("Overview asks the setup question once and Yes turns start at login on", as
   const card = page.locator("[data-menu-login-ask]");
   await expect(card).toBeVisible();
   await expect(card.getByRole("heading", { name: question })).toBeVisible();
+  await expect(card).toHaveAttribute("data-state", "asking");
+  await expect(card.getByRole("button")).toHaveText(["Yes, start at login…", "Not now…"]);
+  await expect(card.getByRole("button", { name: "Yes, start at login…", exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Not now…", exact: true })).toBeVisible();
   const results = await new AxeBuilder({ page }).withTags(wcag).include("[data-menu-login-ask]").analyze();
   expect(results.violations).toEqual([]);
 
   expect((await request.post("/fixture/advance")).ok()).toBe(true);
   await expect(card).toBeVisible();
 
-  await card.locator('[data-menu-login-answer="yes"]').click();
+  await card.getByRole("button", { name: "Yes, start at login…", exact: true }).click();
   await confirmReview(page, "Start the menu at login");
+  await expect(card).toHaveAttribute("data-state", "read");
   await expect(card).toBeHidden();
   expect(await menuLogin(request)).toMatchObject({ startAtLogin: true, asked: true });
 
@@ -119,8 +149,9 @@ test("Overview asks the setup question once and Yes turns start at login on", as
 test("Not now leaves start at login off and the question does not come back", async ({ page, request }) => {
   await visit(page, request, "", "menu-login?value=unasked");
   const card = page.locator("[data-menu-login-ask]");
-  await card.locator('[data-menu-login-answer="not-now"]').click();
+  await card.getByRole("button", { name: "Not now…", exact: true }).click();
   await confirmReview(page, "Do not start the menu at login");
+  await expect(card).toHaveAttribute("data-state", "read");
   await expect(card).toBeHidden();
   expect(await menuLogin(request)).toMatchObject({ startAtLogin: false, asked: true });
 
@@ -128,17 +159,65 @@ test("Not now leaves start at login off and the question does not come back", as
   await expect(page.locator("[data-menu-login-switch]")).toHaveAttribute("aria-checked", "false");
 });
 
+function settingsReads(page) {
+  const reads = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/s/dev/api/v2/settings") reads.push(r.url());
+  });
+  return reads;
+}
+
 for (const [name, steps] of [
   ["an answered question", ["menu-login?value=off"]],
   ["a core that does not offer it", []],
-  ["an agent's session", ["menu-login?value=unasked", "person?value=false"]],
-  ["a session that only allows loop controls", ["menu-login?value=unasked", "changes?value=controls"]],
-  ["a remote session", ["menu-login?value=unasked", "changes?value=remote", "person?value=false"]],
 ]) {
-  test(`Overview does not ask with ${name}`, async ({ page, request }) => {
+  test(`Overview reads the setting and does not ask with ${name}`, async ({ page, request }) => {
+    const reads = settingsReads(page);
     await visit(page, request, "", ...steps);
-    await expect(page.locator("#h-loops")).toBeVisible();
-    await page.waitForTimeout(400);
-    await expect(page.locator("[data-menu-login-ask]")).toBeHidden();
+    const card = page.locator("[data-menu-login-ask]");
+    await expect(card).toHaveAttribute("data-state", "read");
+    await expect(card).toBeHidden();
+    expect(reads).toHaveLength(1);
   });
 }
+
+for (const [name, steps] of [
+  ["an agent's session", ["menu-login?value=unasked", "person?value=false"]],
+  ["a session that only allows loop controls", ["menu-login?value=unasked", "changes?value=controls"]],
+  ["a read-only session", ["menu-login?value=unasked", "changes?value=off"]],
+  ["a remote session", ["menu-login?value=unasked", "changes?value=remote", "person?value=false"]],
+]) {
+  test(`Overview neither reads the setting nor asks in ${name}`, async ({ page, request }) => {
+    const reads = settingsReads(page);
+    await visit(page, request, "", ...steps);
+    const card = page.locator("[data-menu-login-ask]");
+    await expect(card).toHaveAttribute("data-state", "none");
+    await expect(card).toBeHidden();
+    expect(reads).toHaveLength(0);
+  });
+}
+
+test("Overview waits to know that the session is a person's before it reads or asks", async ({ page, request }) => {
+  for (const step of ["reset", "menu-login?value=unasked"]) {
+    expect((await request.post(`/fixture/${step}`)).ok()).toBe(true);
+  }
+  const reads = settingsReads(page);
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route((url) => url.pathname === "/s/dev/api/v2/", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(studio);
+  const card = page.locator("[data-menu-login-ask]");
+  await expect(page.locator("#h-loops")).toBeVisible();
+  await expect(card).toHaveAttribute("data-state", "session");
+  await expect(card).toBeHidden();
+  expect(reads).toHaveLength(0);
+  release();
+  await expect(card).toHaveAttribute("data-state", "asking");
+  await expect(card).toBeVisible();
+  expect(reads).toHaveLength(1);
+});

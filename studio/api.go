@@ -1812,6 +1812,7 @@ type MenuLoginSettings struct {
 	StartAtLogin bool   `json:"startAtLogin"`
 	Asked        bool   `json:"asked"`
 	Problem      string `json:"problem,omitempty"`
+	CanTurnOff   bool   `json:"canTurnOff,omitempty"`
 }
 
 type SettingsActionRequest struct {

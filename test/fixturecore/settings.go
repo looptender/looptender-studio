@@ -301,6 +301,7 @@ func (c *Core) Settings(_ context.Context, identifiers bool) (json.RawMessage, e
 	}
 	if c.menuLogin != nil {
 		login := *c.menuLogin
+		login.CanTurnOff = login.Problem == "" && c.menuLoginOffAllowed()
 		doc.MenuLogin = &login
 	}
 	return json.Marshal(doc)
@@ -352,10 +353,29 @@ func (c *Core) checkSettingsEditGuard() error {
 	return nil
 }
 
+func menuLoginOffRequest(body json.RawMessage) bool {
+	req, err := decodeSettingsActionRequest(body, true)
+	return err == nil && req.Action == "set_menu_start_at_login" && !*req.Enabled
+}
+
+func (c *Core) menuLoginOffAllowed() bool {
+	return c.changes == "all" || c.changes == "controls"
+}
+
+func (c *Core) checkSettingsGuard(menuLoginOff bool) error {
+	if !menuLoginOff {
+		return c.checkSettingsEditGuard()
+	}
+	if !c.menuLoginOffAllowed() {
+		return &Refusal{Status: http.StatusForbidden, Text: "Turning Start at login off needs a local Studio session that allows loop controls."}
+	}
+	return nil
+}
+
 func (c *Core) PrepareSettings(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.checkSettingsEditGuard(); err != nil {
+	if err := c.checkSettingsGuard(menuLoginOffRequest(body)); err != nil {
 		return nil, err
 	}
 	if form != c.form {
@@ -454,7 +474,8 @@ func (c *Core) PrepareSettings(_ context.Context, _ string, body json.RawMessage
 func (c *Core) ConfirmSettings(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.checkSettingsEditGuard(); err != nil {
+	pending, found := c.settingsForms[form]
+	if err := c.checkSettingsGuard(found && pending.action == "set_menu_start_at_login" && !pending.enabled); err != nil {
 		return nil, err
 	}
 	req, err := decodeSettingsActionRequest(body, false)

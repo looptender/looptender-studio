@@ -164,15 +164,77 @@ func TestMenuLoginRefusesWhatItCannotDo(t *testing.T) {
 	if status != http.StatusOK || reply.Result == nil || reply.Result.Outcome != "refused" {
 		t.Fatalf("prepare with an unreadable setting = %d %+v", status, reply)
 	}
+}
 
-	c.SetMenuLogin("unasked")
-	c.SetPerson(false)
-	if status, _ := m.post("/settings/prepare", `{"action":"set_menu_start_at_login","enabled":true}`, "form-session-1"); status != http.StatusForbidden {
-		t.Fatalf("prepare from an agent's session = %d, want 403", status)
+func TestMenuLoginSessionsAtPrepareAndAtConfirm(t *testing.T) {
+	type session struct {
+		name    string
+		changes string
+		person  bool
+		edit    bool
+		off     bool
 	}
-	c.SetPerson(true)
-	c.SetChanges("remote")
-	if status, _ := m.post("/settings/prepare", `{"action":"answer_menu_start_at_login_not_now"}`, "form-session-1"); status != http.StatusForbidden {
-		t.Fatalf("prepare from a remote session = %d, want 403", status)
+	sessions := []session{
+		{"a person's own local session", "all", true, true, true},
+		{"an agent's session", "all", false, false, true},
+		{"a person's session with loop controls only", "controls", true, false, true},
+		{"an agent's session with loop controls only", "controls", false, false, true},
+		{"a read-only session", "off", true, false, false},
+		{"a remote session", "remote", false, false, false},
+	}
+	type action struct {
+		name, start, prepare, confirm string
+		off                           bool
+		after                         studio.MenuLoginSettings
+	}
+	actions := []action{
+		{"turn on", "off", `{"action":"set_menu_start_at_login","enabled":true}`, `{"action":"set_menu_start_at_login"}`, false, studio.MenuLoginSettings{Offered: true, Asked: true, StartAtLogin: true}},
+		{"not now", "unasked", `{"action":"answer_menu_start_at_login_not_now"}`, `{"action":"answer_menu_start_at_login_not_now"}`, false, studio.MenuLoginSettings{Offered: true, Asked: true}},
+		{"turn off", "on", `{"action":"set_menu_start_at_login","enabled":false}`, `{"action":"set_menu_start_at_login"}`, true, studio.MenuLoginSettings{Offered: true, Asked: true}},
+	}
+	saved := func(c *Core) studio.MenuLoginSettings {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return *c.menuLogin
+	}
+	for _, sess := range sessions {
+		for _, act := range actions {
+			allowed := sess.edit || (act.off && sess.off)
+			t.Run(sess.name+"/"+act.name+"/prepare", func(t *testing.T) {
+				c, m := newMenuLoginClient(t)
+				c.SetMenuLogin(act.start)
+				before := saved(c)
+				c.SetChanges(sess.changes)
+				c.SetPerson(sess.person)
+				status, reply := m.post("/settings/prepare", act.prepare, "form-session-1")
+				if allowed != (status == http.StatusOK && reply.Preview != nil) || (!allowed && status != http.StatusForbidden) {
+					t.Fatalf("prepare = %d %+v, allowed %v", status, reply, allowed)
+				}
+				if got := saved(c); got != before {
+					t.Fatalf("prepare changed the setting: %+v", got)
+				}
+				if got := m.settings().MenuLogin; got == nil || got.CanTurnOff != sess.off {
+					t.Fatalf("canTurnOff = %+v, want %v", got, sess.off)
+				}
+			})
+			t.Run(sess.name+"/"+act.name+"/confirm with a form a person prepared", func(t *testing.T) {
+				c, m := newMenuLoginClient(t)
+				c.SetMenuLogin(act.start)
+				before := saved(c)
+				status, prep := m.post("/settings/prepare", act.prepare, "form-session-1")
+				if status != http.StatusOK || prep.Preview == nil {
+					t.Fatalf("a person's prepare = %d %+v", status, prep)
+				}
+				c.SetChanges(sess.changes)
+				c.SetPerson(sess.person)
+				status, done := m.post("/settings/confirm", act.confirm, prep.Preview.Form)
+				switch {
+				case allowed && (status != http.StatusOK || done.Result == nil || done.Result.Outcome != "done" || saved(c) != act.after):
+					t.Fatalf("confirm = %d %+v, saved %+v", status, done, saved(c))
+				case !allowed && (status != http.StatusForbidden || saved(c) != before):
+					t.Fatalf("confirm = %d %+v, saved %+v, want 403 and no change", status, done, saved(c))
+				}
+			})
+		}
 	}
 }
