@@ -301,7 +301,7 @@ func TestEachSectionHasItsPage(t *testing.T) {
 	cases := map[string][]string{
 		"/":                    {`aria-current="page">`, "Loops and lanes", `id="ask"`, `title="Current state, not check history"`},
 		"/accounts":            {"7 accounts · ", "3 live</span>", ">2 not updating</button>", ">1 can&#39;t update</button>", ">1 unknown</button>", "Looptender has not said whether usage is polled.", "antigravity-a and Grok Build report no usage reading yet."},
-		"/memory":              {"private · loopback", "Re-check codex-a", "Confirm on your device · nothing changed", "Recent decisions", "MEMORY.md"},
+		"/memory":              {"private · loopback", "Re-check codex-a", "Read-only in Studio", "looptender cortex obligation resolve", "looptender cortex obligation defer", "Recent decisions", "MEMORY.md"},
 		"/?loop=k-api":         {`class="loop-detail"`, "Wakes used <strong>59</strong> of 200", "it stops at the cap", `data-action="pause"`},
 		"/board?view=accounts": {`id="board-meta"`, "Runs out"},
 		"/skills":              {"6 skills · 3 in several folders · 1 differ · 1 broken link · 8 of 10 folders found", "3 folders · Contents differ", `<span class="nowrap">~/.claude/skills</span> <span class="nowrap">· ~/.agents/skills</span>`, "example-app/.claude/skills", "Content hash sha256:3f2a9c0d41be, from SKILL.md only.", "Your folder", "read-only"},

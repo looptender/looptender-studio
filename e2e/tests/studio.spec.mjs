@@ -540,9 +540,14 @@ test("memory searches, shows the record and changes nothing", async ({ page, req
   await expect(page.locator(".record-title")).toHaveText("Route order (Nov 20)");
   await expect(page.locator(".mem-r")).toContainText("Superseded by");
   const due = page.locator('li.due[data-due="recheck-codex-reset"]');
-  await due.getByRole("button", { name: "Resolve…" }).click();
-  await expect(page.locator(".note-pop:popover-open")).toHaveText("Confirm on your device · nothing changed");
-  await page.keyboard.press("Escape");
+  await expect(page.locator("#h-due").locator("..")).toContainText("Read-only in Studio");
+  for (const action of ["resolve", "defer"]) {
+    const help = due.getByRole("button", { name: `How to ${action}` });
+    await help.press("Enter");
+    await expect(page.locator(".note-pop:popover-open code")).toHaveText(`looptender cortex obligation ${action}`);
+    await page.keyboard.press("Escape");
+    await expect(help).toBeFocused();
+  }
   await page.reload();
   await expect(due).toHaveCount(1);
 });

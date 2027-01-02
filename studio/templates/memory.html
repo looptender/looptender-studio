@@ -34,7 +34,7 @@
 <div class="mem-grid">
 <div class="mem-l" id="memory-list">
 <section aria-labelledby="h-due">
-<div class="section-head"><h2 id="h-due">Due{{if and (not $m.DueLeftOut) (or $m.Due (not $m.DueFailed))}} <span class="count-badge{{if $m.DueNow}} attn{{end}}">{{len $m.Due}}</span>{{end}}</h2><span class="hint-line">cortex due{{if not $m.DueFailed}} · resolve and defer ask you to confirm{{end}}</span></div>
+<div class="section-head"><h2 id="h-due">Due{{if and (not $m.DueLeftOut) (or $m.Due (not $m.DueFailed))}} <span class="count-badge{{if $m.DueNow}} attn{{end}}">{{len $m.Due}}</span>{{end}}</h2>{{if and $m.Due (not $m.DueFailed)}}<span class="hint-line">Read-only in Studio</span>{{end}}</div>
 {{if $m.DueLeftOut}}<p class="calm-line">Can't read due items. <a href="#memory-unread">See above.</a></p>
 {{else}}
 {{with $m.DueFailed}}<p class="error-line" role="alert">Can't read due items.{{template "read-failed" .}}</p>{{end}}
@@ -49,7 +49,7 @@
 </div>
 <span class="chip {{$d.Class}}">{{$d.Label}}</span>
 {{if $d.Actions}}<div class="due-actions">
-{{range $d.Actions}}<button type="button" class="btn small{{if eq . "defer"}} ghost{{end}}" popovertarget="due-{{$d.ID}}-{{.}}">{{if eq . "resolve"}}Resolve…{{else if eq . "defer"}}Defer…{{else}}{{.}}…{{end}}</button><span id="due-{{$d.ID}}-{{.}}" class="note-pop" popover>Confirm on your device · nothing changed</span>{{end}}
+{{range $d.Actions}}<button type="button" class="btn small ghost" popovertarget="due-{{$d.ID}}-{{.}}">{{if eq . "resolve"}}How to resolve{{else if eq . "defer"}}How to defer{{else}}{{.}}{{end}}</button><span id="due-{{$d.ID}}-{{.}}" class="note-pop" popover>{{if or (eq . "resolve") (eq . "defer")}}Use the <code>looptender cortex obligation {{.}}</code> command in a terminal.{{else}}This item is read-only in Studio.{{end}}</span>{{end}}
 </div>{{end}}
 </li>
 {{end}}
