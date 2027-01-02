@@ -11,8 +11,8 @@ const limited = [
   {
     name: "controls",
     setup: ["changes?value=controls"],
-    label: "Loop controls only",
-    says: ["You can pause, stop and resume loops.", "Account and route management is off."],
+    label: "Loop controls",
+    says: ["You can start coordinators and lanes after review.", "You can pause, stop and resume loops.", "archive or move loops, go away", "accounts, routes, schedules or general settings"],
     omits: ["BB thread", "looptender studio stop"],
   },
   {
@@ -34,7 +34,7 @@ const limited = [
     setup: ["person?value=false", "changes?value=controls"],
     label: "Limited session",
     says: ["Account and route management is off.", threadReason],
-    omits: ["You can pause, stop and resume loops."],
+    omits: ["You can start coordinators and lanes", "You can pause, stop and resume loops."],
   },
   {
     name: "unknown",
@@ -106,6 +106,85 @@ for (const mode of limited) {
   });
 }
 
+test("a missing form does not imply a read-only session", async ({ page, request }) => {
+  await visit(page, request, []);
+  for (const [info, message] of [
+    [{}, "Studio couldn’t check access. Reload and try again."],
+    [{ changes: "controls", person: true }, "Studio couldn’t prepare this change with Loop controls."],
+    [{ changes: "all" }, "Studio couldn’t prepare this change. Reload and try again."],
+    [{ changes: "remote" }, "This change is unavailable in a remote session."],
+    [{ changes: "off" }, "Changes are off in this session."],
+  ]) {
+    await page.route("**/s/dev/api/v2/", (route) => route.fulfill({ json: info }), { times: 1 });
+    await page.locator('[data-action="pause"][data-key="all"]').click();
+    await expect(page.locator("#review-result")).toContainText(message);
+    await expect(page.locator("#review-confirm")).toBeHidden();
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("read-only loop and account actions open access help without a review", async ({ page, request }, testInfo) => {
+  const posts = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST") posts.push(req.url());
+  });
+  for (const [path, selector, name] of [
+    ["", '[data-action="pause"][data-key="all"]', "pause"],
+    ["accounts", 'button[data-account-action="set_default_route_order"]', "account"],
+    ["work?loop=k-api", '.work-detail button[data-action="stop"]', "drawer"],
+  ]) {
+    await visit(page, request, ["changes?value=off"], path);
+    await expect(page.locator("body")).toHaveAttribute("data-changes", "off");
+    const action = page.locator(selector).first();
+    await action.press("Enter");
+    const about = page.getByRole("dialog", { name: "Read-only" });
+    await expect(about).toContainText(command);
+    await page.keyboard.press("Tab");
+    await expect(about.getByRole("button", { name: "Copy command" })).toBeFocused();
+    await expect(page.locator("#review")).toBeHidden();
+    await save(page, testInfo, name);
+    await page.keyboard.press("Escape");
+    await expect(action).toBeFocused();
+    await action.click();
+    await about.getByRole("button", { name: "Close" }).click();
+    await expect(about).toBeHidden();
+  }
+  expect(posts).toEqual([]);
+});
+
+test("a saved read-only label does not override a fresh reply or hide a refusal", async ({ page, request }) => {
+  await visit(page, request, ["changes?value=off"]);
+  await expect(page.locator("body")).toHaveAttribute("data-changes", "off");
+  const action = page.locator('[data-action="pause"][data-key="all"]');
+  const reason = "The example session has expired.";
+  await page.route("**/s/dev/api/v2/", (route) => route.fulfill({
+    status: 403, json: { result: { outcome: "refused", reason } },
+  }), { times: 1 });
+  await action.click();
+  await expect(page.locator("#review-result")).toContainText(reason);
+  await expect(page.locator("#review-confirm")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await request.post("/fixture/changes?value=all");
+  await action.click();
+  await expect(page.locator("#review-confirm")).toBeEnabled();
+  await page.keyboard.press("Escape");
+});
+
+test("read-only help explains the reason and returns focus to Pause all in the away summary", async ({ page, request }, testInfo) => {
+  await visit(page, request, ["changes?value=off", "away?state=away"]);
+  await expect(page.locator("body")).toHaveAttribute("data-changes", "off");
+  await page.locator(".away-indicator:visible").click();
+  const pause = page.locator("[data-away-pause-all]");
+  const reason = "Only the person who opened this session can make changes.";
+  await page.route("**/s/dev/api/v2/", (route) => route.fulfill({ json: { changes: "off", reason } }), { times: 1 });
+  await pause.click();
+  await expect(page.locator("#access-about")).toContainText(reason);
+  await save(page, testInfo, "away-pause");
+  await page.keyboard.press("Escape");
+  await expect(pause).toBeFocused();
+  await expect(page.locator("#away-summary")).toBeVisible();
+});
+
 test("full management in a person's session shows no access label", async ({ page, request }) => {
   await visit(page, request, []);
   await expect(page.locator('body[data-changes="all"]')).toHaveCount(1);
@@ -140,7 +219,7 @@ for (const font of ["default", "wide"]) {
         await visit(page, request, ["changes?value=controls", `away?state=${away}`]);
         const open = page.locator("[data-access-open]:visible");
         await expect(open).toBeInViewport({ ratio: 1 });
-        await expect(open).toHaveAccessibleName("Loop controls only: what this session can do and how to switch");
+        await expect(open).toHaveAccessibleName("Loop controls: what this session can do and how to switch");
         await page.evaluate(() => document.fonts.ready);
         expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px, ${away}`).toBeLessThanOrEqual(width);
         await open.click();

@@ -174,7 +174,7 @@ func TestMemoryKeepsTheLastGoodListsWhenARefreshFails(t *testing.T) {
 			now = now.Add(5 * time.Minute)
 			b.fail[c.read] = true
 			after := section(t, served(t, h, c.path), c.section)
-			wantPage(t, after, []string{"Not current; last read 5m ago.", tryAgain}, nil)
+			wantPage(t, after, []string{"Not current. Last read 5m ago.", tryAgain}, nil)
 			wantPage(t, served(t, h, c.path), []string{exampleFailure}, nil)
 			if got := strings.Count(after, c.kept); got != rows {
 				t.Errorf("%d rows after the failure, want %d", got, rows)
@@ -197,7 +197,7 @@ func TestMemoryImportsThatAreNotCurrentOfferNoReview(t *testing.T) {
 func TestMemoryDueItemsThatAreNotCurrentOfferNoActions(t *testing.T) {
 	b := newFailingMemory()
 	h := studio.New(b)
-	actions := []string{"due-actions", "Resolve…", "Defer…", "popovertarget", "resolve and defer ask you to confirm"}
+	actions := []string{"due-actions", "How to resolve", "How to defer", "popovertarget", "Read-only in Studio"}
 	due := func() string { return section(t, served(t, h, "/memory"), "h-due") }
 	const wait = "Changes need a new read."
 	wantPage(t, due(), actions, []string{wait})
@@ -205,7 +205,7 @@ func TestMemoryDueItemsThatAreNotCurrentOfferNoActions(t *testing.T) {
 		if b.fail["due"] = reply == ""; reply != "" {
 			b.reply["due"] = reply
 		}
-		wantPage(t, due(), []string{`class="due-title"`, "Not current; last read", wait, tryAgain}, actions)
+		wantPage(t, due(), []string{`class="due-title"`, "Not current. Last read", wait, tryAgain}, actions)
 		if n := strings.Count(due(), wait); n != 1 {
 			t.Errorf("the reason is given %d times, want once", n)
 		}
@@ -217,6 +217,9 @@ func TestMemoryDueItemsThatAreNotCurrentOfferNoActions(t *testing.T) {
 	first := newFailingMemory()
 	first.fail["due"] = true
 	wantPage(t, section(t, page(t, first, "/memory"), "h-due"), []string{"Can't read due items.", tryAgain}, append(actions, wait))
+
+	b.reply["due"] = `{"schemaVersion":2,"items":[{"id":"example-item","title":"Example item","state":"due","label":"Due now","trigger":"now","actions":["example"]}]}`
+	wantPage(t, due(), []string{">example</button>", "This item is read-only in Studio."}, []string{"example…"})
 
 	b.reply["due"] = `{"schemaVersion":2,"items":[{"id":"example-item","title":"Example item","state":"due","label":"Due now","trigger":"now","actions":[]}]}`
 	due()

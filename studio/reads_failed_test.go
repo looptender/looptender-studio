@@ -96,7 +96,7 @@ func TestReportThatWasReadStaysWhenARefreshFails(t *testing.T) {
 	h := studio.New(b, studio.WithClock(func() time.Time { return now }))
 	wantPage(t, served(t, h, path), []string{`class="report-text"`}, []string{"Can't read report.md."})
 	now, b.fail["report"] = now.Add(5*time.Minute), true
-	wantPage(t, served(t, h, path), []string{"Can't read report.md. Not current; last read 5m ago.", tryAgain, `class="report-text"`}, nil)
+	wantPage(t, served(t, h, path), []string{"Can't read report.md. Not current. Last read 5m ago.", tryAgain, `class="report-text"`}, nil)
 }
 
 func TestSchedulesAndRoutesKeepTheLastGoodListWhenARefreshFails(t *testing.T) {
@@ -118,7 +118,7 @@ func TestSchedulesAndRoutesKeepTheLastGoodListWhenARefreshFails(t *testing.T) {
 			}
 			now, b.fail[c.read] = now.Add(5*time.Minute), true
 			body := served(t, h, "/"+c.read)
-			wantPage(t, body, []string{c.line + " Not current; last read 5m ago.", `data-read-age="300"`}, []string{c.hidden})
+			wantPage(t, body, []string{c.line + " Not current. Last read 5m ago.", `data-read-age="300"`}, []string{c.hidden})
 			if got := strings.Count(body, c.row); got != rows {
 				t.Errorf("%d rows, want %d", got, rows)
 			}
