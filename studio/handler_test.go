@@ -304,7 +304,7 @@ func TestEachSectionHasItsPage(t *testing.T) {
 		"/memory":              {"private · loopback", "Re-check codex-a", "Read-only in Studio", "looptender cortex obligation resolve", "looptender cortex obligation defer", "Recent decisions", "MEMORY.md"},
 		"/?loop=k-api":         {`class="loop-detail"`, "Wakes used <strong>59</strong> of 200", "it stops at the cap", `data-action="pause"`},
 		"/board?view=accounts": {`id="board-meta"`, "Runs out"},
-		"/skills":              {"6 skills · 3 in several folders · 1 differ · 1 broken link · 8 of 10 folders found", "3 folders · Contents differ", `<span class="nowrap">~/.claude/skills</span> <span class="nowrap">· ~/.agents/skills</span>`, "example-app/.claude/skills", "Content hash sha256:3f2a9c0d41be, from SKILL.md only.", "Your folder", "read-only"},
+		"/skills":              {"6 skills · 3 in several folders · 1 differs · 1 broken link · 8 of 10 folders found", "3 folders · Contents differ", `<span class="nowrap">~/.claude/skills</span> <span class="nowrap">· ~/.agents/skills</span>`, "example-app/.claude/skills", "Content hash sha256:3f2a9c0d41be, from SKILL.md only.", "Your folder", "read-only"},
 	}
 	for path, wants := range cases {
 		body := get(t, h, path).Body.String()
