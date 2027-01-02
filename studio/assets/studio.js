@@ -1842,6 +1842,7 @@ function openReview(button) {
     location.assign(new URL(target, document.baseURI));
     return;
   }
+  if (showReadOnlyAccess()) return;
   review.scope = "loop";
   review.key = button.dataset.key;
   review.action = button.dataset.action;
@@ -1867,6 +1868,14 @@ function openReview(button) {
   review.onConfirmed = null;
   review.dialog.showModal();
   prepare();
+}
+
+function showReadOnlyAccess() {
+  if (document.body.dataset.changes !== "off") return false;
+  const about = document.getElementById("access-about");
+  if (about.matches(":popover-open")) about.hidePopover();
+  about.showModal();
+  return true;
 }
 
 function changeUnavailableMessage(info) {
@@ -2214,6 +2223,7 @@ function openAccountReview(action, payload, title) {
   ) {
     return;
   }
+  if (showReadOnlyAccess()) return;
   review.scope = "accounts";
   review.key = "";
   review.action = action;
@@ -3561,6 +3571,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (
       event.key === "Escape" &&
       !review.dialog.open &&
+      !document.getElementById("access-about").open &&
       !document.getElementById("lp-review")?.open &&
       !document.getElementById("lp-edit")?.open &&
       !(workDialog && workDialog.open) &&

@@ -123,18 +123,33 @@ test("a missing form does not imply a read-only session", async ({ page, request
   }
 });
 
-test("a read-only refusal points to the access instructions", async ({ page, request }) => {
-  await visit(page, request, ["changes?value=off"]);
-  const access = page.locator("[data-access-open]:visible");
-  await expect(access).toHaveText("Read-only");
-  await page.locator('[data-action="pause"][data-key="all"]').click();
-  await expect(page.locator("#review-result")).toContainText("Choose Read-only to see how to turn them on.");
-  await expect(page.locator("#review-confirm")).toBeHidden();
-  await page.keyboard.press("Escape");
-  await expect(page.locator("#review")).toBeHidden();
-  await access.press("Enter");
-  await expect(page.locator("#access-about")).toBeVisible();
-  await expect(page.locator("#access-about")).toContainText(command);
+test("read-only loop and account actions open access help without a review", async ({ page, request }, testInfo) => {
+  const posts = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST") posts.push(req.url());
+  });
+  for (const [path, selector, name] of [
+    ["", '[data-action="pause"][data-key="all"]', "pause"],
+    ["accounts", 'button[data-account-action="set_default_route_order"]', "account"],
+    ["work?loop=k-api", '.work-detail button[data-action="stop"]', "drawer"],
+  ]) {
+    await visit(page, request, ["changes?value=off"], path);
+    await expect(page.locator("body")).toHaveAttribute("data-changes", "off");
+    const action = page.locator(selector).first();
+    await action.press("Enter");
+    const about = page.getByRole("dialog", { name: "Read-only" });
+    await expect(about).toContainText(command);
+    await page.keyboard.press("Tab");
+    await expect(about.getByRole("button", { name: "Copy command" })).toBeFocused();
+    await expect(page.locator("#review")).toBeHidden();
+    await save(page, testInfo, name);
+    await page.keyboard.press("Escape");
+    await expect(action).toBeFocused();
+    await action.click();
+    await about.getByRole("button", { name: "Close" }).click();
+    await expect(about).toBeHidden();
+  }
+  expect(posts).toEqual([]);
 });
 
 test("full management in a person's session shows no access label", async ({ page, request }) => {
