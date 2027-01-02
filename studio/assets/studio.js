@@ -304,7 +304,7 @@ function setupNavLabels() {
 function syncScrollCue(box) {
   const room = box.scrollWidth - box.clientWidth;
   const scrollable = room > 1 && getComputedStyle(box).overflowX !== "visible";
-  const before = box.scrollLeft;
+  const before = Math.abs(box.scrollLeft);
   const after = room - before;
   box.toggleAttribute("data-cue-end", scrollable && after > 1);
   box.toggleAttribute("data-cue-start", scrollable && before > 1);
@@ -321,9 +321,11 @@ function revealAccountControl(event) {
   const cell = target.closest("table.accounts tr > :not(:first-child)");
   const box = cell?.closest(".scroll");
   if (!box?.scrollLeft || !target.matches(":focus-visible")) return;
-  const edge = cell.parentElement.cells[0].getBoundingClientRect().right;
-  const left = target.getBoundingClientRect().left;
-  if (left < edge + 6) box.scrollLeft -= edge + 6 - left;
+  const name = cell.parentElement.cells[0].getBoundingClientRect();
+  const control = target.getBoundingClientRect();
+  const rtl = getComputedStyle(box).direction === "rtl";
+  const gap = rtl ? name.left - control.right : control.left - name.right;
+  if (gap < 6) box.scrollLeft += rtl ? 6 - gap : gap - 6;
 }
 
 function setupScrollCues() {

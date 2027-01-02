@@ -1159,6 +1159,10 @@ select:dir(rtl) {
   mask-image: linear-gradient(to right, #000 calc(100% - var(--cue-end, 72px)), rgb(0 0 0 / 0.12));
 }
 
+:where(.account-group) .scroll:where(:dir(rtl))[data-cue-end] {
+  mask-image: linear-gradient(to left, #000 calc(100% - var(--cue-end, 72px)), rgb(0 0 0 / 0.12));
+}
+
 .scroll[data-cue-start]:not(:where(.account-group *)) {
   mask-image: linear-gradient(to left, #000 calc(100% - var(--cue-start, 72px)), rgb(0 0 0 / 0.12));
 }
@@ -5334,7 +5338,7 @@ h3.with-note {
 
   table.accounts th:first-child {
     position: sticky;
-    left: 0;
+    inset-inline-start: 0;
     z-index: 1;
     background: var(--surface);
     width: 25%;
@@ -5345,7 +5349,7 @@ h3.with-note {
   }
 
   [data-cue-start] > table.accounts th:first-child {
-    border-right: 1px solid var(--rule);
+    border-inline-end: 1px solid var(--rule);
   }
 
   table.accounts th:nth-child(2) {
@@ -5457,7 +5461,8 @@ h3.with-note {
   color: var(--fg);
 }
 
-table.accounts tbody tr.dragging {
+table.accounts tbody tr.dragging > td,
+table.accounts tbody tr.dragging > th > * {
   opacity: 0.45;
 }
 
