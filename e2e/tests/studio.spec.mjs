@@ -2289,6 +2289,45 @@ test("an Ask card records its result again after a failed try", async ({ page, r
   await expect(page.locator('[data-ask-proposal="ex-1"]')).toHaveAttribute("data-confirmed", "true");
 });
 
+const askNewKinds = [
+  { name: "a schedule", family: "schedules", proposal: { kind: "schedule", action: "disable", id: "sch-nightly", key: undefined, title: "Disable the schedule Nightly triage", prepareBody: { action: "disable", id: "sch-nightly" }, confirmBody: { action: "disable", id: "sch-nightly" } } },
+  { name: "away mode", family: "away", proposal: { kind: "away", action: "end", key: undefined, title: "End away mode", prepareBody: { action: "end" }, confirmBody: { action: "end" } } },
+  { name: "Start at login", family: "settings", proposal: { kind: "settings", action: "set_menu_start_at_login", key: undefined, enabled: false, title: "Stop starting the menu at login", prepareBody: { action: "set_menu_start_at_login", enabled: false }, confirmBody: { action: "set_menu_start_at_login" } } },
+  { name: "a send allowance", family: "routes", proposal: { kind: "loop", action: "set_send_allowance", allowance: 40, title: "Lower the send allowance for example-api to 40", prepareBody: { action: "set_send_allowance", loop: "k-api", allowance: 40, lowerOnly: true }, confirmBody: { action: "set_send_allowance", loop: "k-api" }, requiresAllowChanges: true } },
+];
+
+for (const [i, kind] of askNewKinds.entries()) {
+  const proposal = { ...kind.proposal, preparePath: `api/v2/${kind.family}/prepare`, confirmPath: `api/v2/${kind.family}/confirm` };
+
+  test(`an Ask card for ${kind.name} shows the core's refusal in a session an agent started`, async ({ page, request }, testInfo) => {
+    const refusal = "This change is refused from an agent's session. Nothing was changed.";
+    const ask = await askCardPage(page, request, testInfo, {
+      conv: `0011223344556${i}a1`,
+      info: { person: false },
+      proposal,
+      prepare: () => ({ schemaVersion: 2, result: { outcome: "refused", text: refusal } }),
+    });
+    const card = await ask.send();
+    await expect(card).toHaveAttribute("data-phase", "ended");
+    await expect(card.locator(".ask-prepare-summary")).toHaveText(refusal);
+    await expect(card.locator(".ask-prepare-chip")).toHaveText("Not changed");
+    await expect(card.locator('[data-ask-card="confirm"]')).toHaveCount(0);
+    expect(ask.posts.map((p) => p.step)).toEqual(["prepare"]);
+    expect(ask.posts[0].body).toEqual(proposal.prepareBody);
+    await expect.poll(() => ask.outcomes).toEqual(["refused"]);
+  });
+
+  test(`an Ask card for ${kind.name} reads no review in a read-only session`, async ({ page, request }, testInfo) => {
+    const ask = await askCardPage(page, request, testInfo, { conv: `0011223344556${i}b2`, info: { changes: "off", form: "" }, proposal });
+    const card = await ask.send();
+    await expect(card).toHaveAttribute("data-phase", "ended");
+    await expect(card.locator(".ask-prepare-summary")).toHaveText("Changes are off, so nothing can be changed here. Choose Read-only to see how to turn them on.");
+    await expect(card.locator('[data-ask-card="access"]')).toHaveText("Read-only");
+    expect(ask.posts.length).toBe(0);
+    expect(ask.outcomes).toEqual([]);
+  });
+}
+
 test("Ask cards for a schedule, away mode, Start at login and a send allowance use their own reviews, and anything else shows no card", async ({ page, request }, testInfo) => {
   const conv = "fedcba9876543210";
   const exchanges = [];
