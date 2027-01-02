@@ -1886,7 +1886,7 @@ for (const scheme of ["light", "dark"]) {
 
     await open(page, request);
     const openAsk = async () => {
-      if (isPhone(testInfo)) {
+      if (isPhone(testInfo) && !page.url().endsWith("#ask")) {
         await page.locator(".nav-more").click();
         await page.locator(".side-nav a.nav-ask").click();
       }
@@ -2040,7 +2040,7 @@ for (const scheme of ["light"]) {
 
     await open(page, request);
     const openAsk = async () => {
-      if (isPhone(testInfo)) {
+      if (isPhone(testInfo) && !page.url().endsWith("#ask")) {
         await page.locator(".nav-more").click();
         await page.locator(".side-nav a.nav-ask").click();
       }
