@@ -3567,7 +3567,7 @@ const askOutcomes = {
 const ask = { info: null, settings: null, settingsError: "", conv: "", source: null, pending: false, proposals: new Map(), cards: new Map(), fresh: new Set(), setups: new Map() };
 const askPathPattern = /^api\/v2\/(loops\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts|away|schedules|settings|routes)\/(prepare|confirm)$/;
 const askKindActions = {
-  loop: { pause: "loops", stop: "loops", resume: "loops", follow_standard: "loops", own: "loops", set_send_allowance: "routes" },
+  loop: { pause: "loops", stop: "loops", resume: "loops", follow_standard: "loops", own: "loops", set_send_allowance: "routes", step_off: "routes", step_on: "routes" },
   account: { set_account_reserve: "accounts", set_default_route_order: "accounts" },
   away: { end: "away" },
   schedule: { disable: "schedules" },
