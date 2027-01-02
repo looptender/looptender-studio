@@ -707,7 +707,7 @@ function readFailedLine(line, { reason, at, retry }) {
   const p = el("p", "error-line", line);
   p.dataset.readFailed = "";
   p.setAttribute("role", "alert");
-  if (at) p.append(` Not current; last read ${liveAge(Date.now() - at)} ago.`);
+  if (at) p.append(` Not current. Last read ${liveAge(Date.now() - at)} ago.`);
   const again = el("a", "open-link", "Try again");
   again.setAttribute("href", "");
   again.addEventListener("click", (event) => {

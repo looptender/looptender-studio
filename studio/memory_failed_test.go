@@ -174,7 +174,7 @@ func TestMemoryKeepsTheLastGoodListsWhenARefreshFails(t *testing.T) {
 			now = now.Add(5 * time.Minute)
 			b.fail[c.read] = true
 			after := section(t, served(t, h, c.path), c.section)
-			wantPage(t, after, []string{"Not current; last read 5m ago.", tryAgain}, nil)
+			wantPage(t, after, []string{"Not current. Last read 5m ago.", tryAgain}, nil)
 			wantPage(t, served(t, h, c.path), []string{exampleFailure}, nil)
 			if got := strings.Count(after, c.kept); got != rows {
 				t.Errorf("%d rows after the failure, want %d", got, rows)
@@ -205,7 +205,7 @@ func TestMemoryDueItemsThatAreNotCurrentOfferNoActions(t *testing.T) {
 		if b.fail["due"] = reply == ""; reply != "" {
 			b.reply["due"] = reply
 		}
-		wantPage(t, due(), []string{`class="due-title"`, "Not current; last read", wait, tryAgain}, actions)
+		wantPage(t, due(), []string{`class="due-title"`, "Not current. Last read", wait, tryAgain}, actions)
 		if n := strings.Count(due(), wait); n != 1 {
 			t.Errorf("the reason is given %d times, want once", n)
 		}

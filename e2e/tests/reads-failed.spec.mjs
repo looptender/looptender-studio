@@ -76,7 +76,7 @@ for (const scheme of ["light", "dark"]) {
       const failed = page.locator("#board .error-line").first();
       await expect(failed).toBeVisible();
       await shoot(page, testInfo, `${scheme}-${list.path}-refresh-failed`);
-      await expect(failed).toContainText(`${list.line} Not current; last read`);
+      await expect(failed).toContainText(`${list.line} Not current. Last read`);
       await expect(failed).toContainText("HTTP 500");
       await expect(page.locator(list.row)).toHaveCount(rows);
       await expect(page.locator(list.action)).toHaveCount(0);
@@ -175,7 +175,7 @@ test("routes: the list the server drew stays when the browser's read fails, and 
   await control(request, "limits-plan?value=older");
   await page.route(/\/api\/v2\/routes(\?.*)?$/, (route) => route.abort());
   await open(page, "routes");
-  await expect(page.locator("[data-read-failed]")).toContainText("Can't read routes. Not current; last read");
+  await expect(page.locator("[data-read-failed]")).toContainText("Can't read routes. Not current. Last read");
   await expect(page.locator("[data-read-failed]")).toContainText("Looptender did not answer.");
   await expect(page.locator(".routes-loop-row").first()).toBeVisible();
   await expect(page.locator("[data-routes-preview-section]")).toBeHidden();
@@ -192,7 +192,7 @@ test("routes: a reload after a failure still keeps the list, and an unreadable a
   await control(request, "read-failed?value=routes");
   await page.reload();
   await expect(page.locator("[data-read-failed]")).toContainText("HTTP 500");
-  await expect(page.locator("[data-read-failed]")).toContainText("Not current; last read");
+  await expect(page.locator("[data-read-failed]")).toContainText("Not current. Last read");
   await expect(page.locator(".routes-loop-row").first()).toBeVisible();
   await control(request, "read-failed?value=");
   await page.route(/\/api\/v2\/routes(\?.*)?$/, (route) => route.fulfill({ json: { schemaVersion: 2 } }));
@@ -211,7 +211,7 @@ test("settings: an unknown host level keeps the last reading", async ({ page, re
     await route.fulfill({ response, json: doc });
   });
   await page.evaluate(() => loadSettings());
-  await expect(host.getByRole("alert")).toContainText("Can't read host load and disk. Not current; last read");
+  await expect(host.getByRole("alert")).toContainText("Can't read host load and disk. Not current. Last read");
   await expect(host).toContainText("184 GB free of 500 GB");
   await expect(page.locator("[data-host-level]")).toHaveText("Unknown");
 });
