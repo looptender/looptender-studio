@@ -2289,6 +2289,151 @@ test("an Ask card records its result again after a failed try", async ({ page, r
   await expect(page.locator('[data-ask-proposal="ex-1"]')).toHaveAttribute("data-confirmed", "true");
 });
 
+const askNewKinds = [
+  { name: "a schedule", family: "schedules", proposal: { kind: "schedule", action: "disable", id: "sch-nightly", key: undefined, title: "Disable the schedule Nightly triage", prepareBody: { action: "disable", id: "sch-nightly" }, confirmBody: { action: "disable", id: "sch-nightly" } } },
+  { name: "away mode", family: "away", proposal: { kind: "away", action: "end", key: undefined, title: "End away mode", prepareBody: { action: "end" }, confirmBody: { action: "end" } } },
+  { name: "Start at login", family: "settings", proposal: { kind: "settings", action: "set_menu_start_at_login", key: undefined, enabled: false, title: "Stop starting the menu at login", prepareBody: { action: "set_menu_start_at_login", enabled: false }, confirmBody: { action: "set_menu_start_at_login" } } },
+  { name: "a send allowance", family: "routes", proposal: { kind: "loop", action: "set_send_allowance", allowance: 40, title: "Lower the send allowance for example-api to 40", prepareBody: { action: "set_send_allowance", loop: "k-api", allowance: 40, lowerOnly: true }, confirmBody: { action: "set_send_allowance", loop: "k-api" }, requiresAllowChanges: true } },
+];
+
+for (const [i, kind] of askNewKinds.entries()) {
+  const proposal = { ...kind.proposal, preparePath: `api/v2/${kind.family}/prepare`, confirmPath: `api/v2/${kind.family}/confirm` };
+
+  test(`an Ask card for ${kind.name} shows the core's refusal in a session an agent started`, async ({ page, request }, testInfo) => {
+    const refusal = "This change is refused from an agent's session. Nothing was changed.";
+    const ask = await askCardPage(page, request, testInfo, {
+      conv: `0011223344556${i}a1`,
+      info: { person: false },
+      proposal,
+      prepare: () => ({ schemaVersion: 2, result: { outcome: "refused", text: refusal } }),
+    });
+    const card = await ask.send();
+    await expect(card).toHaveAttribute("data-phase", "ended");
+    await expect(card.locator(".ask-prepare-summary")).toHaveText(refusal);
+    await expect(card.locator(".ask-prepare-chip")).toHaveText("Not changed");
+    await expect(card.locator('[data-ask-card="confirm"]')).toHaveCount(0);
+    expect(ask.posts.map((p) => p.step)).toEqual(["prepare"]);
+    expect(ask.posts[0].body).toEqual(proposal.prepareBody);
+    await expect.poll(() => ask.outcomes).toEqual(["refused"]);
+  });
+
+  test(`an Ask card for ${kind.name} reads no review in a read-only session`, async ({ page, request }, testInfo) => {
+    const ask = await askCardPage(page, request, testInfo, { conv: `0011223344556${i}b2`, info: { changes: "off", form: "" }, proposal });
+    const card = await ask.send();
+    await expect(card).toHaveAttribute("data-phase", "ended");
+    await expect(card.locator(".ask-prepare-summary")).toHaveText("Changes are off, so nothing can be changed here. Choose Read-only to see how to turn them on.");
+    await expect(card.locator('[data-ask-card="access"]')).toHaveText("Read-only");
+    expect(ask.posts.length).toBe(0);
+    expect(ask.outcomes).toEqual([]);
+  });
+}
+
+test("Ask cards for a schedule, away mode, Start at login and a send allowance use their own reviews, and anything else shows no card", async ({ page, request }, testInfo) => {
+  const conv = "fedcba9876543210";
+  const exchanges = [];
+  const card = (kind, action, family, title, prepareBody, confirmBody, extra = {}) => ({
+    kind,
+    action,
+    target: "example",
+    title,
+    summary: "Not changed yet · review and confirm on this device.",
+    preparePath: `api/v2/${family}/prepare`,
+    confirmPath: `api/v2/${family}/confirm`,
+    prepareBody,
+    confirmBody,
+    ...extra,
+  });
+  const schedule = card("schedule", "disable", "schedules", "Disable the schedule Nightly triage", { action: "disable", id: "sch-nightly" }, { action: "disable", id: "sch-nightly" }, { id: "sch-nightly" });
+  const answers = [
+    schedule,
+    card("away", "end", "away", "End away mode", { action: "end" }, { action: "end" }),
+    card("settings", "set_menu_start_at_login", "settings", "Stop starting the menu at login", { action: "set_menu_start_at_login", enabled: false }, { action: "set_menu_start_at_login" }, { enabled: false }),
+    card("loop", "set_send_allowance", "routes", "Lower the send allowance for example-api to 40", { action: "set_send_allowance", loop: "k-api", allowance: 40, lowerOnly: true }, { action: "set_send_allowance", loop: "k-api" }, { key: "k-api", allowance: 40, requiresAllowChanges: true }),
+    card("settings", "set_menu_start_at_login", "settings", "Start the menu at login", { action: "set_menu_start_at_login", enabled: true }, { action: "set_menu_start_at_login" }, { enabled: true }),
+    card("schedule", "enable", "schedules", "Enable the schedule Nightly triage", { action: "enable", id: "sch-nightly" }, { action: "enable", id: "sch-nightly" }),
+    card("away", "start", "away", "Go away", { action: "start" }, { action: "start" }),
+    card("schedule", "disable", "loops/k-api", "Disable the schedule Nightly triage", { action: "pause" }, { action: "pause" }),
+    { ...schedule, preparePath: "api/v2/schedules/add/prepare" },
+    { ...schedule, confirmPath: "api/v2/routes/confirm" },
+    card("work", "start_lane", "schedules", "Start a lane", {}, {}),
+  ];
+  const posts = [];
+  await page.route(/\/api\/v2\/$/, (route) =>
+    route.fulfill({ json: { schemaVersion: 2, changes: "all", person: true, presence: false, form: "form-session-1", ask: { state: "ready", route: "Haiku 5.5 · Example B" } } }),
+  );
+  await page.route(/\/api\/v2\/ask\/settings$/, (route) =>
+    route.fulfill({
+      json: {
+        config: { version: 1, routes: [{ account: "acct-b", model: "claude-haiku-5-5", effort: "low" }], caps: { toolCalls: 8, seconds: 120, perDay: 60 }, retention: { days: 30, conversations: 500, dontKeep: false } },
+        choices: [{ account: "acct-b", label: "Example B", provider: "claude-code", supported: true, models: ["claude-haiku-5-5"] }],
+        status: {},
+      },
+    }),
+  );
+  await page.route(/\/api\/v2\/(schedules|away|settings|routes)\/(prepare|confirm)$/, (route) => {
+    const url = new URL(route.request().url());
+    const [family, step] = url.pathname.split("/").slice(-2);
+    posts.push({ family, step, body: route.request().postDataJSON(), form: route.request().headers()["x-keepgoing-form"] });
+    if (step === "prepare") {
+      return route.fulfill({
+        json: { schemaVersion: 2, preview: { action: "example", key: family, title: `Review of ${family}`, lines: [[{ t: `The ${family} review line.` }]], confirm: "Confirm", form: `form-${family}`, expiresAt: new Date(Date.now() + 120000).toISOString() } },
+      });
+    }
+    return route.fulfill({ json: { schemaVersion: 2, result: { outcome: "done", text: `Done in ${family}.` } } });
+  });
+  await page.route(/\/api\/v2\/ask$/, (route) => {
+    if (route.request().method() !== "POST") return route.fulfill({ json: { state: "ready", byAccount: [], today: exchanges.length, perDay: 60 } });
+    const id = `ex-${exchanges.length + 1}`;
+    exchanges.push({
+      id,
+      question: route.request().postDataJSON().question,
+      outcome: "answered",
+      routeIndex: 0,
+      route: { account: "acct-b", label: "Example B", provider: "claude-code", model: "claude-haiku-5-5", effort: "low" },
+      answer: { parts: [{ t: `Answer ${exchanges.length + 1}.` }], sources: [], prepare: answers[exchanges.length] },
+    });
+    return route.fulfill({ status: 202, json: { conversation: conv, exchange: id } });
+  });
+  await page.route(new RegExp(`/api/v2/ask/${conv}/events$`), (route) =>
+    route.fulfill({ headers: { "Content-Type": "text/event-stream" }, body: `event: conversation\ndata: ${JSON.stringify({ id: conv, exchanges })}\n\n` }),
+  );
+  await page.route(new RegExp(`/api/v2/ask/${conv}/outcome$`), (route) => route.fulfill({ json: { exchange: route.request().postDataJSON().exchange, prepared: { outcome: route.request().postDataJSON().outcome, at: "2026-12-07T09:01:00Z" } } }));
+  await page.route(new RegExp(`/api/v2/ask/${conv}$`), (route) => route.fulfill({ json: { id: conv, exchanges } }));
+
+  await open(page, request);
+  if (isPhone(testInfo)) {
+    await page.locator(".nav-more").click();
+    await page.locator(".side-nav a.nav-ask").click();
+  }
+  await expect(page.locator("#ask-input")).toBeEnabled();
+  const send = async (n) => {
+    await page.locator("#ask-input").fill(`Question ${n}`);
+    await page.locator("#ask-send").click();
+    await expect(page.locator(`[data-exchange="ex-${n}"] .ask-a`)).toContainText(`Answer ${n}.`);
+  };
+  const families = ["schedules", "away", "settings", "routes"];
+  for (const [i, family] of families.entries()) {
+    const n = i + 1;
+    await send(n);
+    const shown = page.locator(`[data-ask-proposal="ex-${n}"]`);
+    await expect(shown).toHaveAttribute("data-phase", "review");
+    await expect(shown).toContainText(`The ${family} review line.`);
+    await shown.locator('[data-ask-card="confirm"]').click();
+    await expect(shown).toHaveAttribute("data-confirmed", "true");
+    await expect(shown.locator(".ask-prepare-summary")).toHaveText(`Done in ${family}.`);
+    expect(posts.slice(-2)).toEqual([
+      { family, step: "prepare", body: answers[i].prepareBody, form: "form-session-1" },
+      { family, step: "confirm", body: answers[i].confirmBody, form: `form-${family}` },
+    ]);
+  }
+  await noViolations(page);
+  for (let n = families.length + 1; n <= answers.length; n += 1) {
+    await send(n);
+    await expect(page.locator(`[data-ask-proposal="ex-${n}"]`)).toHaveCount(0);
+  }
+  expect(posts.length).toBe(families.length * 2);
+});
+
 for (const scheme of ["light", "dark"]) {
   test(`work new lane form prepares, surfaces stronger-route warning, and confirms in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });

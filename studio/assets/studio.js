@@ -3610,17 +3610,28 @@ const askOutcomes = {
   unavailable: "Ask could not use this route.",
 };
 const ask = { info: null, settings: null, settingsError: "", conv: "", source: null, pending: false, proposals: new Map(), cards: new Map(), fresh: new Set(), setups: new Map() };
-const askPreparePathPattern = /^api\/v2\/(loops\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)\/prepare$/;
-const askConfirmPathPattern = /^api\/v2\/(loops\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)\/confirm$/;
-const askAllowedKinds = new Set(["loop", "account"]);
+const askPathPattern = /^api\/v2\/(loops\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts|away|schedules|settings|routes)\/(prepare|confirm)$/;
+const askKindActions = {
+  loop: { pause: "loops", stop: "loops", resume: "loops", follow_standard: "loops", own: "loops", set_send_allowance: "routes" },
+  account: { set_account_reserve: "accounts", set_default_route_order: "accounts" },
+  away: { end: "away" },
+  schedule: { disable: "schedules" },
+  settings: { set_menu_start_at_login: "settings" },
+};
+
+function askPathOf(path, step, family) {
+  const m = typeof path === "string" ? askPathPattern.exec(path) : null;
+  return Boolean(m) && m[2] === step && m[1].split("/")[0] === family;
+}
 
 function validAskProposal(p) {
   if (!p || typeof p !== "object" || Array.isArray(p)) return false;
-  if (!askAllowedKinds.has(p.kind)) return false;
-  if (typeof p.action !== "string" || !p.action) return false;
+  const actions = Object.hasOwn(askKindActions, p.kind) ? askKindActions[p.kind] : null;
+  const family = actions && typeof p.action === "string" && Object.hasOwn(actions, p.action) ? actions[p.action] : "";
+  if (!family) return false;
   if (typeof p.title !== "string" || !p.title) return false;
-  if (typeof p.preparePath !== "string" || !askPreparePathPattern.test(p.preparePath)) return false;
-  if (typeof p.confirmPath !== "string" || !askConfirmPathPattern.test(p.confirmPath)) return false;
+  if (!askPathOf(p.preparePath, "prepare", family) || !askPathOf(p.confirmPath, "confirm", family)) return false;
+  if (p.kind === "settings" && p.prepareBody?.enabled !== false) return false;
   if (!p.prepareBody || typeof p.prepareBody !== "object" || Array.isArray(p.prepareBody)) return false;
   if (!p.confirmBody || typeof p.confirmBody !== "object" || Array.isArray(p.confirmBody)) return false;
   return true;

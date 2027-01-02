@@ -23,6 +23,16 @@ func TestValidateAcceptsTheContractExample(t *testing.T) {
 	if err := s.Validate("askProposal", []byte(acctProposal)); err != nil {
 		t.Fatalf("valid account askProposal refused: %v", err)
 	}
+	for name, doc := range map[string]string{
+		"end away":             `{"kind":"away","action":"end","target":"Away mode","title":"End away mode","summary":"Not ended yet · review and confirm on this device.","preparePath":"api/v2/away/prepare","confirmPath":"api/v2/away/confirm","prepareBody":{"action":"end"},"confirmBody":{"action":"end"}}`,
+		"disable a schedule":   `{"kind":"schedule","action":"disable","id":"sch-nightly","target":"Nightly triage","title":"Disable the schedule Nightly triage","summary":"Not disabled yet · review and confirm on this device.","preparePath":"api/v2/schedules/prepare","confirmPath":"api/v2/schedules/confirm","prepareBody":{"action":"disable","id":"sch-nightly"},"confirmBody":{"action":"disable","id":"sch-nightly"}}`,
+		"start at login off":   `{"kind":"settings","action":"set_menu_start_at_login","enabled":false,"target":"Start at login","title":"Stop starting the menu at login","summary":"Not changed yet · review and confirm on this device.","preparePath":"api/v2/settings/prepare","confirmPath":"api/v2/settings/confirm","prepareBody":{"action":"set_menu_start_at_login","enabled":false},"confirmBody":{"action":"set_menu_start_at_login"}}`,
+		"lower send allowance": `{"kind":"loop","action":"set_send_allowance","key":"k-api","allowance":40,"target":"example-api","title":"Lower the send allowance for example-api to 40","summary":"Not changed yet · review and confirm on this device.","preparePath":"api/v2/routes/prepare","confirmPath":"api/v2/routes/confirm","prepareBody":{"action":"set_send_allowance","loop":"k-api","allowance":40,"lowerOnly":true},"confirmBody":{"action":"set_send_allowance","loop":"k-api"},"requiresAllowChanges":true}`,
+	} {
+		if err := s.Validate("askProposal", []byte(doc)); err != nil {
+			t.Fatalf("valid askProposal to %s refused: %v", name, err)
+		}
+	}
 	for def, doc := range map[string]string{
 		"askPointer":         `{"page":"routes","section":"fallbacks","loop":"k-api","target":"example-api","title":"Open Routes · Fallbacks · example-api"}`,
 		"askPreparedOutcome": `{"outcome":"confirmed","at":"2026-12-08T09:00:00Z"}`,
@@ -155,6 +165,10 @@ func TestValidateReportsEachKindOfMistake(t *testing.T) {
 		{"pattern", "memoryRef", `{"id":"../secret","title":"t"}`, "does not match"},
 		{"null for optional field", "loop", `{"key":"k","name":"n","state":"off","phrase":"Off","reason":"","needsYou":false,"supervisor":"none_recorded","can":[],"lanes":{"availability":"none","items":[],"omitted":0,"usage":"not_reported"},"inactive":false,"archived":false,"checkedAt":null}`, "loop.checkedAt: want string"},
 		{"bad ask proposal path", "askProposal", `{"kind":"loop","action":"pause","target":"example-api","title":"Pause","summary":"Review","preparePath":"../evil/prepare","confirmPath":"api/v2/loops/k1/confirm","prepareBody":{"action":"pause"},"confirmBody":{"action":"pause"}}`, "does not match"},
+		{"ask proposal of an unknown kind", "askProposal", `{"kind":"work","action":"end","target":"t","title":"t","summary":"s","preparePath":"api/v2/away/prepare","confirmPath":"api/v2/away/confirm","prepareBody":{},"confirmBody":{}}`, "is not one of"},
+		{"ask proposal of an unknown action", "askProposal", `{"kind":"schedule","action":"enable","target":"t","title":"t","summary":"s","preparePath":"api/v2/schedules/prepare","confirmPath":"api/v2/schedules/confirm","prepareBody":{},"confirmBody":{}}`, "is not one of"},
+		{"ask proposal to a path outside the list", "askProposal", `{"kind":"schedule","action":"disable","target":"t","title":"t","summary":"s","preparePath":"api/v2/schedules/add/prepare","confirmPath":"api/v2/schedules/confirm","prepareBody":{},"confirmBody":{}}`, "does not match"},
+		{"ask proposal with an allowance of zero", "askProposal", `{"kind":"loop","action":"set_send_allowance","key":"k-api","allowance":0,"target":"t","title":"t","summary":"s","preparePath":"api/v2/routes/prepare","confirmPath":"api/v2/routes/confirm","prepareBody":{},"confirmBody":{}}`, "minimum"},
 		{"ask pointer to an unknown page", "askPointer", `{"page":"ask","title":"Open Ask"}`, "is not one of"},
 		{"ask pointer with an address", "askPointer", `{"page":"routes","title":"Open Routes","href":"https://example.com/"}`, "href"},
 		{"ask pointer with a path as the loop", "askPointer", `{"page":"work","title":"Open Work","loop":"../accounts"}`, "does not match"},
