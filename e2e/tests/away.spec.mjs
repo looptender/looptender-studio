@@ -210,9 +210,42 @@ for (const scheme of ["light", "dark"]) {
   });
 }
 
+test("away: Last away fits beside access and returns focus on narrow screens", async ({ page, request }, testInfo) => {
+  await open(page, request, "light", "back");
+  for (const mode of ["controls", "remote"]) {
+    await request.post(`/fixture/changes?value=${mode}`);
+    await page.reload();
+    await expect(page.locator("body")).toHaveAttribute("data-changes", mode);
+    for (const width of [320, 390, 768]) {
+      await page.setViewportSize({ width, height: 844 });
+      const last = page.getByRole("button", { name: "Last away" });
+      await expect(last).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      const target = await last.boundingBox();
+      expect(target.width).toBeGreaterThanOrEqual(44);
+      expect(target.height).toBeGreaterThanOrEqual(44);
+      const tools = page.locator(width === 768 ? ".side-foot" : ".phone-tools");
+      for (const sibling of await tools.locator("button:visible:not(.away-last)").all()) {
+        const box = await sibling.boundingBox();
+        const apart = width === 768
+          ? box.y + box.height <= target.y || target.y + target.height <= box.y
+          : box.x + box.width <= target.x || target.x + target.width <= box.x;
+        expect(apart).toBe(true);
+      }
+      if (mode === "remote" && width === 390) {
+        await expect(page.locator(".phone-top .brand > span")).toHaveCSS("position", "static");
+      }
+      if (mode === "controls") await shoot(page, testInfo, `last-away-${width}`);
+      await last.press("Enter");
+      await expect(page.locator("#away-summary-title")).toHaveText("While you were away");
+      await page.keyboard.press("Escape");
+      await expect(last).toBeFocused();
+    }
+  }
+});
+
 for (const state of ["back", "back-routine", "back-lowered", "back-extended", "back-telegram"]) {
   test(`away: Copy as text copies exactly what the summary shows (${state})`, async ({ page, request }, testInfo) => {
-    test.skip(testInfo.project.name === "phone", "Last away is in the sidebar");
     await open(page, request, "light", state);
     await page.evaluate(() => {
       window.__copied = null;
@@ -262,7 +295,6 @@ for (const state of ["back", "back-routine", "back-lowered", "back-extended", "b
 }
 
 test("away: records that could not be read are listed, and never read as all clear", async ({ page, request }, testInfo) => {
-  test.skip(testInfo.project.name === "phone", "Last away is in the sidebar");
   await open(page, request, "light", "clear-unread");
   const summary = page.locator("#away-summary");
   await slot(page, testInfo).locator('[data-away-open="summary"]').click();
@@ -368,7 +400,6 @@ for (const scheme of ["light", "dark"]) {
 }
 
 test("away: an ended absence with no summary says so, and only no absence at all says none is recorded", async ({ page, request }, testInfo) => {
-  test.skip(testInfo.project.name === "phone", "Last away is in the sidebar");
   await open(page, request, "light", "back-no-summary");
   const last = slot(page, testInfo).locator('[data-away-open="summary"]');
   await last.click();

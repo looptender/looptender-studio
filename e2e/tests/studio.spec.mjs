@@ -166,6 +166,25 @@ test("ask is docked on the wide overview and opens elsewhere, unavailable withou
   await expect(ask).toBeVisible({ visible: !isPhone(testInfo) });
 });
 
+test("Ask shows the session reason when the core supplies one", async ({ page, request }, testInfo) => {
+  const reason = "Ask is unavailable in this read-only session. Open Studio from the menu.";
+  let explanation = "";
+  await page.route("**/api/v2/", (route) => route.fulfill({
+    json: { schemaVersion: 2, changes: "off", person: true, askUnavailableReason: explanation },
+  }));
+  await open(page, request, "#ask");
+  const status = page.locator("#ask-state-text");
+  await expect(status).toHaveText("Ask is not available in this session");
+  await shootView(page, testInfo, "ask-no-reason");
+  explanation = reason;
+  await page.reload();
+  await expect(status).toHaveText(reason);
+  await expect(page.locator("#ask-send")).toBeDisabled();
+  await expect(page.locator("#ask-input")).toBeDisabled();
+  await expect(page.locator("#ask-settings-open")).toBeHidden();
+  await shootView(page, testInfo, "ask-reason");
+});
+
 test("work lists coordinators with their lanes and opens a lane read-only", async ({ page, request }, testInfo) => {
   await open(page, request, "work");
   await expect(page.locator("h1")).toHaveText("Work");
@@ -540,9 +559,14 @@ test("memory searches, shows the record and changes nothing", async ({ page, req
   await expect(page.locator(".record-title")).toHaveText("Route order (Nov 20)");
   await expect(page.locator(".mem-r")).toContainText("Superseded by");
   const due = page.locator('li.due[data-due="recheck-codex-reset"]');
-  await due.getByRole("button", { name: "Resolve…" }).click();
-  await expect(page.locator(".note-pop:popover-open")).toHaveText("Confirm on your device · nothing changed");
-  await page.keyboard.press("Escape");
+  await expect(page.locator("#h-due").locator("..")).toContainText("Read-only in Studio");
+  for (const action of ["resolve", "defer"]) {
+    const help = due.getByRole("button", { name: `How to ${action}` });
+    await help.press("Enter");
+    await expect(page.locator(".note-pop:popover-open code")).toHaveText(`looptender cortex obligation ${action}`);
+    await page.keyboard.press("Escape");
+    await expect(help).toBeFocused();
+  }
   await page.reload();
   await expect(due).toHaveCount(1);
 });
@@ -1278,7 +1302,7 @@ for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, request, "skills");
     await expect(page.locator("h1")).toHaveText("Skills");
-    await expect(page.locator(".page-sub")).toHaveText("6 skills · 3 in several folders · 1 differ · 1 broken link · 8 of 10 folders found");
+    await expect(page.locator(".page-sub")).toHaveText("6 skills · 3 in several folders · 1 differs · 1 broken link · 8 of 10 folders found");
     await expect(page.locator(".skill .skill-name")).toHaveText(["changelog-entry", "deploy", "old-release", "pdf", "release-notes", "review"]);
     const harnesses = page.locator(".skill-harnesses .chip");
     await expect(harnesses).toHaveText(["Claude Code 5", "Codex 1", "Gemini missing", "Antigravity 1", "Agents 1", "Grok Build missing", "Copilot 0"]);
@@ -3650,7 +3674,7 @@ test("schedules hides write actions in remote, controls-only, and non-person ses
   }
 });
 
-test("settings renders host notice, notification toggles, outbound channels, and identifiers preference", async ({ page, request }) => {
+test("settings renders host notice, notification toggles, outbound channels, and identifiers preference", async ({ page, request }, testInfo) => {
   await open(page, request);
   await expect(page.locator("[data-host-banner]")).toHaveCount(0);
 
@@ -3661,7 +3685,9 @@ test("settings renders host notice, notification toggles, outbound channels, and
   await page.locator('[data-host-banner] a[href="settings"]').click();
   await expect(page).toHaveURL(/settings$/);
   await expect(page.locator("h1")).toHaveText("Settings");
+  await expect(page.locator("#h-host")).toHaveText("Device load and disk");
   await expect(page.locator("[data-host-level]")).toHaveText("Warning");
+  await shootView(page, testInfo, "settings-device");
   await expect(page.locator("[data-host-facts]")).toContainText("7.2 on 8 cores (0.9 per core)");
   await expect(page.locator("[data-host-facts]").getByText(/18%/)).toHaveCount(1);
   await expect(page.locator("[data-host-facts]")).toContainText("8.4 GB free of 500 GB");
@@ -4804,6 +4830,46 @@ test("every page is reachable from the phone tab bar by touch and by keyboard", 
   }
   await shootPart(page.locator("nav.side"), testInfo, "tab-bar-more");
 });
+
+for (const direction of ["ltr", "rtl"]) {
+  test(`the account stays visible while scrolling to Reserve and tabbing back (${direction})`, async ({ page, request }, testInfo) => {
+    await page.setViewportSize({ width: 768, height: 900 });
+    await open(page, request, "accounts");
+    await page.evaluate((dir) => { document.documentElement.dir = dir; }, direction);
+    const row = page.locator('tr[data-account="claude-a"]');
+    const name = row.getByRole("rowheader");
+    const box = page.locator(".scroll").filter({ has: row });
+    const left = await name.evaluate((el) => el.getBoundingClientRect().left);
+    await box.evaluate((el, dir) => el.scrollTo({ left: dir === "rtl" ? -el.scrollWidth : el.scrollWidth }), direction);
+    await expect(box).toHaveAttribute("data-cue-start", "");
+    await expect(box).toHaveCSS("mask-image", "none");
+    await expect(name).toBeInViewport({ ratio: 1 });
+    expect(await name.evaluate((el) => el.getBoundingClientRect().left)).toBeCloseTo(left);
+    await shootView(page, testInfo, `accounts-scrolled-${direction}`);
+    const grip = row.locator(".drag-handle");
+    await grip.dispatchEvent("dragstart");
+    await expect(row).toHaveClass(/dragging/);
+    await expect(row).toHaveCSS("opacity", "1");
+    await expect(name).toHaveCSS("opacity", "1");
+    await expect(name).toHaveCSS("background-color", /^rgb\(/);
+    await shootView(page, testInfo, `accounts-dragging-${direction}`);
+    await grip.dispatchEvent("dragend");
+    const slider = row.locator("[data-reserve-slider]");
+    await slider.focus();
+    await expect(slider).toBeInViewport({ ratio: 1 });
+    const burn = row.getByRole("button", { name: "About burn for claude-a" });
+    for (let i = 0; i < 8 && !(await burn.evaluate((el) => el === document.activeElement)); i++) {
+      await page.keyboard.press("Shift+Tab");
+    }
+    await expect(burn).toBeFocused();
+    const gap = await burn.evaluate((el) => {
+      const name = el.closest("tr").cells[0].getBoundingClientRect();
+      const control = el.getBoundingClientRect();
+      return document.documentElement.dir === "rtl" ? name.left - control.right : control.left - name.right;
+    });
+    expect(gap).toBeGreaterThan(0);
+  });
+}
 
 test("no page scrolls sideways from 360 px up, and wide tables scroll in their own box with a cue", async ({ page, request }, testInfo) => {
   test.skip(isPhone(testInfo), "widths are set here");

@@ -60,7 +60,7 @@ for (const scheme of ["light", "dark"]) {
 
     await fail(request, "decisions");
     await page.reload();
-    await expect(decisions.getByRole("alert")).toContainText("Not current; last read");
+    await expect(decisions.getByRole("alert")).toContainText("Not current. Last read");
     await expect(page.locator(".decision-item")).toHaveCount(4);
     await readable(page);
     await shoot(page, testInfo, `${scheme}-memory-decisions-not-current`);
@@ -100,7 +100,7 @@ test("memory: imports that are not current offer no review", async ({ page, requ
   await fail(request, "imports");
   await page.reload();
   const imports = page.locator("[data-imports-root]");
-  await expect(imports.getByRole("alert")).toContainText("Not current; last read");
+  await expect(imports.getByRole("alert")).toContainText("Not current. Last read");
   await expect(imports.locator(".import-title").first()).toBeVisible();
   await expect(imports.locator("[data-import-action]")).toHaveCount(0);
 });
@@ -110,7 +110,7 @@ for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, unusedProject(testInfo));
     const due = page.locator('section[aria-labelledby="h-due"]');
-    await expect(due.getByRole("button", { name: "Resolve…" })).toHaveCount(3);
+    await expect(due.getByRole("button", { name: "How to resolve" })).toHaveCount(3);
     await fail(request, "due");
     await page.reload();
     await expect(due.locator(".due-title")).toHaveCount(3);

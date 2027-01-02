@@ -8,7 +8,7 @@
 </div>
 </header>
 {{template "status" .Board}}
-{{if .Board.NoSuchAccount}}<p class="calm-line account-missing" data-no-such-account>{{if .Board.AccountsOmitted}}That account is not among the {{len .Board.Accounts}} shown; {{.Board.AccountsOmitted}} more are not listed here.{{else}}No such account. Showing all accounts.{{end}}</p>{{end}}
+{{if .Board.NoSuchAccount}}<p class="calm-line account-missing" data-no-such-account>{{if .Board.AccountsOmitted}}That account is not among the {{len .Board.Accounts}} shown. This list leaves out {{.Board.AccountsOmitted}} more.{{else}}No such account. Showing all accounts.{{end}}</p>{{end}}
 {{if or .Board.Holds .Board.HoldsUnread}}<section class="account-holds" aria-labelledby="h-account-holds" data-account-holds>
 <h2 id="h-account-holds">Held for you</h2>
 {{if .Board.HoldsUnread}}<p class="account-holds-unread" data-account-holds-unread>A hold record could not be read. Every loop holds until it is fixed from a terminal.</p>{{end}}
