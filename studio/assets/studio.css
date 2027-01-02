@@ -3877,6 +3877,39 @@ body[data-changes="off"] [data-loop-routes-edit] {
   line-height: 1.45;
 }
 
+.ask-prepare-loops {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.ask-prepare-loops > legend {
+  padding: 0;
+  margin-bottom: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ask-prepare-loop {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 28px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .ask-prepare-loop {
+    min-height: 44px;
+  }
+}
+
 .ask-prepare-details {
   font-size: 13px;
   color: var(--muted);

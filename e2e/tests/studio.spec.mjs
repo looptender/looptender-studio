@@ -2175,6 +2175,161 @@ test("Ask cards for a schedule, away mode, Start at login and a send allowance u
   expect(posts.length).toBe(families.length * 2);
 });
 
+test("An Ask card for several loops pauses only the loops still ticked, and reads the review again when a tick changes", async ({ page, request }, testInfo) => {
+  const conv = "0123456789fedcba";
+  const exchanges = [];
+  const loops = [
+    { key: "k-api", name: "example-api" },
+    { key: "k-docs", name: "example-docs" },
+    { key: "k-site", name: "example-site" },
+  ];
+  const several = (list, extra = {}) => ({
+    kind: "loops",
+    action: "pause",
+    loops: list,
+    target: `${list.length} loops`,
+    title: `Pause ${list.length} loops`,
+    summary: "Not paused yet · review and confirm on this device.",
+    preparePath: "api/v2/loops/all/prepare",
+    confirmPath: "api/v2/loops/all/confirm",
+    prepareBody: { action: "pause", only: list.map((l) => l.key) },
+    confirmBody: { action: "pause" },
+    ...extra,
+  });
+  const answers = [
+    several(loops),
+    several(loops),
+    several(loops.slice(0, 1)),
+    several(loops, { prepareBody: { action: "pause", only: ["k-api", "k-docs"] } }),
+    several(loops, { prepareBody: { action: "pause" } }),
+    several(loops, { action: "stop", prepareBody: { action: "stop", only: loops.map((l) => l.key) }, confirmBody: { action: "stop" } }),
+    several(loops, { preparePath: "api/v2/loops/k-api/prepare" }),
+    several([loops[0], loops[0]]),
+    several([loops[0], { key: "k-docs", name: "" }]),
+    { ...several(loops), kind: "loop", key: "k-api", loops: undefined, prepareBody: { action: "pause" } },
+  ];
+  const posts = [];
+  await page.route(/\/api\/v2\/$/, (route) =>
+    route.fulfill({ json: { schemaVersion: 2, changes: "all", person: true, presence: false, form: "form-session-1", ask: { state: "ready", route: "Haiku 5.5 · Example B" } } }),
+  );
+  await page.route(/\/api\/v2\/ask\/settings$/, (route) =>
+    route.fulfill({
+      json: {
+        config: { version: 1, routes: [{ account: "acct-b", model: "claude-haiku-5-5", effort: "low" }], caps: { toolCalls: 8, seconds: 120, perDay: 60 }, retention: { days: 30, conversations: 500, dontKeep: false } },
+        choices: [{ account: "acct-b", label: "Example B", provider: "claude-code", supported: true, models: ["claude-haiku-5-5"] }],
+        status: {},
+      },
+    }),
+  );
+  await page.route(/\/api\/v2\/loops\/[^/]+\/(prepare|confirm)$/, (route) => {
+    const [target, step] = new URL(route.request().url()).pathname.split("/").slice(-2);
+    const body = route.request().postDataJSON();
+    posts.push({ target, step, body, form: route.request().headers()["x-keepgoing-form"] });
+    if (step === "prepare") {
+      const names = loops.filter((l) => body.only.includes(l.key)).map((l) => l.name);
+      return route.fulfill({
+        json: {
+          schemaVersion: 2,
+          preview: {
+            action: "pause",
+            key: "all",
+            title: `Pause ${names.length} ${names.length === 1 ? "loop" : "loops"}?`,
+            lines: names.map((name) => [{ t: `${name} will be paused.` }]),
+            confirm: `Pause ${names.length} ${names.length === 1 ? "Loop" : "Loops"}`,
+            form: `form-review-${posts.length}`,
+            expiresAt: new Date(Date.now() + 120000).toISOString(),
+          },
+        },
+      });
+    }
+    return route.fulfill({ json: { schemaVersion: 2, result: { outcome: "done", text: "Paused the loops the review showed." } } });
+  });
+  await page.route(/\/api\/v2\/ask$/, (route) => {
+    if (route.request().method() !== "POST") return route.fulfill({ json: { state: "ready", byAccount: [], today: exchanges.length, perDay: 60 } });
+    const id = `ex-${exchanges.length + 1}`;
+    exchanges.push({
+      id,
+      question: route.request().postDataJSON().question,
+      outcome: "answered",
+      routeIndex: 0,
+      route: { account: "acct-b", label: "Example B", provider: "claude-code", model: "claude-haiku-5-5", effort: "low" },
+      answer: { parts: [{ t: `Answer ${exchanges.length + 1}.` }], sources: [], prepare: answers[exchanges.length] },
+    });
+    return route.fulfill({ status: 202, json: { conversation: conv, exchange: id } });
+  });
+  await page.route(new RegExp(`/api/v2/ask/${conv}/events$`), (route) =>
+    route.fulfill({ headers: { "Content-Type": "text/event-stream" }, body: `event: conversation\ndata: ${JSON.stringify({ id: conv, exchanges })}\n\n` }),
+  );
+  await page.route(new RegExp(`/api/v2/ask/${conv}/outcome$`), (route) => route.fulfill({ json: { exchange: route.request().postDataJSON().exchange, prepared: { outcome: route.request().postDataJSON().outcome, at: "2026-12-07T09:01:00Z" } } }));
+  await page.route(new RegExp(`/api/v2/ask/${conv}$`), (route) => route.fulfill({ json: { id: conv, exchanges } }));
+
+  await open(page, request);
+  if (isPhone(testInfo)) {
+    await page.locator(".nav-more").click();
+    await page.locator(".side-nav a.nav-ask").click();
+  }
+  await expect(page.locator("#ask-input")).toBeEnabled();
+  const send = async (n) => {
+    await page.locator("#ask-input").fill(`Question ${n}`);
+    await page.locator("#ask-send").click();
+    await expect(page.locator(`[data-exchange="ex-${n}"] .ask-a`)).toContainText(`Answer ${n}.`);
+  };
+
+  await send(1);
+  const first = page.locator('[data-ask-proposal="ex-1"]');
+  await expect(first).toHaveAttribute("data-phase", "review");
+  await expect(first.locator(".ask-prepare-title")).toHaveText("Pause 3 loops?");
+  await expect(first.getByRole("group", { name: "Loops to pause" }).getByRole("checkbox")).toHaveCount(3);
+  for (const l of loops) await expect(first.getByRole("checkbox", { name: l.name })).toBeChecked();
+  expect(posts).toEqual([{ target: "all", step: "prepare", body: { action: "pause", only: ["k-api", "k-docs", "k-site"] }, form: "form-session-1" }]);
+  await first.getByRole("checkbox", { name: "example-docs" }).uncheck();
+  await expect(first.locator(".ask-prepare-title")).toHaveText("Pause 2 loops?");
+  await expect(first).toHaveAttribute("data-phase", "review");
+  await expect(first.getByRole("checkbox", { name: "example-docs" })).toBeFocused();
+  await expect(first.getByRole("checkbox", { name: "example-docs" })).not.toBeChecked();
+  await expect(first.locator(".ask-prepare-lines")).not.toContainText("example-docs");
+  await expect(first.locator(".ask-prepare-lines")).toContainText("example-site will be paused.");
+  expect(posts[1]).toEqual({ target: "all", step: "prepare", body: { action: "pause", only: ["k-api", "k-site"] }, form: "form-session-1" });
+  await noViolations(page);
+  await first.locator('[data-ask-card="confirm"]').click();
+  await expect(first).toHaveAttribute("data-confirmed", "true");
+  await expect(first.locator(".ask-prepare-summary")).toHaveText("Paused the loops the review showed.");
+  await expect(first.getByRole("checkbox")).toHaveCount(0);
+  expect(posts.length).toBe(3);
+  expect(posts[2]).toEqual({ target: "all", step: "confirm", body: { action: "pause" }, form: "form-review-2" });
+
+  await send(2);
+  const second = page.locator('[data-ask-proposal="ex-2"]');
+  await expect(second).toHaveAttribute("data-phase", "review");
+  for (const l of loops) {
+    await second.getByRole("checkbox", { name: l.name }).uncheck();
+  }
+  await expect(second).toHaveAttribute("data-phase", "idle");
+  await expect(second.locator(".ask-prepare-summary")).toHaveText("Tick at least one loop to pause. Nothing changed.");
+  await expect(second.locator('[data-ask-card="review"]')).toBeDisabled();
+  await expect(second.locator('[data-ask-card="confirm"]')).toHaveCount(0);
+  const before = posts.length;
+  await second.getByRole("checkbox", { name: "example-site" }).check();
+  await expect(second.locator(".ask-prepare-title")).toHaveText("Pause 1 of 3 loops");
+  await expect(second.locator('[data-ask-card="review"]')).toBeEnabled();
+  expect(posts.length).toBe(before);
+  await second.locator('[data-ask-card="review"]').click();
+  await expect(second).toHaveAttribute("data-phase", "review");
+  await expect(second.locator(".ask-prepare-title")).toHaveText("Pause 1 loop?");
+  expect(posts.at(-1)).toEqual({ target: "all", step: "prepare", body: { action: "pause", only: ["k-site"] }, form: "form-session-1" });
+  await second.locator('[data-ask-card="cancel"]').click();
+  await expect(second).toHaveAttribute("data-phase", "ended");
+  await noViolations(page);
+  const sent = posts.length;
+  expect(posts.filter((p) => p.step === "confirm").length).toBe(1);
+
+  for (let n = 3; n <= answers.length; n += 1) {
+    await send(n);
+    await expect(page.locator(`[data-ask-proposal="ex-${n}"]`)).toHaveCount(0);
+  }
+  expect(posts.length).toBe(sent);
+});
+
 for (const scheme of ["light", "dark"]) {
   test(`work new lane form prepares, surfaces stronger-route warning, and confirms in ${scheme}`, async ({ page, request }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });

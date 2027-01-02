@@ -4104,8 +4104,32 @@
             "account",
             "away",
             "schedule",
-            "settings"
+            "settings",
+            "loops"
           ]
+        },
+        "loops": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "name"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "\\S"
+              }
+            },
+            "additionalProperties": false
+          }
         },
         "action": {
           "enum": [
