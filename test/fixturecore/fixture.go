@@ -130,6 +130,7 @@ type Core struct {
 	notices                  []studio.Notice
 	noticesIncomplete        bool
 	menuQuiet                bool
+	menuLogin                *studio.MenuLoginSettings
 	laneFiles                string
 	notifyBrowser            bool
 	notifyKinds              map[string]bool
@@ -240,6 +241,7 @@ func (c *Core) seed() {
 	c.notices = nil
 	c.noticesIncomplete = false
 	c.menuQuiet = false
+	c.menuLogin = nil
 	c.laneFiles = ""
 	c.switching = false
 	c.routerService = false

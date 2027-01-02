@@ -145,6 +145,7 @@ function swapBoard(html, force = false) {
   const scrollTop = previous?.closest(".loop-detail").scrollTop;
   board.innerHTML = html;
   syncDeviceActivity();
+  syncMenuLoginAsk();
   syncLoopDiagnostics(previous);
   syncCarryOn();
   if (previous?.isConnected) previous.closest(".loop-detail").scrollTop = scrollTop;
@@ -1945,6 +1946,8 @@ async function detectMode() {
       for (const chip of document.querySelectorAll("[data-mode-chip]")) {
         chip.hidden = false;
       }
+      Object.assign(menuLoginAsk, { person: false, known: true });
+      syncMenuLoginAsk();
       return;
     }
     if (!info.person || info.changes === "off") {
@@ -1953,6 +1956,8 @@ async function detectMode() {
       delete document.body.dataset.person;
     }
     canMove = info.person === true && info.changes === "all";
+    Object.assign(menuLoginAsk, { person: canMove, known: true });
+    syncMenuLoginAsk();
     if (info.person === true && info.changes !== "off") document.body.dataset.answers = "true";
     else delete document.body.dataset.answers;
     mountMovePicks();
@@ -3097,6 +3102,8 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("pagehide", clearLoopDiagnostics);
   window.addEventListener("pagehide", clearDeviceActivity);
   window.addEventListener("pageshow", syncDeviceActivity);
+  window.addEventListener("pagehide", clearMenuLoginAsk);
+  window.addEventListener("pageshow", syncMenuLoginAsk);
   window.addEventListener("pageshow", syncIdentifierPreference);
   window.addEventListener("storage", (event) => {
     if (!event.key || event.key === identifiersKey) syncIdentifierPreference();
@@ -10047,6 +10054,7 @@ function renderSettings(doc) {
 
   noticeState.settings = notify;
   showBrowserNotices();
+  renderMenuLoginSetting(root, doc.menuLogin, canEdit);
 
   const ident = doc.identifiers || {};
   const identSummary = root.querySelector("[data-ident-summary]");
@@ -10055,6 +10063,142 @@ function renderSettings(doc) {
   }
   const identControls = root.querySelector("[data-ident-controls]");
   if (identControls) renderIdentifierControls(identControls, ident);
+}
+
+function menuLoginReview(action, enabled, onConfirmed) {
+  const setting = action === "set_menu_start_at_login";
+  let title = "Do not start the menu at login";
+  if (setting) title = enabled ? "Start the menu at login" : "Stop starting the menu at login";
+  openStudioActionReview({
+    key: "settings",
+    action,
+    title,
+    preparePath: "settings/prepare",
+    confirmPath: "settings/confirm",
+    prepareBody: setting ? { action, enabled } : { action },
+    confirmBody: { action },
+    onConfirmed,
+  });
+}
+
+function renderMenuLoginSetting(root, login, canEdit) {
+  const section = root.querySelector("[data-settings-menu]");
+  if (!section) return;
+  const offered = Boolean(login && login.offered);
+  section.hidden = !offered;
+  let jump = document.querySelector("[data-menu-jump]");
+  if (!offered) {
+    jump?.remove();
+    return;
+  }
+  const before = document.querySelector('.section-jumps a[href="#h-identifiers"]');
+  if (!jump && before) {
+    jump = el("a", "btn small quiet", "Menu");
+    jump.href = "#h-menu";
+    jump.dataset.menuJump = "";
+    before.before(jump);
+  }
+  const problem = section.querySelector("[data-menu-login-problem]");
+  problem.textContent = login.problem || "";
+  problem.hidden = !login.problem;
+  const row = section.querySelector("[data-menu-login]");
+  row.hidden = Boolean(login.problem);
+  const on = Boolean(login.startAtLogin);
+  const offOnly = !canEdit && login.canTurnOff === true && document.body.dataset.mode !== "remote";
+  const usable = canEdit || (on && offOnly);
+  const note = section.querySelector("[data-menu-login-note]");
+  note.hidden = canEdit || Boolean(login.problem);
+  note.textContent = offOnly ? "Off only" : "Read-only";
+  note.title = offOnly
+    ? "This session can turn Start at login off. Turning it on needs a person's own local session with changes on."
+    : "Start at login cannot be changed from this session.";
+  const toggle = section.querySelector("[data-menu-login-switch]");
+  toggle.setAttribute("aria-checked", String(on));
+  toggle.disabled = !usable;
+  section.querySelector("[data-menu-login-state]").textContent = on ? "On" : "Off";
+  toggle.onclick = usable
+    ? () => menuLoginReview("set_menu_start_at_login", !on, () => loadSettings())
+    : null;
+}
+
+const menuLoginAsk = { login: null, next: 0, read: null, person: false, known: false, state: "session" };
+
+function menuLoginAskHere() {
+  return view() === "overview" && document.body.dataset.mode !== "remote" && menuLoginAsk.person;
+}
+
+function renderMenuLoginAsk() {
+  const root = document.querySelector("[data-menu-login-ask]");
+  if (!root) return;
+  const { login } = menuLoginAsk;
+  const ask = Boolean(login && login.offered && !login.asked && !login.problem);
+  root.dataset.state = ask ? "asking" : menuLoginAsk.state;
+  if (!ask) {
+    root.hidden = true;
+    root.replaceChildren();
+    return;
+  }
+  if (!root.hidden && root.childElementCount) return;
+  const body = el("div", "setup-ask-body");
+  const heading = el("h2", "", "Start the Looptender menu when you log in to this Mac?");
+  heading.id = "h-menu-login-ask";
+  body.append(heading, el("p", "", "Your loops keep running either way; this only puts the menu in the menu bar for you. You can change it later in Settings or in the menu."));
+  const actions = el("div", "setup-ask-actions");
+  const yes = el("button", "btn small primary", "Yes, start at login…");
+  yes.type = "button";
+  yes.id = "menu-login-yes";
+  yes.dataset.menuLoginAnswer = "yes";
+  yes.addEventListener("click", () => menuLoginReview("set_menu_start_at_login", true, readMenuLoginAsk));
+  const later = el("button", "btn small", "Not now…");
+  later.type = "button";
+  later.id = "menu-login-not-now";
+  later.dataset.menuLoginAnswer = "not-now";
+  later.addEventListener("click", () => menuLoginReview("answer_menu_start_at_login_not_now", false, readMenuLoginAsk));
+  actions.append(yes, later);
+  root.replaceChildren(body, actions);
+  root.hidden = false;
+}
+
+function clearMenuLoginAsk() {
+  menuLoginAsk.read?.abort();
+  Object.assign(menuLoginAsk, { login: null, next: 0, read: null, state: menuLoginAsk.known ? "none" : "session" });
+  renderMenuLoginAsk();
+}
+
+function syncMenuLoginAsk() {
+  if (!menuLoginAskHere()) {
+    clearMenuLoginAsk();
+    return;
+  }
+  renderMenuLoginAsk();
+  if (!menuLoginAsk.read && Date.now() >= menuLoginAsk.next) readMenuLoginAsk();
+}
+
+async function readMenuLoginAsk() {
+  menuLoginAsk.read?.abort();
+  const controller = new AbortController();
+  menuLoginAsk.read = controller;
+  if (menuLoginAsk.state === "session" || menuLoginAsk.state === "none") menuLoginAsk.state = "reading";
+  renderMenuLoginAsk();
+  const timer = setTimeout(() => controller.abort(), 25000);
+  let login = null;
+  let answered = false;
+  try {
+    const response = await fetch(new URL("settings", api), {
+      credentials: "same-origin", cache: "no-store", signal: controller.signal, redirect: "error",
+      headers: { Accept: "application/json" },
+    });
+    if (response.ok) {
+      const doc = await response.json();
+      answered = true;
+      if (doc && doc.canEdit && !doc.remote && doc.menuLogin && typeof doc.menuLogin === "object") login = doc.menuLogin;
+    }
+  } catch {} finally {
+    clearTimeout(timer);
+  }
+  if (menuLoginAsk.read !== controller) return;
+  Object.assign(menuLoginAsk, { login, next: Date.now() + (answered ? 600000 : 60000), read: null, state: answered ? "read" : "unread" });
+  renderMenuLoginAsk();
 }
 
 function renderIdentifierControls(controls, ident) {

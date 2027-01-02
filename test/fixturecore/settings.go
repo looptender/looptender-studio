@@ -41,6 +41,30 @@ var fixtureNoticeKinds = []fixtureNotifyKindSpec{
 	{kind: "model_step", label: "Model step-down", defaultOn: false},
 }
 
+const fixtureMenuLoginQuestion = "Start the Looptender menu when you log in to this Mac?"
+
+func (c *Core) SetMenuLogin(value string) bool {
+	var next *studio.MenuLoginSettings
+	switch value {
+	case "":
+	case "unasked":
+		next = &studio.MenuLoginSettings{Offered: true}
+	case "off":
+		next = &studio.MenuLoginSettings{Offered: true, Asked: true}
+	case "on":
+		next = &studio.MenuLoginSettings{Offered: true, Asked: true, StartAtLogin: true}
+	case "unreadable":
+		next = &studio.MenuLoginSettings{Offered: true, Problem: "The Start at login setting cannot be read."}
+	default:
+		return false
+	}
+	c.mu.Lock()
+	c.menuLogin = next
+	c.settingsRevision++
+	c.mu.Unlock()
+	return true
+}
+
 func fixtureNoticeKindSpec(kind string) (fixtureNotifyKindSpec, bool) {
 	for _, spec := range fixtureNoticeKinds {
 		if spec.kind == kind {
@@ -275,6 +299,11 @@ func (c *Core) Settings(_ context.Context, identifiers bool) (json.RawMessage, e
 		},
 		Identifiers: ident,
 	}
+	if c.menuLogin != nil {
+		login := *c.menuLogin
+		login.CanTurnOff = login.Problem == "" && c.menuLoginOffAllowed()
+		doc.MenuLogin = &login
+	}
 	return json.Marshal(doc)
 }
 
@@ -295,12 +324,17 @@ func decodeSettingsActionRequest(body json.RawMessage, prepare bool) (studio.Set
 			return studio.SettingsActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "refused"}
 		}
 		return req, nil
-	case "set_browser_notifications", "set_quiet_notifications":
+	case "set_browser_notifications", "set_quiet_notifications", "set_menu_start_at_login":
 		if prepare {
 			if req.Kind != "" || req.Enabled == nil {
 				return studio.SettingsActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "refused"}
 			}
 		} else if req.Kind != "" || req.Enabled != nil {
+			return studio.SettingsActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "refused"}
+		}
+		return req, nil
+	case "answer_menu_start_at_login_not_now":
+		if req.Kind != "" || req.Enabled != nil {
 			return studio.SettingsActionRequest{}, &Refusal{Status: http.StatusBadRequest, Text: "refused"}
 		}
 		return req, nil
@@ -319,10 +353,29 @@ func (c *Core) checkSettingsEditGuard() error {
 	return nil
 }
 
+func menuLoginOffRequest(body json.RawMessage) bool {
+	req, err := decodeSettingsActionRequest(body, true)
+	return err == nil && req.Action == "set_menu_start_at_login" && !*req.Enabled
+}
+
+func (c *Core) menuLoginOffAllowed() bool {
+	return c.changes == "all" || c.changes == "controls"
+}
+
+func (c *Core) checkSettingsGuard(menuLoginOff bool) error {
+	if !menuLoginOff {
+		return c.checkSettingsEditGuard()
+	}
+	if !c.menuLoginOffAllowed() {
+		return &Refusal{Status: http.StatusForbidden, Text: "Turning Start at login off needs a local Studio session that allows loop controls."}
+	}
+	return nil
+}
+
 func (c *Core) PrepareSettings(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.checkSettingsEditGuard(); err != nil {
+	if err := c.checkSettingsGuard(menuLoginOffRequest(body)); err != nil {
 		return nil, err
 	}
 	if form != c.form {
@@ -332,10 +385,37 @@ func (c *Core) PrepareSettings(_ context.Context, _ string, body json.RawMessage
 	if err != nil {
 		return nil, err
 	}
-	enabled := *req.Enabled
+	menuLogin := req.Action == "set_menu_start_at_login" || req.Action == "answer_menu_start_at_login_not_now"
+	if menuLogin && c.menuLogin == nil {
+		return refused("refused", "Start at login is offered on macOS, where the menu app is. Nothing was changed.", false)
+	}
+	if menuLogin && c.menuLogin.Problem != "" {
+		return refused("refused", "The Start at login setting cannot be read. Nothing was changed.", false)
+	}
+	enabled := req.Enabled != nil && *req.Enabled
 	var title, confirm string
 	var lines [][]studio.TextPart
 	switch req.Action {
+	case "answer_menu_start_at_login_not_now":
+		title = "Do not start the menu at login"
+		confirm = "Not now"
+		lines = [][]studio.TextPart{
+			{{T: "The Looptender menu will not start when you log in, and you are not asked again."}},
+			{{T: "You can turn it on later here or in the menu."}},
+		}
+	case "set_menu_start_at_login":
+		if enabled {
+			title = "Start the menu at login"
+			confirm = "Turn on"
+			lines = [][]studio.TextPart{
+				{{T: fixtureMenuLoginQuestion}},
+				{{T: "The menu adds itself to Login Items in System Settings the next time it runs."}},
+			}
+		} else {
+			title = "Stop starting the menu at login"
+			confirm = "Turn off"
+			lines = [][]studio.TextPart{{{T: "The menu removes itself from Login Items in System Settings the next time it runs. Your loops keep running either way."}}}
+		}
 	case "set_notification_kind":
 		spec, _ := fixtureNoticeKindSpec(req.Kind)
 		if enabled {
@@ -394,7 +474,8 @@ func (c *Core) PrepareSettings(_ context.Context, _ string, body json.RawMessage
 func (c *Core) ConfirmSettings(_ context.Context, _ string, body json.RawMessage, form string) (json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.checkSettingsEditGuard(); err != nil {
+	pending, found := c.settingsForms[form]
+	if err := c.checkSettingsGuard(found && pending.action == "set_menu_start_at_login" && !pending.enabled); err != nil {
 		return nil, err
 	}
 	req, err := decodeSettingsActionRequest(body, false)
@@ -410,8 +491,23 @@ func (c *Core) ConfirmSettings(_ context.Context, _ string, body json.RawMessage
 	if p.revision != c.settingsRevision {
 		return refused("review_again", "Notification settings changed since this review was prepared. Review again.", true)
 	}
+	menuLogin := p.action == "set_menu_start_at_login" || p.action == "answer_menu_start_at_login_not_now"
+	if menuLogin && (c.menuLogin == nil || c.menuLogin.Problem != "") {
+		return refused("review_again", "The Start at login setting changed since this review was prepared. Review again.", true)
+	}
 	var text string
 	switch p.action {
+	case "answer_menu_start_at_login_not_now":
+		c.menuLogin.Asked = true
+		text = "Start at login is off."
+	case "set_menu_start_at_login":
+		c.menuLogin.Asked = true
+		c.menuLogin.StartAtLogin = p.enabled
+		if p.enabled {
+			text = "Start at login is on. The menu adds itself to Login Items the next time it runs."
+		} else {
+			text = "Start at login is off."
+		}
 	case "set_notification_kind":
 		spec, _ := fixtureNoticeKindSpec(p.kind)
 		c.notifyKinds[p.kind] = p.enabled
