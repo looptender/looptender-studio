@@ -41,14 +41,15 @@
 <button type="button" class="btn quiet theme-toggle" data-theme-toggle title="Change theme">{{template "icon" "theme"}}<span><span class="theme-prefix">Theme: </span><span data-theme-name>System</span></span></button>
 </div>
 </nav>
-<section id="access-about" class="access-about" role="dialog" aria-labelledby="access-about-title" popover>
-<h2 id="access-about-title" data-access-label></h2>
+<dialog id="access-about" class="access-about" aria-labelledby="access-about-title" popover>
+<h2 id="access-about-title" tabindex="-1" autofocus data-access-label></h2>
 <p data-access-what></p>
 <p data-access-reason hidden></p>
 <p>To manage everything, choose <strong>Open Studio</strong> in the macOS menu, or run this in your own terminal:</p>
 <p class="access-command"><code>looptender studio --allow-changes</code><button type="button" class="btn small" data-copy-command="looptender studio --allow-changes">Copy<span class="visually-hidden"> command</span></button></p>
 <p>Switching disconnects open Studio pages. <span data-access-restart>You do not need to stop Studio first.</span><span data-access-stuck hidden>If the new page is still limited, run <code>looptender studio stop</code>, then run the command again.</span></p>
-</section>
+<form method="dialog"><button class="btn small">Close</button></form>
+</dialog>
 <noscript><p class="noscript">Live updates and actions need JavaScript.</p></noscript>
 <main id="board" tabindex="-1" data-live="{{.Live}}">{{template "live" .}}{{if eq .View "memory"}}{{template "memory" .}}{{end}}</main>
 {{template "ask" .}}

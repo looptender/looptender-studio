@@ -357,7 +357,7 @@ func buildSkills(ctx context.Context, b Backend, q skillsQuery) *SkillsView {
 		parts = append(parts, strconv.Itoa(dup)+" in several folders")
 	}
 	if differ > 0 {
-		parts = append(parts, strconv.Itoa(differ)+" differ")
+		parts = append(parts, skillDifferenceCount(differ))
 	}
 	if broken > 0 {
 		parts = append(parts, plural(broken, "broken link"))
@@ -571,6 +571,13 @@ func skillGroupView(g SkillGroup, filter, query, route string, now time.Time, no
 	return gv
 }
 
+func skillDifferenceCount(n int) string {
+	if n == 1 {
+		return "1 differs"
+	}
+	return strconv.Itoa(n) + " differ"
+}
+
 func countPlural(n int, word string) string {
 	if n == 1 {
 		return "1 " + word
@@ -721,11 +728,7 @@ func skillRoutes(s Skills, q skillsQuery, notes *noteSet) []SkillRouteView {
 			changes = append(changes, strconv.Itoa(notHere)+" not loaded")
 		}
 		if differ > 0 {
-			word := " differ"
-			if differ == 1 {
-				word = " differs"
-			}
-			changes = append(changes, strconv.Itoa(differ)+word)
+			changes = append(changes, skillDifferenceCount(differ))
 		}
 		switch {
 		case r.State == "missing":

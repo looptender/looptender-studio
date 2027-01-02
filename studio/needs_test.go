@@ -18,7 +18,7 @@ var (
 	overviewHref  = regexp.MustCompile(`<a class="needs-link" href="([^"]*)" data-needs-link>`)
 	workBadge     = regexp.MustCompile(`data-badge="work"( hidden)?><span data-badge-count>(\d+)</span>`)
 	needsChip     = regexp.MustCompile(`>Needs you <b>(\d+)</b></a>`)
-	needsSub      = regexp.MustCompile(`(\d+) needs you</p>`)
+	needsSub      = regexp.MustCompile(`(\d+) needs? you</p>`)
 	needsLoopRow  = regexp.MustCompile(`<tr class="loop coord[^"]*" data-key="[^"]*" data-needs>`)
 	needsLaneRow  = regexp.MustCompile(`<tr class="lane[^"]*" data-lane="`)
 	unlistedLink  = regexp.MustCompile(`data-unlisted><a class="needs-link" href="./#h-review">To review <b>(\d+)</b>`)
@@ -157,7 +157,7 @@ func TestNeedsYouIsOneCountEverywhere(t *testing.T) {
 				t.Errorf("Needs you filter says %d, want %d", n, tc.want)
 			}
 			if n, ok := firstInt(t, needsSub, work, 1); n != tc.want || ok != (tc.want > 0) {
-				t.Errorf("Work heading says %d needs you (shown %v), want %d", n, ok, tc.want)
+				t.Errorf("Work heading count = %d (shown %v), want %d", n, ok, tc.want)
 			}
 			unlisted, _ := firstInt(t, unlistedLink, work, 1)
 			rows := len(needsLoopRow.FindAllString(work, -1)) + len(needsLaneRow.FindAllString(work, -1)) + unlisted

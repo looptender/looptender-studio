@@ -14,13 +14,13 @@
 </section>
 
 <section class="settings-section" aria-labelledby="h-host" data-settings-host>
-<div class="section-head"><h2 id="h-host" tabindex="-1">Host load and disk</h2><span class="chip muted" data-host-level>{{if .Settings.Host}}{{.Settings.Host.Level}}{{else}}checking{{end}}</span></div>
+<div class="section-head"><h2 id="h-host" tabindex="-1">Device load and disk</h2><span class="chip muted" data-host-level>{{if .Settings.Host}}{{.Settings.Host.Level}}{{else}}checking{{end}}</span></div>
 <p class="calm-line" data-host-message>{{if and .Settings.Host .Settings.Host.Message}}{{.Settings.Host.Message}}{{else}}Reading host status…{{end}}</p>
 <dl class="settings-facts" data-host-facts></dl>
 </section>
 
 <section class="settings-section" aria-labelledby="h-notifications" data-settings-notifications>
-<div class="section-head"><h2 id="h-notifications">Notification choices</h2><span class="chip muted" data-notify-mode-note>Loading…</span></div>
+<div class="section-head"><h2 id="h-notifications">Notifications</h2><span class="chip muted" data-notify-mode-note>Loading…</span></div>
 <p class="settings-host-alert" data-notify-problem hidden></p>
 <div class="settings-controls" data-notify-controls></div>
 <div class="settings-browser" data-notify-browser hidden><p class="settings-copy" data-notify-browser-text role="status"></p><button type="button" class="btn small" data-notify-allow hidden>Allow in this browser…</button></div>

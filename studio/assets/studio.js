@@ -304,7 +304,7 @@ function setupNavLabels() {
 function syncScrollCue(box) {
   const room = box.scrollWidth - box.clientWidth;
   const scrollable = room > 1 && getComputedStyle(box).overflowX !== "visible";
-  const before = box.scrollLeft;
+  const before = Math.abs(box.scrollLeft);
   const after = room - before;
   box.toggleAttribute("data-cue-end", scrollable && after > 1);
   box.toggleAttribute("data-cue-start", scrollable && before > 1);
@@ -316,7 +316,20 @@ function syncScrollCues() {
   for (const box of document.querySelectorAll(".scroll")) syncScrollCue(box);
 }
 
+function revealAccountControl(event) {
+  const target = event.target;
+  const cell = target.closest("table.accounts tr > :not(:first-child)");
+  const box = cell?.closest(".scroll");
+  if (!box?.scrollLeft || !target.matches(":focus-visible")) return;
+  const name = cell.parentElement.cells[0].getBoundingClientRect();
+  const control = target.getBoundingClientRect();
+  const rtl = getComputedStyle(box).direction === "rtl";
+  const gap = rtl ? name.left - control.right : control.left - name.right;
+  if (gap < 6) box.scrollLeft += rtl ? 6 - gap : gap - 6;
+}
+
 function setupScrollCues() {
+  document.addEventListener("focusin", revealAccountControl);
   let queued = false;
   const queue = () => {
     if (queued) return;
@@ -694,7 +707,7 @@ function readFailedLine(line, { reason, at, retry }) {
   const p = el("p", "error-line", line);
   p.dataset.readFailed = "";
   p.setAttribute("role", "alert");
-  if (at) p.append(` Not current; last read ${liveAge(Date.now() - at)} ago.`);
+  if (at) p.append(` Not current. Last read ${liveAge(Date.now() - at)} ago.`);
   const again = el("a", "open-link", "Try again");
   again.setAttribute("href", "");
   again.addEventListener("click", (event) => {
@@ -1151,7 +1164,11 @@ function reloadAfterConflict(result) {
   review.onConflict();
 }
 
-async function prepare() {
+function reviewInfo() {
+  return fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } });
+}
+
+async function prepare(infoRequest) {
   if (review.scope === "work_action") {
     await workActionPrepare();
     return;
@@ -1180,10 +1197,7 @@ async function prepare() {
   parts.confirm.disabled = true;
   parts.confirm.textContent = "Confirm";
   try {
-    const infoResponse = await fetch(api, {
-      credentials: "same-origin",
-      headers: { Accept: "application/json" },
-    });
+    const infoResponse = await (infoRequest || reviewInfo());
     if (!current()) return;
     if (!infoResponse.ok) {
       showPreviewDetails("", [], []);
@@ -1195,7 +1209,7 @@ async function prepare() {
     if (!current()) return;
     if (info.changes === "off" || !info.form) {
       showPreviewDetails("", [], []);
-      showResult({ outcome: "refused", text: "This panel is read-only." });
+      showResult({ outcome: "refused", text: changeUnavailableMessage(info) });
       return;
     }
     if (
@@ -1865,14 +1879,45 @@ function openReview(button) {
   review.confirmBody = null;
   review.presenceNote = "";
   review.onConfirmed = null;
+  openChangeReview();
+}
+
+async function openChangeReview() {
+  let infoRequest;
+  if (document.body.dataset.changes === "off") {
+    const opener = document.activeElement;
+    const attempt = {};
+    review.attempt = attempt;
+    infoRequest = reviewInfo();
+    const info = await infoRequest.then((response) => response.ok ? response.clone().json() : null).catch(() => null);
+    if (review.attempt !== attempt || document.activeElement !== opener) return;
+    if (info?.changes === "off") {
+      const about = document.getElementById("access-about");
+      if (about.matches(":popover-open")) about.hidePopover();
+      showAccess(info);
+      about.showModal();
+      return;
+    }
+  }
   review.dialog.showModal();
-  prepare();
+  prepare(infoRequest);
+}
+
+function changeUnavailableMessage(info) {
+  if (info.changes === "off" && document.body.dataset.changes === "off") {
+    return "Changes are off. Choose Read-only to see how to turn them on.";
+  }
+  if (info.changes === "off") return "Changes are off in this session.";
+  if (info.changes === "remote") return "This change is unavailable in a remote session.";
+  if (info.changes === "controls" && info.person === true) return "Studio couldn’t prepare this change with Loop controls.";
+  if (info.changes === "controls" || info.changes === "all") return "Studio couldn’t prepare this change. Reload and try again.";
+  return "Studio couldn’t check access. Reload and try again.";
 }
 
 function accessLimit(info) {
   if (info.changes === "remote") return null;
   if (info.changes === "off") {
-    return { label: "Read-only", what: "This session shows everything and changes nothing." };
+    return { label: "Read-only", what: "This session shows everything and changes nothing.", reason: info.reason };
   }
   const controls = info.changes === "controls";
   if (!controls && info.changes !== "all") {
@@ -1892,7 +1937,7 @@ function accessLimit(info) {
     };
   }
   if (controls) {
-    return { label: "Loop controls only", what: `You can pause, stop and resume loops. ${controlsOnly}` };
+    return { label: "Loop controls", what: "You can pause, stop and resume loops. You can start coordinators and lanes after review. To archive or move loops, go away or change accounts, routes, schedules or general settings, switch to full access." };
   }
   return null;
 }
@@ -2016,7 +2061,7 @@ async function loadMoveChoices(box) {
     });
     const info = infoResponse.ok ? await infoResponse.json() : {};
     if (!info.form) {
-      moveNote(box, "This panel is read-only.");
+      moveNote(box, changeUnavailableMessage(info));
       return;
     }
     const reply = await post(
@@ -2221,8 +2266,7 @@ function openAccountReview(action, payload, title) {
     const name = document.getElementById("review-remedy-name");
     if (name && !review.dialog.open) name.value = "";
   }
-  review.dialog.showModal();
-  prepare();
+  openChangeReview();
 }
 
 function apiRelPath(path) {
@@ -2406,7 +2450,7 @@ async function autosaveRequest(action, payload, superseded) {
     if (!infoResponse.ok) return { result: (await readReply(infoResponse)).result };
     const info = await infoResponse.json();
     if (info.changes === "off" || info.changes === "remote" || !info.form) {
-      return { result: { outcome: "refused", text: "This panel is read-only." } };
+      return { result: { outcome: "refused", text: changeUnavailableMessage(info) } };
     }
     const prepared = await post("accounts/prepare", { action, ...payload }, info.form);
     if (!prepared.preview) {
@@ -3524,6 +3568,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (
       event.key === "Escape" &&
       !review.dialog.open &&
+      !document.getElementById("access-about").open &&
       !document.getElementById("lp-review")?.open &&
       !document.getElementById("lp-edit")?.open &&
       !(workDialog && workDialog.open) &&
@@ -3987,7 +4032,8 @@ async function askRefresh() {
   const settingsButton = askEl("ask-settings-open");
   if (!state) {
     const why = reply && !reply.ok && reply.data && typeof reply.error === "string" && reply.error.trim() ? ` · ${reply.error.trim().slice(0, 160)}` : "";
-    askSetState(`Ask is not available in this session${why}`, "unavailable");
+    const reason = ask.info?.askUnavailableReason;
+    askSetState(typeof reason === "string" && reason.trim() ? reason.trim() : `Ask is not available in this session${why}`, "unavailable");
     askEnableInput(false);
     settingsButton.hidden = true;
     askEl("ask-setup").hidden = true;
@@ -6591,13 +6637,13 @@ async function workActionPrepare() {
     if (!current()) return;
     if (info.changes === "off") {
       showLines([]);
-      showResult({ outcome: "refused", text: "This panel is read-only." });
+      showResult({ outcome: "refused", text: changeUnavailableMessage(info) });
       return;
     }
     const isRemote = info.changes === "remote";
     if (!isRemote && !info.form) {
       showLines([]);
-      showResult({ outcome: "refused", text: "This panel is read-only." });
+      showResult({ outcome: "refused", text: changeUnavailableMessage(info) });
       return;
     }
     review.workRemote = isRemote;
@@ -8032,7 +8078,7 @@ async function workCheckpointPrepare() {
       const target = onReview ? resEl : errEl;
       if (target) {
         target.dataset.outcome = "refused";
-        target.textContent = "This panel is read-only.";
+        target.textContent = changeUnavailableMessage(info);
       }
       return;
     }
@@ -10402,11 +10448,11 @@ function renderMenuLoginAsk() {
   }
   if (!root.hidden && root.childElementCount) return;
   const body = el("div", "setup-ask-body");
-  const heading = el("h2", "", "Start the Looptender menu when you log in to this Mac?");
+  const heading = el("h2", "", "Start the Looptender menu when you log in?");
   heading.id = "h-menu-login-ask";
-  body.append(heading, el("p", "", "Your loops keep running either way; this only puts the menu in the menu bar for you. You can change it later in Settings or in the menu."));
+  body.append(heading, el("p", "", "Adds a menu bar icon. Loops run either way. You can change this in Settings."));
   const actions = el("div", "setup-ask-actions");
-  const yes = el("button", "btn small primary", "Yes, start at login…");
+  const yes = el("button", "btn small primary", "Start at login…");
   yes.type = "button";
   yes.id = "menu-login-yes";
   yes.dataset.menuLoginAnswer = "yes";
@@ -12713,7 +12759,7 @@ function askGuessed(node, setup, parts) {
 
 function askSetupFixed() {
   const { mode, person, changes } = document.body.dataset;
-  if (mode !== "remote" && person !== "false" && changes === "controls") return "This session only allows loop controls: pause, stop and resume. Fallbacks cannot be changed here.";
+  if (mode !== "remote" && person !== "false" && changes === "controls") return "To change fallbacks, open Loop controls and follow the steps for full access.";
   return "To change this, open Studio yourself on the device it runs on.";
 }
 
@@ -15256,14 +15302,6 @@ async function awayBack(button) {
   }
 }
 
-function awayPauseAll() {
-  const button = el("button");
-  button.dataset.action = "pause";
-  button.dataset.key = "all";
-  button.dataset.loop = "all loops";
-  openReview(button);
-}
-
 async function awayCopy(button) {
   if (!awayUI.text) return;
   try {
@@ -15331,8 +15369,10 @@ function awayInit() {
       awayBack(back);
       return;
     }
-    if (event.target.closest("[data-away-pause-all]")) {
-      awayPauseAll();
+    const pause = event.target.closest("[data-away-pause-all]");
+    if (pause) {
+      pause.focus();
+      openReview({ dataset: { action: "pause", key: "all", loop: "all loops" } });
       return;
     }
     const close = event.target.closest("[data-away-close]");
