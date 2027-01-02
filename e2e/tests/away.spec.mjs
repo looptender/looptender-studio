@@ -221,6 +221,20 @@ test("away: Last away fits beside access and returns focus on narrow screens", a
       const last = page.getByRole("button", { name: "Last away" });
       await expect(last).toBeInViewport({ ratio: 1 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      const target = await last.boundingBox();
+      expect(target.width).toBeGreaterThanOrEqual(44);
+      expect(target.height).toBeGreaterThanOrEqual(44);
+      const tools = page.locator(width === 768 ? ".side-foot" : ".phone-tools");
+      for (const sibling of await tools.locator("button:visible:not(.away-last)").all()) {
+        const box = await sibling.boundingBox();
+        const apart = width === 768
+          ? box.y + box.height <= target.y || target.y + target.height <= box.y
+          : box.x + box.width <= target.x || target.x + target.width <= box.x;
+        expect(apart).toBe(true);
+      }
+      if (mode === "remote" && width === 390) {
+        await expect(page.locator(".phone-top .brand > span")).toHaveCSS("position", "static");
+      }
       if (mode === "controls") await shoot(page, testInfo, `last-away-${width}`);
       await last.press("Enter");
       await expect(page.locator("#away-summary-title")).toHaveText("While you were away");
