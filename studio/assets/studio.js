@@ -1195,7 +1195,7 @@ async function prepare() {
     if (!current()) return;
     if (info.changes === "off" || !info.form) {
       showPreviewDetails("", [], []);
-      showResult({ outcome: "refused", text: "This panel is read-only." });
+      showResult({ outcome: "refused", text: changeUnavailableMessage(info) });
       return;
     }
     if (
@@ -1869,6 +1869,17 @@ function openReview(button) {
   prepare();
 }
 
+function changeUnavailableMessage(info) {
+  if (info.changes === "off" && document.body.dataset.changes === "off") {
+    return "Changes are off. Choose Read-only to see how to turn them on.";
+  }
+  if (info.changes === "off") return "Changes are off in this session.";
+  if (info.changes === "remote") return "This change is unavailable in a remote session.";
+  if (info.changes === "controls" && info.person === true) return "Studio couldn’t prepare this change with Loop controls.";
+  if (info.changes === "controls" || info.changes === "all") return "Studio couldn’t prepare this change. Reload and try again.";
+  return "Studio couldn’t check access. Reload and try again.";
+}
+
 function accessLimit(info) {
   if (info.changes === "remote") return null;
   if (info.changes === "off") {
@@ -2016,7 +2027,7 @@ async function loadMoveChoices(box) {
     });
     const info = infoResponse.ok ? await infoResponse.json() : {};
     if (!info.form) {
-      moveNote(box, "This panel is read-only.");
+      moveNote(box, changeUnavailableMessage(info));
       return;
     }
     const reply = await post(
@@ -2432,7 +2443,7 @@ async function autosaveRequest(action, payload, superseded) {
     if (!infoResponse.ok) return { result: (await readReply(infoResponse)).result };
     const info = await infoResponse.json();
     if (info.changes === "off" || info.changes === "remote" || !info.form) {
-      return { result: { outcome: "refused", text: "This panel is read-only." } };
+      return { result: { outcome: "refused", text: changeUnavailableMessage(info) } };
     }
     const prepared = await post("accounts/prepare", { action, ...payload }, info.form);
     if (!prepared.preview) {
@@ -6329,13 +6340,13 @@ async function workActionPrepare() {
     if (!current()) return;
     if (info.changes === "off") {
       showLines([]);
-      showResult({ outcome: "refused", text: "This panel is read-only." });
+      showResult({ outcome: "refused", text: changeUnavailableMessage(info) });
       return;
     }
     const isRemote = info.changes === "remote";
     if (!isRemote && !info.form) {
       showLines([]);
-      showResult({ outcome: "refused", text: "This panel is read-only." });
+      showResult({ outcome: "refused", text: changeUnavailableMessage(info) });
       return;
     }
     review.workRemote = isRemote;
@@ -7770,7 +7781,7 @@ async function workCheckpointPrepare() {
       const target = onReview ? resEl : errEl;
       if (target) {
         target.dataset.outcome = "refused";
-        target.textContent = "This panel is read-only.";
+        target.textContent = changeUnavailableMessage(info);
       }
       return;
     }
