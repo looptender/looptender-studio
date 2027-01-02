@@ -3369,7 +3369,7 @@ test("schedules hides write actions in remote, controls-only, and non-person ses
   }
 });
 
-test("settings renders host notice, notification toggles, outbound channels, and identifiers preference", async ({ page, request }) => {
+test("settings renders host notice, notification toggles, outbound channels, and identifiers preference", async ({ page, request }, testInfo) => {
   await open(page, request);
   await expect(page.locator("[data-host-banner]")).toHaveCount(0);
 
@@ -3380,7 +3380,9 @@ test("settings renders host notice, notification toggles, outbound channels, and
   await page.locator('[data-host-banner] a[href="settings"]').click();
   await expect(page).toHaveURL(/settings$/);
   await expect(page.locator("h1")).toHaveText("Settings");
+  await expect(page.locator("#h-host")).toHaveText("Device load and disk");
   await expect(page.locator("[data-host-level]")).toHaveText("Warning");
+  await shootView(page, testInfo, "settings-device");
   await expect(page.locator("[data-host-facts]")).toContainText("7.2 on 8 cores (0.9 per core)");
   await expect(page.locator("[data-host-facts]").getByText(/18%/)).toHaveCount(1);
   await expect(page.locator("[data-host-facts]")).toContainText("8.4 GB free of 500 GB");
