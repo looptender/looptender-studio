@@ -425,11 +425,11 @@ body {
 }
 
 @media (max-width: 480px) {
-  .phone-tools:has(.access-open:not([hidden])) {
+  .phone-tools:has(.access-open:not([hidden]), .away-last) {
     gap: var(--space-1);
   }
 
-  .phone-top:has(.access-open:not([hidden])) .brand > span {
+  .phone-top:has(.access-open:not([hidden]), .away-last) .brand > span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -8925,7 +8925,11 @@ body[data-mode="remote"] #away-start {
   }
 
   .side-foot .away-last {
-    display: none;
+    width: 48px;
+    margin-inline: -8px;
+    padding-inline: 2px;
+    white-space: normal;
+    line-height: 1.2;
   }
 
   .side-foot .away-open > span,
@@ -8941,7 +8945,9 @@ body[data-mode="remote"] #away-start {
 
 @media (max-width: 760px) {
   .phone-tools .away-last {
-    display: none;
+    padding-inline: 6px;
+    white-space: normal;
+    line-height: 1.2;
   }
 
   .phone-tools .away-open > span,
