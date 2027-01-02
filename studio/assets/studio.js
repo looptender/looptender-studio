@@ -3758,7 +3758,8 @@ async function askRefresh() {
   const settingsButton = askEl("ask-settings-open");
   if (!state) {
     const why = reply && !reply.ok && reply.data && typeof reply.error === "string" && reply.error.trim() ? ` · ${reply.error.trim().slice(0, 160)}` : "";
-    askSetState(`Ask is not available in this session${why}`, "unavailable");
+    const reason = ask.info?.askUnavailableReason;
+    askSetState(typeof reason === "string" && reason.trim() ? reason.trim() : `Ask is not available in this session${why}`, "unavailable");
     askEnableInput(false);
     settingsButton.hidden = true;
     askEl("ask-setup").hidden = true;
