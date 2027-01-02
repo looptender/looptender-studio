@@ -1325,7 +1325,7 @@ func (c omittingCore) Snapshot(ctx context.Context) (json.RawMessage, error) {
 func TestAccountAddressPastTheListedAccountsDoesNotClaimAll(t *testing.T) {
 	h := studio.New(omittingCore{fixturecore.New(nil)})
 	body := get(t, h, "/accounts?account=acct-missing").Body.String()
-	if !strings.Contains(body, "That account is not among the 7 shown; 8 more are not listed here.") || strings.Contains(body, "Showing all accounts") {
+	if !strings.Contains(body, "That account is not among the 7 shown. This list leaves out 8 more.") || strings.Contains(body, "Showing all accounts") {
 		t.Error("an account past the listed ones is reported as missing from all accounts")
 	}
 	if body := get(t, h, "/accounts?account=acct-3").Body.String(); strings.Contains(body, "data-no-such-account") || !strings.Contains(body, `data-account-id="acct-3" class="selected"`) {
