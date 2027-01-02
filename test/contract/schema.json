@@ -4101,7 +4101,10 @@
         "kind": {
           "enum": [
             "loop",
-            "account"
+            "account",
+            "away",
+            "schedule",
+            "settings"
           ]
         },
         "action": {
@@ -4113,12 +4116,24 @@
             "own",
             "set_account_reserve",
             "set_default_route_order",
-            "set_subscription_switching"
+            "set_subscription_switching",
+            "set_send_allowance",
+            "end",
+            "disable",
+            "set_menu_start_at_login"
           ]
         },
         "key": {
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "allowance": {
+          "type": "integer",
+          "minimum": 1
         },
         "account": {
           "type": "string",
@@ -4144,11 +4159,11 @@
         },
         "preparePath": {
           "type": "string",
-          "pattern": "^api/v2/(loops/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)/prepare$"
+          "pattern": "^api/v2/(loops/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts|away|schedules|settings|routes)/prepare$"
         },
         "confirmPath": {
           "type": "string",
-          "pattern": "^api/v2/(loops/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts)/confirm$"
+          "pattern": "^api/v2/(loops/[A-Za-z0-9][A-Za-z0-9_-]{0,63}|accounts|away|schedules|settings|routes)/confirm$"
         },
         "prepareBody": {
           "type": "object"
