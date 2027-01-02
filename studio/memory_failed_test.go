@@ -197,7 +197,7 @@ func TestMemoryImportsThatAreNotCurrentOfferNoReview(t *testing.T) {
 func TestMemoryDueItemsThatAreNotCurrentOfferNoActions(t *testing.T) {
 	b := newFailingMemory()
 	h := studio.New(b)
-	actions := []string{"due-actions", "Resolve…", "Defer…", "popovertarget", "resolve and defer ask you to confirm"}
+	actions := []string{"due-actions", "How to resolve", "How to defer", "popovertarget", "Read-only in Studio"}
 	due := func() string { return section(t, served(t, h, "/memory"), "h-due") }
 	const wait = "Changes need a new read."
 	wantPage(t, due(), actions, []string{wait})
@@ -217,6 +217,9 @@ func TestMemoryDueItemsThatAreNotCurrentOfferNoActions(t *testing.T) {
 	first := newFailingMemory()
 	first.fail["due"] = true
 	wantPage(t, section(t, page(t, first, "/memory"), "h-due"), []string{"Can't read due items.", tryAgain}, append(actions, wait))
+
+	b.reply["due"] = `{"schemaVersion":2,"items":[{"id":"example-item","title":"Example item","state":"due","label":"Due now","trigger":"now","actions":["example"]}]}`
+	wantPage(t, due(), []string{">example</button>", "This item is read-only in Studio."}, []string{"example…"})
 
 	b.reply["due"] = `{"schemaVersion":2,"items":[{"id":"example-item","title":"Example item","state":"due","label":"Due now","trigger":"now","actions":[]}]}`
 	due()

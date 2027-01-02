@@ -110,7 +110,7 @@ for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, unusedProject(testInfo));
     const due = page.locator('section[aria-labelledby="h-due"]');
-    await expect(due.getByRole("button", { name: "Resolve…" })).toHaveCount(3);
+    await expect(due.getByRole("button", { name: "How to resolve" })).toHaveCount(3);
     await fail(request, "due");
     await page.reload();
     await expect(due.locator(".due-title")).toHaveCount(3);
