@@ -106,6 +106,37 @@ for (const mode of limited) {
   });
 }
 
+test("a missing form does not imply a read-only session", async ({ page, request }) => {
+  await visit(page, request, []);
+  for (const [info, message] of [
+    [{}, "Studio couldn’t check access. Reload and try again."],
+    [{ changes: "controls", person: true }, "Studio couldn’t prepare this change with Loop controls."],
+    [{ changes: "all" }, "Studio couldn’t prepare this change. Reload and try again."],
+    [{ changes: "remote" }, "This change is unavailable in a remote session."],
+    [{ changes: "off" }, "Changes are off in this session."],
+  ]) {
+    await page.route("**/s/dev/api/v2/", (route) => route.fulfill({ json: info }), { times: 1 });
+    await page.locator('[data-action="pause"][data-key="all"]').click();
+    await expect(page.locator("#review-result")).toContainText(message);
+    await expect(page.locator("#review-confirm")).toBeHidden();
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("a read-only refusal points to the access instructions", async ({ page, request }) => {
+  await visit(page, request, ["changes?value=off"]);
+  const access = page.locator("[data-access-open]:visible");
+  await expect(access).toHaveText("Read-only");
+  await page.locator('[data-action="pause"][data-key="all"]').click();
+  await expect(page.locator("#review-result")).toContainText("Choose Read-only to see how to turn them on.");
+  await expect(page.locator("#review-confirm")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#review")).toBeHidden();
+  await access.press("Enter");
+  await expect(page.locator("#access-about")).toBeVisible();
+  await expect(page.locator("#access-about")).toContainText(command);
+});
+
 test("full management in a person's session shows no access label", async ({ page, request }) => {
   await visit(page, request, []);
   await expect(page.locator('body[data-changes="all"]')).toHaveCount(1);
