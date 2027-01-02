@@ -535,7 +535,10 @@ func needsText(n int) string {
 	if n == 0 {
 		return ""
 	}
-	return strconv.Itoa(n) + " needs you"
+	if n == 1 {
+		return "1 needs you"
+	}
+	return strconv.Itoa(n) + " need you"
 }
 
 func distinctSub(harness, distinct string) string {

@@ -65,7 +65,7 @@ func TestImportsNotCurrentDoNotSayRejectingWorks(t *testing.T) {
 	wantPage(t, section(t, served(t, h, "/memory"), "h-imports"), []string{nothingAccepted, rejectingWorks}, nil)
 	b.fail["imports"] = true
 	wantPage(t, section(t, served(t, h, "/memory"), "h-imports"),
-		[]string{"Not current; last read", "Changes need a new read.", partlyCompared, "2 memory files in example-project", "Ship the example release"},
+		[]string{"Not current. Last read", "Changes need a new read.", partlyCompared, "2 memory files in example-project", "Ship the example release"},
 		[]string{nothingAccepted, rejectingWorks, "ask you to confirm", "asks you to confirm", "data-import-item"})
 }
 
