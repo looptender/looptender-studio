@@ -3617,7 +3617,10 @@ const askKindActions = {
   away: { end: "away" },
   schedule: { disable: "schedules" },
   settings: { set_menu_start_at_login: "settings" },
+  loops: { pause: "loops" },
 };
+const askLoopsMax = 16;
+const askAllLoops = { prepare: "api/v2/loops/all/prepare", confirm: "api/v2/loops/all/confirm" };
 
 function askPathOf(path, step, family) {
   const m = typeof path === "string" ? askPathPattern.exec(path) : null;
@@ -3634,7 +3637,71 @@ function validAskProposal(p) {
   if (p.kind === "settings" && p.prepareBody?.enabled !== false) return false;
   if (!p.prepareBody || typeof p.prepareBody !== "object" || Array.isArray(p.prepareBody)) return false;
   if (!p.confirmBody || typeof p.confirmBody !== "object" || Array.isArray(p.confirmBody)) return false;
-  return true;
+  const forAll = p.preparePath === askAllLoops.prepare || p.confirmPath === askAllLoops.confirm;
+  if (p.kind !== "loops") return !forAll && p.loops === undefined;
+  return p.preparePath === askAllLoops.prepare && p.confirmPath === askAllLoops.confirm && validAskLoops(p);
+}
+
+function validAskLoops(p) {
+  if (!Array.isArray(p.loops) || p.loops.length < 2 || p.loops.length > askLoopsMax) return false;
+  const keys = [];
+  for (const loop of p.loops) {
+    if (!loop || typeof loop !== "object" || Array.isArray(loop)) return false;
+    if (typeof loop.key !== "string" || !askLoopKeyPattern.test(loop.key) || keys.includes(loop.key)) return false;
+    if (typeof loop.name !== "string" || !loop.name) return false;
+    keys.push(loop.key);
+  }
+  const { only } = p.prepareBody;
+  if (p.prepareBody.action !== "pause" || p.confirmBody.action !== "pause") return false;
+  return Array.isArray(only) && only.length === keys.length && only.every((key, i) => key === keys[i]);
+}
+
+function askLoopsTicked(proposal, state) {
+  if (!Array.isArray(proposal.loops)) return [];
+  if (!state.ticked) state.ticked = new Set(proposal.loops.map((loop) => loop.key));
+  return proposal.loops.filter((loop) => state.ticked.has(loop.key)).map((loop) => loop.key);
+}
+
+function askPrepareBody(proposal, state) {
+  return proposal.kind === "loops" ? { ...proposal.prepareBody, only: askLoopsTicked(proposal, state) } : proposal.prepareBody;
+}
+
+function askLoopTicks(exID, proposal, state) {
+  const ticked = askLoopsTicked(proposal, state);
+  const set = el("fieldset", "ask-prepare-loops");
+  set.append(el("legend", "", "Loops to pause"));
+  for (const loop of proposal.loops) {
+    const label = el("label", "ask-prepare-loop");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = ticked.includes(loop.key);
+    box.disabled = state.phase === "saving";
+    box.dataset.askTick = loop.key;
+    box.dataset.askExchange = exID;
+    label.append(box, el("span", "", loop.name));
+    set.append(label);
+  }
+  return set;
+}
+
+function askCardTick(box) {
+  const exID = box.dataset.askExchange;
+  const proposal = ask.proposals.get(exID);
+  if (!proposal || proposal.kind !== "loops") return;
+  const state = askCardState(exID);
+  if (state.phase === "saving" || (state.phase === "ended" && state.outcome === "confirmed")) return;
+  askLoopsTicked(proposal, state);
+  if (box.checked) state.ticked.add(box.dataset.askTick);
+  else state.ticked.delete(box.dataset.askTick);
+  const reviewing = state.phase === "review" || state.phase === "loading";
+  if (reviewing) {
+    clearTimeout(state.timer);
+    state.attempt += 1;
+    state.phase = "idle";
+    state.preview = null;
+  }
+  if (reviewing && state.ticked.size > 0) askCardPrepare(exID);
+  else askCardRender(exID);
 }
 
 const askOpenPages = { overview: "./", work: "work", accounts: "accounts", routes: "routes", memory: "memory", skills: "skills", schedules: "schedules", settings: "settings" };
@@ -3685,7 +3752,7 @@ const askEnded = {
 
 function askCardState(exID, prepared) {
   if (!ask.cards.has(exID)) {
-    const state = { phase: "idle", outcome: "", note: "", at: "", preview: null, attempt: 0, timer: 0, access: null, unrecorded: false };
+    const state = { phase: "idle", outcome: "", note: "", at: "", preview: null, attempt: 0, timer: 0, ticked: null, access: null, unrecorded: false };
     if (prepared && typeof prepared === "object" && Object.hasOwn(askEnded, prepared.outcome) && prepared.outcome !== "expired" && prepared.outcome !== "fixed") {
       state.phase = "ended";
       state.outcome = prepared.outcome;
@@ -3773,8 +3840,11 @@ function askProposalCard(exID, proposal, prepared) {
   if (ended && state.outcome === "confirmed") card.dataset.confirmed = "true";
   const preview = state.phase === "review" || state.phase === "saving" ? state.preview : null;
   const head = el("div", "ask-prepare-head");
+  const several = proposal.kind === "loops";
+  const ticked = several ? askLoopsTicked(proposal, state) : [];
+  const partTitle = several && !ended && ticked.length < proposal.loops.length ? `Pause ${ticked.length} of ${proposal.loops.length} loops` : proposal.title;
   head.append(
-    el("p", "ask-prepare-title", (preview && preview.title) || proposal.title),
+    el("p", "ask-prepare-title", (preview && preview.title) || partTitle),
     el("span", `chip ${ended ? ended.tone : "attn"} ask-prepare-chip`, ended ? ended.chip : "Not changed yet"),
   );
   card.append(head);
@@ -3788,7 +3858,9 @@ function askProposalCard(exID, proposal, prepared) {
     for (const at of Array.isArray(preview.caveats) ? preview.caveats : []) {
       if (lines.children[at]) lines.children[at].dataset.caveat = "true";
     }
-    card.append(status, lines);
+    card.append(status);
+    if (several) card.append(askLoopTicks(exID, proposal, state));
+    card.append(lines);
     if (Array.isArray(preview.details) && preview.details.length) {
       const more = el("details", "ask-prepare-details");
       const list = el("ul", "review-lines");
@@ -3803,19 +3875,30 @@ function askProposalCard(exID, proposal, prepared) {
   } else if (state.phase === "loading") {
     status.textContent = "Reading the review…";
     card.append(status);
+    if (several) card.append(askLoopTicks(exID, proposal, state));
   } else if (ended) {
     status.textContent = state.note || (state.at ? `${ended.text} Recorded at ${clockText(state.at)}.` : ended.text);
     if (state.unrecorded) status.textContent += " This result could not be recorded, so this card will not show it after a reload.";
     card.append(status);
-    if (state.outcome !== "confirmed" && state.outcome !== "fixed" && !remote) actions.append(askCardButton("Show again", "btn small", "review", exID));
+    const again = state.outcome !== "confirmed" && state.outcome !== "fixed" && !remote;
+    if (several && again) card.append(askLoopTicks(exID, proposal, state));
+    if (again) {
+      const show = askCardButton("Show again", "btn small", "review", exID);
+      show.disabled = several && ticked.length === 0;
+      actions.append(show);
+    }
     if (state.outcome === "fixed" && state.access) actions.append(askCardButton("Read-only", "btn small", "access", exID));
   } else if (remote) {
     status.textContent = "Not changed. A change is confirmed in Studio on the device Looptender runs on, in your own session there, not from a remote session.";
     card.append(status);
   } else {
-    status.textContent = proposal.summary || "Not changed yet · review and confirm on this device.";
+    const none = several && ticked.length === 0;
+    status.textContent = none ? "Tick at least one loop to pause. Nothing changed." : proposal.summary || "Not changed yet · review and confirm on this device.";
     card.append(status);
-    actions.append(askCardButton("Review", "btn primary small", "review", exID));
+    if (several) card.append(askLoopTicks(exID, proposal, state));
+    const review = askCardButton("Review", "btn primary small", "review", exID);
+    review.disabled = none;
+    actions.append(review);
   }
   if (actions.children.length) card.append(actions);
   return card;
@@ -3826,8 +3909,14 @@ function askCardRender(exID, focus) {
   const old = document.querySelector(`[data-ask-proposal="${CSS.escape(exID)}"]`);
   if (!proposal || !old) return;
   const inside = old.contains(document.activeElement);
+  const tick = inside ? document.activeElement.dataset.askTick : "";
   const card = askProposalCard(exID, proposal);
   old.replaceWith(card);
+  const box = tick ? card.querySelector(`input[data-ask-tick="${CSS.escape(tick)}"]`) : null;
+  if (box && !box.disabled) {
+    box.focus();
+    return;
+  }
   const target = focus || inside ? card.querySelector(`[data-ask-card="${focus || "confirm"}"]`) || card.querySelector("[data-ask-card]") : null;
   if (target && !target.disabled) target.focus();
   else if (inside) {
@@ -3893,7 +3982,7 @@ async function askCardPrepare(exID, focus) {
       askCardEnd(exID, "fixed", "This session only allows loop controls: pause, stop and resume. This cannot be changed here.", focus);
       return;
     }
-    const reply = await post(apiRelPath(proposal.preparePath), proposal.prepareBody, info.form);
+    const reply = await post(apiRelPath(proposal.preparePath), askPrepareBody(proposal, state), info.form);
     if (!current()) return;
     if (!reply.preview || typeof reply.preview.form !== "string" || !reply.preview.form) {
       askCardResult(exID, reply.result || reply, focus);
@@ -4399,6 +4488,10 @@ function askInit() {
     }
     const button = event.target.closest("button[data-larger]");
     if (button && ask.conv && !ask.pending) askSend({ conversation: ask.conv, larger: button.dataset.larger });
+  });
+  askEl("ask-log").addEventListener("change", (event) => {
+    const box = event.target.closest("input[data-ask-tick]");
+    if (box) askCardTick(box);
   });
   askEl("ask-settings-open").addEventListener("click", () => {
     const off = ask.info && ask.info.ask && ask.info.ask.state === "off";
